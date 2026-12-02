@@ -180,6 +180,20 @@ three wall samples is 0.43039, and of `compute_cuda` is 0.067461. Not a
 hashrate and not a pool share. Power was not sampled. SRBMiner was restored
 by the lease.
 
+A 64-thread jackpot scan did not beat the 256-thread scan. The 8192 tile
+hashes were spread across the SMs instead of covering about half of them.
+On the RTX 5080 Laptop, device 0, the same bench kept sink 115964217495 and
+equal transcript digests. The attempt-0 audit still matched, including
+hard_index -1. Three all-zero misses used empty transcripts and sink 8538.
+Wall times were 0.0118738, 0.0193355, and 0.0178746 s. Prepare was 0.001007,
+0.0081762, and 0.0071565 s. `compute_cuda` was 0.0108436, 0.0109834, and
+0.0105323 s. Medians 0.0178746, 0.0071565, and 0.0108436 s. Wall-median
+ratio against 0.0196385 s is 0.91018. Compute-median ratio against
+0.0108018 s is 1.00387. The compute samples sit inside the previous range,
+so the lower wall median is the prepare move, not the scan. The 256-thread
+launch was kept. Not a hashrate and not a pool share. Power was not sampled.
+SRBMiner was restored by the lease.
+
 ## Pausing compute
 
 `suspend_compute` / `resume_compute` in `native/host/compute_suspend.cpp` stop
