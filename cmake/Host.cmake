@@ -2,7 +2,7 @@
 # The base donor archive already contains the genuine transport/utility code.
 # Its generated bounded copy excludes the unused asynchronous reader.
 
-add_library(neuro_mining_job STATIC native/host/mining_job.cpp)
+add_library(neuro_mining_job STATIC native/host/mining_job.cpp native/host/compute_suspend.cpp)
 target_include_directories(neuro_mining_job PUBLIC native/include)
 target_link_libraries(neuro_mining_job PUBLIC neuro_pearl_proof Threads::Threads)
 
@@ -34,6 +34,12 @@ if(NEURO_BUILD_CPU_CHECKS)
   target_link_libraries(neuro_attempt_search_test PRIVATE neuro_mining_job)
   add_test(NAME neuro_attempt_search COMMAND neuro_attempt_search_test)
   set_tests_properties(neuro_attempt_search PROPERTIES TIMEOUT 120)
+
+  add_executable(neuro_compute_suspend_test native/tests/compute_suspend_test.cpp)
+  target_include_directories(neuro_compute_suspend_test PRIVATE native)
+  target_link_libraries(neuro_compute_suspend_test PRIVATE neuro_mining_job)
+  add_test(NAME neuro_compute_suspend COMMAND neuro_compute_suspend_test)
+  set_tests_properties(neuro_compute_suspend PROPERTIES TIMEOUT 60)
 
   add_executable(neuro_pool_wire_test native/tests/pool_wire_test.cpp)
   target_include_directories(neuro_pool_wire_test PRIVATE native)

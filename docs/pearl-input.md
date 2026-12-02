@@ -28,9 +28,11 @@ assuming that later network versions have identical semantics.
 
 Each call constructs the **first attempt of the zero-B strategy**: signal A and
 signal Bt start at zero; the existing donor generator changes one A row using
-the supplied attempt seed. This is the row strategy used by the donor CPU worker,
-but there is no persistent sequence of mutations, cached job state or live pool
-lifecycle in this adapter yet.
+the supplied attempt seed. This is the row strategy used by the donor CPU worker.
+The returned signal is still that full replay. The process keeps one keyed matrix
+tree for signal A and one all-zero Bt commitment for the last matching header,
+root seed, and shape, so a later attempt hashes only the changed rows. A different
+header, seed, or row count rebuilds the tree. There is no live pool lifecycle.
 
 The preparation order is explicit:
 

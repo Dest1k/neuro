@@ -116,6 +116,10 @@ if(NEURO_BUILD_CPU_CHECKS)
     neuro_fullk_reference neuro_fullk_warp)
   add_test(NAME neuro_pearl_input COMMAND neuro_pearl_input_test)
 
+  # Explicit interval only. Ordinary ctest does not run it.
+  add_executable(neuro_pearl_prepare_bench native/tests/pearl_prepare_bench.cpp)
+  target_link_libraries(neuro_pearl_prepare_bench PRIVATE neuro_pearl_input)
+
   # This limited probe uses GCC LTO to omit unused noise/SIMD dependencies.
   # It does not replace a full build of CPPminer or the Rust proof library.
   if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND UNIX AND NOT APPLE)

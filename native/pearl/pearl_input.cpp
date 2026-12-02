@@ -44,6 +44,105 @@ void validate_request(const Request& request) {
     }
 }
 
+// Pinned cp_noise.c B3_CHUNK. A K=4096 row covers four chunks; one changed byte
+// offset per chunk is enough for pearl_matrix_hash_digest to rehash that row.
+constexpr std::size_t digest_chunk = 1024;
+static_assert(fullk::inner % digest_chunk == 0, "a signal row must cover whole digest chunks");
+
+struct ZeroBCommitment {
+    bool ready = false;
+    Digest job_key{};
+    std::size_t bytes = 0;
+    Digest commitment{};
+};
+
+// The donor incremental digest keeps chunk chaining values for one buffer address.
+// Resuming a generation therefore mutates this storage in place. The returned
+// PreparedInput still receives its own copy of the replayed signal.
+struct SignalCommitment {
+    bool ready = false;
+    Digest job_key{};
+    Digest seed{};
+    int rows = 0;
+    std::uint32_t attempt = 0;
+    std::vector<std::int8_t> signal;
+    std::vector<int> mutation_rows;
+    int changed_row = -1;
+    Digest row_seed{};
+    Digest commitment{};
+    PearlMatrixHash* hash = nullptr;
+
+    SignalCommitment() = default;
+    SignalCommitment(const SignalCommitment&) = delete;
+    SignalCommitment& operator=(const SignalCommitment&) = delete;
+    ~SignalCommitment() { pearl_matrix_hash_free(hash); }
+};
+
+bool same_signal(const SignalCommitment& cache, const Digest& job_key, const Digest& seed, int rows) {
+    return cache.ready && cache.job_key == job_key && cache.seed == seed && cache.rows == rows;
+}
+
+void mutate_cached_row(SignalCommitment& cache, const Request& request, std::uint32_t index) {
+    cache.row_seed = derive_row_seed(request.seed, index);
+    if (pearl_fill_random_a_row(cache.row_seed.data(), attempt_seed_bytes, request.shape.rows,
+                                fullk::inner, cache.signal.data(), &cache.changed_row) != 0 ||
+        cache.changed_row < 0 || cache.changed_row >= request.shape.rows) {
+        throw std::runtime_error("donor failed to mutate a zero-B A row");
+    }
+    cache.mutation_rows.push_back(cache.changed_row);
+}
+
+void mark_changed_row(std::vector<std::uint64_t>& dirty, int row) {
+    const auto base = static_cast<std::uint64_t>(row) * static_cast<std::uint64_t>(fullk::inner);
+    for (std::uint64_t offset = 0; offset < static_cast<std::uint64_t>(fullk::inner); offset += digest_chunk)
+        dirty.push_back(base + offset);
+}
+
+void digest_signal(SignalCommitment& cache, const Digest& job_key, const std::uint64_t* dirty,
+                   std::size_t dirty_count, bool rebuild) {
+    if (rebuild && cache.hash) pearl_matrix_hash_invalidate(cache.hash);
+    if (!cache.hash) cache.hash = pearl_matrix_hash_create();
+    int rc = -1;
+    if (cache.hash) {
+        rc = pearl_matrix_hash_digest(cache.hash, cache.signal.data(), cache.signal.size(), job_key.data(),
+                                      dirty, dirty_count, cache.commitment.data(), nullptr);
+    }
+    if (rc != 0) {
+        if (cache.hash) pearl_matrix_hash_invalidate(cache.hash);
+        pearl_keyed_digest_int8(cache.signal.data(), cache.signal.size(), job_key.data(),
+                                cache.commitment.data());
+    }
+}
+
+void replay_signal(SignalCommitment& cache, const Request& request, const Digest& job_key,
+                   const Digest& seed) {
+    const std::size_t bytes = static_cast<std::size_t>(request.shape.rows) * fullk::inner;
+    if (cache.signal.size() != bytes) cache.signal.assign(bytes, 0);
+    else std::fill(cache.signal.begin(), cache.signal.end(), 0);
+    cache.mutation_rows.clear();
+    cache.job_key = job_key;
+    cache.seed = seed;
+    cache.rows = request.shape.rows;
+    cache.changed_row = -1;
+    for (std::uint32_t index = 0; index <= request.attempt_index; ++index)
+        mutate_cached_row(cache, request, index);
+    digest_signal(cache, job_key, nullptr, 0, true);
+    cache.attempt = request.attempt_index;
+    cache.ready = true;
+}
+
+void resume_signal(SignalCommitment& cache, const Request& request, const Digest& job_key) {
+    if (request.attempt_index == cache.attempt) return;
+    std::vector<std::uint64_t> dirty;
+    dirty.reserve(static_cast<std::size_t>(request.attempt_index - cache.attempt) * 4);
+    for (std::uint32_t index = cache.attempt + 1; index <= request.attempt_index; ++index) {
+        mutate_cached_row(cache, request, index);
+        mark_changed_row(dirty, cache.changed_row);
+    }
+    digest_signal(cache, job_key, dirty.data(), dirty.size(), false);
+    cache.attempt = request.attempt_index;
+}
+
 }  // namespace
 
 Digest derive_row_seed(const std::vector<std::uint8_t>& root_seed, std::uint32_t index) {
@@ -82,7 +181,6 @@ PreparedInput prepare_zero_b(const Request& request) {
     result.noisy.shape = request.shape;
     const std::size_t a_size = static_cast<std::size_t>(request.shape.rows) * fullk::inner;
     const std::size_t bt_size = static_cast<std::size_t>(request.shape.cols) * fullk::inner;
-    result.signal_a.assign(a_size, 0);
     result.signal_bt.assign(bt_size, 0);
     result.noisy.a.resize(a_size);
     result.noisy.bt.resize(bt_size);
@@ -95,23 +193,31 @@ PreparedInput prepare_zero_b(const Request& request) {
     pearl_set_contiguous_tile_shape(fullk::hash_rows, fullk::hash_cols);
 
     pearl_job_key(request.header.data(), header_bytes, result.job_key.data());
-    for (std::uint32_t index = 0; index <= request.attempt_index; ++index) {
-        result.row_seed = derive_row_seed(request.seed, index);
-        if (pearl_fill_random_a_row(result.row_seed.data(), attempt_seed_bytes,
-                                request.shape.rows, fullk::inner,
-                                result.signal_a.data(), &result.changed_row) != 0 ||
-        result.changed_row < 0 || result.changed_row >= request.shape.rows) {
-            throw std::runtime_error("donor failed to mutate a zero-B A row");
-        }
-        result.mutation_rows.push_back(result.changed_row);
+    Digest seed{};
+    std::copy(request.seed.begin(), request.seed.end(), seed.begin());
+    static SignalCommitment signal_cache;
+    static ZeroBCommitment zero_b;
+    if (same_signal(signal_cache, result.job_key, seed, request.shape.rows) &&
+        request.attempt_index >= signal_cache.attempt) {
+        resume_signal(signal_cache, request, result.job_key);
+    } else {
+        replay_signal(signal_cache, request, result.job_key, seed);
     }
+    result.signal_a = signal_cache.signal;
+    result.commitment_a = signal_cache.commitment;
+    result.changed_row = signal_cache.changed_row;
+    result.mutation_rows = signal_cache.mutation_rows;
+    result.row_seed = signal_cache.row_seed;
 
-    // Commit the signal matrices, before adding noise. K and supported dimensions
-    // make their lengths multiples of the donor's 1024-byte hash chunk.
-    pearl_keyed_digest_int8(result.signal_a.data(), result.signal_a.size(),
-                            result.job_key.data(), result.commitment_a.data());
-    pearl_keyed_digest_int8(result.signal_bt.data(), result.signal_bt.size(),
-                            result.job_key.data(), result.commitment_b.data());
+    // Signal Bt is all zeros. Its commitment depends only on the job key and length.
+    if (!zero_b.ready || zero_b.job_key != result.job_key || zero_b.bytes != bt_size) {
+        pearl_keyed_digest_int8(result.signal_bt.data(), result.signal_bt.size(),
+                                result.job_key.data(), zero_b.commitment.data());
+        zero_b.job_key = result.job_key;
+        zero_b.bytes = bt_size;
+        zero_b.ready = true;
+    }
+    result.commitment_b = zero_b.commitment;
     pearl_derive_noise_seeds(result.job_key.data(), result.commitment_a.data(),
                              result.commitment_b.data(),
                              static_cast<std::uint32_t>(request.shape.rows),

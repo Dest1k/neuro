@@ -27,11 +27,42 @@ continue to select index 0 by default. All historical first-attempt byte and
 arithmetic fixtures remain unchanged. `PreparedInput` records the row-seed bytes
 and complete mutation-row sequence for diagnosis.
 
-This implementation reconstructs the cumulative signal from its root seed for
-each attempt. It deliberately favors a small reproducible state over incremental
-hashing, cached B panels or overlapping GPU work. Preparation is bounded by 64
-row writes and the existing matrix dimensions. No throughput claim is made.
+Each call returns the cumulative signal for its attempt index. The process keeps
+the keyed matrix tree of signal A and the all-zero Bt commitment; a later attempt
+with the same header, root seed, and row count updates only the changed chunks.
+A different header, seed, or row count replays from zero. Noisy panels are not
+cached, GPU work is not overlapped, and no throughput claim is made. Preparation
+is bounded by 64 row writes and the existing matrix dimensions.
 The fixed replay root seed is synthetic; it is not a live-mining entropy policy.
+
+`native/tests/pearl_prepare_bench.cpp` times attempts 0..63 at 1024x1024.
+Ordinary ctest does not run it. On the control VM, three samples with the same
+accumulated sink (19124, then 38248, then 57372) were:
+
+| Build | Samples (s) | Median (s) |
+|---|---|---|
+| Full replay, before the resumed tree | 1.80994, 1.67801, 1.6033 | 1.67801 |
+| Resumed keyed tree | 0.579361, 0.43413, 0.429503 | 0.43413 |
+
+The median ratio is 0.259. Both binaries used the same bench source and the
+same host clock. This is a CPU preparation interval under whatever else the
+VM was running. It is not a GPU kernel time, a hashrate, or a pool share.
+
+## Pausing compute
+
+`suspend_compute` / `resume_compute` in `native/host/compute_suspend.cpp` stop
+the miner from taking the next attempt and from launching another CUDA call.
+The process stays up. No CUDA context is reset, and the consumed attempt prefix
+in the Coordinator is not rewritten. An attempt that has already passed
+`await_compute_slot` runs to the end of its `ComputeLease`; the release hook
+then frees the resident device matrices and keeps the stream. The next call
+allocates those matrices again. This is the miner-side pause used so inference
+can take the GPU. It is not a device-management platform and it does not stop
+or restore SRBMiner; that remains the separate GPU lease.
+
+`run_attempt` waits before it claims an index. A pause between attempts
+therefore does not consume an index. A pause that arrives during preparation
+holds the already claimed index until resume, then that same attempt computes.
 
 ## Immutable work and attempt identity
 

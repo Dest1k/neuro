@@ -9,6 +9,9 @@ namespace neuro::host {
 // The call validates host inputs before touching CUDA, then synchronizes its
 // stream before returning. Device buffers for the same shape are kept for the
 // next call; a different shape or device releases that resident set first.
+// suspend_compute blocks a new call and, once the in-flight lease ends, frees
+// those buffers without destroying the stream, the process, or the attempt
+// prefix. resume_compute allocates again on the next call.
 // The result carries the milestone transcript. final_c is empty: the kernel is
 // launched with a null final matrix. It does not submit shares.
 // Built only when both NEURO_ENABLE_PROOF and NEURO_ENABLE_CUDA are enabled.

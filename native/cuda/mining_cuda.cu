@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "neuro/mining_cuda.hpp"
+#include "neuro/compute_suspend.hpp"
 #include "neuro/fullk_cuda.cuh"
 
 #include <cuda_runtime.h>
@@ -42,6 +43,22 @@ void release(Resident& item) noexcept {
     item = {};
 }
 
+// Drop the matrices and keep the stream. The next ensure_resident for this
+// device allocates again. Used when inference needs the memory back.
+void release_memory(Resident& item) noexcept {
+    if (item.device >= 0) cudaSetDevice(item.device);
+    if (item.a) cudaFree(item.a);
+    if (item.bt) cudaFree(item.bt);
+    if (item.transcript) cudaFree(item.transcript);
+    if (item.final_c) cudaFree(item.final_c);
+    item.a = nullptr;
+    item.bt = nullptr;
+    item.transcript = nullptr;
+    item.final_c = nullptr;
+    item.rows = 0;
+    item.cols = 0;
+}
+
 struct Cache {
     std::mutex mutex;
     Resident resident;
@@ -56,9 +73,16 @@ Cache& cache() {
 void ensure_resident(Resident& item, int device, const fullk::Shape& shape,
                      std::size_t a_count, std::size_t bt_count,
                      std::size_t transcript_count, std::size_t final_count) {
-    if (item.device == device && item.rows == shape.rows && item.cols == shape.cols) return;
-    release(item);
-    check(cudaStreamCreateWithFlags(&item.stream, cudaStreamNonBlocking), "cudaStreamCreateWithFlags");
+    if (item.device == device && item.rows == shape.rows && item.cols == shape.cols && item.a)
+        return;
+    if (item.device != device || item.stream == nullptr) {
+        release(item);
+        check(cudaStreamCreateWithFlags(&item.stream, cudaStreamNonBlocking),
+              "cudaStreamCreateWithFlags");
+        item.device = device;
+    } else {
+        release_memory(item);
+    }
     const bool matrices = cudaMalloc(reinterpret_cast<void**>(&item.a), a_count) == cudaSuccess
         && cudaMalloc(reinterpret_cast<void**>(&item.bt), bt_count) == cudaSuccess
         && cudaMalloc(reinterpret_cast<void**>(&item.transcript),
@@ -75,6 +99,16 @@ void ensure_resident(Resident& item, int device, const fullk::Shape& shape,
     item.cols = shape.cols;
 }
 
+void release_for_suspend() noexcept {
+    std::lock_guard<std::mutex> lock(cache().mutex);
+    release_memory(cache().resident);
+}
+
+struct RegisterSuspendHook {
+    RegisterSuspendHook() { ::neuro::host::set_compute_release_hook(&release_for_suspend); }
+};
+RegisterSuspendHook register_suspend_hook;
+
 } // namespace
 
 fullk::Result compute_cuda(const fullk::Input& input, int device) {
@@ -85,6 +119,7 @@ fullk::Result compute_cuda(const fullk::Input& input, int device) {
     if (input.a.size() != a_count || input.bt.size() != bt_count)
         throw std::invalid_argument("CUDA backend input lengths do not match the bounded shape");
 
+    ComputeLease lease;
     std::lock_guard<std::mutex> lock(cache().mutex);
     check(cudaSetDevice(device), "cudaSetDevice");
     if (cache().checked_device != device) {

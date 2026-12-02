@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "neuro/mining_job.hpp"
+#include "neuro/compute_suspend.hpp"
 
 #include <limits>
 #include <stdexcept>
@@ -147,6 +148,10 @@ Result Coordinator::run_one(const Ticket& ticket, const Seed& seed, const Comput
 
 Result Coordinator::run_attempt(const Ticket& job_ticket, const Seed& seed, std::uint32_t index,
                                 const Compute& compute, const Checkpoint& checkpoint) {
+    // A paused miner does not consume the next attempt index. An attempt that
+    // already passed this wait still finishes; suspend frees device buffers
+    // only after that ComputeLease ends.
+    await_compute_slot();
     Ticket ticket = job_ticket;
     Result result;
     result.ticket = ticket;
