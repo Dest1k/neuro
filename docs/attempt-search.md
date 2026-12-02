@@ -160,6 +160,26 @@ spread of the three wall samples is 0.36199, and of `compute_cuda` is
 0.011105. Not a hashrate and not a pool share. Power was not sampled.
 SRBMiner was restored by the lease.
 
+The rank-128 row hash and the 4096-wide add are now separate kernels.
+Each of the 4096 keyed blocks runs on its own thread, in 64-thread blocks
+so the 128 warps spread across the SMs, and the add keeps the old
+one-block-per-row loop. The uniform bytes are caller-owned scratch of
+`rows * rank`. On the RTX 5080 Laptop, device 0, the noise probe matched
+the donor noisy A on 128x128 and on 1024x1024 attempts 0 and 7. The same
+bench kept sink 115964217495 and equal transcript digests. The attempt-0
+audit still matched, including hard_index -1. Three all-zero misses used
+empty transcripts and sink 8538. Wall times were 0.0113291, 0.0196385, and
+0.0197814 s. Prepare was 0.0010277, 0.008613, and 0.0085466 s.
+`compute_cuda` was 0.0102718, 0.0108018, and 0.0110005 s. Medians
+0.0196385, 0.0085466, and 0.0108018 s. Wall-median ratio against 0.0196298 s
+is 1.00044. Compute-median ratio against 0.0116252 s is 0.92917. The new
+worst compute, 0.0110005 s, is below the previous best, 0.0115632 s. The
+wall median did not move; the prepare median moved from 0.0078556 s and
+that movement is not attributed to the kernel. Relative spread of the
+three wall samples is 0.43039, and of `compute_cuda` is 0.067461. Not a
+hashrate and not a pool share. Power was not sampled. SRBMiner was restored
+by the lease.
+
 ## Pausing compute
 
 `suspend_compute` / `resume_compute` in `native/host/compute_suspend.cpp` stop

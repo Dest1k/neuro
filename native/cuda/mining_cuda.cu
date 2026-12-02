@@ -34,6 +34,7 @@ struct Resident {
     std::int8_t* a = nullptr;
     std::int8_t* bt = nullptr;
     std::int8_t* signal = nullptr;
+    std::int8_t* uniform = nullptr;
     std::uint32_t* pairs = nullptr;
     std::uint32_t* transcript = nullptr;
     std::int32_t* final_c = nullptr;
@@ -47,6 +48,7 @@ void release(Resident& item) noexcept {
     if (item.a) cudaFree(item.a);
     if (item.bt) cudaFree(item.bt);
     if (item.signal) cudaFree(item.signal);
+    if (item.uniform) cudaFree(item.uniform);
     if (item.pairs) cudaFree(item.pairs);
     if (item.transcript) cudaFree(item.transcript);
     if (item.final_c) cudaFree(item.final_c);
@@ -62,6 +64,7 @@ void release_memory(Resident& item) noexcept {
     if (item.a) cudaFree(item.a);
     if (item.bt) cudaFree(item.bt);
     if (item.signal) cudaFree(item.signal);
+    if (item.uniform) cudaFree(item.uniform);
     if (item.transcript) cudaFree(item.transcript);
     if (item.final_c) cudaFree(item.final_c);
     if (item.pairs) cudaFree(item.pairs);
@@ -69,6 +72,7 @@ void release_memory(Resident& item) noexcept {
     item.a = nullptr;
     item.bt = nullptr;
     item.signal = nullptr;
+    item.uniform = nullptr;
     item.pairs = nullptr;
     item.transcript = nullptr;
     item.final_c = nullptr;
@@ -95,7 +99,7 @@ void ensure_resident(Resident& item, int device, const fullk::Shape& shape,
                      std::size_t a_count, std::size_t bt_count,
                      std::size_t transcript_count, std::size_t final_count) {
     if (item.device == device && item.rows == shape.rows && item.cols == shape.cols && item.a &&
-        item.signal && item.pairs && item.transcript && item.jackpot)
+        item.signal && item.uniform && item.pairs && item.transcript && item.jackpot)
         return;
     if (item.device != device || item.stream == nullptr) {
         release(item);
@@ -108,6 +112,8 @@ void ensure_resident(Resident& item, int device, const fullk::Shape& shape,
     const bool matrices = cudaMalloc(reinterpret_cast<void**>(&item.a), a_count) == cudaSuccess
         && cudaMalloc(reinterpret_cast<void**>(&item.bt), bt_count) == cudaSuccess
         && cudaMalloc(reinterpret_cast<void**>(&item.signal), a_count) == cudaSuccess
+        && cudaMalloc(reinterpret_cast<void**>(&item.uniform),
+                      static_cast<std::size_t>(shape.rows) * fullk::rank) == cudaSuccess
         && cudaMalloc(reinterpret_cast<void**>(&item.pairs),
                       static_cast<std::size_t>(fullk::inner) * 2 * sizeof(std::uint32_t)) == cudaSuccess
         && cudaMalloc(reinterpret_cast<void**>(&item.transcript),
@@ -233,8 +239,8 @@ fullk::Result compute_cuda(const fullk::Input& input, int device) {
             resident.signal_attempt = input.signal_attempt;
         }
         check(launch_fuse_noisy_a(resident.signal, input.a_noise_seed.data(), input.a_noise_label.data(),
-                                  input.shape.rows, fullk::inner, fullk::rank, resident.pairs, resident.a,
-                                  resident.stream),
+                                  input.shape.rows, fullk::inner, fullk::rank, resident.pairs,
+                                  resident.uniform, resident.a, resident.stream),
               "fuse noisy A");
     } else {
         check(cudaMemcpyAsync(resident.a, input.a.data(), a_count, cudaMemcpyHostToDevice, resident.stream),

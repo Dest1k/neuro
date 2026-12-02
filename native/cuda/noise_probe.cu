@@ -61,12 +61,13 @@ int check_shape(int device, int rows, int cols, std::uint32_t attempt) {
     auto* signal = device_alloc<std::int8_t>(a_count);
     auto* noisy = device_alloc<std::int8_t>(a_count);
     auto* pairs = device_alloc<std::uint32_t>(static_cast<std::size_t>(neuro::fullk::inner) * 2);
+    auto* uniform = device_alloc<std::int8_t>(static_cast<std::size_t>(rows) * neuro::fullk::rank);
     auto* bt = device_alloc<std::int8_t>(bt_count);
     auto* transcript = device_alloc<std::uint32_t>(transcript_count);
     check_cuda(cudaMemcpy(signal, prepared.signal_a.data(), a_count, cudaMemcpyHostToDevice), "upload signal");
     check_cuda(cudaMemset(noisy, 0x5a, a_count), "poison noisy A");
     check_cuda(launch_fuse_noisy_a(signal, prepared.a_noise_seed.data(), PEARL_SEED_LABEL_A, rows,
-                                   neuro::fullk::inner, neuro::fullk::rank, pairs, noisy, nullptr),
+                                   neuro::fullk::inner, neuro::fullk::rank, pairs, uniform, noisy, nullptr),
                "launch A-noise fuse");
     std::vector<std::int8_t> got(a_count);
     check_cuda(cudaMemcpy(got.data(), noisy, a_count, cudaMemcpyDeviceToHost), "download noisy A");
@@ -84,6 +85,7 @@ int check_shape(int device, int rows, int cols, std::uint32_t attempt) {
     cudaFree(signal);
     cudaFree(noisy);
     cudaFree(pairs);
+    cudaFree(uniform);
     cudaFree(bt);
     cudaFree(transcript);
     return static_cast<int>(a_count + transcript_count);
@@ -109,7 +111,7 @@ double cpu_fuse_seconds(const neuro::pearl::PreparedInput& prepared) {
 }
 
 double gpu_fuse_seconds(const neuro::pearl::PreparedInput& prepared, std::int8_t* signal, std::int8_t* noisy,
-                        std::uint32_t* pairs) {
+                        std::uint32_t* pairs, std::int8_t* uniform) {
     cudaEvent_t start{};
     cudaEvent_t stop{};
     check_cuda(cudaEventCreate(&start), "cudaEventCreate");
@@ -118,7 +120,7 @@ double gpu_fuse_seconds(const neuro::pearl::PreparedInput& prepared, std::int8_t
     for (int repeat = 0; repeat < 64; ++repeat) {
         check_cuda(launch_fuse_noisy_a(signal, prepared.a_noise_seed.data(), PEARL_SEED_LABEL_A,
                                        prepared.noisy.shape.rows, neuro::fullk::inner, neuro::fullk::rank, pairs,
-                                       noisy, nullptr),
+                                       uniform, noisy, nullptr),
                    "timed fuse");
     }
     check_cuda(cudaEventRecord(stop), "record stop");
@@ -164,14 +166,16 @@ int main(int argc, char** argv) {
         auto* signal = device_alloc<std::int8_t>(a_count);
         auto* noisy = device_alloc<std::int8_t>(a_count);
         auto* pairs = device_alloc<std::uint32_t>(static_cast<std::size_t>(neuro::fullk::inner) * 2);
+        auto* uniform = device_alloc<std::int8_t>(static_cast<std::size_t>(prepared.noisy.shape.rows) *
+                                                  neuro::fullk::rank);
         check_cuda(cudaMemcpy(signal, prepared.signal_a.data(), a_count, cudaMemcpyHostToDevice), "time upload");
-        const double warmup = gpu_fuse_seconds(prepared, signal, noisy, pairs);
+        const double warmup = gpu_fuse_seconds(prepared, signal, noisy, pairs, uniform);
         const double cpu0 = cpu_fuse_seconds(prepared);
-        const double gpu0 = gpu_fuse_seconds(prepared, signal, noisy, pairs);
+        const double gpu0 = gpu_fuse_seconds(prepared, signal, noisy, pairs, uniform);
         const double cpu1 = cpu_fuse_seconds(prepared);
-        const double gpu1 = gpu_fuse_seconds(prepared, signal, noisy, pairs);
+        const double gpu1 = gpu_fuse_seconds(prepared, signal, noisy, pairs, uniform);
         const double cpu2 = cpu_fuse_seconds(prepared);
-        const double gpu2 = gpu_fuse_seconds(prepared, signal, noisy, pairs);
+        const double gpu2 = gpu_fuse_seconds(prepared, signal, noisy, pairs, uniform);
         std::cout << "{\"schema\":\"neuro.noise_fuse_probe.v1\",\"status\":\"PASS\",\"exact\":true,"
                   << "\"compared\":" << compared
                   << ",\"workload\":\"1024x1024 A-noise fuse x64\","
@@ -184,6 +188,7 @@ int main(int argc, char** argv) {
         cudaFree(signal);
         cudaFree(noisy);
         cudaFree(pairs);
+        cudaFree(uniform);
         return 0;
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
