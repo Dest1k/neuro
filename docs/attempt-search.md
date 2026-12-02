@@ -125,6 +125,41 @@ three wall samples is 0.437824, and of `compute_cuda` is 0.085356. Not a
 hashrate and not a pool share. Power was not sampled. SRBMiner was restored
 by the lease.
 
+A captured CUDA graph of that steady miss did not beat the interval. The
+graph held the device fuse, the product, the jackpot clear and scan, and the
+4-byte index copy. The changed row and the seed, label, and bound stayed
+outside it. On the RTX 5080 Laptop, device 0, the same bench kept sink
+115964217495 and equal download digests. The direct attempt-0 audit still
+matched, including hard_index -1. An untimed graph pass hit tile 0 for bound
+0xFF and matched all 64 transcript digests. Three timed all-zero misses used
+empty transcripts and sink 8538. Wall times were 0.0239742, 0.0240226, and
+0.0239557 s. Prepare was 0.00958, 0.0098022, and 0.0095504 s. `compute_cuda`
+was 0.0141724, 0.0138913, and 0.0141711 s. Medians 0.0239742, 0.00958, and
+0.0141711 s. Wall-median ratio against 0.0235494 s is 1.01804. Compute-median
+ratio against 0.0133523 s is 1.06132. The graph was exact and slower, so it
+was not kept. Not a hashrate and not a pool share. Power was not sampled.
+SRBMiner was restored by the lease.
+
+CUDA events on the kept path, summed over one later 64-attempt miss, put
+0.005525824 s in the device fuse, 0.006415551 s in the product, and
+0.001285312 s in the jackpot scan. That sample's `compute_cuda` was
+0.0147432 s. The scan is the small term. Not a hashrate. Power was not
+sampled. SRBMiner was restored by the lease.
+
+The four keyed blocks of a rank-128 noise row now run on four threads.
+Thread 0 previously hashed them one after another. On the RTX 5080 Laptop,
+device 0, the same bench kept sink 115964217495 and equal transcript digests.
+The attempt-0 audit still matched, including hard_index -1. Three all-zero
+misses used empty transcripts and sink 8538. Wall times were 0.0126314,
+0.0196298, and 0.0197371 s. Prepare was 0.0009756, 0.007882, and 0.0078556 s.
+`compute_cuda` was 0.0116252, 0.0115632, and 0.0116923 s. Medians 0.0196298,
+0.0078556, and 0.0116252 s. Wall-median ratio against 0.0235494 s is 0.83356.
+Compute-median ratio against 0.0133523 s is 0.87065. The prepare median moved
+from 0.0099433 s; that movement is not attributed to the kernel. Relative
+spread of the three wall samples is 0.36199, and of `compute_cuda` is
+0.011105. Not a hashrate and not a pool share. Power was not sampled.
+SRBMiner was restored by the lease.
+
 ## Pausing compute
 
 `suspend_compute` / `resume_compute` in `native/host/compute_suspend.cpp` stop

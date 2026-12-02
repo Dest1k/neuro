@@ -24,8 +24,20 @@ __global__ void fuse_rows_kernel(NoiseWords words, int rows, int inner, int rank
     const int row = static_cast<int>(blockIdx.x);
     if (row >= rows) return;
     __shared__ std::int8_t uniform[neuro::noise::kRank];
-    if (threadIdx.x == 0)
+    // Rank 128 is four independent keyed blocks. One thread each, instead of
+    // four serial hashes on thread 0.
+    if (rank == neuro::noise::kRank && threadIdx.x < 4) {
+        const int block = row * 4 + static_cast<int>(threadIdx.x);
+        std::uint8_t message[64];
+        std::uint8_t digest[32];
+        neuro::noise::noise_message(block, 0, words.label, message);
+        neuro::noise::keyed_digest_64(words.key, message, digest);
+        std::int8_t* out = uniform + static_cast<int>(threadIdx.x) * 32;
+        for (int byte = 0; byte < 32; ++byte)
+            out[byte] = static_cast<std::int8_t>((digest[byte] & 63) - 16);
+    } else if (threadIdx.x == 0) {
         neuro::noise::uniform_row(row, rank, words.label, words.key, uniform);
+    }
     __syncthreads();
     const std::int8_t* signal_row = signal + static_cast<std::size_t>(row) * static_cast<std::size_t>(inner);
     std::int8_t* noisy_row = noisy + static_cast<std::size_t>(row) * static_cast<std::size_t>(inner);
