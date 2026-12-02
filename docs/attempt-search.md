@@ -63,6 +63,14 @@ to 1.58154, 1.85538, and 2.19541 s. That change was not kept. A later run of
 the kept binary printed 0.360739, 0.254391, 0.248113 beside the previous
 binary at 0.641386, 0.372331, 0.371804, same sinks.
 
+Omitting the returned signal copy was measured and not kept. One pair printed
+0.532154, 0.373322, 0.353933 with the signal and 0.29707, 0.305533, 0.194361
+without it. The next pair printed 0.356443, 0.2483, 0.211376 with the signal
+and 0.29533, 0.189791, 0.254598 without it. The noise sink stayed
+19124, 38248, 57372. A full miss over the 8192 jackpot tiles of one
+1024x1024 transcript took 0.00107731, 0.0010738, and 0.00107211 s, so tile
+hashing is not the preparation cost.
+
 ## Pausing compute
 
 `suspend_compute` / `resume_compute` in `native/host/compute_suspend.cpp` stop
