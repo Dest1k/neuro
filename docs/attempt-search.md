@@ -105,6 +105,26 @@ is outside `compute_seconds` and is not the miner's jackpot scan. Same
 sink, digests equal. Not a hashrate. Power was not sampled. SRBMiner was
 restored by the lease.
 
+The miss path now scans the jackpot on the device. A miss returns a 4-byte
+index and does not value-initialize or download the transcript. A hit still
+downloads the full transcript, and the CPU `evaluate_tile` check must meet
+the scaled target before proof. On the RTX 5080 Laptop, device 0, one host
+download and one device download in the same process kept sink 115964217495
+and equal transcript digests. Before the next compute, the device scan of
+that attempt-0 transcript matched the CPU first tile for bound 0xFF (tile 0),
+bound 0x00 (index -1), and bounds built from the hashes of tiles 0, 17, 100,
+and 8191. Three following device-jackpot misses used an all-zero bound and
+empty transcripts. Wall times were 0.0138861, 0.0235494, and 0.0241966 s.
+Prepare was 0.0010654, 0.0099433, and 0.0099834 s. `compute_cuda` was
+0.0127941, 0.0133523, and 0.0139338 s. Medians 0.0235494, 0.0099433, and
+0.0133523 s. The first prepare is shorter because the audit had just prepared
+that same attempt; the median sample replays from attempt 0. Wall-median
+ratio against the previous device-fused median 0.0793074 s is 0.296938.
+Compute-median ratio against 0.0549585 s is 0.242952. Relative spread of the
+three wall samples is 0.437824, and of `compute_cuda` is 0.085356. Not a
+hashrate and not a pool share. Power was not sampled. SRBMiner was restored
+by the lease.
+
 ## Pausing compute
 
 `suspend_compute` / `resume_compute` in `native/host/compute_suspend.cpp` stop

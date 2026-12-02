@@ -60,13 +60,25 @@ struct Input {
     std::uint64_t signal_stamp = 0;
     std::uint32_t signal_attempt = 0;
     int changed_row = -1;
+    // When set, the CUDA callback scans the resident transcript and keeps the
+    // full download for a hit only. jackpot_bound is the already scaled target.
+    // CPU oracles ignore the flag and leave the result fields below default.
+    bool device_jackpot = false;
+    std::array<std::uint8_t, 32> jackpot_bound{};
 };
 
 struct Result {
     // milestone-major, then tile row, then tile column. Each word is the XOR
     // of the uint32 bit representations of 8x16 cumulative INT32 values.
+    // A device jackpot miss leaves this empty.
     std::vector<std::uint32_t> transcript;
     std::vector<std::int32_t> final_c; // row-major [rows][cols]
+    // Set only by the CUDA callback when device_jackpot was requested.
+    // row/col are the 8x16 anchor of the first meeting tile, or -1 on a miss.
+    bool jackpot_evaluated = false;
+    bool jackpot_hit = false;
+    int jackpot_row = -1;
+    int jackpot_col = -1;
 };
 
 // Fixture data only, not Pearl matrix/noise generation or a cryptographic hash.

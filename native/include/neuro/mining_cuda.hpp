@@ -19,9 +19,18 @@ namespace neuro::host {
 // A 4096-byte signal_a is that row, not a full matrix indexed by changed_row.
 // An empty signal or Bt with a nonzero stamp is read from the process cache
 // when the device no longer holds it.
-// The result carries the milestone transcript. final_c is empty: the kernel is
-// launched with a null final matrix. It does not submit shares.
-// Built only when both NEURO_ENABLE_PROOF and NEURO_ENABLE_CUDA are enabled.
+// Input::device_jackpot scans that transcript on device. A miss returns an
+// empty transcript and jackpot_hit false. A hit downloads the full transcript
+// and names the 8x16 anchor. final_c is empty: the kernel is launched with a
+// null final matrix. It does not submit shares.
+// The library is built when NEURO_ENABLE_CUDA is enabled. The pool replay
+// client that links it still requires the proof library.
 fullk::Result compute_cuda(const fullk::Input& input, int device);
+
+// Scan the transcript left by the last compute_cuda for this shape and device.
+// Does not relaunch GEMM. Returns the first meeting tile index, or -1.
+// The next compute_cuda or suspend overwrites that transcript.
+int scan_resident_jackpot(const std::uint8_t seed[32], const std::uint8_t bound[32],
+                          fullk::Shape shape, int device);
 
 } // namespace neuro::host

@@ -207,6 +207,8 @@ Result Coordinator::run_attempt(const Ticket& job_ticket, const Seed& seed, std:
         fullk::Input arithmetic_input = prepared.noisy;
         if (defer_a_noise) {
             arithmetic_input.device_fuse_a = true;
+            arithmetic_input.device_jackpot = true;
+            arithmetic_input.jackpot_bound = proof::scaled_target(ticket.job->target);
             arithmetic_input.signal_a.swap(prepared.signal_a);
             arithmetic_input.a_noise_seed = prepared.a_noise_seed;
             std::copy(PEARL_SEED_LABEL_A, PEARL_SEED_LABEL_A + 32, arithmetic_input.a_noise_label.begin());
@@ -231,23 +233,43 @@ Result Coordinator::run_attempt(const Ticket& job_ticket, const Seed& seed, std:
             return result;
         }
         if (!step(Stage::after_compute)) return result;
-        if (arithmetic.transcript.size() != fullk::transcript_words(request.shape) ||
-            (!arithmetic.final_c.empty() && arithmetic.final_c.size() !=
-             static_cast<std::size_t>(request.shape.rows) * request.shape.cols))
-            throw std::runtime_error("backend returned an invalid arithmetic buffer size");
-
+        const auto buffers_match = [&] {
+            return arithmetic.transcript.size() == fullk::transcript_words(request.shape) &&
+                   (arithmetic.final_c.empty() ||
+                    arithmetic.final_c.size() ==
+                        static_cast<std::size_t>(request.shape.rows) * request.shape.cols);
+        };
         proof::Tile tile{-1, -1};
         pearl::Digest hash{};
-        for (int row = 0; row < request.shape.rows && tile.row < 0; row += fullk::hash_rows) {
-            for (int col = 0; col < request.shape.cols; col += fullk::hash_cols) {
-                if (stale()) return result;
-                const auto jackpot = proof::evaluate_tile(prepared, arithmetic, {row, col},
-                                                           ticket.job->target);
-                ++result.tiles_scanned;
-                if (jackpot.meets_target) {
-                    tile = {row, col};
-                    hash = jackpot.hash;
-                    break;
+        if (arithmetic.jackpot_evaluated && !arithmetic.jackpot_hit) {
+            if (stale()) return result;
+            result.tiles_scanned = fullk::tile_count(request.shape);
+            result.status = Status::miss;
+            return result;
+        }
+        if (!buffers_match())
+            throw std::runtime_error("backend returned an invalid arithmetic buffer size");
+        if (arithmetic.jackpot_evaluated) {
+            tile = {arithmetic.jackpot_row, arithmetic.jackpot_col};
+            const auto jackpot = proof::evaluate_tile(prepared, arithmetic, tile, ticket.job->target);
+            if (!jackpot.meets_target)
+                throw std::runtime_error("device jackpot tile does not meet the target");
+            hash = jackpot.hash;
+            result.tiles_scanned = std::size_t(tile.row / fullk::hash_rows) *
+                                       std::size_t(request.shape.cols / fullk::hash_cols) +
+                                   std::size_t(tile.col / fullk::hash_cols) + 1;
+        } else {
+            for (int row = 0; row < request.shape.rows && tile.row < 0; row += fullk::hash_rows) {
+                for (int col = 0; col < request.shape.cols; col += fullk::hash_cols) {
+                    if (stale()) return result;
+                    const auto jackpot = proof::evaluate_tile(prepared, arithmetic, {row, col},
+                                                               ticket.job->target);
+                    ++result.tiles_scanned;
+                    if (jackpot.meets_target) {
+                        tile = {row, col};
+                        hash = jackpot.hash;
+                        break;
+                    }
                 }
             }
         }

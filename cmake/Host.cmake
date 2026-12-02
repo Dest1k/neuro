@@ -29,6 +29,12 @@ if(NEURO_BUILD_CPU_CHECKS)
   add_test(NAME neuro_mining_job COMMAND neuro_mining_job_test)
   set_tests_properties(neuro_mining_job PROPERTIES TIMEOUT 120)
 
+  add_executable(neuro_jackpot_test native/tests/jackpot_test.cpp)
+  target_include_directories(neuro_jackpot_test PRIVATE native)
+  target_link_libraries(neuro_jackpot_test PRIVATE neuro_mining_job)
+  add_test(NAME neuro_jackpot COMMAND neuro_jackpot_test)
+  set_tests_properties(neuro_jackpot PROPERTIES TIMEOUT 120)
+
   add_executable(neuro_attempt_search_test native/tests/attempt_search_test.cpp)
   target_include_directories(neuro_attempt_search_test PRIVATE native)
   target_link_libraries(neuro_attempt_search_test PRIVATE neuro_mining_job)

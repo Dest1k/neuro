@@ -203,7 +203,7 @@ if(NEURO_ENABLE_CUDA)
     neuro_fullk_reference neuro_pearl_input)
   set_target_properties(neuro_noise_probe PROPERTIES CUDA_STANDARD 17 CUDA_STANDARD_REQUIRED ON)
 
-  add_library(neuro_mining_cuda STATIC native/cuda/mining_cuda.cu)
+  add_library(neuro_mining_cuda STATIC native/cuda/mining_cuda.cu native/cuda/jackpot.cu)
   target_include_directories(neuro_mining_cuda PUBLIC native/include native/cuda)
   target_link_libraries(neuro_mining_cuda PUBLIC neuro_fullk_cuda neuro_noise_cuda neuro_pearl_input)
   set_target_properties(neuro_mining_cuda PROPERTIES CUDA_STANDARD 17 CUDA_STANDARD_REQUIRED ON)

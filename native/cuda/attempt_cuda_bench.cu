@@ -2,6 +2,7 @@
 // Host wall time for 64 zero-B attempts. The host-fused path uploads noisy A.
 // The device-fused path keeps signal resident and fuses A on the GPU.
 // Not a hashrate and not a pool share.
+#include "neuro/jackpot.hpp"
 #include "neuro/mining_cuda.hpp"
 #include "neuro/pearl_input.hpp"
 
@@ -41,8 +42,25 @@ std::uint64_t transcript_digest(const std::vector<std::uint32_t>& words) {
     return mix;
 }
 
-std::uint64_t run_sample(bool defer, std::vector<std::uint64_t>& digests, double& prepare_seconds,
+enum class Path { host_fused, device_fused, device_jackpot };
+
+neuro::fullk::Input device_input(neuro::pearl::PreparedInput& prepared, std::uint32_t index, bool jackpot) {
+    neuro::fullk::Input input = prepared.noisy;
+    input.device_fuse_a = true;
+    input.signal_a.swap(prepared.signal_a);
+    input.a_noise_seed = prepared.a_noise_seed;
+    std::copy(PEARL_SEED_LABEL_A, PEARL_SEED_LABEL_A + 32, input.a_noise_label.begin());
+    input.signal_stamp = prepared.signal_stamp;
+    input.signal_attempt = index;
+    input.changed_row = prepared.changed_row;
+    input.device_jackpot = jackpot;
+    return input;
+}
+
+std::uint64_t run_sample(Path path, std::vector<std::uint64_t>& digests, double& prepare_seconds,
                          double& compute_seconds) {
+    const bool defer = path != Path::host_fused;
+    const bool jackpot = path == Path::device_jackpot;
     auto request = request_1024();
     request.defer_a_noise = defer;
     request.narrow_deferred = defer;
@@ -56,25 +74,66 @@ std::uint64_t run_sample(bool defer, std::vector<std::uint64_t>& digests, double
         auto prepared = neuro::pearl::prepare_zero_b(request);
         prepare_seconds += std::chrono::duration<double>(std::chrono::steady_clock::now() - prepare_started).count();
         neuro::fullk::Input input = prepared.noisy;
-        if (defer) {
-            input.device_fuse_a = true;
-            input.signal_a.swap(prepared.signal_a);
-            input.a_noise_seed = prepared.a_noise_seed;
-            std::copy(PEARL_SEED_LABEL_A, PEARL_SEED_LABEL_A + 32, input.a_noise_label.begin());
-            input.signal_stamp = prepared.signal_stamp;
-            input.signal_attempt = index;
-            input.changed_row = prepared.changed_row;
-        }
+        if (defer) input = device_input(prepared, index, jackpot);
         const auto compute_started = std::chrono::steady_clock::now();
         const auto output = neuro::host::compute_cuda(input, 0);
         compute_seconds += std::chrono::duration<double>(std::chrono::steady_clock::now() - compute_started).count();
-        if (output.transcript.empty()) throw std::runtime_error("empty transcript");
-        digests[index] = transcript_digest(output.transcript);
-        sink += output.transcript.front();
+        if (defer) prepared.signal_a.swap(input.signal_a);
+        if (jackpot) {
+            if (!output.jackpot_evaluated || output.jackpot_hit || !output.transcript.empty())
+                throw std::runtime_error("device jackpot miss downloaded or reported a hit");
+        } else {
+            if (output.transcript.empty()) throw std::runtime_error("empty transcript");
+            digests[index] = transcript_digest(output.transcript);
+            sink += output.transcript.front();
+        }
         sink += prepared.commitment_a[0];
         sink += prepared.commitment_b[0];
     }
     return sink;
+}
+
+void audit_attempt0() {
+    auto request = request_1024();
+    request.defer_a_noise = true;
+    request.narrow_deferred = true;
+    request.attempt_index = 0;
+    auto prepared = neuro::pearl::prepare_zero_b(request);
+    auto input = device_input(prepared, 0, false);
+    const auto output = neuro::host::compute_cuda(input, 0);
+    if (output.transcript.size() != neuro::fullk::transcript_words(request.shape))
+        throw std::runtime_error("attempt 0 did not download the transcript");
+    const auto* words = output.transcript.data();
+    const auto* seed = prepared.a_noise_seed.data();
+    const neuro::fullk::Shape shape = request.shape;
+    const int tiles = static_cast<int>(neuro::fullk::tile_count(shape));
+    const auto match = [&](const char* name, const std::uint8_t bound[32]) {
+        const int cpu = neuro::jackpot::first_tile_at_most(words, shape.rows, shape.cols, seed, bound);
+        const int gpu = neuro::host::scan_resident_jackpot(seed, bound, shape, 0);
+        if (cpu != gpu)
+            throw std::runtime_error(std::string(name) + " cpu=" + std::to_string(cpu) +
+                                     " gpu=" + std::to_string(gpu));
+        return cpu;
+    };
+    std::uint8_t easy[32];
+    std::fill(easy, easy + 32, static_cast<std::uint8_t>(0xff));
+    if (match("bound_ff", easy) != 0) throw std::runtime_error("bound 0xFF was not tile 0");
+    std::uint8_t hard[32] = {};
+    const int hard_index = match("bound_00", hard);
+    const int selected[] = {0, 17, 100, tiles - 1};
+    for (const int tile : selected) {
+        std::uint8_t message[64];
+        std::uint8_t hash[32];
+        std::uint8_t bound[32];
+        neuro::jackpot::tile_message(words, tiles, tile, neuro::fullk::milestones, message);
+        neuro::noise::keyed_digest_64(seed, message, hash);
+        for (int byte = 0; byte < 32; ++byte) bound[byte] = hash[31 - byte];
+        const int index = match("tile_bound", bound);
+        if (index < 0 || index > tile)
+            throw std::runtime_error("tile bound returned " + std::to_string(index) + " for tile " +
+                                     std::to_string(tile));
+    }
+    std::cout << "jackpot_audit_equal=true hard_index=" << hard_index << '\n';
 }
 
 }  // namespace
@@ -84,28 +143,24 @@ int main() {
         std::vector<std::uint64_t> host_words;
         std::vector<std::uint64_t> device_words;
         std::cout << std::setprecision(8);
-        for (int sample = 0; sample < 3; ++sample) {
-            double prepare_seconds = 0;
-            double compute_seconds = 0;
-            const auto started = std::chrono::steady_clock::now();
-            const auto sink = run_sample(false, host_words, prepare_seconds, compute_seconds);
-            const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
-            std::cout << "path=host_fused sample=" << sample << " seconds=" << seconds
-                      << " prepare_seconds=" << prepare_seconds
-                      << " compute_seconds=" << compute_seconds
-                      << " attempts=64 sink=" << sink << '\n';
-        }
-        for (int sample = 0; sample < 3; ++sample) {
-            double prepare_seconds = 0;
-            double compute_seconds = 0;
-            const auto started = std::chrono::steady_clock::now();
-            const auto sink = run_sample(true, device_words, prepare_seconds, compute_seconds);
-            const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
-            std::cout << "path=device_fused sample=" << sample << " seconds=" << seconds
-                      << " prepare_seconds=" << prepare_seconds
-                      << " compute_seconds=" << compute_seconds
-                      << " attempts=64 sink=" << sink << '\n';
-        }
+        double prepare_seconds = 0;
+        double compute_seconds = 0;
+        auto started = std::chrono::steady_clock::now();
+        auto sink = run_sample(Path::host_fused, host_words, prepare_seconds, compute_seconds);
+        double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+        std::cout << "path=host_fused sample=0 seconds=" << seconds
+                  << " prepare_seconds=" << prepare_seconds
+                  << " compute_seconds=" << compute_seconds
+                  << " attempts=64 sink=" << sink << '\n';
+        prepare_seconds = 0;
+        compute_seconds = 0;
+        started = std::chrono::steady_clock::now();
+        sink = run_sample(Path::device_fused, device_words, prepare_seconds, compute_seconds);
+        seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+        std::cout << "path=device_fused sample=0 seconds=" << seconds
+                  << " prepare_seconds=" << prepare_seconds
+                  << " compute_seconds=" << compute_seconds
+                  << " attempts=64 sink=" << sink << '\n';
         if (host_words != device_words) {
             for (std::size_t index = 0; index < host_words.size(); ++index) {
                 if (host_words[index] != device_words[index])
@@ -114,7 +169,20 @@ int main() {
             }
             throw std::runtime_error("device-fused transcript differs");
         }
-        std::cout << "transcript_digest_equal=true gpu_execution_observed=true live_pool=false\n";
+        std::cout << "transcript_digest_equal=true\n";
+        audit_attempt0();
+        for (int sample = 0; sample < 3; ++sample) {
+            prepare_seconds = 0;
+            compute_seconds = 0;
+            started = std::chrono::steady_clock::now();
+            sink = run_sample(Path::device_jackpot, device_words, prepare_seconds, compute_seconds);
+            seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+            std::cout << "path=device_jackpot sample=" << sample << " seconds=" << seconds
+                      << " prepare_seconds=" << prepare_seconds
+                      << " compute_seconds=" << compute_seconds
+                      << " attempts=64 sink=" << sink << '\n';
+        }
+        std::cout << "gpu_execution_observed=true live_pool=false\n";
         return 0;
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

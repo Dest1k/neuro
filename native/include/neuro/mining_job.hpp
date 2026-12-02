@@ -97,6 +97,9 @@ public:
     // a damaged CUDA worker must not be reused as if it had only been cancelled.
     // A found tile's 32 transcript words are independently checked on CPU.
     // A miss does not establish correctness of all the backend's other tiles.
+    // defer_a_noise asks the backend to scan the jackpot. A reported miss
+    // returns before the transcript-size check. A reported hit still requires
+    // the full transcript, and evaluate_tile must meet the target.
     Result run_one(const Ticket& ticket, const Seed& seed, const Compute& compute,
                    const Checkpoint& checkpoint = {});
 

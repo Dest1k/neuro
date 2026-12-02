@@ -71,7 +71,10 @@ is the next one. Otherwise the callback uploads the full signal, from the
 caller or from the cache. An empty Bt is uploaded from the cache only when the
 device stamp does not match. CPU `reference()` rejects `device_fuse_a`. The
 replay client passes defer, and therefore the narrow result, only for
-`--backend cuda`.
+`--backend cuda`. With defer, the mining job also sets `device_jackpot` and
+passes the scaled pool target. A miss leaves the transcript empty and returns
+before the fuse. A hit downloads the transcript, and `evaluate_tile` must
+meet the target before the selected-tile check.
 
 The donor's layout selectors are process globals. A private mutex serializes
 our adapter calls, and each valid call resets the selectors. External direct

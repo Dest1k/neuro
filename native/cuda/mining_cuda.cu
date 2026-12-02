@@ -3,6 +3,7 @@
 #include "neuro/compute_suspend.hpp"
 #include "neuro/fullk_cuda.cuh"
 #include "neuro/pearl_input.hpp"
+#include "jackpot.cuh"
 #include "noise_fuse.cuh"
 
 #include <cuda_runtime.h>
@@ -36,6 +37,7 @@ struct Resident {
     std::uint32_t* pairs = nullptr;
     std::uint32_t* transcript = nullptr;
     std::int32_t* final_c = nullptr;
+    unsigned* jackpot = nullptr;
     std::uint64_t bt_stamp = 0;
     std::uint64_t signal_stamp = 0;
     std::uint32_t signal_attempt = 0;
@@ -48,6 +50,7 @@ void release(Resident& item) noexcept {
     if (item.pairs) cudaFree(item.pairs);
     if (item.transcript) cudaFree(item.transcript);
     if (item.final_c) cudaFree(item.final_c);
+    if (item.jackpot) cudaFree(item.jackpot);
     if (item.stream) cudaStreamDestroy(item.stream);
     item = {};
 }
@@ -62,12 +65,14 @@ void release_memory(Resident& item) noexcept {
     if (item.transcript) cudaFree(item.transcript);
     if (item.final_c) cudaFree(item.final_c);
     if (item.pairs) cudaFree(item.pairs);
+    if (item.jackpot) cudaFree(item.jackpot);
     item.a = nullptr;
     item.bt = nullptr;
     item.signal = nullptr;
     item.pairs = nullptr;
     item.transcript = nullptr;
     item.final_c = nullptr;
+    item.jackpot = nullptr;
     item.bt_stamp = 0;
     item.signal_stamp = 0;
     item.signal_attempt = 0;
@@ -90,7 +95,7 @@ void ensure_resident(Resident& item, int device, const fullk::Shape& shape,
                      std::size_t a_count, std::size_t bt_count,
                      std::size_t transcript_count, std::size_t final_count) {
     if (item.device == device && item.rows == shape.rows && item.cols == shape.cols && item.a &&
-        item.signal && item.pairs)
+        item.signal && item.pairs && item.transcript && item.jackpot)
         return;
     if (item.device != device || item.stream == nullptr) {
         release(item);
@@ -107,6 +112,7 @@ void ensure_resident(Resident& item, int device, const fullk::Shape& shape,
                       static_cast<std::size_t>(fullk::inner) * 2 * sizeof(std::uint32_t)) == cudaSuccess
         && cudaMalloc(reinterpret_cast<void**>(&item.transcript),
                       transcript_count * sizeof(std::uint32_t)) == cudaSuccess
+        && cudaMalloc(reinterpret_cast<void**>(&item.jackpot), sizeof(unsigned)) == cudaSuccess
         && (final_count == 0
             || cudaMalloc(reinterpret_cast<void**>(&item.final_c),
                           final_count * sizeof(std::int32_t)) == cudaSuccess);
@@ -117,6 +123,23 @@ void ensure_resident(Resident& item, int device, const fullk::Shape& shape,
     item.device = device;
     item.rows = shape.rows;
     item.cols = shape.cols;
+}
+
+// winner is already allocated. The caller has the CUDA mutex and has set the device.
+int read_jackpot_index(Resident& resident, int tiles, const std::uint8_t seed[32],
+                       const std::uint8_t bound[32]) {
+    check(cudaMemsetAsync(resident.jackpot, 0xff, sizeof(unsigned), resident.stream),
+          "clear jackpot index");
+    check(launch_jackpot_scan(resident.transcript, tiles, seed, bound, resident.jackpot, resident.stream),
+          "launch jackpot scan");
+    unsigned index = 0xffffffffu;
+    check(cudaMemcpyAsync(&index, resident.jackpot, sizeof(index), cudaMemcpyDeviceToHost, resident.stream),
+          "download jackpot index");
+    check(cudaStreamSynchronize(resident.stream), "complete jackpot scan");
+    if (index == 0xffffffffu) return -1;
+    if (index >= static_cast<unsigned>(tiles))
+        throw std::runtime_error("device jackpot index is outside the tile grid");
+    return static_cast<int>(index);
 }
 
 void release_for_suspend() noexcept {
@@ -161,11 +184,11 @@ fullk::Result compute_cuda(const fullk::Input& input, int device) {
     }
 
     fullk::Result output;
-    output.transcript.resize(fullk::transcript_words(input.shape));
+    const auto transcript_count = fullk::transcript_words(input.shape);
     // Jackpot selection and the selected-tile check read the transcript only.
     // The kernel skips the final matrix store when this pointer is null.
-    ensure_resident(cache().resident, device, input.shape, a_count, bt_count,
-                    output.transcript.size(), 0);
+    // A device jackpot miss does not value-initialize or download the host copy.
+    ensure_resident(cache().resident, device, input.shape, a_count, bt_count, transcript_count, 0);
     Resident& resident = cache().resident;
     // Filled only when the caller omitted bytes. They stay alive until the
     // stream synchronization below, so the async copy does not read the cache.
@@ -243,13 +266,51 @@ fullk::Result compute_cuda(const fullk::Input& input, int device) {
     check(fullk::launch_fullk(resident.a, resident.bt, resident.transcript, nullptr,
                               input.shape, resident.stream),
           "launch full-K kernel");
-    check(cudaMemcpyAsync(output.transcript.data(), resident.transcript, output.transcript.size() * sizeof(std::uint32_t),
-                          cudaMemcpyDeviceToHost, resident.stream),
+    if (input.device_jackpot) {
+        const int tiles = static_cast<int>(transcript_count / fullk::milestones);
+        const int index = read_jackpot_index(resident, tiles, input.a_noise_seed.data(),
+                                              input.jackpot_bound.data());
+        output.jackpot_evaluated = true;
+        if (index < 0) {
+            output.jackpot_hit = false;
+            return output;
+        }
+        const int tile_cols = input.shape.cols / fullk::hash_cols;
+        output.jackpot_hit = true;
+        output.jackpot_row = (index / tile_cols) * fullk::hash_rows;
+        output.jackpot_col = (index % tile_cols) * fullk::hash_cols;
+        output.transcript.resize(transcript_count);
+        check(cudaMemcpyAsync(output.transcript.data(), resident.transcript,
+                              transcript_count * sizeof(std::uint32_t), cudaMemcpyDeviceToHost,
+                              resident.stream),
+              "download transcript");
+        check(cudaStreamSynchronize(resident.stream), "complete CUDA compute callback");
+        return output;
+    }
+    output.transcript.resize(transcript_count);
+    check(cudaMemcpyAsync(output.transcript.data(), resident.transcript,
+                          transcript_count * sizeof(std::uint32_t), cudaMemcpyDeviceToHost,
+                          resident.stream),
           "download transcript");
     check(cudaStreamSynchronize(resident.stream), "complete CUDA compute callback");
     // An invalidated ticket still owns this result until the synchronization
     // above. The Coordinator discards it before proof or submission.
     return output;
+}
+
+int scan_resident_jackpot(const std::uint8_t seed[32], const std::uint8_t bound[32], fullk::Shape shape,
+                          int device) {
+    if (!seed || !bound) throw std::invalid_argument("jackpot scan requires a seed and a bound");
+    fullk::validate_shape(shape);
+    if (device < 0) throw std::invalid_argument("CUDA device index must be non-negative");
+    std::lock_guard<std::mutex> lock(cache().mutex);
+    check(cudaSetDevice(device), "cudaSetDevice");
+    Resident& resident = cache().resident;
+    if (resident.device != device || resident.rows != shape.rows || resident.cols != shape.cols ||
+        !resident.transcript || !resident.jackpot || !resident.stream)
+        throw std::runtime_error("resident transcript does not match the jackpot scan");
+    const int tiles = static_cast<int>(fullk::tile_count(shape));
+    return read_jackpot_index(resident, tiles, seed, bound);
 }
 
 } // namespace neuro::host
