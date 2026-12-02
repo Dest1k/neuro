@@ -94,6 +94,17 @@ Not a hashrate and not a pool share. Power was not sampled. Relative spread
 of the device samples is 0.183041. The host-fused path still returns the
 full matrices, so its movement from 0.9513429 s is not attributed to this cut.
 
+A second run of that binary split the same wall clock. Device-fused wall
+times were 0.0832101, 0.0819474, and 0.0855556 s, inside the previous
+device spread. Prepare was 0.0071091, 0.0074002, and 0.0078823 s.
+`compute_cuda` was 0.0554202, 0.0533253, and 0.0549585 s. Medians
+0.0832101, 0.0074002, and 0.0549585 s. The keyed signal commitment is
+not the remaining device-path cost. The transcript download inside
+`compute_cuda` is. The bench then folds every downloaded word; that fold
+is outside `compute_seconds` and is not the miner's jackpot scan. Same
+sink, digests equal. Not a hashrate. Power was not sampled. SRBMiner was
+restored by the lease.
+
 ## Pausing compute
 
 `suspend_compute` / `resume_compute` in `native/host/compute_suspend.cpp` stop

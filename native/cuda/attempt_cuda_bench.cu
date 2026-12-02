@@ -41,15 +41,20 @@ std::uint64_t transcript_digest(const std::vector<std::uint32_t>& words) {
     return mix;
 }
 
-std::uint64_t run_sample(bool defer, std::vector<std::uint64_t>& digests) {
+std::uint64_t run_sample(bool defer, std::vector<std::uint64_t>& digests, double& prepare_seconds,
+                         double& compute_seconds) {
     auto request = request_1024();
     request.defer_a_noise = defer;
     request.narrow_deferred = defer;
     std::uint64_t sink = 0;
+    prepare_seconds = 0;
+    compute_seconds = 0;
     digests.assign(neuro::pearl::max_attempts, 0);
     for (std::uint32_t index = 0; index < neuro::pearl::max_attempts; ++index) {
         request.attempt_index = index;
+        const auto prepare_started = std::chrono::steady_clock::now();
         auto prepared = neuro::pearl::prepare_zero_b(request);
+        prepare_seconds += std::chrono::duration<double>(std::chrono::steady_clock::now() - prepare_started).count();
         neuro::fullk::Input input = prepared.noisy;
         if (defer) {
             input.device_fuse_a = true;
@@ -60,7 +65,9 @@ std::uint64_t run_sample(bool defer, std::vector<std::uint64_t>& digests) {
             input.signal_attempt = index;
             input.changed_row = prepared.changed_row;
         }
+        const auto compute_started = std::chrono::steady_clock::now();
         const auto output = neuro::host::compute_cuda(input, 0);
+        compute_seconds += std::chrono::duration<double>(std::chrono::steady_clock::now() - compute_started).count();
         if (output.transcript.empty()) throw std::runtime_error("empty transcript");
         digests[index] = transcript_digest(output.transcript);
         sink += output.transcript.front();
@@ -78,17 +85,25 @@ int main() {
         std::vector<std::uint64_t> device_words;
         std::cout << std::setprecision(8);
         for (int sample = 0; sample < 3; ++sample) {
+            double prepare_seconds = 0;
+            double compute_seconds = 0;
             const auto started = std::chrono::steady_clock::now();
-            const auto sink = run_sample(false, host_words);
+            const auto sink = run_sample(false, host_words, prepare_seconds, compute_seconds);
             const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
             std::cout << "path=host_fused sample=" << sample << " seconds=" << seconds
+                      << " prepare_seconds=" << prepare_seconds
+                      << " compute_seconds=" << compute_seconds
                       << " attempts=64 sink=" << sink << '\n';
         }
         for (int sample = 0; sample < 3; ++sample) {
+            double prepare_seconds = 0;
+            double compute_seconds = 0;
             const auto started = std::chrono::steady_clock::now();
-            const auto sink = run_sample(true, device_words);
+            const auto sink = run_sample(true, device_words, prepare_seconds, compute_seconds);
             const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
             std::cout << "path=device_fused sample=" << sample << " seconds=" << seconds
+                      << " prepare_seconds=" << prepare_seconds
+                      << " compute_seconds=" << compute_seconds
                       << " attempts=64 sink=" << sink << '\n';
         }
         if (host_words != device_words) {
