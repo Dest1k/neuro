@@ -23,6 +23,10 @@ struct Request {
     int tile_rows = 8;
     int tile_cols = 16;
     std::uint32_t attempt_index = 0;
+    // Leave noisy A unwritten. Commitments, signal, and both noise seeds are
+    // still produced. A CUDA callback can fuse A, and a later hit can call
+    // fuse_noisy_a. The default path still returns the fused matrix.
+    bool defer_a_noise = false;
 };
 
 struct PreparedInput {
@@ -37,6 +41,10 @@ struct PreparedInput {
     int changed_row = -1;
     std::vector<int> mutation_rows;
     Digest row_seed{};
+    // Process-local identity of signal_a. Zero is never issued. A CUDA resident
+    // buffer reuses this stamp and applies only changed_row when the attempt
+    // advances by one. Replay and suspend start a new upload.
+    std::uint64_t signal_stamp = 0;
 };
 
 // Attempt 0 preserves the supplied seed. Later row seeds are unkeyed BLAKE3 of
@@ -59,5 +67,9 @@ Digest derive_row_seed(const std::vector<std::uint8_t>& root_seed, std::uint32_t
 // The pinned donor encoding requires a little-endian host; other byte orders
 // fail explicitly. This bounded synchronous adapter does not preempt a live job.
 PreparedInput prepare_zero_b(const Request& request);
+
+// Fills noisy A from signal_a and a_noise_seed. Used when prepare_zero_b was
+// asked to defer that fuse, including the rare proof hit after a GPU miss path.
+void fuse_noisy_a(PreparedInput& prepared);
 
 } // namespace neuro::pearl

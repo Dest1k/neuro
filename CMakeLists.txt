@@ -107,6 +107,11 @@ if(NEURO_BUILD_CPU_CHECKS)
   target_link_libraries(neuro_blake3_vectors_test PRIVATE neuro_blake3)
   add_test(NAME neuro_blake3_vectors COMMAND neuro_blake3_vectors_test)
 
+  add_executable(neuro_noise_row_test native/tests/noise_row_test.cpp)
+  target_include_directories(neuro_noise_row_test PRIVATE native/include "${CPPMINER}/include")
+  target_link_libraries(neuro_noise_row_test PRIVATE neuro_pearl_input neuro_blake3)
+  add_test(NAME neuro_noise_row COMMAND neuro_noise_row_test)
+
   add_executable(neuro_pearl_alignment_test native/tests/pearl_alignment_test.cpp)
   target_link_libraries(neuro_pearl_alignment_test PRIVATE neuro_pearl_donor)
   add_test(NAME neuro_pearl_alignment COMMAND neuro_pearl_alignment_test)
@@ -187,16 +192,31 @@ if(NEURO_ENABLE_CUDA)
   target_link_libraries(neuro_pearl_probe PRIVATE neuro_fullk_cuda
     neuro_fullk_reference neuro_pearl_input)
   set_target_properties(neuro_pearl_probe PROPERTIES CUDA_STANDARD 17 CUDA_STANDARD_REQUIRED ON)
+
+  add_library(neuro_noise_cuda STATIC native/cuda/noise_fuse.cu)
+  target_include_directories(neuro_noise_cuda PUBLIC native/include native/cuda)
+  set_target_properties(neuro_noise_cuda PROPERTIES CUDA_STANDARD 17 CUDA_STANDARD_REQUIRED ON)
+
+  add_executable(neuro_noise_probe native/cuda/noise_probe.cu)
+  target_include_directories(neuro_noise_probe PRIVATE native/include native/cuda "${CPPMINER}/include")
+  target_link_libraries(neuro_noise_probe PRIVATE neuro_noise_cuda neuro_fullk_cuda
+    neuro_fullk_reference neuro_pearl_input)
+  set_target_properties(neuro_noise_probe PROPERTIES CUDA_STANDARD 17 CUDA_STANDARD_REQUIRED ON)
+
+  add_library(neuro_mining_cuda STATIC native/cuda/mining_cuda.cu)
+  target_include_directories(neuro_mining_cuda PUBLIC native/include native/cuda)
+  target_link_libraries(neuro_mining_cuda PUBLIC neuro_fullk_cuda neuro_noise_cuda)
+  set_target_properties(neuro_mining_cuda PROPERTIES CUDA_STANDARD 17 CUDA_STANDARD_REQUIRED ON)
+
+  add_executable(neuro_attempt_cuda_bench native/cuda/attempt_cuda_bench.cu native/host/compute_suspend.cpp)
+  target_include_directories(neuro_attempt_cuda_bench PRIVATE native/include "${CPPMINER}/include")
+  target_link_libraries(neuro_attempt_cuda_bench PRIVATE neuro_mining_cuda neuro_pearl_input)
+  set_target_properties(neuro_attempt_cuda_bench PROPERTIES CUDA_STANDARD 17 CUDA_STANDARD_REQUIRED ON)
   # Exercises real host preparation and fixed expected outputs inside the CUDA
   # executable. Actual GPU launches remain explicit, outside ordinary CTest.
   add_test(NAME neuro_pearl_host_preparation COMMAND neuro_pearl_probe --host-only)
 
   if(NEURO_ENABLE_PROOF)
-    add_library(neuro_mining_cuda STATIC native/cuda/mining_cuda.cu)
-    target_include_directories(neuro_mining_cuda PUBLIC native/include)
-    target_link_libraries(neuro_mining_cuda PUBLIC neuro_fullk_cuda)
-    set_target_properties(neuro_mining_cuda PROPERTIES CUDA_STANDARD 17 CUDA_STANDARD_REQUIRED ON)
-
     add_executable(neuro_pool_replay_client_cuda native/host/pool_replay_client.cpp)
     target_compile_definitions(neuro_pool_replay_client_cuda PRIVATE NEURO_REPLAY_CUDA=1)
     target_link_libraries(neuro_pool_replay_client_cuda PRIVATE neuro_pool_wire neuro_mining_cuda)

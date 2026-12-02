@@ -105,7 +105,8 @@ public:
     // Signal A retains earlier row mutations; reconstruction is deterministic.
     // An error consumes a claimed index; cancellation/new work resets the plan.
     Result run_attempt(const Ticket& job_ticket, const Seed& root_seed, std::uint32_t index,
-                       const Compute& compute, const Checkpoint& checkpoint = {});
+                       const Compute& compute, const Checkpoint& checkpoint = {},
+                       bool defer_a_noise = false);
 
     // A local handoff, not a pool acknowledgement. The bounded sink executes
     // under the publication mutex and must not reenter this Coordinator.

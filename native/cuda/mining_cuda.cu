@@ -2,6 +2,7 @@
 #include "neuro/mining_cuda.hpp"
 #include "neuro/compute_suspend.hpp"
 #include "neuro/fullk_cuda.cuh"
+#include "noise_fuse.cuh"
 
 #include <cuda_runtime.h>
 
@@ -30,14 +31,20 @@ struct Resident {
     cudaStream_t stream = nullptr;
     std::int8_t* a = nullptr;
     std::int8_t* bt = nullptr;
+    std::int8_t* signal = nullptr;
+    std::uint32_t* pairs = nullptr;
     std::uint32_t* transcript = nullptr;
     std::int32_t* final_c = nullptr;
     std::uint64_t bt_stamp = 0;
+    std::uint64_t signal_stamp = 0;
+    std::uint32_t signal_attempt = 0;
 };
 
 void release(Resident& item) noexcept {
     if (item.a) cudaFree(item.a);
     if (item.bt) cudaFree(item.bt);
+    if (item.signal) cudaFree(item.signal);
+    if (item.pairs) cudaFree(item.pairs);
     if (item.transcript) cudaFree(item.transcript);
     if (item.final_c) cudaFree(item.final_c);
     if (item.stream) cudaStreamDestroy(item.stream);
@@ -50,13 +57,19 @@ void release_memory(Resident& item) noexcept {
     if (item.device >= 0) cudaSetDevice(item.device);
     if (item.a) cudaFree(item.a);
     if (item.bt) cudaFree(item.bt);
+    if (item.signal) cudaFree(item.signal);
     if (item.transcript) cudaFree(item.transcript);
     if (item.final_c) cudaFree(item.final_c);
+    if (item.pairs) cudaFree(item.pairs);
     item.a = nullptr;
     item.bt = nullptr;
+    item.signal = nullptr;
+    item.pairs = nullptr;
     item.transcript = nullptr;
     item.final_c = nullptr;
     item.bt_stamp = 0;
+    item.signal_stamp = 0;
+    item.signal_attempt = 0;
     item.rows = 0;
     item.cols = 0;
 }
@@ -75,7 +88,8 @@ Cache& cache() {
 void ensure_resident(Resident& item, int device, const fullk::Shape& shape,
                      std::size_t a_count, std::size_t bt_count,
                      std::size_t transcript_count, std::size_t final_count) {
-    if (item.device == device && item.rows == shape.rows && item.cols == shape.cols && item.a)
+    if (item.device == device && item.rows == shape.rows && item.cols == shape.cols && item.a &&
+        item.signal && item.pairs)
         return;
     if (item.device != device || item.stream == nullptr) {
         release(item);
@@ -87,6 +101,9 @@ void ensure_resident(Resident& item, int device, const fullk::Shape& shape,
     }
     const bool matrices = cudaMalloc(reinterpret_cast<void**>(&item.a), a_count) == cudaSuccess
         && cudaMalloc(reinterpret_cast<void**>(&item.bt), bt_count) == cudaSuccess
+        && cudaMalloc(reinterpret_cast<void**>(&item.signal), a_count) == cudaSuccess
+        && cudaMalloc(reinterpret_cast<void**>(&item.pairs),
+                      static_cast<std::size_t>(fullk::inner) * 2 * sizeof(std::uint32_t)) == cudaSuccess
         && cudaMalloc(reinterpret_cast<void**>(&item.transcript),
                       transcript_count * sizeof(std::uint32_t)) == cudaSuccess
         && (final_count == 0
@@ -118,7 +135,8 @@ fullk::Result compute_cuda(const fullk::Input& input, int device) {
     if (device < 0) throw std::invalid_argument("CUDA device index must be non-negative");
     const auto a_count = static_cast<std::size_t>(input.shape.rows) * fullk::inner;
     const auto bt_count = static_cast<std::size_t>(input.shape.cols) * fullk::inner;
-    if (input.a.size() != a_count || input.bt.size() != bt_count)
+    if (input.bt.size() != bt_count ||
+        (input.device_fuse_a ? input.signal_a.size() != a_count : input.a.size() != a_count))
         throw std::invalid_argument("CUDA backend input lengths do not match the bounded shape");
 
     ComputeLease lease;
@@ -139,8 +157,34 @@ fullk::Result compute_cuda(const fullk::Input& input, int device) {
     ensure_resident(cache().resident, device, input.shape, a_count, bt_count,
                     output.transcript.size(), 0);
     Resident& resident = cache().resident;
-    check(cudaMemcpyAsync(resident.a, input.a.data(), a_count, cudaMemcpyHostToDevice, resident.stream),
-          "upload noisy A");
+    if (input.device_fuse_a) {
+        const bool have_signal = resident.signal_stamp != 0 &&
+                                 resident.signal_stamp == input.signal_stamp && resident.signal;
+        if (have_signal && resident.signal_attempt == input.signal_attempt) {
+            // This attempt's signal is already resident.
+        } else if (have_signal && input.signal_attempt == resident.signal_attempt + 1 &&
+                   input.changed_row >= 0 && input.changed_row < input.shape.rows) {
+            const auto row_bytes = static_cast<std::size_t>(fullk::inner);
+            const auto offset = static_cast<std::size_t>(input.changed_row) * row_bytes;
+            check(cudaMemcpyAsync(resident.signal + offset, input.signal_a.data() + offset, row_bytes,
+                                  cudaMemcpyHostToDevice, resident.stream),
+                  "upload changed signal row");
+            resident.signal_attempt = input.signal_attempt;
+        } else {
+            check(cudaMemcpyAsync(resident.signal, input.signal_a.data(), a_count, cudaMemcpyHostToDevice,
+                                  resident.stream),
+                  "upload signal A");
+            resident.signal_stamp = input.signal_stamp;
+            resident.signal_attempt = input.signal_attempt;
+        }
+        check(launch_fuse_noisy_a(resident.signal, input.a_noise_seed.data(), input.a_noise_label.data(),
+                                  input.shape.rows, fullk::inner, fullk::rank, resident.pairs, resident.a,
+                                  resident.stream),
+              "fuse noisy A");
+    } else {
+        check(cudaMemcpyAsync(resident.a, input.a.data(), a_count, cudaMemcpyHostToDevice, resident.stream),
+              "upload noisy A");
+    }
     // Stamp 0 always uploads. A matching stamp means this buffer still holds
     // those Bt bytes. Suspend and reallocation clear the stamp with the pointer.
     const bool keep_bt = input.bt_resident_stamp != 0 &&

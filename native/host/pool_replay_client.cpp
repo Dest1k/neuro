@@ -507,7 +507,13 @@ int run(const Options& opt) {
                     ++counts.attempts_started;
                     event("attempt_started", identity(ticket) + ",\"index\":" + std::to_string(index));
                     worker = std::async(std::launch::async, [&, ticket, index] {
-                        return coordinator.run_attempt(ticket, opt.seed, index, compute, checkpoint);
+#ifdef NEURO_REPLAY_CUDA
+                        const bool defer_a_noise = opt.backend == "cuda";
+#else
+                        const bool defer_a_noise = false;
+#endif
+                        return coordinator.run_attempt(ticket, opt.seed, index, compute, checkpoint,
+                                                       defer_a_noise);
                     });
                 } else if (opt.stop_on_attempt_limit && counts.pending_lost == 0) {
                     completed = true; reason = "attempt_limit"; break;

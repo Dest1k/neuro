@@ -54,6 +54,14 @@ the changed row, plus a ready `fullk::Input`. The chosen signal bounds are
 -64..63, noise -63..63, hence noisy A stays within -127..126. Zero-B noisy Bt
 stays within -63..63. The INT8 full-K accumulator bound remains valid.
 
+`Request::defer_a_noise` skips the host A-noise fuse. Preparation still returns
+signal A, the commitments, both noise seeds, noisy Bt, and a nonzero
+`signal_stamp`. `fuse_noisy_a` rebuilds noisy A before a selected-tile check.
+The CUDA callback fuses A on the device from the resident signal. A matching
+stamp uploads only `changed_row` when the attempt index advances by one. CPU
+`reference()` rejects `device_fuse_a`. The replay client passes the flag only
+for `--backend cuda`.
+
 The donor's layout selectors are process globals. A private mutex serializes
 our adapter calls, and each valid call resets the selectors. External direct
 calls to donor globals are outside that lock. Invalid requests cannot alter

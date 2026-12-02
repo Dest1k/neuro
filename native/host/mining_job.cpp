@@ -2,6 +2,9 @@
 #include "neuro/mining_job.hpp"
 #include "neuro/compute_suspend.hpp"
 
+#include <cp_noise.h>
+
+#include <algorithm>
 #include <limits>
 #include <stdexcept>
 #include <utility>
@@ -147,7 +150,8 @@ Result Coordinator::run_one(const Ticket& ticket, const Seed& seed, const Comput
 }
 
 Result Coordinator::run_attempt(const Ticket& job_ticket, const Seed& seed, std::uint32_t index,
-                                const Compute& compute, const Checkpoint& checkpoint) {
+                                const Compute& compute, const Checkpoint& checkpoint,
+                                bool defer_a_noise) {
     // A paused miner does not consume the next attempt index. An attempt that
     // already passed this wait still finishes; suspend frees device buffers
     // only after that ComputeLease ends.
@@ -196,11 +200,23 @@ Result Coordinator::run_attempt(const Ticket& job_ticket, const Seed& seed, std:
         request.seed.assign(ticket.attempt->root_seed.begin(), ticket.attempt->root_seed.end());
         request.cert_version = ticket.job->cert_version;
         request.attempt_index = index;
+        request.defer_a_noise = defer_a_noise;
         auto prepared = pearl::prepare_zero_b(request);
         if (!step(Stage::after_prepare) || !step(Stage::before_compute)) return result;
+        fullk::Input arithmetic_input = prepared.noisy;
+        if (defer_a_noise) {
+            arithmetic_input.device_fuse_a = true;
+            arithmetic_input.signal_a.swap(prepared.signal_a);
+            arithmetic_input.a_noise_seed = prepared.a_noise_seed;
+            std::copy(PEARL_SEED_LABEL_A, PEARL_SEED_LABEL_A + 32, arithmetic_input.a_noise_label.begin());
+            arithmetic_input.signal_stamp = prepared.signal_stamp;
+            arithmetic_input.signal_attempt = index;
+            arithmetic_input.changed_row = prepared.changed_row;
+        }
         fullk::Result arithmetic;
         try {
-            arithmetic = compute(prepared.noisy);
+            arithmetic = compute(arithmetic_input);
+            if (defer_a_noise) prepared.signal_a.swap(arithmetic_input.signal_a);
         } catch (const std::exception& error) {
             // Compute is not preempted by ticket invalidation. In particular,
             // a concurrent new job must not hide a failed CUDA context behind
@@ -238,6 +254,7 @@ Result Coordinator::run_attempt(const Ticket& job_ticket, const Seed& seed, std:
             if (!stale()) result.status = Status::miss;
             return result;
         }
+        if (defer_a_noise) pearl::fuse_noisy_a(prepared);
         if (!step(Stage::before_proof)) return result;
         check_selected_tile(prepared.noisy, arithmetic, tile);
         if (stale()) return result;

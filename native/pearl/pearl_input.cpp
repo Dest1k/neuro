@@ -82,6 +82,7 @@ struct SignalCommitment {
     int changed_row = -1;
     Digest row_seed{};
     Digest commitment{};
+    std::uint64_t stamp = 0;
     PearlMatrixHash* hash = nullptr;
 
     SignalCommitment() = default;
@@ -141,6 +142,9 @@ void replay_signal(SignalCommitment& cache, const Request& request, const Digest
     digest_signal(cache, job_key, nullptr, 0, true);
     cache.attempt = request.attempt_index;
     cache.ready = true;
+    static std::uint64_t next_signal_stamp = 1;
+    cache.stamp = next_signal_stamp++;
+    if (next_signal_stamp == 0) ++next_signal_stamp;
 }
 
 void resume_signal(SignalCommitment& cache, const Request& request, const Digest& job_key) {
@@ -176,6 +180,20 @@ Digest derive_row_seed(const std::vector<std::uint8_t>& root_seed, std::uint32_t
     blake3_hasher_update(&hasher, counter.data(), counter.size());
     blake3_hasher_finalize(&hasher, result.data(), result.size());
     return result;
+}
+
+static void fuse_noisy_a_locked(PreparedInput& result) {
+    std::vector<std::uint32_t> pairs_a(static_cast<std::size_t>(fullk::inner) * 2);
+    pearl_build_perm_pairs_a(result.a_noise_seed.data(), fullk::inner, fullk::rank, pairs_a.data());
+    std::array<std::int8_t, fullk::rank> uniform_row{};
+    std::array<std::int8_t, fullk::inner> noise_row{};
+    for (int row = 0; row < result.noisy.shape.rows; ++row) {
+        const std::size_t offset = static_cast<std::size_t>(row) * fullk::inner;
+        pearl_fuse_noise_row_a_buf(
+            row, fullk::inner, fullk::rank, result.a_noise_seed.data(), pairs_a.data(),
+            result.signal_a.data() + offset, result.noisy.a.data() + offset,
+            uniform_row.data(), noise_row.data());
+    }
 }
 
 PreparedInput prepare_zero_b(const Request& request) {
@@ -237,19 +255,8 @@ PreparedInput prepare_zero_b(const Request& request) {
                              request.cert_version == 3,
                              result.b_noise_seed.data(), result.a_noise_seed.data());
 
-    std::vector<std::uint32_t> pairs_a(static_cast<std::size_t>(fullk::inner) * 2);
-    pearl_build_perm_pairs_a(result.a_noise_seed.data(), fullk::inner, fullk::rank,
-                             pairs_a.data());
-
-    std::array<std::int8_t, fullk::rank> uniform_row{};
-    std::array<std::int8_t, fullk::inner> noise_row{};
-    for (int row = 0; row < request.shape.rows; ++row) {
-        const std::size_t offset = static_cast<std::size_t>(row) * fullk::inner;
-        pearl_fuse_noise_row_a_buf(
-            row, fullk::inner, fullk::rank, result.a_noise_seed.data(), pairs_a.data(),
-            result.signal_a.data() + offset, result.noisy.a.data() + offset,
-            uniform_row.data(), noise_row.data());
-    }
+    result.signal_stamp = signal_cache.stamp;
+    if (!request.defer_a_noise) fuse_noisy_a_locked(result);
 
     static ZeroBNoise noise_b;
     static std::uint64_t next_bt_stamp = 1;
@@ -260,6 +267,8 @@ PreparedInput prepare_zero_b(const Request& request) {
     if (same_bt) {
         result.noisy.bt = noise_b.noisy_bt;
     } else {
+        std::array<std::int8_t, fullk::rank> uniform_row{};
+        std::array<std::int8_t, fullk::inner> noise_row{};
         std::vector<std::uint32_t> pairs_b(static_cast<std::size_t>(fullk::inner) * 2);
         pearl_build_perm_pairs_b(result.b_noise_seed.data(), fullk::inner, fullk::rank,
                                  pairs_b.data());
@@ -283,6 +292,17 @@ PreparedInput prepare_zero_b(const Request& request) {
     }
     result.noisy.bt_resident_stamp = noise_b.stamp;
     return result;
+}
+
+void fuse_noisy_a(PreparedInput& prepared) {
+    const std::size_t a_size = static_cast<std::size_t>(prepared.noisy.shape.rows) * fullk::inner;
+    if (prepared.signal_a.size() != a_size || prepared.noisy.a.size() != a_size)
+        throw std::invalid_argument("fuse_noisy_a requires a sized signal and noisy A");
+    std::lock_guard<std::mutex> lock(donor_config_mutex);
+    pearl_set_cutlass_fused(0);
+    pearl_set_contiguous_tiles(1);
+    pearl_set_contiguous_tile_shape(fullk::hash_rows, fullk::hash_cols);
+    fuse_noisy_a_locked(prepared);
 }
 
 }  // namespace neuro::pearl

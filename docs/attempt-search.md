@@ -56,8 +56,8 @@ bench source and the same host clock, and both printed sinks 19124, 38248,
 run; they are not the denominator of the Bt measurement. This is a CPU
 preparation interval under whatever else the VM was running. It is not a GPU
 kernel time, a hashrate, or a pool share. The CUDA callback skips the Bt
-upload when `bt_resident_stamp` still names the resident device buffer. That
-skip was compiled for SM120 and was not timed on a device. Dropping the Bt
+upload when `bt_resident_stamp` still names the resident device buffer.
+Dropping the Bt
 `resize` on a cache hit forced a fresh allocation and raised the same interval
 to 1.58154, 1.85538, and 2.19541 s. That change was not kept. A later run of
 the kept binary printed 0.360739, 0.254391, 0.248113 beside the previous
@@ -70,6 +70,17 @@ and 0.29533, 0.189791, 0.254598 without it. The noise sink stayed
 19124, 38248, 57372. A full miss over the 8192 jackpot tiles of one
 1024x1024 transcript took 0.00107731, 0.0010738, and 0.00107211 s, so tile
 hashing is not the preparation cost.
+
+On 2026-12-03 the RTX 5080 Laptop, device 0, ran `neuro_attempt_cuda_bench`.
+The interval is host wall time for 1024x1024 attempts 0..63, including
+preparation, uploads, one launch, and sync. Three host-fused samples, then
+three device-fused samples, one process: 1.0323388, 0.9300919, 0.9513429 s
+and 0.4099852, 0.3516495, 0.3744762 s. Medians 0.9513429 s and 0.3744762 s.
+Ratio 0.393629. The digest of every transcript word matched. Not a hashrate
+and not a pool share. `neuro_noise_probe --time` had already checked the noisy
+A bytes and the fused transcript. Its 64-fuse interval was CPU 0.16896,
+0.158601, 0.196368 s (median 0.16896) and resident GPU events 0.00390429,
+0.00390906, 0.00392733 s (median 0.00390906).
 
 ## Pausing compute
 

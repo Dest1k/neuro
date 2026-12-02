@@ -94,6 +94,8 @@ Input make_input(Shape shape, Pattern pattern, std::uint32_t seed) {
 
 Result reference(const Input& input) {
     validate_shape(input.shape);
+    if (input.device_fuse_a)
+        throw std::invalid_argument("CPU reference requires host-fused A");
     const std::size_t expected_a = static_cast<std::size_t>(input.shape.rows) * inner;
     const std::size_t expected_bt = static_cast<std::size_t>(input.shape.cols) * inner;
     if (input.a.size() != expected_a || input.bt.size() != expected_bt) {

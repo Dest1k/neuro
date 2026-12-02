@@ -85,6 +85,13 @@ of the issue gap to MIO-queue throttle and only 34.9% to L2 throughput (93.1%
 L2 hit rate), which is why the wider load path, not another tiling change, is
 the recorded optimization.
 
+On 2026-12-03, device 0 of the RTX 5080 Laptop ran this staged kernel for
+1024x1024, K=4096, 64 queued launches, CUDA events excluding transfers. Three
+samples: 0.005666816 s, 0.005669696 s, 0.005681056 s. Median 0.005669696 s.
+Exact against the scalar reference. The earlier padded-kernel record on the
+same interval was median 0.007490656 s. Power was not sampled on this run.
+Not a hashrate.
+
 ## Independent correctness checks
 
 Four distinct calculations constrain the implementation:
