@@ -241,6 +241,22 @@ int main() {
                 digest(restored.noisy.bt.data(), restored.noisy.bt.size()) == first.noisy_bt_hash,
                 "config reset/replay changed the noisy matrices");
 
+        auto later = valid;
+        later.attempt_index = 7;
+        const auto seventh = pearl::prepare_zero_b(later);
+        require(seventh.b_noise_seed == restored.b_noise_seed, "B noise seed changed across attempts");
+        require(seventh.noisy.bt == restored.noisy.bt, "zero-B noisy Bt changed across attempts");
+        require(seventh.noisy.a != restored.noisy.a, "noisy A was identical across attempts");
+        require(restored.noisy.bt_resident_stamp != 0 &&
+                    seventh.noisy.bt_resident_stamp == restored.noisy.bt_resident_stamp,
+                "Bt resident stamp was not stable for one zero-B job");
+        auto shifted = valid;
+        shifted.header[0] = static_cast<std::uint8_t>(shifted.header[0] ^ 0x5a);
+        const auto other = pearl::prepare_zero_b(shifted);
+        require(other.noisy.bt != restored.noisy.bt, "a different header reused noisy Bt");
+        require(other.noisy.bt_resident_stamp != restored.noisy.bt_resident_stamp,
+                "a different header reused the Bt stamp");
+
         std::cout << "{\"schema\":\"neuro.pearl_input_test.v1\",\"status\":\"PASS\","
                      "\"kind\":\"cpu_pearl_input_and_arithmetic\","
                      "\"gpu_execution_observed\":false,\"proof_verified\":false,"

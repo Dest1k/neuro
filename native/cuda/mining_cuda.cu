@@ -32,6 +32,7 @@ struct Resident {
     std::int8_t* bt = nullptr;
     std::uint32_t* transcript = nullptr;
     std::int32_t* final_c = nullptr;
+    std::uint64_t bt_stamp = 0;
 };
 
 void release(Resident& item) noexcept {
@@ -55,6 +56,7 @@ void release_memory(Resident& item) noexcept {
     item.bt = nullptr;
     item.transcript = nullptr;
     item.final_c = nullptr;
+    item.bt_stamp = 0;
     item.rows = 0;
     item.cols = 0;
 }
@@ -139,8 +141,16 @@ fullk::Result compute_cuda(const fullk::Input& input, int device) {
     Resident& resident = cache().resident;
     check(cudaMemcpyAsync(resident.a, input.a.data(), a_count, cudaMemcpyHostToDevice, resident.stream),
           "upload noisy A");
-    check(cudaMemcpyAsync(resident.bt, input.bt.data(), bt_count, cudaMemcpyHostToDevice, resident.stream),
-          "upload noisy Bt");
+    // Stamp 0 always uploads. A matching stamp means this buffer still holds
+    // those Bt bytes. Suspend and reallocation clear the stamp with the pointer.
+    const bool keep_bt = input.bt_resident_stamp != 0 &&
+                         resident.bt_stamp == input.bt_resident_stamp &&
+                         resident.bt != nullptr;
+    if (!keep_bt) {
+        check(cudaMemcpyAsync(resident.bt, input.bt.data(), bt_count, cudaMemcpyHostToDevice, resident.stream),
+              "upload noisy Bt");
+        resident.bt_stamp = input.bt_resident_stamp;
+    }
     check(fullk::launch_fullk(resident.a, resident.bt, resident.transcript, nullptr,
                               input.shape, resident.stream),
           "launch full-K kernel");

@@ -32,7 +32,10 @@ the supplied attempt seed. This is the row strategy used by the donor CPU worker
 The returned signal is still that full replay. The process keeps one keyed matrix
 tree for signal A and one all-zero Bt commitment for the last matching header,
 root seed, and shape, so a later attempt hashes only the changed rows. A different
-header, seed, or row count rebuilds the tree. There is no live pool lifecycle.
+header, seed, or row count rebuilds the tree. Zero-B noisy Bt is fused once for
+a job key, column count, certificate binding, and B noise seed, then copied into
+later attempts. Noisy A is fused again every attempt, because its seed follows
+commitment A. The returned Bt is still the full matrix. There is no live pool lifecycle.
 
 The preparation order is explicit:
 

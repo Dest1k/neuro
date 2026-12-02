@@ -52,6 +52,8 @@ Digest derive_row_seed(const std::vector<std::uint8_t>& root_seed, std::uint32_t
 // and returns row-major noisy A plus transposed noisy Bt for fullk arithmetic.
 // The same header, root seed, and row count resume the keyed matrix tree; a
 // different one rebuilds it. The returned bytes stay the full replay.
+// Zero-B noisy Bt is reused for the same job key, column count, certificate
+// binding, and B noise seed. Noisy A is rebuilt every attempt.
 // Calls through this adapter are serialized around the donor's global config;
 // external direct calls to cp_noise are outside that synchronization contract.
 // The pinned donor encoding requires a little-endian host; other byte orders

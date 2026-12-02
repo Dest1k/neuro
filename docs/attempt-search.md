@@ -30,8 +30,10 @@ and complete mutation-row sequence for diagnosis.
 Each call returns the cumulative signal for its attempt index. The process keeps
 the keyed matrix tree of signal A and the all-zero Bt commitment; a later attempt
 with the same header, root seed, and row count updates only the changed chunks.
-A different header, seed, or row count replays from zero. Noisy panels are not
-cached, GPU work is not overlapped, and no throughput claim is made. Preparation
+A different header, seed, or row count replays from zero. Noisy A is rebuilt
+every attempt. Zero-B noisy Bt is reused for the same job key, column count,
+certificate binding, and B noise seed; each call still returns the full matrix.
+GPU preparation is not overlapped, and no throughput claim is made. Preparation
 is bounded by 64 row writes and the existing matrix dimensions.
 The fixed replay root seed is synthetic; it is not a live-mining entropy policy.
 
@@ -43,10 +45,23 @@ accumulated sink (19124, then 38248, then 57372) were:
 |---|---|---|
 | Full replay, before the resumed tree | 1.80994, 1.67801, 1.6033 | 1.67801 |
 | Resumed keyed tree | 0.579361, 0.43413, 0.429503 | 0.43413 |
+| Reused zero-B noisy Bt, paired before | 0.495529, 0.387546, 0.380668 | 0.387546 |
+| Reused zero-B noisy Bt | 0.410911, 0.255578, 0.252816 | 0.255578 |
 
-The median ratio is 0.259. Both binaries used the same bench source and the
-same host clock. This is a CPU preparation interval under whatever else the
-VM was running. It is not a GPU kernel time, a hashrate, or a pool share.
+The first ratio, 0.43413/1.67801, is 0.259. The Bt reuse ratio on the paired
+run is 0.255578/0.387546 = 0.659. Both binaries of that pair used the same
+bench source and the same host clock, and both printed sinks 19124, 38248,
+57372. Two earlier pairs that evening had medians 0.522232 to 0.267664 and
+0.573999 to 0.256502. The 1.67801 and 0.43413 rows are an earlier, quieter
+run; they are not the denominator of the Bt measurement. This is a CPU
+preparation interval under whatever else the VM was running. It is not a GPU
+kernel time, a hashrate, or a pool share. The CUDA callback skips the Bt
+upload when `bt_resident_stamp` still names the resident device buffer. That
+skip was compiled for SM120 and was not timed on a device. Dropping the Bt
+`resize` on a cache hit forced a fresh allocation and raised the same interval
+to 1.58154, 1.85538, and 2.19541 s. That change was not kept. A later run of
+the kept binary printed 0.360739, 0.254391, 0.248113 beside the previous
+binary at 0.641386, 0.372331, 0.371804, same sinks.
 
 ## Pausing compute
 

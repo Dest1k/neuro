@@ -12,6 +12,8 @@ namespace neuro::host {
 // suspend_compute blocks a new call and, once the in-flight lease ends, frees
 // those buffers without destroying the stream, the process, or the attempt
 // prefix. resume_compute allocates again on the next call.
+// A nonzero Input::bt_resident_stamp skips the Bt upload when that stamp's
+// bytes are still in the resident device buffer. Reallocation clears it.
 // The result carries the milestone transcript. final_c is empty: the kernel is
 // launched with a null final matrix. It does not submit shares.
 // Built only when both NEURO_ENABLE_PROOF and NEURO_ENABLE_CUDA are enabled.

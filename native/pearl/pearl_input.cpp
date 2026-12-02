@@ -56,6 +56,18 @@ struct ZeroBCommitment {
     Digest commitment{};
 };
 
+// B noise is fixed by the job key, the all-zero Bt commitment, N, and the
+// certificate binding. The attempt index changes A only. Reuse the fused Bt.
+struct ZeroBNoise {
+    bool ready = false;
+    Digest job_key{};
+    int cols = 0;
+    bool salted = false;
+    Digest b_noise_seed{};
+    std::uint64_t stamp = 0;
+    std::vector<std::int8_t> noisy_bt;
+};
+
 // The donor incremental digest keeps chunk chaining values for one buffer address.
 // Resuming a generation therefore mutates this storage in place. The returned
 // PreparedInput still receives its own copy of the replayed signal.
@@ -226,11 +238,8 @@ PreparedInput prepare_zero_b(const Request& request) {
                              result.b_noise_seed.data(), result.a_noise_seed.data());
 
     std::vector<std::uint32_t> pairs_a(static_cast<std::size_t>(fullk::inner) * 2);
-    std::vector<std::uint32_t> pairs_b(static_cast<std::size_t>(fullk::inner) * 2);
     pearl_build_perm_pairs_a(result.a_noise_seed.data(), fullk::inner, fullk::rank,
                              pairs_a.data());
-    pearl_build_perm_pairs_b(result.b_noise_seed.data(), fullk::inner, fullk::rank,
-                             pairs_b.data());
 
     std::array<std::int8_t, fullk::rank> uniform_row{};
     std::array<std::int8_t, fullk::inner> noise_row{};
@@ -241,15 +250,38 @@ PreparedInput prepare_zero_b(const Request& request) {
             result.signal_a.data() + offset, result.noisy.a.data() + offset,
             uniform_row.data(), noise_row.data());
     }
-    for (int col = 0; col < request.shape.cols; ++col) {
-        const std::size_t offset = static_cast<std::size_t>(col) * fullk::inner;
-        // The real zero-B path permits a null signal row. Output is still Bt:
-        // cols rows of 4096 bytes, not a K-by-N row-major matrix.
-        pearl_fuse_noise_row_b_buf(
-            col, fullk::inner, fullk::rank, result.b_noise_seed.data(), pairs_b.data(),
-            nullptr, result.noisy.bt.data() + offset,
-            uniform_row.data(), noise_row.data());
+
+    static ZeroBNoise noise_b;
+    static std::uint64_t next_bt_stamp = 1;
+    const bool salted = request.cert_version == 3;
+    const bool same_bt = noise_b.ready && noise_b.job_key == result.job_key &&
+                         noise_b.cols == request.shape.cols && noise_b.salted == salted &&
+                         noise_b.b_noise_seed == result.b_noise_seed;
+    if (same_bt) {
+        result.noisy.bt = noise_b.noisy_bt;
+    } else {
+        std::vector<std::uint32_t> pairs_b(static_cast<std::size_t>(fullk::inner) * 2);
+        pearl_build_perm_pairs_b(result.b_noise_seed.data(), fullk::inner, fullk::rank,
+                                 pairs_b.data());
+        for (int col = 0; col < request.shape.cols; ++col) {
+            const std::size_t offset = static_cast<std::size_t>(col) * fullk::inner;
+            // The real zero-B path permits a null signal row. Output is still Bt:
+            // cols rows of 4096 bytes, not a K-by-N row-major matrix.
+            pearl_fuse_noise_row_b_buf(
+                col, fullk::inner, fullk::rank, result.b_noise_seed.data(), pairs_b.data(),
+                nullptr, result.noisy.bt.data() + offset,
+                uniform_row.data(), noise_row.data());
+        }
+        noise_b.noisy_bt = result.noisy.bt;
+        noise_b.job_key = result.job_key;
+        noise_b.cols = request.shape.cols;
+        noise_b.salted = salted;
+        noise_b.b_noise_seed = result.b_noise_seed;
+        noise_b.stamp = next_bt_stamp++;
+        if (next_bt_stamp == 0) ++next_bt_stamp;
+        noise_b.ready = true;
     }
+    result.noisy.bt_resident_stamp = noise_b.stamp;
     return result;
 }
 

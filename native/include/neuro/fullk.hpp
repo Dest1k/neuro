@@ -43,6 +43,9 @@ struct Input {
     Shape shape;
     std::vector<std::int8_t> a;  // row-major [rows][4096]
     std::vector<std::int8_t> bt; // row-major [cols][4096]: B is transposed
+    // Zero uploads Bt on every CUDA call. A nonzero stamp promises these bytes
+    // match the last input that carried the same stamp. CPU oracles ignore it.
+    std::uint64_t bt_resident_stamp = 0;
 };
 
 struct Result {
