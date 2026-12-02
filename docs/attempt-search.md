@@ -194,6 +194,26 @@ so the lower wall median is the prepare move, not the scan. The 256-thread
 launch was kept. Not a hashrate and not a pool share. Power was not sampled.
 SRBMiner was restored by the lease.
 
+Register-only keyed BLAKE3 did not beat that split. The seven rounds and the
+jackpot fold used constant word indices, so the 64-byte message no longer
+needed local memory. cuobjdump of the RTX 5080 bench showed STACK 0 and
+LOCAL 0: `fuse_uniform_kernel` REG 31, `fuse_pairs_kernel` REG 38,
+`jackpot_scan_kernel` REG 48. The kept kernels were REG 40, 40, and 44 with
+STACK 64. Host `neuro_noise_row_test` passed 8192 digests, 128 rows, and
+1024 matrix rows, and `neuro_jackpot_test` passed 398 checks. On device 0
+the noise probe matched the donor noisy A, compared 9441280. The same bench
+kept sink 115964217495 and equal transcript digests. The attempt-0 audit
+still matched, including hard_index -1. Three all-zero misses used empty
+transcripts and sink 8538. Wall times were 0.0158202, 0.0228143, and
+0.0254222 s. Prepare was 0.0009692, 0.0120223, and 0.0118075 s.
+`compute_cuda` was 0.0148316, 0.0105409, and 0.0133356 s. Medians
+0.0228143, 0.0118075, and 0.0133356 s. Wall-median ratio against 0.0196385 s
+is 1.16171. Compute-median ratio against 0.0108018 s is 1.23457. The
+compute median is 0.0025338 s slower. Relative spread of the three wall
+samples is 0.42088, and of `compute_cuda` is 0.32175. The unrolled kernels
+were not kept. Not a hashrate and not a pool share. Power was not sampled.
+SRBMiner was restored by the lease.
+
 ## Pausing compute
 
 `suspend_compute` / `resume_compute` in `native/host/compute_suspend.cpp` stop
