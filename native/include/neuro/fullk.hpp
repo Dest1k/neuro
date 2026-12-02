@@ -48,7 +48,11 @@ struct Input {
     // match the last input that carried the same stamp. CPU oracles ignore it.
     std::uint64_t bt_resident_stamp = 0;
     // When set, the CUDA callback builds noisy A from signal_a and ignores `a`.
-    // CPU oracles still read `a`. signal_stamp 0 always uploads the whole signal.
+    // CPU oracles still read `a`. signal_a is the full matrix, one changed row
+    // of 4096 bytes, or empty when signal_stamp is nonzero and the process
+    // cache still holds that attempt. signal_stamp 0 always uploads the whole
+    // signal. bt may be empty when bt_resident_stamp is nonzero; the callback
+    // then reads the process Bt cache if the device no longer has that stamp.
     bool device_fuse_a = false;
     std::vector<std::int8_t> signal_a;
     std::array<std::uint8_t, 32> a_noise_seed{};

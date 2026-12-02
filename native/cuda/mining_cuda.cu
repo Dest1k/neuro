@@ -2,6 +2,7 @@
 #include "neuro/mining_cuda.hpp"
 #include "neuro/compute_suspend.hpp"
 #include "neuro/fullk_cuda.cuh"
+#include "neuro/pearl_input.hpp"
 #include "noise_fuse.cuh"
 
 #include <cuda_runtime.h>
@@ -135,9 +136,18 @@ fullk::Result compute_cuda(const fullk::Input& input, int device) {
     if (device < 0) throw std::invalid_argument("CUDA device index must be non-negative");
     const auto a_count = static_cast<std::size_t>(input.shape.rows) * fullk::inner;
     const auto bt_count = static_cast<std::size_t>(input.shape.cols) * fullk::inner;
-    if (input.bt.size() != bt_count ||
-        (input.device_fuse_a ? input.signal_a.size() != a_count : input.a.size() != a_count))
+    const auto row_bytes = static_cast<std::size_t>(fullk::inner);
+    if (input.device_fuse_a) {
+        const bool full_signal = input.signal_a.size() == a_count;
+        const bool one_row = input.signal_a.size() == row_bytes && input.signal_stamp != 0;
+        const bool cached_signal = input.signal_a.empty() && input.signal_stamp != 0;
+        const bool full_bt = input.bt.size() == bt_count;
+        const bool cached_bt = input.bt.empty() && input.bt_resident_stamp != 0;
+        if ((!full_signal && !one_row && !cached_signal) || (!full_bt && !cached_bt))
+            throw std::invalid_argument("CUDA backend input lengths do not match the bounded shape");
+    } else if (input.bt.size() != bt_count || input.a.size() != a_count) {
         throw std::invalid_argument("CUDA backend input lengths do not match the bounded shape");
+    }
 
     ComputeLease lease;
     std::lock_guard<std::mutex> lock(cache().mutex);
@@ -157,21 +167,43 @@ fullk::Result compute_cuda(const fullk::Input& input, int device) {
     ensure_resident(cache().resident, device, input.shape, a_count, bt_count,
                     output.transcript.size(), 0);
     Resident& resident = cache().resident;
+    // Filled only when the caller omitted bytes. They stay alive until the
+    // stream synchronization below, so the async copy does not read the cache.
+    std::vector<std::int8_t> signal_fallback;
+    std::vector<std::int8_t> bt_fallback;
     if (input.device_fuse_a) {
         const bool have_signal = resident.signal_stamp != 0 &&
                                  resident.signal_stamp == input.signal_stamp && resident.signal;
+        bool signal_ready = false;
         if (have_signal && resident.signal_attempt == input.signal_attempt) {
-            // This attempt's signal is already resident.
+            signal_ready = true;
         } else if (have_signal && input.signal_attempt == resident.signal_attempt + 1 &&
                    input.changed_row >= 0 && input.changed_row < input.shape.rows) {
-            const auto row_bytes = static_cast<std::size_t>(fullk::inner);
             const auto offset = static_cast<std::size_t>(input.changed_row) * row_bytes;
-            check(cudaMemcpyAsync(resident.signal + offset, input.signal_a.data() + offset, row_bytes,
-                                  cudaMemcpyHostToDevice, resident.stream),
-                  "upload changed signal row");
-            resident.signal_attempt = input.signal_attempt;
-        } else {
-            check(cudaMemcpyAsync(resident.signal, input.signal_a.data(), a_count, cudaMemcpyHostToDevice,
+            const std::int8_t* row = nullptr;
+            if (input.signal_a.size() == row_bytes) row = input.signal_a.data();
+            else if (input.signal_a.size() == a_count) row = input.signal_a.data() + offset;
+            if (row) {
+                check(cudaMemcpyAsync(resident.signal + offset, row, row_bytes,
+                                      cudaMemcpyHostToDevice, resident.stream),
+                      "upload changed signal row");
+                resident.signal_attempt = input.signal_attempt;
+                signal_ready = true;
+            }
+        }
+        if (!signal_ready) {
+            const std::int8_t* signal_bytes = nullptr;
+            if (input.signal_a.size() == a_count) {
+                signal_bytes = input.signal_a.data();
+            } else if (input.signal_stamp != 0) {
+                pearl::copy_cached_signal(input.signal_stamp, input.signal_attempt, signal_fallback);
+                if (signal_fallback.size() != a_count)
+                    throw std::invalid_argument("cached signal A does not match the bounded shape");
+                signal_bytes = signal_fallback.data();
+            }
+            if (!signal_bytes)
+                throw std::invalid_argument("CUDA backend input lengths do not match the bounded shape");
+            check(cudaMemcpyAsync(resident.signal, signal_bytes, a_count, cudaMemcpyHostToDevice,
                                   resident.stream),
                   "upload signal A");
             resident.signal_stamp = input.signal_stamp;
@@ -187,11 +219,24 @@ fullk::Result compute_cuda(const fullk::Input& input, int device) {
     }
     // Stamp 0 always uploads. A matching stamp means this buffer still holds
     // those Bt bytes. Suspend and reallocation clear the stamp with the pointer.
+    // An empty host Bt with that stamp is not a second copy: the bytes stay in
+    // the process cache until the device actually needs them.
     const bool keep_bt = input.bt_resident_stamp != 0 &&
                          resident.bt_stamp == input.bt_resident_stamp &&
                          resident.bt != nullptr;
     if (!keep_bt) {
-        check(cudaMemcpyAsync(resident.bt, input.bt.data(), bt_count, cudaMemcpyHostToDevice, resident.stream),
+        const std::int8_t* bt_bytes = nullptr;
+        if (input.bt.size() == bt_count) {
+            bt_bytes = input.bt.data();
+        } else if (input.bt.empty() && input.bt_resident_stamp != 0) {
+            pearl::copy_cached_noisy_bt(input.bt_resident_stamp, bt_fallback);
+            if (bt_fallback.size() != bt_count)
+                throw std::invalid_argument("cached noisy Bt does not match the bounded shape");
+            bt_bytes = bt_fallback.data();
+        }
+        if (!bt_bytes)
+            throw std::invalid_argument("CUDA backend input lengths do not match the bounded shape");
+        check(cudaMemcpyAsync(resident.bt, bt_bytes, bt_count, cudaMemcpyHostToDevice, resident.stream),
               "upload noisy Bt");
         resident.bt_stamp = input.bt_resident_stamp;
     }

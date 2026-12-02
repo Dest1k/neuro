@@ -44,6 +44,7 @@ std::uint64_t transcript_digest(const std::vector<std::uint32_t>& words) {
 std::uint64_t run_sample(bool defer, std::vector<std::uint64_t>& digests) {
     auto request = request_1024();
     request.defer_a_noise = defer;
+    request.narrow_deferred = defer;
     std::uint64_t sink = 0;
     digests.assign(neuro::pearl::max_attempts, 0);
     for (std::uint32_t index = 0; index < neuro::pearl::max_attempts; ++index) {

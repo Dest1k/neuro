@@ -27,6 +27,13 @@ struct Request {
     // still produced. A CUDA callback can fuse A, and a later hit can call
     // fuse_noisy_a. The default path still returns the fused matrix.
     bool defer_a_noise = false;
+    // With defer_a_noise, do not copy the 4 MiB matrices into the result.
+    // signal_a is the one changed row when the cached attempt advances by one,
+    // the full signal after a replay or a multi-row jump, and empty when this
+    // attempt is already cached. Noisy A, noisy Bt, and zero signal Bt stay
+    // empty. Stamps and commitments are still set. fuse_noisy_a restores the
+    // full matrices from the process cache before it fuses. Illegal alone.
+    bool narrow_deferred = false;
 };
 
 struct PreparedInput {
@@ -45,6 +52,9 @@ struct PreparedInput {
     // buffer reuses this stamp and applies only changed_row when the attempt
     // advances by one. Replay and suspend start a new upload.
     std::uint64_t signal_stamp = 0;
+    // Attempt index currently stored for signal_stamp. Resume keeps the stamp
+    // and advances this index. A proof hit refuses the cache if they disagree.
+    std::uint32_t signal_attempt = 0;
 };
 
 // Attempt 0 preserves the supplied seed. Later row seeds are unkeyed BLAKE3 of
@@ -68,8 +78,20 @@ Digest derive_row_seed(const std::vector<std::uint8_t>& root_seed, std::uint32_t
 // fail explicitly. This bounded synchronous adapter does not preempt a live job.
 PreparedInput prepare_zero_b(const Request& request);
 
-// Fills noisy A from signal_a and a_noise_seed. Used when prepare_zero_b was
-// asked to defer that fuse, including the rare proof hit after a GPU miss path.
+// Fills noisy A from signal_a and a_noise_seed. A narrow deferred result is
+// materialized from the process cache first: full signal A, zero signal Bt,
+// cached noisy Bt, and a sized noisy A. Used when prepare_zero_b deferred the
+// fuse, including the rare proof hit after a GPU miss path.
 void fuse_noisy_a(PreparedInput& prepared);
+
+// Copies the process-cached full signal for this stamp and attempt. The cache
+// attempt must still be that attempt; a later resume is not an earlier matrix.
+// The CUDA callback uses this when the device lost a narrowed signal.
+void copy_cached_signal(std::uint64_t stamp, std::uint32_t attempt,
+                        std::vector<std::int8_t>& dest);
+
+// Copies the process-cached noisy Bt for this resident stamp. The bytes do not
+// change while the stamp is current.
+void copy_cached_noisy_bt(std::uint64_t stamp, std::vector<std::int8_t>& dest);
 
 } // namespace neuro::pearl

@@ -82,6 +82,18 @@ A bytes and the fused transcript. Its 64-fuse interval was CPU 0.16896,
 0.158601, 0.196368 s (median 0.16896) and resident GPU events 0.00390429,
 0.00390906, 0.00392733 s (median 0.00390906).
 
+The same bench then ran with `narrow_deferred` on the device-fused path.
+Preparation no longer returns the full signal, the zero signal Bt, noisy A,
+or noisy Bt on a steady attempt. One changed signal row is 4096 bytes. The
+RTX 5080 Laptop, device 0, same interval and the same sink 115964217495:
+host-fused 0.9765677, 0.8270867, 0.8896661 s (median 0.8896661) and
+device-fused 0.0793074, 0.0906244, 0.0761079 s (median 0.0793074). Ratio
+against this run's host median 0.089143. Ratio against the previous
+device-fused median 0.3744762 s is 0.211782. Every transcript word matched.
+Not a hashrate and not a pool share. Power was not sampled. Relative spread
+of the device samples is 0.183041. The host-fused path still returns the
+full matrices, so its movement from 0.9513429 s is not attributed to this cut.
+
 ## Pausing compute
 
 `suspend_compute` / `resume_compute` in `native/host/compute_suspend.cpp` stop

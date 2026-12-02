@@ -16,6 +16,9 @@ namespace neuro::host {
 // bytes are still in the resident device buffer. Reallocation clears it.
 // Input::device_fuse_a builds noisy A on device from signal_a. A matching
 // signal_stamp uploads only the changed row when the attempt advances by one.
+// A 4096-byte signal_a is that row, not a full matrix indexed by changed_row.
+// An empty signal or Bt with a nonzero stamp is read from the process cache
+// when the device no longer holds it.
 // The result carries the milestone transcript. final_c is empty: the kernel is
 // launched with a null final matrix. It does not submit shares.
 // Built only when both NEURO_ENABLE_PROOF and NEURO_ENABLE_CUDA are enabled.

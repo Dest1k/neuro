@@ -201,6 +201,7 @@ Result Coordinator::run_attempt(const Ticket& job_ticket, const Seed& seed, std:
         request.cert_version = ticket.job->cert_version;
         request.attempt_index = index;
         request.defer_a_noise = defer_a_noise;
+        request.narrow_deferred = defer_a_noise;
         auto prepared = pearl::prepare_zero_b(request);
         if (!step(Stage::after_prepare) || !step(Stage::before_compute)) return result;
         fullk::Input arithmetic_input = prepared.noisy;

@@ -55,12 +55,23 @@ the changed row, plus a ready `fullk::Input`. The chosen signal bounds are
 stays within -63..63. The INT8 full-K accumulator bound remains valid.
 
 `Request::defer_a_noise` skips the host A-noise fuse. Preparation still returns
-signal A, the commitments, both noise seeds, noisy Bt, and a nonzero
-`signal_stamp`. `fuse_noisy_a` rebuilds noisy A before a selected-tile check.
-The CUDA callback fuses A on the device from the resident signal. A matching
-stamp uploads only `changed_row` when the attempt index advances by one. CPU
-`reference()` rejects `device_fuse_a`. The replay client passes the flag only
-for `--backend cuda`.
+the commitments, both noise seeds, and a nonzero `signal_stamp`. The default
+deferred result also returns the full signal, zero signal Bt, and noisy Bt.
+`Request::narrow_deferred` requires that flag and omits those returned
+matrices. A resumed attempt that advances by one puts only that changed row
+(4096 bytes) in `signal_a`. A replay or a jump of more than one attempt still
+returns the full signal, because more than one row changed. The same attempt
+returns an empty `signal_a`. Noisy A, noisy Bt, and zero signal Bt stay empty;
+`bt_resident_stamp` still names the cached noisy Bt. `fuse_noisy_a` copies the
+full matrices back from that process cache before a selected-tile check, and
+refuses the copy when the cached attempt is no longer `signal_attempt`. The
+CUDA callback fuses A on the device. A 4096-byte `signal_a` is uploaded at
+`changed_row` only when the device already holds the same stamp and the attempt
+is the next one. Otherwise the callback uploads the full signal, from the
+caller or from the cache. An empty Bt is uploaded from the cache only when the
+device stamp does not match. CPU `reference()` rejects `device_fuse_a`. The
+replay client passes defer, and therefore the narrow result, only for
+`--backend cuda`.
 
 The donor's layout selectors are process globals. A private mutex serializes
 our adapter calls, and each valid call resets the selectors. External direct

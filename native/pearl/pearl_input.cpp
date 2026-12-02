@@ -159,6 +159,20 @@ void resume_signal(SignalCommitment& cache, const Request& request, const Digest
     cache.attempt = request.attempt_index;
 }
 
+// Function-local so the donor hash tree is not constructed before main and is
+// destroyed with the other process-local adapter state.
+struct ProcessCache {
+    SignalCommitment signal;
+    ZeroBCommitment zero_b;
+    ZeroBNoise noise_b;
+    std::uint64_t next_bt_stamp = 1;
+};
+
+ProcessCache& process_cache() {
+    static ProcessCache cache;
+    return cache;
+}
+
 }  // namespace
 
 Digest derive_row_seed(const std::vector<std::uint8_t>& root_seed, std::uint32_t index) {
@@ -207,13 +221,22 @@ PreparedInput prepare_zero_b(const Request& request) {
         throw std::runtime_error("the pinned Pearl input adapter requires a little-endian host");
     }
 
+    if (request.narrow_deferred && !request.defer_a_noise) {
+        throw std::invalid_argument("narrow_deferred requires defer_a_noise");
+    }
+    const bool narrow = request.narrow_deferred;
+
     PreparedInput result;
     result.noisy.shape = request.shape;
     const std::size_t a_size = static_cast<std::size_t>(request.shape.rows) * fullk::inner;
     const std::size_t bt_size = static_cast<std::size_t>(request.shape.cols) * fullk::inner;
-    result.signal_bt.assign(bt_size, 0);
-    result.noisy.a.resize(a_size);
-    result.noisy.bt.resize(bt_size);
+    // The default path returns every matrix. The narrow path leaves them empty
+    // so a steady CUDA attempt does not allocate or copy 4 MiB four times.
+    if (!narrow) {
+        result.signal_bt.assign(bt_size, 0);
+        result.noisy.a.resize(a_size);
+        result.noisy.bt.resize(bt_size);
+    }
 
     std::lock_guard<std::mutex> lock(donor_config_mutex);
     // The donor default is scattered and would produce a different job key.
@@ -225,15 +248,29 @@ PreparedInput prepare_zero_b(const Request& request) {
     pearl_job_key(request.header.data(), header_bytes, result.job_key.data());
     Digest seed{};
     std::copy(request.seed.begin(), request.seed.end(), seed.begin());
-    static SignalCommitment signal_cache;
-    static ZeroBCommitment zero_b;
-    if (same_signal(signal_cache, result.job_key, seed, request.shape.rows) &&
-        request.attempt_index >= signal_cache.attempt) {
+    auto& signal_cache = process_cache().signal;
+    auto& zero_b = process_cache().zero_b;
+    const bool resumable = same_signal(signal_cache, result.job_key, seed, request.shape.rows) &&
+                           request.attempt_index >= signal_cache.attempt;
+    const std::uint32_t prior_attempt = resumable ? signal_cache.attempt : 0;
+    if (resumable) {
         resume_signal(signal_cache, request, result.job_key);
     } else {
         replay_signal(signal_cache, request, result.job_key, seed);
     }
-    result.signal_a = signal_cache.signal;
+    if (!narrow) {
+        result.signal_a = signal_cache.signal;
+    } else if (resumable && request.attempt_index == prior_attempt + 1) {
+        const int row = signal_cache.changed_row;
+        if (row < 0 || row >= request.shape.rows)
+            throw std::runtime_error("narrow signal row is outside the matrix");
+        const auto* src = signal_cache.signal.data() + static_cast<std::size_t>(row) * fullk::inner;
+        result.signal_a.assign(src, src + fullk::inner);
+    } else if (resumable && request.attempt_index == prior_attempt) {
+        // The device already has this attempt, or it will reload the cache.
+    } else {
+        result.signal_a = signal_cache.signal;
+    }
     result.commitment_a = signal_cache.commitment;
     result.changed_row = signal_cache.changed_row;
     result.mutation_rows = signal_cache.mutation_rows;
@@ -241,8 +278,15 @@ PreparedInput prepare_zero_b(const Request& request) {
 
     // Signal Bt is all zeros. Its commitment depends only on the job key and length.
     if (!zero_b.ready || zero_b.job_key != result.job_key || zero_b.bytes != bt_size) {
-        pearl_keyed_digest_int8(result.signal_bt.data(), result.signal_bt.size(),
-                                result.job_key.data(), zero_b.commitment.data());
+        std::vector<std::int8_t> zeros;
+        const std::int8_t* zero_bytes = result.signal_bt.data();
+        std::size_t zero_count = result.signal_bt.size();
+        if (zero_count != bt_size) {
+            zeros.assign(bt_size, 0);
+            zero_bytes = zeros.data();
+            zero_count = bt_size;
+        }
+        pearl_keyed_digest_int8(zero_bytes, zero_count, result.job_key.data(), zero_b.commitment.data());
         zero_b.job_key = result.job_key;
         zero_b.bytes = bt_size;
         zero_b.ready = true;
@@ -256,17 +300,17 @@ PreparedInput prepare_zero_b(const Request& request) {
                              result.b_noise_seed.data(), result.a_noise_seed.data());
 
     result.signal_stamp = signal_cache.stamp;
+    result.signal_attempt = request.attempt_index;
     if (!request.defer_a_noise) fuse_noisy_a_locked(result);
 
-    static ZeroBNoise noise_b;
-    static std::uint64_t next_bt_stamp = 1;
+    auto& noise_b = process_cache().noise_b;
+    auto& next_bt_stamp = process_cache().next_bt_stamp;
     const bool salted = request.cert_version == 3;
     const bool same_bt = noise_b.ready && noise_b.job_key == result.job_key &&
                          noise_b.cols == request.shape.cols && noise_b.salted == salted &&
                          noise_b.b_noise_seed == result.b_noise_seed;
-    if (same_bt) {
-        result.noisy.bt = noise_b.noisy_bt;
-    } else {
+    if (!same_bt) {
+        if (noise_b.noisy_bt.size() != bt_size) noise_b.noisy_bt.assign(bt_size, 0);
         std::array<std::int8_t, fullk::rank> uniform_row{};
         std::array<std::int8_t, fullk::inner> noise_row{};
         std::vector<std::uint32_t> pairs_b(static_cast<std::size_t>(fullk::inner) * 2);
@@ -278,10 +322,9 @@ PreparedInput prepare_zero_b(const Request& request) {
             // cols rows of 4096 bytes, not a K-by-N row-major matrix.
             pearl_fuse_noise_row_b_buf(
                 col, fullk::inner, fullk::rank, result.b_noise_seed.data(), pairs_b.data(),
-                nullptr, result.noisy.bt.data() + offset,
+                nullptr, noise_b.noisy_bt.data() + offset,
                 uniform_row.data(), noise_row.data());
         }
-        noise_b.noisy_bt = result.noisy.bt;
         noise_b.job_key = result.job_key;
         noise_b.cols = request.shape.cols;
         noise_b.salted = salted;
@@ -290,19 +333,71 @@ PreparedInput prepare_zero_b(const Request& request) {
         if (next_bt_stamp == 0) ++next_bt_stamp;
         noise_b.ready = true;
     }
+    if (!narrow) result.noisy.bt = noise_b.noisy_bt;
     result.noisy.bt_resident_stamp = noise_b.stamp;
     return result;
 }
 
+namespace {
+
+void materialize_locked(PreparedInput& prepared) {
+    const std::size_t a_size = static_cast<std::size_t>(prepared.noisy.shape.rows) * fullk::inner;
+    const std::size_t bt_size = static_cast<std::size_t>(prepared.noisy.shape.cols) * fullk::inner;
+    const bool need_signal = prepared.signal_a.size() != a_size;
+    const bool need_bt_signal = prepared.signal_bt.size() != bt_size;
+    const bool need_bt = prepared.noisy.bt.size() != bt_size;
+    const bool need_noisy_a = prepared.noisy.a.size() != a_size;
+    if (!need_signal && !need_bt_signal && !need_bt && !need_noisy_a) return;
+    auto& cache = process_cache();
+    if (need_signal) {
+        // The stamp survives resume, so the attempt has to match too. A later
+        // attempt's matrix must not be fused into an earlier proof.
+        if (!cache.signal.ready || cache.signal.stamp != prepared.signal_stamp ||
+            cache.signal.attempt != prepared.signal_attempt ||
+            cache.signal.signal.size() != a_size) {
+            throw std::invalid_argument("deferred signal is not in the process cache");
+        }
+        prepared.signal_a = cache.signal.signal;
+    }
+    if (need_bt_signal) prepared.signal_bt.assign(bt_size, 0);
+    if (need_bt) {
+        if (!cache.noise_b.ready || cache.noise_b.stamp != prepared.noisy.bt_resident_stamp ||
+            cache.noise_b.noisy_bt.size() != bt_size) {
+            throw std::invalid_argument("deferred noisy Bt is not in the process cache");
+        }
+        prepared.noisy.bt = cache.noise_b.noisy_bt;
+    }
+    if (need_noisy_a) prepared.noisy.a.resize(a_size);
+}
+
+}  // namespace
+
 void fuse_noisy_a(PreparedInput& prepared) {
+    std::lock_guard<std::mutex> lock(donor_config_mutex);
+    materialize_locked(prepared);
     const std::size_t a_size = static_cast<std::size_t>(prepared.noisy.shape.rows) * fullk::inner;
     if (prepared.signal_a.size() != a_size || prepared.noisy.a.size() != a_size)
         throw std::invalid_argument("fuse_noisy_a requires a sized signal and noisy A");
-    std::lock_guard<std::mutex> lock(donor_config_mutex);
     pearl_set_cutlass_fused(0);
     pearl_set_contiguous_tiles(1);
     pearl_set_contiguous_tile_shape(fullk::hash_rows, fullk::hash_cols);
     fuse_noisy_a_locked(prepared);
+}
+
+void copy_cached_signal(std::uint64_t stamp, std::uint32_t attempt, std::vector<std::int8_t>& dest) {
+    std::lock_guard<std::mutex> lock(donor_config_mutex);
+    const auto& signal = process_cache().signal;
+    if (!signal.ready || signal.stamp != stamp || signal.attempt != attempt || signal.signal.empty())
+        throw std::invalid_argument("deferred signal is not in the process cache");
+    dest = signal.signal;
+}
+
+void copy_cached_noisy_bt(std::uint64_t stamp, std::vector<std::int8_t>& dest) {
+    std::lock_guard<std::mutex> lock(donor_config_mutex);
+    const auto& noise_b = process_cache().noise_b;
+    if (!noise_b.ready || noise_b.stamp != stamp || noise_b.noisy_bt.empty())
+        throw std::invalid_argument("deferred noisy Bt is not in the process cache");
+    dest = noise_b.noisy_bt;
 }
 
 }  // namespace neuro::pearl

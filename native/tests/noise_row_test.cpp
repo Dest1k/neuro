@@ -116,10 +116,68 @@ int main() {
         neuro::pearl::fuse_noisy_a(deferred);
         require(deferred.noisy.a == prepared.noisy.a, "deferred fuse does not match the inline fuse");
 
+        request.narrow_deferred = true;
+        request.attempt_index = 7;
+        auto same_attempt = neuro::pearl::prepare_zero_b(request);
+        require(same_attempt.signal_a.empty(), "cached attempt must not copy signal A");
+        require(same_attempt.signal_bt.empty(), "narrow path must not zero-fill signal Bt");
+        require(same_attempt.noisy.a.empty() && same_attempt.noisy.bt.empty(),
+                "narrow path must not copy noisy matrices");
+        require(same_attempt.signal_stamp == prepared.signal_stamp, "stamp changed on the same attempt");
+        require(same_attempt.commitment_a == prepared.commitment_a, "same-attempt commitment changed");
+        require(same_attempt.noisy.bt_resident_stamp != 0, "Bt stamp must stay set");
+
+        request.attempt_index = 8;
+        auto one_row = neuro::pearl::prepare_zero_b(request);
+        const auto narrow_row_bytes = one_row.signal_a.size();
+        require(narrow_row_bytes == static_cast<std::size_t>(neuro::noise::kInner),
+                "the next attempt must return one signal row");
+        require(one_row.changed_row >= 0 && one_row.changed_row < 1024, "changed row out of range");
+        require(one_row.signal_bt.empty() && one_row.noisy.a.empty() && one_row.noisy.bt.empty(),
+                "a one-row attempt still copied a 4 MiB matrix");
+        request.narrow_deferred = false;
+        request.defer_a_noise = false;
+        auto full_next = neuro::pearl::prepare_zero_b(request);
+        const auto row_offset = static_cast<std::size_t>(one_row.changed_row) * neuro::noise::kInner;
+        require(std::equal(one_row.signal_a.begin(), one_row.signal_a.end(),
+                           full_next.signal_a.begin() + static_cast<std::ptrdiff_t>(row_offset)),
+                "narrow signal row differs from the full replay");
+        require(one_row.signal_stamp == full_next.signal_stamp, "one-row stamp differs");
+        require(one_row.signal_attempt == 8 && full_next.signal_attempt == 8, "signal attempt was not recorded");
+        require(one_row.a_noise_seed == full_next.a_noise_seed, "one-row A seed differs");
+        require(one_row.commitment_a == full_next.commitment_a, "one-row commitment differs");
+        neuro::pearl::fuse_noisy_a(one_row);
+        require(one_row.signal_a == full_next.signal_a, "materialized signal differs");
+        require(one_row.signal_bt == full_next.signal_bt, "materialized zero Bt differs");
+        require(one_row.noisy.a == full_next.noisy.a, "materialized noisy A differs");
+        require(one_row.noisy.bt == full_next.noisy.bt, "materialized noisy Bt differs");
+
+        request.narrow_deferred = true;
+        request.defer_a_noise = true;
+        request.attempt_index = 10;
+        auto jumped = neuro::pearl::prepare_zero_b(request);
+        require(jumped.signal_a.size() == full_next.signal_a.size(),
+                "a multi-row jump must return the full signal");
+        request.narrow_deferred = false;
+        request.defer_a_noise = false;
+        auto full_jump = neuro::pearl::prepare_zero_b(request);
+        require(jumped.signal_a == full_jump.signal_a, "jumped signal differs from the full replay");
+        require(jumped.commitment_a == full_jump.commitment_a, "jumped commitment differs");
+        request.narrow_deferred = true;
+        request.defer_a_noise = false;
+        bool rejected_narrow = false;
+        try {
+            neuro::pearl::prepare_zero_b(request);
+        } catch (const std::invalid_argument&) {
+            rejected_narrow = true;
+        }
+        require(rejected_narrow, "narrow_deferred without defer_a_noise was accepted");
+
         std::cout << "{\"schema\":\"neuro.noise_row_test.v1\",\"status\":\"PASS\","
                   << "\"digest_checks\":" << digest_checks
                   << ",\"row_checks\":" << row_checks
                   << ",\"matrix_rows\":" << matrix_rows
+                  << ",\"narrow_row_bytes\":" << narrow_row_bytes
                   << ",\"gpu_execution\":false,\"live_pool\":false}\n";
         return 0;
     } catch (const std::exception& error) {
