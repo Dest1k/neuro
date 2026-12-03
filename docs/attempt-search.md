@@ -306,6 +306,28 @@ not attributed to the kernel. The deferred stores were not kept. Not a
 hashrate and not a pool share. Power was not sampled. SRBMiner was
 restored by the lease.
 
+Capping that deferred-store kernel at three resident blocks did not beat
+the fold either. `__launch_bounds__(512, 3)` brought the cubin back to
+REG 40, STACK 8, SHARED 23552, LOCAL 0. The eight stack bytes are two
+registers saved before the K loop and reloaded only for the flush. The K
+loop itself has no local spill. SASS still stores the milestone words to
+shared, then hits the loop barrier, and the transcript `STG.E` stays
+after the loop. On device 0 the noise probe matched the donor noisy A,
+compared 9441280. The same bench kept sink 115964217495 and equal
+transcript digests. The attempt-0 audit still matched, including
+hard_index -1. Three all-zero misses used empty transcripts and sink
+8538. Wall times were 0.0115212, 0.0213557, and 0.0185853 s. Prepare was
+0.0006603, 0.0068965, and 0.0074811 s. `compute_cuda` was 0.0108486,
+0.0143047, and 0.010941 s. Medians 0.0185853, 0.0068965, and 0.010941 s.
+Wall-median ratio against 0.0164989 s is 1.12646. Compute-median ratio
+against 0.0093881 s is 1.16541. The compute median is 0.0015529 s
+slower, and the new best compute, 0.0108486 s, is above the previous
+best, 0.0087774 s. Relative spread of the three wall samples is 0.52915,
+and of `compute_cuda` is 0.31589. The prepare median moved from
+0.0069359 s and that movement is not attributed to the kernel. The
+capped deferred stores were not kept. Not a hashrate and not a pool
+share. Power was not sampled. SRBMiner was restored by the lease.
+
 ## Pausing compute
 
 `suspend_compute` / `resume_compute` in `native/host/compute_suspend.cpp` stop
