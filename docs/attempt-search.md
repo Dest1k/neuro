@@ -214,6 +214,17 @@ samples is 0.42088, and of `compute_cuda` is 0.32175. The unrolled kernels
 were not kept. Not a hashrate and not a pool share. Power was not sampled.
 SRBMiner was restored by the lease.
 
+One later 64-attempt miss on those kept kernels recorded CUDA events around
+the fuse, the staged product, and the jackpot. The events summed to
+0.004502752 s, 0.006884352 s, and 0.002156704 s. Host `compute_cuda` for
+that instrumented sample was 0.0160461 s. The events are not a new median.
+The same run's three untimed misses stayed on the kept kernels: wall
+0.0119691, 0.0188477, and 0.0228385 s, `compute_cuda` 0.0110403, 0.0097973,
+and 0.0124621 s. Medians 0.0188477 s and 0.0110403 s. Compute-median ratio
+against 0.0108018 s is 1.02208. Download sink 115964217495, transcripts
+equal, hard_index -1, miss sink 8538. Not a hashrate and not a pool share.
+Power was not sampled. SRBMiner was restored by the lease.
+
 ## Pausing compute
 
 `suspend_compute` / `resume_compute` in `native/host/compute_suspend.cpp` stop
