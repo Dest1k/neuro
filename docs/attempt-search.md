@@ -227,6 +227,25 @@ against 0.0108018 s is 1.02208. Download sink 115964217495, transcripts
 equal, hard_index -1, miss sink 8538. Not a hashrate and not a pool share.
 Power was not sampled. SRBMiner was restored by the lease.
 
+Overlapping the pairs kernel with the uniform kernel did not beat that split.
+The 512 keyed pair hashes ran on a second non-blocking stream while the 4096
+uniform hashes ran on the main stream. The main stream waited on a
+disable-timing event before the apply kernel. The noise probe still uses the
+one-stream overload and matched the donor noisy A, compared 9441280. The bench
+mining path is the overlapped one. It kept sink 115964217495 and equal
+transcript digests. The attempt-0 audit still matched, including hard_index
+-1. Three all-zero misses used empty transcripts and sink 8538. Wall times
+were 0.0113888, 0.017501, and 0.0191101 s. Prepare was 0.0006326, 0.0063329,
+and 0.0078336 s. `compute_cuda` was 0.0107397, 0.0110309, and 0.0110699 s.
+Medians 0.017501, 0.0063329, and 0.0110309 s. Wall-median ratio against
+0.0196385 s is 0.89116. Compute-median ratio against 0.0108018 s is 1.02121.
+The compute median is 0.0002291 s slower, and the new best compute, 0.0107397
+s, is above the previous best, 0.0102718 s. The lower wall median is the
+prepare move from 0.0085466 s, not the extra stream. Relative spread of the
+three wall samples is 0.44119, and of `compute_cuda` is 0.02993. The second
+stream was not kept. Not a hashrate and not a pool share. Power was not
+sampled. SRBMiner was restored by the lease.
+
 ## Pausing compute
 
 `suspend_compute` / `resume_compute` in `native/host/compute_suspend.cpp` stop
