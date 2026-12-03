@@ -262,6 +262,27 @@ of `compute_cuda` is 0.15708. The prepare median moved from 0.0085466 s and
 that movement is not attributed to the kernel. Not a hashrate and not a pool
 share. Power was not sampled. SRBMiner was restored by the lease.
 
+Pipelining the next milestone's global load under the current MMA did not
+beat that fold. The first panel is staged as before. Each later panel is
+loaded into registers during the MMA and published to the same shared buffer
+only after the math barrier. cuobjdump of the RTX 5080 bench stayed at REG
+40, STACK 0, SHARED 19456, LOCAL 0, so the block count did not change. SASS
+placed `LDG.E.128` between `IMMA` instructions and `STS.128` after the math
+barrier. On device 0 the noise probe matched the donor noisy A, compared
+9441280. The same bench kept sink 115964217495 and equal transcript digests.
+The attempt-0 audit still matched, including hard_index -1. Three all-zero
+misses used empty transcripts and sink 8538. Wall times were 0.0109365,
+0.0203663, and 0.022638 s. Prepare was 0.0011113, 0.0101907, and 0.011647 s.
+`compute_cuda` was 0.0097948, 0.0099416, and 0.0106625 s. Medians 0.0203663,
+0.0101907, and 0.0099416 s. Wall-median ratio against 0.0164989 s is 1.23441.
+Compute-median ratio against 0.0093881 s is 1.05896. The compute median is
+0.0005535 s slower, and the new best compute, 0.0097948 s, is above the
+previous median. Relative spread of the three wall samples is 0.57455, and
+of `compute_cuda` is 0.08728. The prepare median moved from 0.0069359 s and
+that movement is not attributed to the kernel. The pipelined loads were not
+kept. Not a hashrate and not a pool share. Power was not sampled. SRBMiner
+was restored by the lease.
+
 ## Pausing compute
 
 `suspend_compute` / `resume_compute` in `native/host/compute_suspend.cpp` stop
