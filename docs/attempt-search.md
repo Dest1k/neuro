@@ -283,6 +283,29 @@ that movement is not attributed to the kernel. The pipelined loads were not
 kept. Not a hashrate and not a pool share. Power was not sampled. SRBMiner
 was restored by the lease.
 
+Deferring the transcript stores out of the K loop did not beat that fold.
+Lane 0 of each warp writes the two milestone words to a 4096-byte shared
+buffer and flushes them after the loop. cuobjdump of the RTX 5080 bench
+was REG 44, STACK 0, SHARED 23552, LOCAL 0. Register use rose from 40 to
+44, so the staged block dropped from 3 resident blocks to 2. SASS kept the
+panel load, the math barrier, and a shared store of the two words inside
+the K loop. The global transcript stores moved to a later loop. On device
+0 the noise probe matched the donor noisy A, compared 9441280. The same
+bench kept sink 115964217495 and equal transcript digests. The attempt-0
+audit still matched, including hard_index -1. Three all-zero misses used
+empty transcripts and sink 8538. Wall times were 0.0103385, 0.0187553, and
+0.0186641 s. Prepare was 0.0007368, 0.0079723, and 0.0078745 s.
+`compute_cuda` was 0.0095897, 0.0106393, and 0.0106071 s. Medians
+0.0186641, 0.0078745, and 0.0106071 s. Wall-median ratio against
+0.0164989 s is 1.13123. Compute-median ratio against 0.0093881 s is
+1.12985. The compute median is 0.001219 s slower, and the new best
+compute, 0.0095897 s, is above the previous best, 0.0087774 s. Relative
+spread of the three wall samples is 0.45096, and of `compute_cuda` is
+0.09895. The prepare median moved from 0.0069359 s and that movement is
+not attributed to the kernel. The deferred stores were not kept. Not a
+hashrate and not a pool share. Power was not sampled. SRBMiner was
+restored by the lease.
+
 ## Pausing compute
 
 `suspend_compute` / `resume_compute` in `native/host/compute_suspend.cpp` stop
