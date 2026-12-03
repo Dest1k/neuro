@@ -216,8 +216,10 @@ SRBMiner was restored by the lease.
 
 One later 64-attempt miss on those kept kernels recorded CUDA events around
 the fuse, the staged product, and the jackpot. The events summed to
-0.004502752 s, 0.006884352 s, and 0.002156704 s. Host `compute_cuda` for
-that instrumented sample was 0.0160461 s. The events are not a new median.
+0.004502752 s, 0.006884352 s, and 0.002156704 s. Each event can include the
+host gap before its launch, because every attempt synchronizes before the
+next one. Host `compute_cuda` for that instrumented sample was 0.0160461 s.
+The events are not a new median.
 The same run's three untimed misses stayed on the kept kernels: wall
 0.0119691, 0.0188477, and 0.0228385 s, `compute_cuda` 0.0110403, 0.0097973,
 and 0.0124621 s. Medians 0.0188477 s and 0.0110403 s. Compute-median ratio
