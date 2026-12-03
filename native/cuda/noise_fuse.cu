@@ -11,19 +11,19 @@ struct NoiseWords {
     std::uint8_t label[32];
 };
 
-__global__ void fuse_pairs_kernel(NoiseWords words, int inner, int rank, std::uint32_t* pairs) {
-    const int group = static_cast<int>(blockIdx.x * blockDim.x + threadIdx.x);
-    const int column0 = group * 8;
-    if (column0 >= inner) return;
-    neuro::noise::perm_group(column0, words.label, words.key, inner, rank, pairs);
-}
-
 // One thread per keyed block. Rank 128 is four blocks per row, 4096 hashes at
 // 1024 rows, which is 128 warps. A 64-thread block spreads those warps across
 // the SMs; a 256-thread block would leave most of them idle. The bytes match
 // uniform_row: (digest[byte] & 63) - 16, packed little-endian.
-__global__ void fuse_uniform_kernel(NoiseWords words, int rows, std::int8_t* uniform) {
+__global__ void fuse_uniform_kernel(NoiseWords words, int rows, int inner, std::int8_t* uniform,
+                                    std::uint32_t* pairs) {
     const int index = static_cast<int>(blockIdx.x * blockDim.x + threadIdx.x);
+    // Pair groups do not depend on the uniform blocks. Covering both in this
+    // grid removes a launch. A short matrix can have fewer uniform blocks than
+    // groups, so the grid is sized to the larger count.
+    const int groups = inner / 8;
+    if (index < groups)
+        neuro::noise::perm_group(index * 8, words.label, words.key, inner, neuro::noise::kRank, pairs);
     if (index >= rows * 4) return;
     std::uint8_t message[64];
     std::uint8_t digest[32];
@@ -81,11 +81,9 @@ cudaError_t launch_fuse_noisy_a(const std::int8_t* signal, const std::uint8_t ke
         words.label[i] = label[i];
     }
     const int groups = inner / 8;
-    fuse_pairs_kernel<<<(groups + 255) / 256, 256, 0, stream>>>(words, inner, rank, pairs);
-    const cudaError_t pairs_error = cudaGetLastError();
-    if (pairs_error != cudaSuccess) return pairs_error;
     const int hashes = rows * 4;
-    fuse_uniform_kernel<<<(hashes + 63) / 64, 64, 0, stream>>>(words, rows, uniform);
+    const int work = hashes > groups ? hashes : groups;
+    fuse_uniform_kernel<<<(work + 63) / 64, 64, 0, stream>>>(words, rows, inner, uniform, pairs);
     const cudaError_t uniform_error = cudaGetLastError();
     if (uniform_error != cudaSuccess) return uniform_error;
     fuse_apply_kernel<<<rows, 128, 0, stream>>>(rows, inner, signal, pairs, uniform, noisy);

@@ -246,6 +246,22 @@ three wall samples is 0.44119, and of `compute_cuda` is 0.02993. The second
 stream was not kept. Not a hashrate and not a pool share. Power was not
 sampled. SRBMiner was restored by the lease.
 
+The 512 pair hashes now run on the first threads of the uniform kernel, and
+the separate pairs launch is gone. On the RTX 5080 Laptop, device 0, the
+noise probe matched the donor noisy A, compared 9441280. The same bench kept
+sink 115964217495 and equal transcript digests. The attempt-0 audit still
+matched, including hard_index -1. Three all-zero misses used empty
+transcripts and sink 8538. Wall times were 0.009512, 0.0164989, and
+0.0174272 s. Prepare was 0.0007222, 0.0069359, and 0.0070191 s.
+`compute_cuda` was 0.0087774, 0.0093881, and 0.0102521 s. Medians 0.0164989,
+0.0069359, and 0.0093881 s. Wall-median ratio against 0.0196385 s is 0.84013.
+Compute-median ratio against 0.0108018 s is 0.86912. The compute median is
+0.0014137 s faster. The new worst compute, 0.0102521 s, is below the previous
+best, 0.0102718 s. Relative spread of the three wall samples is 0.47974, and
+of `compute_cuda` is 0.15708. The prepare median moved from 0.0085466 s and
+that movement is not attributed to the kernel. Not a hashrate and not a pool
+share. Power was not sampled. SRBMiner was restored by the lease.
+
 ## Pausing compute
 
 `suspend_compute` / `resume_compute` in `native/host/compute_suspend.cpp` stop
