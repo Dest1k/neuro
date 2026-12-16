@@ -6,10 +6,13 @@
 
 #include <algorithm>
 #include <array>
+#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <mutex>
 #include <stdexcept>
+#include <thread>
 #include <vector>
 
 namespace neuro::pearl {
@@ -111,14 +114,144 @@ void mark_changed_row(std::vector<std::uint64_t>& dirty, int row) {
         dirty.push_back(base + offset);
 }
 
+extern "C" void blake3_hash_many(const std::uint8_t* const* inputs, std::size_t num_inputs,
+                                  std::size_t blocks, const std::uint32_t key[8], std::uint64_t counter,
+                                  bool increment_counter, std::uint8_t flags, std::uint8_t flags_start,
+                                  std::uint8_t flags_end, std::uint8_t* out);
+
+constexpr std::uint8_t keyed_hash_flag = 1u << 4;
+constexpr std::uint8_t chunk_start_flag = 1u << 0;
+constexpr std::uint8_t chunk_end_flag = 1u << 1;
+
+void load_matrix_key(const Digest& key, std::uint32_t words[8]) {
+    for (int i = 0; i < 8; ++i) {
+        const std::size_t o = static_cast<std::size_t>(i) * 4;
+        words[i] = static_cast<std::uint32_t>(key[o]) |
+                   (static_cast<std::uint32_t>(key[o + 1]) << 8) |
+                   (static_cast<std::uint32_t>(key[o + 2]) << 16) |
+                   (static_cast<std::uint32_t>(key[o + 3]) << 24);
+    }
+}
+
+void hash_chunk_span(const std::uint8_t* data, std::uint8_t* cvs, const std::uint32_t key[8],
+                     std::size_t begin, std::size_t end) {
+    while (begin < end) {
+        std::size_t count = end - begin;
+        if (count > 128) count = 128;
+        const std::uint8_t* ptrs[128];
+        for (std::size_t k = 0; k < count; ++k)
+            ptrs[k] = data + (begin + k) * digest_chunk;
+        blake3_hash_many(ptrs, count, digest_chunk / 64, key, begin, true, keyed_hash_flag,
+                         chunk_start_flag, chunk_end_flag, cvs + begin * 32);
+        begin += count;
+    }
+}
+
+// Three workers plus the caller. Eight-wide lost to this cap on the laptop,
+// and the threads stay up so a full tree does not pay for thread creation.
+struct ChunkSlot {
+    std::mutex mu;
+    std::condition_variable cv;
+    const std::uint8_t* data = nullptr;
+    std::uint8_t* cvs = nullptr;
+    const std::uint32_t* key = nullptr;
+    std::size_t begin = 0;
+    std::size_t end = 0;
+    bool go = false;
+    bool done = false;
+};
+
+struct ChunkPool {
+    ChunkSlot slot[3]{};
+    int n = 0;
+    ChunkPool() {
+        unsigned cores = std::thread::hardware_concurrency();
+        if (cores > 4) cores = 4;
+        if (cores < 2) return;
+        n = static_cast<int>(cores) - 1;
+        for (int i = 0; i < n; ++i) {
+            std::thread([this, i] {
+                ChunkSlot& slot = this->slot[i];
+                std::unique_lock<std::mutex> lock(slot.mu);
+                for (;;) {
+                    slot.cv.wait(lock, [&] { return slot.go; });
+                    slot.go = false;
+                    const std::uint8_t* data = slot.data;
+                    std::uint8_t* cvs = slot.cvs;
+                    const std::uint32_t* key = slot.key;
+                    const std::size_t begin = slot.begin;
+                    const std::size_t end = slot.end;
+                    lock.unlock();
+                    hash_chunk_span(data, cvs, key, begin, end);
+                    lock.lock();
+                    slot.done = true;
+                    slot.cv.notify_one();
+                }
+            }).detach();
+        }
+    }
+};
+
+ChunkPool& chunk_pool() {
+    // Leaked for the process lifetime. Joining at exit races the detached workers.
+    static auto* pool = new ChunkPool();
+    return *pool;
+}
+
+int rebuild_signal_wide(SignalCommitment& cache, const Digest& job_key) {
+    const std::size_t bytes = cache.signal.size();
+    if (bytes < digest_chunk * 512 || bytes % digest_chunk != 0) return -1;
+    const std::size_t chunks = bytes / digest_chunk;
+    std::vector<std::uint8_t> cvs(chunks * 32);
+    std::uint32_t key[8];
+    load_matrix_key(job_key, key);
+    const std::uint8_t* data = reinterpret_cast<const std::uint8_t*>(cache.signal.data());
+    ChunkPool& pool = chunk_pool();
+    const int workers = pool.n;
+    const int parts = workers + 1;
+    std::size_t base = chunks / static_cast<std::size_t>(parts);
+    std::size_t rem = chunks % static_cast<std::size_t>(parts);
+    std::size_t cursor = 0;
+    for (int i = 0; i < workers; ++i) {
+        const std::size_t count = base + (static_cast<std::size_t>(i) < rem ? 1 : 0);
+        ChunkSlot& slot = pool.slot[i];
+        std::lock_guard<std::mutex> lock(slot.mu);
+        slot.data = data;
+        slot.cvs = cvs.data();
+        slot.key = key;
+        slot.begin = cursor;
+        slot.end = cursor + count;
+        cursor = slot.end;
+        slot.done = false;
+        slot.go = true;
+        slot.cv.notify_one();
+    }
+    hash_chunk_span(data, cvs.data(), key, cursor, chunks);
+    for (int i = 0; i < workers; ++i) {
+        ChunkSlot& slot = pool.slot[i];
+        std::unique_lock<std::mutex> lock(slot.mu);
+        slot.cv.wait(lock, [&] { return slot.done; });
+    }
+    if (!cache.hash) cache.hash = pearl_matrix_hash_create();
+    if (!cache.hash) return -1;
+    return pearl_matrix_hash_from_cvs(cache.hash, cache.signal.data(), bytes, job_key.data(),
+                                      cvs.data(), cache.commitment.data());
+}
+
 void digest_signal(SignalCommitment& cache, const Digest& job_key, const std::uint64_t* dirty,
                    std::size_t dirty_count, bool rebuild) {
-    if (rebuild && cache.hash) pearl_matrix_hash_invalidate(cache.hash);
-    if (!cache.hash) cache.hash = pearl_matrix_hash_create();
     int rc = -1;
-    if (cache.hash) {
-        rc = pearl_matrix_hash_digest(cache.hash, cache.signal.data(), cache.signal.size(), job_key.data(),
-                                      dirty, dirty_count, cache.commitment.data(), nullptr);
+    if (rebuild) {
+        if (cache.hash) pearl_matrix_hash_invalidate(cache.hash);
+        rc = rebuild_signal_wide(cache, job_key);
+    }
+    if (rc != 0) {
+        if (!cache.hash) cache.hash = pearl_matrix_hash_create();
+        if (cache.hash) {
+            rc = pearl_matrix_hash_digest(cache.hash, cache.signal.data(), cache.signal.size(),
+                                          job_key.data(), dirty, dirty_count, cache.commitment.data(),
+                                          nullptr);
+        }
     }
     if (rc != 0) {
         if (cache.hash) pearl_matrix_hash_invalidate(cache.hash);

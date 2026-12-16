@@ -92,9 +92,16 @@ Official BLAKE3 1.8.5 is a separate submodule at
 submodules and notices in the final handoff archive.
 
 `cmake/Blake3.cmake` compiles `blake3.c`, `blake3_dispatch.c` and
-`blake3_portable.c`, with the SIMD/NEON backends disabled. No Cargo, assembly,
-TBB or upstream installer is needed for this C library. This portable baseline
-is chosen for reproducible correctness work, not a hashing-speed claim.
+`blake3_portable.c`. On x86 it also compiles the SSE2, SSE4.1, AVX2, and
+AVX512 C intrinsics and dispatches by CPUID, falling back to portable.
+Other architectures define `BLAKE3_NO_SSE2`, `BLAKE3_NO_SSE41`,
+`BLAKE3_NO_AVX2`, and `BLAKE3_NO_AVX512`. `BLAKE3_USE_NEON` stays 0.
+No Cargo, assembly, TBB, or upstream installer is used. A full keyed
+signal of at least 512 exact 1024-byte chunks is hashed with
+`blake3_hash_many` on three workers plus the caller, then
+`pearl_matrix_hash_from_cvs`. The donor still owns the parents, the
+root, and the incremental row update. The measured wall move is in
+`docs/attempt-search.md`.
 
 `neuro_pearl_donor` links real `cp_noise.c`, `cp_job_ctrl.cpp` and `cp_pool.cpp`.
 Function/data sections plus linker garbage collection discard the unused network

@@ -352,6 +352,76 @@ attributed to the kernel. The wider warp was not kept. Not a hashrate
 and not a pool share. Power was not sampled. SRBMiner was not running
 and was not started.
 
+A 64x128 staged tile on the ldmatrix kernel did not beat the kept
+panel. Each warp owns 32 columns. cuobjdump of that cubin was REG 64,
+STACK 0, SHARED 28672, LOCAL 0. The kept kernel is REG 40, STACK 0,
+SHARED 19456, three 512-thread blocks. `__launch_bounds__(512, 2)`
+allowed 64 registers and ptxas used all 64, so occupancy fell from 3
+to 2. The fullk probe matched at 128 and at 1024, including final C.
+Sixty-four queued launches on the panel interval took 0.007141280 s
+against the kept 0.005669696 s. The ratio is 1.25955. The wider tile
+was not kept. Not a hashrate and not a pool share. Power was not
+sampled. SRBMiner was not running and was not started.
+
+Overlapping prepare with the GPU did not move the jackpot wall. A
+same-thread `cudaEventQuery` returned `cudaErrorNotReady`. Sixty-four
+queries summed 0.000738 s and did not submit the WDDM buffer, so the
+wall stayed prepare plus compute. A side thread blocked in
+`cudaEventSynchronize` did not run until the caller yielded. Gating a
+worker on an atomic arm still left the GPU tail in the wall. The
+overlap was not kept. `run_attempt` stays one claim, one prepare, and
+one compute.
+
+The full keyed signal tree now uses the official BLAKE3 C intrinsics.
+x86 builds compile the SSE2, SSE4.1, AVX2, and AVX512 sources and
+dispatch by CPUID. The portable compress stays in the library. There
+is no assembly and no TBB. A rebuild of at least 512 exact 1024-byte
+chunks calls `blake3_hash_many` from three workers plus the caller,
+then `pearl_matrix_hash_from_cvs`. The donor still owns the parents,
+the root, and the incremental row update. Smaller matrices, and
+lengths that are not a multiple of 1024, stay on
+`pearl_matrix_hash_digest`. The pool is capped at four threads. The
+steady four-chunk update is unchanged. The submodule checkout stays
+pinned. `neuro_attempt_cuda_bench` with no arguments is still the
+published protocol. The argument `jackpot` skips host_fused and
+device_fused and is not the comparison below.
+
+On device 0, SRBMiner was not running and was not started, so the GPU
+was colder than the kept samples. The noise probe matched the donor
+noisy A, compared 9441280. Two default full-protocol runs kept sink
+115964217495 and equal transcript digests. The attempt-0 audit still
+matched, including hard_index -1. Three all-zero misses used empty
+transcripts and sink 8538. Both runs include host_fused before the
+miss samples.
+
+First run. Wall times were 0.0116015, 0.0147836, and 0.014939 s.
+Prepare was 0.0007711, 0.0031799, and 0.0023165 s. `compute_cuda` was
+0.0107966, 0.011434, and 0.0123462 s. Medians 0.0147836, 0.0023165,
+and 0.011434 s. Wall-median ratio against 0.0164989 s is 0.89604.
+Prepare-median ratio against 0.0069359 s is 0.33399. Compute-median
+ratio against 0.0093881 s is 1.21792. The wall median is 0.0017153 s
+faster. The compute median is 0.0020459 s slower, and the new best
+compute, 0.0107966 s, is above the previous best, 0.0087774 s.
+Relative spread of the three wall samples is 0.22576, and of
+`compute_cuda` is 0.13553. Sample 0 prepare is short because the audit
+had just prepared that attempt. The steady walls, 0.0147836 s and
+0.014939 s, are both under 0.0164989 s.
+
+Second run, same binary. Wall times were 0.0135572, 0.0150684, and
+0.0149599 s. Prepare was 0.0011397, 0.0029039, and 0.0025953 s.
+`compute_cuda` was 0.0123761, 0.0119622, and 0.0121059 s. Medians
+0.0149599, 0.0025953, and 0.0121059 s. Wall-median ratio against
+0.0164989 s is 0.90672. Prepare-median ratio against 0.0069359 s is
+0.37418. Compute-median ratio against 0.0093881 s is 1.28949. The
+wall median is 0.001539 s faster. The compute median is 0.0027178 s
+slower. Relative spread of the three wall samples is 0.10102, and of
+`compute_cuda` is 0.03419. The worst steady wall is 0.0150684 s.
+
+The kernel was not changed. The wall move is the prepare move. The
+compute samples are slower than the kept median, which was taken while
+SRBMiner held the GPU. Not a hashrate and not a pool share. Power was
+not sampled.
+
 ## Pausing compute
 
 `suspend_compute` / `resume_compute` in `native/host/compute_suspend.cpp` stop

@@ -39,7 +39,7 @@ excluded; `tools/prepare_bounded_pool.py` applies the recorded patch only under
 `build/`. Connect/receive/serializer functions retain their donor implementation.
 The
 official BLAKE3 C implementation is separately pinned as `upstream/blake3` and
-compiled with its portable backend. The checks do not invoke upstream installers,
+compiled with CPUID dispatch on x86 and the portable backend elsewhere. The checks do not invoke upstream installers,
 connect to a pool, or link proof stubs.
 Changes to our implementation belong in this repository. Future modifications
 to the donor should be stored as reviewed patch files and applied to a separate

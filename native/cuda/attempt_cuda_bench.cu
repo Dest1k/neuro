@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <cstring>
 #include <iomanip>
 #include <iostream>
 #include <stdexcept>
@@ -138,45 +139,50 @@ void audit_attempt0() {
 
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
     try {
+        const bool jackpot_only = argc > 1 && std::strcmp(argv[1], "jackpot") == 0;
         std::vector<std::uint64_t> host_words;
         std::vector<std::uint64_t> device_words;
         std::cout << std::setprecision(8);
         double prepare_seconds = 0;
         double compute_seconds = 0;
-        auto started = std::chrono::steady_clock::now();
-        auto sink = run_sample(Path::host_fused, host_words, prepare_seconds, compute_seconds);
-        double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
-        std::cout << "path=host_fused sample=0 seconds=" << seconds
-                  << " prepare_seconds=" << prepare_seconds
-                  << " compute_seconds=" << compute_seconds
-                  << " attempts=64 sink=" << sink << '\n';
-        prepare_seconds = 0;
-        compute_seconds = 0;
-        started = std::chrono::steady_clock::now();
-        sink = run_sample(Path::device_fused, device_words, prepare_seconds, compute_seconds);
-        seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
-        std::cout << "path=device_fused sample=0 seconds=" << seconds
-                  << " prepare_seconds=" << prepare_seconds
-                  << " compute_seconds=" << compute_seconds
-                  << " attempts=64 sink=" << sink << '\n';
-        if (host_words != device_words) {
-            for (std::size_t index = 0; index < host_words.size(); ++index) {
-                if (host_words[index] != device_words[index])
-                    throw std::runtime_error("device-fused transcript differs at attempt " +
-                                             std::to_string(index));
+        if (jackpot_only) {
+            std::cout << "bench=jackpot_only\n";
+        } else {
+            auto started = std::chrono::steady_clock::now();
+            auto sink = run_sample(Path::host_fused, host_words, prepare_seconds, compute_seconds);
+            double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+            std::cout << "path=host_fused sample=0 seconds=" << seconds
+                      << " prepare_seconds=" << prepare_seconds
+                      << " compute_seconds=" << compute_seconds
+                      << " attempts=64 sink=" << sink << '\n';
+            prepare_seconds = 0;
+            compute_seconds = 0;
+            started = std::chrono::steady_clock::now();
+            sink = run_sample(Path::device_fused, device_words, prepare_seconds, compute_seconds);
+            seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+            std::cout << "path=device_fused sample=0 seconds=" << seconds
+                      << " prepare_seconds=" << prepare_seconds
+                      << " compute_seconds=" << compute_seconds
+                      << " attempts=64 sink=" << sink << '\n';
+            if (host_words != device_words) {
+                for (std::size_t index = 0; index < host_words.size(); ++index) {
+                    if (host_words[index] != device_words[index])
+                        throw std::runtime_error("device-fused transcript differs at attempt " +
+                                                 std::to_string(index));
+                }
+                throw std::runtime_error("device-fused transcript differs");
             }
-            throw std::runtime_error("device-fused transcript differs");
+            std::cout << "transcript_digest_equal=true\n";
         }
-        std::cout << "transcript_digest_equal=true\n";
         audit_attempt0();
         for (int sample = 0; sample < 3; ++sample) {
             prepare_seconds = 0;
             compute_seconds = 0;
-            started = std::chrono::steady_clock::now();
-            sink = run_sample(Path::device_jackpot, device_words, prepare_seconds, compute_seconds);
-            seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+            const auto started = std::chrono::steady_clock::now();
+            const auto sink = run_sample(Path::device_jackpot, device_words, prepare_seconds, compute_seconds);
+            const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
             std::cout << "path=device_jackpot sample=" << sample << " seconds=" << seconds
                       << " prepare_seconds=" << prepare_seconds
                       << " compute_seconds=" << compute_seconds
