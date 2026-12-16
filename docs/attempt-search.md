@@ -328,6 +328,30 @@ and of `compute_cuda` is 0.31589. The prepare median moved from
 capped deferred stores were not kept. Not a hashrate and not a pool
 share. Power was not sampled. SRBMiner was restored by the lease.
 
+A 16x32 warp on the staged ldmatrix kernel did not beat that fold.
+Each warp owns two adjacent 16-column groups, so one A ldmatrix feeds
+four IMMA instructions. The block stays 64x64 and drops from 512
+threads to 256; each thread stages two uint4s.
+`__launch_bounds__(256, 5)` kept five blocks in the register file.
+cuobjdump of the RTX 5080 bench was REG 48, STACK 24, SHARED 19456,
+LOCAL 0. The kept kernel is REG 40, STACK 0, SHARED 19456, three
+512-thread blocks. On device 0 the noise probe matched the donor
+noisy A, compared 9441280. The same bench kept sink 115964217495 and
+equal transcript digests. The attempt-0 audit still matched, including
+hard_index -1. Three all-zero misses used empty transcripts and sink
+8538. Wall times were 0.0125149, 0.0209498, and 0.0221572 s. Prepare
+was 0.0010019, 0.0082319, and 0.0089182 s. `compute_cuda` was
+0.0114763, 0.0125231, and 0.0129239 s. Medians 0.0209498, 0.0082319,
+and 0.0125231 s. Wall-median ratio against 0.0164989 s is 1.26977.
+Compute-median ratio against 0.0093881 s is 1.33393. The compute
+median is 0.003135 s slower, and the new best compute, 0.0114763 s,
+is above the previous best, 0.0087774 s. Relative spread of the three
+wall samples is 0.46026, and of `compute_cuda` is 0.11559. The
+prepare median moved from 0.0069359 s and that movement is not
+attributed to the kernel. The wider warp was not kept. Not a hashrate
+and not a pool share. Power was not sampled. SRBMiner was not running
+and was not started.
+
 ## Pausing compute
 
 `suspend_compute` / `resume_compute` in `native/host/compute_suspend.cpp` stop
