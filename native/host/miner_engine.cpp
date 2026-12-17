@@ -199,6 +199,18 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
             return !stop.load() && (!options.gate || options.gate->permitted());
         };
         try {
+            // Admission is rechecked after preparation. Start accounting
+            // there so slow CPU setup or disk I/O cannot consume a grant.
+            Compute paced;
+            if (options.gate && compute) {
+                paced = [&](const fullk::Input& input) {
+                    const auto begin = Clock::now();
+                    auto output = compute(input);
+                    options.gate->finish(begin);
+                    return output;
+                };
+            }
+            const auto& arithmetic = paced ? paced : compute;
             while (!stop.load(std::memory_order_relaxed)) {
                 if (options.max_attempts > 0 &&
                     stats.attempts.load(std::memory_order_relaxed) >=
@@ -287,9 +299,8 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
                 for (std::uint32_t i = 0; i < count; ++i)
                     ledger.reserve_attempt(plan.series, plan.index + i, options.reserve_group);
                 if (!options.scan_batch) {
-                    const auto result = coordinator.run_attempt(ticket, plan.seed, plan.index, compute, {},
+                    const auto result = coordinator.run_attempt(ticket, plan.seed, plan.index, arithmetic, {},
                                                                 options.defer_a_noise, allow_launch);
-                    if (options.gate) options.gate->finish();
                     finish(plan.index, result);
                     if (result.status == Status::error)
                         throw std::runtime_error(result.error.empty() ? "attempt failed" : result.error);

@@ -14,8 +14,61 @@ void release() noexcept { ++trims; }
 void require(bool ok, const char* message) {
     if (!ok) throw std::runtime_error(message);
 }
+
+void check_duty_timer() {
+    const auto start = steady_clock::time_point{} + seconds(30);
+    DutyTimer timer;
+    // A 9 ms launch at 9 per mille leaves 991 ms to wait. After 250 ms,
+    // 741 ms remain, then 351 ms at 19. After another 61 ms, 290 ms
+    // remain, which becomes 190 ms at 29.
+    timer.finish(start, milliseconds(9), 9);
+    require(timer.next() == start + milliseconds(991), "initial partial duty");
+    timer.update(start + milliseconds(250), 19);
+    require(timer.next() == start + milliseconds(601), "9 to 19 repaid elapsed time");
+    timer.update(start + milliseconds(290), 19);
+    require(timer.next() == start + milliseconds(601), "unchanged duty moved deadline");
+    timer.update(start + milliseconds(311), 29);
+    require(timer.next() == start + milliseconds(501), "19 to 29 lost remaining wait");
+    timer.update(start + milliseconds(401), 10);
+    require(timer.next() == start + milliseconds(691), "lower duty did not extend remaining wait");
+
+    timer.update(start + milliseconds(411), 0);
+    require(timer.next() == start + milliseconds(691), "pause cleared pending wait");
+    timer.update(start + milliseconds(451), -1);
+    require(timer.next() == start + milliseconds(691), "lost signal moved deadline");
+    timer.update(start + milliseconds(491), 20);
+    require(timer.next() == start + milliseconds(591), "resume lost prior partial duty");
+    timer.update(start + milliseconds(501), 0);
+    const auto resumed = start + seconds(2);
+    timer.update(resumed, 100);
+    require(timer.next() <= resumed, "expired hold imposed a new delay");
+    timer.finish(resumed + milliseconds(2), milliseconds(2), 100);
+    require(timer.next() == resumed + milliseconds(20), "idle time bought a burst on resume");
+    timer.update(resumed + milliseconds(3), 1000);
+    require(timer.next() == resumed + milliseconds(3), "full duty kept a partial wait");
+
+    const auto edge = resumed + seconds(1);
+    timer.finish(edge, milliseconds(40), 100);
+    require(timer.next() == edge + milliseconds(360), "slow arithmetic was undercharged");
+    timer.finish(edge, seconds(2), 1);
+    require(timer.next() == edge + seconds(1998), "slow arithmetic at minimum duty");
+    timer.update(edge + milliseconds(1), 1000);
+    require(timer.next() == edge + milliseconds(1), "full grant must cancel even a long wait");
+    timer.finish(edge, microseconds(999), 999);
+    require(timer.next() == edge + microseconds(1), "highest partial duty lost its wait");
+    const auto tick = steady_clock::duration{1};
+    timer.finish(edge, tick, 500);
+    timer.update(edge, 900);
+    require(timer.next() == edge + tick, "fractional remaining tick rounded down");
+    for (const int rate : {-1, 0, 1000}) {
+        timer.finish(edge, milliseconds(1), 100);
+        timer.finish(edge, milliseconds(5), rate);
+        require(timer.next() == edge, "nonpartial finish retained a wait");
+    }
+}
 }
 int main() {
+    check_duty_timer();
     Heartbeat parser;
     for (const auto* invalid : {"", "NIF1 ", "NIF1 1 1 999 0", "NIF1 1 1 99 0\nbad",
                                 "NIF1 7 1 1 0\n", "NIF1 1 1 2000 0\n", "NIF1 1 1 -1 0\n",
@@ -70,8 +123,9 @@ int main() {
     require(gate.permitted() && state == 100 && compute_suspended(), "manual pause erased");
     resume_compute();
     require(gate.wait(stop), "resume");
+    const auto compute_start = steady_clock::now();
     std::this_thread::sleep_for(milliseconds(2));
-    gate.finish();
+    gate.finish(compute_start);
     const auto before = steady_clock::now();
     require(gate.wait(stop) && steady_clock::now() - before > milliseconds(5), "unpaced");
     std::filesystem::remove(path);

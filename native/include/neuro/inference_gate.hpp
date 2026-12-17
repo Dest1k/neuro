@@ -26,6 +26,18 @@ private:
     Grant last;
 };
 
+// One synchronous attempt at a time. A new partial grant changes the
+// remaining wait without crediting idle time as a future work burst.
+class DutyTimer {
+    using Clock = std::chrono::steady_clock;
+    Clock::time_point deadline{};
+    int rate = 0;
+public:
+    void finish(Clock::time_point now, Clock::duration elapsed, int permille);
+    void update(Clock::time_point now, int permille);
+    Clock::time_point next() const noexcept { return deadline; }
+};
+
 class InferenceGate {
 public:
     using Reclaim = void (*)();
@@ -36,7 +48,9 @@ public:
     // Compute thread only. No pool, queue or ledger lock during a wait.
     bool wait(const std::atomic<bool>& stop);
     bool permitted();
-    void finish();
+    // Charge only the synchronous arithmetic call. Queue and checkpoint
+    // delays must not become device usage at the next partial grant.
+    void finish(std::chrono::steady_clock::time_point compute_start);
 private:
     using Clock = std::chrono::steady_clock;
     const std::filesystem::path path;
@@ -45,7 +59,8 @@ private:
     Heartbeat heartbeat;
     Grant grant;
     bool released = false;
-    Clock::time_point poll{}, started{}, next{};
+    Clock::time_point poll{};
+    DutyTimer pacing;
 #ifdef _WIN32
     void* timer = nullptr;
 #endif

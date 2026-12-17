@@ -157,6 +157,9 @@ for the scope of the physical tests and limitations.
   State readers expire an unchanged grant within 350 ms. The nominal reader
   interval is 3 ms and the default scrape period is 80 ms. Engine reporting
   delays and a synchronous GPU attempt can add more latency.
+* [Test.13](dynamic-duty.md) measures the synchronous arithmetic call and
+  adjusts the remaining wait when a partial grant changes. The worker
+  charges long calls in full. CPU setup and journal writes are excluded.
 * Mining duty limits wall time between short attempts. It cannot reserve SMs or
   preempt a running kernel. A manual pause remains in effect across changes
   of the controller state. On an automatic pause the pool connection, journal,

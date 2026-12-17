@@ -88,12 +88,39 @@ InferenceGate::~InferenceGate() {
 #endif
 }
 
+void DutyTimer::finish(Clock::time_point now, Clock::duration elapsed, int permille) {
+    deadline = now;
+    rate = permille;
+    if (permille > 0 && permille < 1000) {
+        // Long, contended device calls must pay their full cost as well.
+        // Leave headroom for multiplication and a later rate conversion.
+        const auto safe = std::clamp(elapsed, Clock::duration::zero(),
+                                     Clock::duration::max() / 1'000'000);
+        deadline += safe * (1000 - permille) / permille;
+    }
+}
+
+void DutyTimer::update(Clock::time_point now, int permille) {
+    // A hold still blocks all launches. Let the existing wait expire
+    // normally during a hold, without banking any extra work.
+    if (permille <= 0 || permille == rate) return;
+    if (permille == 1000) {
+        deadline = now;
+    } else if (deadline > now && rate > 0 && rate < 1000) {
+        // Only the unserved fraction changes rate. Round up to a clock tick.
+        const auto left = (deadline - now).count() * rate;
+        deadline = now + Clock::duration((left + permille - 1) / permille);
+    }
+    rate = permille;
+}
+
 void InferenceGate::refresh(Clock::time_point now) {
     if (now < poll) return;
     const auto frame = read_frame(path);
     now = Clock::now();
     grant = heartbeat.accept(frame, duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count(),
                              duration_cast<milliseconds>(now.time_since_epoch()).count());
+    pacing.update(now, grant.permille);
     poll = now + interval;
     if (grant.permille > 0)
         poll = std::min(poll, Clock::time_point(milliseconds(heartbeat.expiry_ms())));
@@ -128,22 +155,15 @@ bool InferenceGate::wait(const std::atomic<bool>& stop) {
     while (!stop.load()) {
         const auto now = Clock::now();
         refresh(now);
-        if (grant.permille > 0 && (grant.permille == 1000 || now >= next)) {
-            started = Clock::now();
+        if (grant.permille > 0 && (grant.permille == 1000 || now >= pacing.next()))
             return !stop.load();
-        }
-        rest((grant.permille > 0 ? std::min(poll, next) : poll) - Clock::now());
+        rest((grant.permille > 0 ? std::min(poll, pacing.next()) : poll) - Clock::now());
     }
     return false;
 }
 
-void InferenceGate::finish() {
+void InferenceGate::finish(Clock::time_point compute_start) {
     const auto now = Clock::now();
-    next = now;
-    // One synchronous attempt per grant, no catch-up bursts after a pause.
-    if (grant.permille > 0 && grant.permille < 1000) {
-        const auto elapsed = std::min(now - started, duration_cast<Clock::duration>(milliseconds(10)));
-        next += elapsed * (1000 - grant.permille) / grant.permille;
-    }
+    pacing.finish(now, now - compute_start, grant.permille);
 }
 } // namespace neuro::host
