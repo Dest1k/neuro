@@ -4,6 +4,7 @@ import gzip
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import struct
 import tempfile
@@ -218,10 +219,97 @@ class CaptureTests(unittest.TestCase):
         self.assertEqual(meta["manifest_sha256"], hashlib.sha256((folder / "manifest.json").read_bytes()).hexdigest())
         self.assertEqual(meta["timing_sha256"], hashlib.sha256((folder / "receipt_ns.json").read_bytes()).hexdigest())
         self.assertFalse(meta["attempt_timing"])
+        self.assertNotIn("pipe", meta)
         self.assertNotIn("attempt_profile", meta)
         self.assertEqual(meta["stdout_sha256"], hashlib.sha256(self.progress()).hexdigest())
         self.assertEqual(meta["executable_sha256"], hashlib.sha256(b"fixture").hexdigest())
         self.assertFalse((folder / "profile.json").exists())
+
+    def test_pipe_heartbeat_after_authorization_and_until_exit(self):
+        folder = self.work / "pipe"
+        writer = inference_control.InferencePipe()
+        original = writer.send
+        heartbeat = threading.Event()
+        sock = Socket([share(2, bytes(100)) + share(3, bytes(100)), b""])
+
+        def send(action):
+            seq = original(action)
+            if seq == 2:
+                # Authorization succeeded, but the job has not yet started.
+                self.assertEqual(len(sock.replies), 1)
+                with self.assertRaises(RuntimeError):
+                    _ = writer.reader
+            if seq >= 3:
+                heartbeat.set()
+            return seq
+
+        def launch(cmd, cwd, stdin, stdout, **kwargs):
+            self.assertEqual(cmd, [self.exe, "--config", "profile.json", "--compact", "--progress",
+                                   "--inference-pipe", "--drain-events", "--attempt-timing"])
+            self.assertFalse((Path(cwd) / "rate.state").exists())
+            self.reader = self.enterContext(os.fdopen(os.dup(stdin), "rb"))
+            (Path(cwd) / "probe.ledger.compact1536").write_bytes(b"fixture")
+            stdout.write(self.progress(timing=True).replace(
+                b"NRESUME1 71", b"NDRAIN1 1 1000000001 0 0 0 1000000002\nNRESUME1 2"))
+            return start.return_value
+
+        def wait(timeout):
+            self.assertTrue(heartbeat.wait(2))
+            return 0
+
+        with patch.object(trial.socket, "socket") as listener, patch.object(trial.subprocess, "Popen") as start, \
+                patch.object(inference_control, "InferencePipe", return_value=writer), \
+                patch.object(writer, "send", side_effect=send), \
+                patch.object(trial.time, "perf_counter_ns", side_effect=[0, 0, 21_000_000_000,
+                                                                        21_000_000_000, 21_000_000_000]):
+            local = listener.return_value.__enter__.return_value
+            local.getsockname.return_value = ("127.0.0.1", 15555)
+            local.accept.return_value[0].__enter__.return_value = sock
+            start.side_effect = launch
+            proc = start.return_value.__enter__.return_value
+            proc.wait.side_effect = wait
+            proc.poll.return_value = 0
+            trial.trial("n", self.exe, 20, folder, compact=True, controlled=True, pipe=True, attempt_timing=True)
+        self.assertFalse(writer.active)
+        meta = json.loads((folder / "trial.json").read_bytes())
+        self.assertTrue(meta["pipe"])
+        self.assertFalse(meta["pipe_closed_at_exit"])
+        frames = [line.split()[2:] for line in self.reader.read().splitlines()]
+        self.assertGreaterEqual(len(frames), 3)
+        self.assertEqual(len(frames), meta["pipe_sequence"])
+        self.assertEqual(frames[0], [b"1", b"0", b"1"])
+        for i, frame in enumerate(frames[1:], 2):
+            self.assertEqual(frame, [str(i).encode(), b"1000", b"0"])
+
+    def test_pipe_failure_before_first_grant_aborts_capture(self):
+        folder = self.work / "aborted"
+        writer = inference_control.InferencePipe()
+        sock = Socket([])
+        with patch.object(trial.socket, "socket") as listener, patch.object(trial.subprocess, "Popen") as start, \
+                patch.object(inference_control, "InferencePipe", return_value=writer):
+            local = listener.return_value.__enter__.return_value
+            local.getsockname.return_value = ("127.0.0.1", 15555)
+            local.accept.return_value[0].__enter__.return_value = sock
+            # The fake child holds no reader. The first grant must fail.
+            proc = start.return_value.__enter__.return_value
+            proc.poll.return_value = None
+            with self.assertRaises(OSError):
+                trial.trial("n", self.exe, 20, folder, compact=True, controlled=True, pipe=True)
+            proc.terminate.assert_called_once()
+        self.assertFalse(writer.active)
+        self.assertEqual(len(sock.replies), 1)
+        self.assertFalse((folder / "manifest.json").exists())
+        self.assertFalse((folder / "trial.json").exists())
+
+    def test_pipe_requires_typed_sequence_and_no_worker_disconnect(self):
+        for seq in (True, 1, 70, 2**63):
+            with self.assertRaises(ValueError):
+                trial.progress_bytes(self.progress(), 20, True, True, 2, pipe_sequence=seq)
+        with self.assertRaises(ValueError):
+            trial.progress_bytes(self.progress(False), 20, True, False, 2, pipe_sequence=71)
+        closed = self.progress().replace(b"1 230 ", b"NPIPE1 CLOSED 23900000001\n1 230 ")
+        with self.assertRaises(ValueError):
+            trial.progress_bytes(closed, 20, True, True, 2, pipe_sequence=71)
 
     def test_progress_evidence_cannot_switch_modes_or_hide_lost_grant(self):
         active = self.progress()
@@ -280,6 +368,9 @@ class CaptureTests(unittest.TestCase):
 
     def test_invalid_launch_before_io(self):
         for mode, flags in (("s", dict(controlled=True, compact=True)), ("s", dict(progress=True)),
+                            ("s", dict(pipe=True)), ("n", dict(pipe=True)),
+                            ("n", dict(compact=True, batch=True, pipe=True)),
+                            ("n", dict(compact=True, controlled=True, pipe=1)),
                             ("n", dict(controlled=True)), ("n", dict(controlled=True, compact=True, batch=True)),
                             ("n", dict(compact=True, batch=True, attempt_timing=True)),
                             ("n", dict(device=-1)), ("n", dict(device=True)), ("n", dict(srb_id=1)),

@@ -22,18 +22,18 @@ if __package__:
     from .bench_inference import miner_report, notify
     from .fleet_drain import _records
     from .fleet_qualification import _distribution
-    from .inference_control import Policy, RequestGate, Writer
+    from .inference_control import InferencePipe, Policy, RequestGate, Writer
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from bench_inference import miner_report, notify
     from fleet_drain import _records
     from fleet_qualification import _distribution
-    from inference_control import Policy, RequestGate, Writer
+    from inference_control import InferencePipe, Policy, RequestGate, Writer
 
 
-class Recorder(Writer):
-    def __init__(self, path):
-        super().__init__(path)
+class _Recording:
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
         self.frames = {}
         self.failures = []
 
@@ -53,6 +53,14 @@ class Recorder(Writer):
             yield publish
 
 
+class Recorder(_Recording, Writer):
+    pass
+
+
+class PipeRecorder(_Recording, InferencePipe):
+    pass
+
+
 def require(cond):
     if not cond:
         raise ValueError("incomplete or inconsistent worker evidence")
@@ -64,11 +72,13 @@ def summary(log, frames, requests):
                                   "grant_to_done")}
     require(requests)
     for i, (entry, seq, end) in enumerate(requests):
+        # A heartbeat acknowledging a later hold cannot replace the request ACK.
+        require(seq in frames and seq in events)
         start, published, duty = frames[seq]
         seen, admitted, submit, done, ack = events[seq]
         require(entry <= start <= published < end and duty == 0 and admitted > 0
                 and ack <= end and done >= entry - 350_000_000)
-        limit = requests[i + 1][1] if i + 1 < len(requests) else max(frames)
+        limit = requests[i + 1][1] if i + 1 < len(requests) else max(frames) + 1
         progress = [s for s in frames if seq < s < limit and frames[s][2] > 0]
         require(progress and frames[progress[0]][0] >= end)
         first = next((s for s in progress if s in events), None)
@@ -121,14 +131,16 @@ def plain_summary(log, frames, requests):
     return dict(observed_plateaus=cycles, drain_ok=None)
 
 
-def run(exe, device, cycles, output, *, plain=False):
+def run(exe, device, cycles, output, *, plain=False, pipe=False):
+    if plain and pipe:
+        raise ValueError("pipe requires drain events")
     require(1 <= cycles <= 64 and 0 <= device <= 31)
     exe = exe.resolve(strict=True)
     output.mkdir(mode=0o700)
     log = output / "output"
     requests = []
     data = dict(cycles=cycles, device=device, exe_sha256=hashlib.sha256(exe.read_bytes()).hexdigest(),
-                synthetic_arrivals=True, target=1, requests=requests)
+                synthetic_arrivals=True, target=1, requests=requests, pipe=pipe)
     data["drain_events"] = not plain
     with tempfile.TemporaryDirectory(prefix="neuro-revoke-") as work, socket.socket() as listener:
         root = Path(work)
@@ -139,12 +151,13 @@ def run(exe, device, cycles, output, *, plain=False):
                        tls=False, wallet=wallet, worker="test", device=device,
                        backend="cuda", rows=1024, cols=1024, journal="job.ledger")
         (root / "job.json").write_text(json.dumps(profile), encoding="ascii")
+        control = ["--inference-pipe"] if pipe else ["--inference-state", "state"]
         cmd = [exe, "--config", "job.json", "--compact", "--progress", "--drain-events",
-               "--inference-state", "state", "--stop-file", "stop"]
+               *control, "--stop-file", "stop"]
         if plain:
             cmd.remove("--drain-events")
         env = dict(os.environ, NEURO_MAX_ATTEMPTS="", NEURO_MAX_SECONDS=str(cycles + 25))
-        writer = Recorder(root / "state")
+        writer = PipeRecorder() if pipe else Recorder(root / "state")
         data["frames"] = writer.frames
         data["commit_errors"] = writer.failures
         gate = RequestGate(writer, Policy())
@@ -165,10 +178,12 @@ def run(exe, device, cycles, output, *, plain=False):
         start = time.perf_counter()
         try:
             with writer.owned(), log.open("xb") as out, subprocess.Popen(
-                    cmd, cwd=root, env=env, stdin=subprocess.DEVNULL,
+                    cmd, cwd=root, env=env, stdin=writer.reader if pipe else subprocess.DEVNULL,
                     stdout=out, stderr=subprocess.STDOUT) as proc:
-                data["pid"] = proc.pid
                 try:
+                    if pipe:
+                        writer.child_started()
+                    data["pid"] = proc.pid
                     with notify(listener, proc, wallet, start + 8):
                         sample_for(6)
                         for i in range(cycles):
@@ -194,7 +209,7 @@ def run(exe, device, cycles, output, *, plain=False):
         require(totals["attempts"] > 0 and len(requests) == cycles)
         analyze = plain_summary if plain else summary
         return dict(pid=data["pid"], exe_sha256=data["exe_sha256"], totals=totals,
-                    commit_errors=writer.failures,
+                    commit_errors=writer.failures, pipe=pipe,
                     **analyze(log, writer.frames, requests))
 
 
@@ -204,9 +219,11 @@ if __name__ == "__main__":
     parser.add_argument("--device", required=True, type=int)
     parser.add_argument("--cycles", required=True, type=int)
     parser.add_argument("--output", required=True, type=Path)
-    parser.add_argument("--plain", action="store_true",
-                        help="check sampled progress during holds with drain events disabled")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--plain", action="store_true",
+                      help="check sampled progress during holds with drain events disabled")
+    mode.add_argument("--pipe", action="store_true", help="send sequenced NIF1 frames over stdin")
     args = parser.parse_args()
-    result = run(args.miner, args.device, args.cycles, args.output, plain=args.plain)
+    result = run(args.miner, args.device, args.cycles, args.output, plain=args.plain, pipe=args.pipe)
     (args.output / "summary.json").write_text(json.dumps(result), encoding="ascii")
     print(json.dumps(result))

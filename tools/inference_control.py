@@ -275,8 +275,8 @@ class RequestGate:
                 return self._send(Decision(0, True, "signal-error"))
             if not action.permille or self._writer is None:
                 return self._send(action, snap)
-        # Production NIF1 path. Prepare grants outside the revocation lock.
-        # Only the single atomic rename is serialized with ingress.
+        # Prepare grants outside the revocation lock. Only the atomic
+        # rename or single nonblocking pipe write is serialized with ingress.
         try:
             with self._writer.prepare(action) as commit:
                 # A reader can temporarily block a Windows replacement. Only
@@ -293,7 +293,7 @@ class RequestGate:
                         try:
                             commit(0)
                         except PermissionError:
-                            if retry == 4:
+                            if retry == 4 or not self._writer.active:
                                 raise
                             continue
                         return action
@@ -348,6 +348,15 @@ def _replace_frame(tmp, path):
         if os.name != "nt" or getattr(exc, "winerror", None) not in (5, 32):
             raise
         _replace_with_readers(tmp, path)
+
+
+def _nif1_frame(decision, seq, stamp_ms):
+    if (type(decision.permille) is not int or not 0 <= decision.permille <= 1000
+            or type(decision.release) is not bool or decision.permille and decision.release):
+        raise ValueError("invalid duty or release")
+    if not 0 < seq < 2**63 or not 0 < stamp_ms < 2**63:
+        raise ValueError("NIF1 sequence or timestamp outside signed int64")
+    return f"NIF1 {stamp_ms} {seq} {decision.permille} {int(decision.release)}\n".encode("ascii")
 
 
 class Writer:
@@ -415,12 +424,8 @@ class Writer:
     def prepare(self, decision):
         if not self.active:
             raise RuntimeError("state lock required")
-        if (type(decision.permille) is not int or not 0 <= decision.permille <= 1000
-                or type(decision.release) is not bool or decision.permille and decision.release):
-            raise ValueError("invalid duty or release")
         seq = self.sequence + 1
-        data = (f"NIF1 {time.time_ns() // 1_000_000} {seq} "
-                f"{decision.permille} {int(decision.release)}\n").encode("ascii")
+        data = _nif1_frame(decision, seq, time.time_ns() // 1_000_000)
         fd, tmp = tempfile.mkstemp(dir=self.path.parent, prefix=".nif-")
         try:
             with os.fdopen(fd, "wb") as stream:
@@ -442,6 +447,120 @@ class Writer:
             yield commit
         finally:
             Path(tmp).unlink(missing_ok=True)
+
+
+class InferencePipe(Writer):
+    """Single-use NIF1 transport to exactly one child on stdin.
+
+    Enter owned(), pass reader to Popen, then call child_started() immediately
+    after Popen succeeds. Closing the writer signals EOF (fail closed), even
+    if the last queued frame was a grant. Do not send a final frame on exit:
+    the child may already have exited normally. A failed send is terminal.
+    """
+
+    def __init__(self):
+        self.sequence = 0
+        self.active = self._used = False
+        self._reader = self._writer = None
+        self._lock = threading.RLock()
+
+    def _shutdown(self):
+        # Caller holds _lock. Detach first so a delayed commit or context
+        # exit cannot close a descriptor subsequently reused by the OS.
+        self.active = False
+        reader, writer = self._reader, self._writer
+        self._reader = self._writer = None
+        try:
+            if writer is not None:
+                os.close(writer)
+        finally:
+            if reader is not None:
+                os.close(reader)
+
+    @contextmanager
+    def owned(self):
+        with self._lock:
+            if self._used:
+                raise RuntimeError("inference pipe is single-use")
+            self._used = True
+            try:
+                self._reader, self._writer = os.pipe()
+                if os.name == "nt":
+                    import msvcrt
+                    msvcrt.setmode(self._writer, os.O_BINARY)
+                os.set_blocking(self._writer, False)
+                self.active = True
+                self.send(Decision(0, True, "start"))
+            except BaseException:
+                self._shutdown()
+                raise
+        try:
+            yield self
+        finally:
+            with self._lock:
+                self._shutdown()
+
+    @property
+    def reader(self):
+        with self._lock:
+            if self._reader is None:
+                raise RuntimeError("no pipe reader available for handoff")
+            return self._reader
+
+    def child_started(self):
+        with self._lock:
+            reader = self.reader
+            self._reader = None
+            try:
+                os.close(reader)
+            except BaseException:
+                self._shutdown()
+                raise
+
+    def send(self, decision, *, retries=0):
+        with self._lock, self.prepare(decision) as commit:
+            return commit(retries)
+
+    @contextmanager
+    def prepare(self, decision):
+        with self._lock:
+            if not self.active:
+                raise RuntimeError("inference pipe is not active")
+            try:
+                seq = self.sequence + 1
+                prepared = time.monotonic_ns()
+                stamp = time.time_ns() // 1_000_000
+                data = _nif1_frame(decision, seq, stamp)
+            except BaseException:
+                self._shutdown()
+                raise
+            pending = True
+
+        def commit(retries):
+            # RequestGate rechecks the cohort before commit. Neither a stale
+            # prepared grant nor an escaped callback may consume a sequence.
+            with self._lock:
+                if not pending or not self.active or seq != self.sequence + 1:
+                    raise RuntimeError("superseded control frame")
+                try:
+                    if (not 0 <= time.monotonic_ns() - prepared < 350_000_000
+                            or not 0 <= time.time_ns() // 1_000_000 - stamp < 350):
+                        raise TimeoutError("expired NIF1 frame")
+                    # The bounded int64 fields keep this below 100 bytes.
+                    # Never retry, even after a short write or EAGAIN.
+                    if os.write(self._writer, data) != len(data):
+                        raise OSError("incomplete NIF1 pipe write")
+                    self.sequence = seq
+                    return seq
+                except BaseException:
+                    self._shutdown()
+                    raise
+
+        try:
+            yield commit
+        finally:
+            with self._lock:
+                pending = False
 
 
 def main():

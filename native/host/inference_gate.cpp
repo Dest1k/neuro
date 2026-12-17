@@ -13,7 +13,9 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include <io.h>
 #else
+#include <cerrno>
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -50,7 +52,112 @@ std::string read_frame(const std::filesystem::path& path) {
 #endif
     return n < sizeof data ? std::string(data, n) : std::string();
 }
+
+struct Record {
+    std::int64_t ts, seq, duty, trim;
+};
+
+bool parse_record(std::string_view frame, Record& out) {
+    if (frame.size() >= 100 || frame.substr(0, 5) != "NIF1 " || frame.back() != '\n') return false;
+    frame.remove_prefix(5);
+    std::int64_t fields[4]{};
+    for (int i = 0; i < 4; ++i) {
+        const auto end = frame.find(i == 3 ? '\n' : ' ');
+        if (!end || end == frame.npos || frame.front() == '-') return false;
+        const auto p = std::from_chars(frame.data(), frame.data() + end, fields[i]);
+        if (p.ec != std::errc{} || p.ptr != frame.data() + end) return false;
+        frame.remove_prefix(end + 1);
+    }
+    const auto ts = fields[0], seq = fields[1], duty = fields[2], trim = fields[3];
+    if (!frame.empty() || !ts || !seq || duty > 1000 || trim > 1 || (trim && duty)) return false;
+    out = {ts, seq, duty, trim};
+    return true;
+}
 } // namespace
+
+// A fresh anonymous pipe binds a single worker to one owner. Only this
+// compute thread reads the descriptor. A broken stream cannot reattach or
+// fall back to a file. The owner writes one complete short record at a time.
+class PermitPipe {
+    const int fd;
+#ifdef _WIN32
+    HANDLE handle;
+#endif
+    std::string queued, last;
+    std::int64_t seq = 0, timestamp = 0;
+    bool broken = false;
+
+    std::string lost() {
+        broken = true;
+        last.clear();
+        queued.clear();
+        return {};
+    }
+
+    // 0 means no new bytes. EOF, overflow and any I/O error are fail-closed.
+    int receive(char* data, int size) const {
+#ifdef _WIN32
+        DWORD available = 0, n = 0;
+        if (!PeekNamedPipe(handle, nullptr, 0, nullptr, &available, nullptr) ||
+            available > static_cast<DWORD>(size)) return -1;
+        if (!available) return 0;
+        if (!ReadFile(handle, data, available, &n, nullptr) || n != available) return -1;
+        return static_cast<int>(n);
+#else
+        const auto n = ::read(fd, data, size);
+        if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) return 0;
+        return n > 0 ? static_cast<int>(n) : -1;
+#endif
+    }
+public:
+    explicit PermitPipe(int descriptor) : fd(descriptor) {
+#ifdef _WIN32
+        handle = reinterpret_cast<HANDLE>(_get_osfhandle(fd));
+        if (handle == INVALID_HANDLE_VALUE || GetFileType(handle) != FILE_TYPE_PIPE)
+            throw std::invalid_argument("control needs a private pipe");
+#else
+        struct stat info{};
+        const int flags = fcntl(fd, F_GETFL);
+        if (flags < 0 || fstat(fd, &info) || !S_ISFIFO(info.st_mode) ||
+            (flags & O_ACCMODE) != O_RDONLY || fcntl(fd, F_SETFL, flags | O_NONBLOCK) < 0)
+            throw std::invalid_argument("control needs a private read pipe");
+#endif
+    }
+
+    bool failed() const noexcept { return broken; }
+    void discard() { last.clear(); }
+
+    std::string read_latest() {
+        if (broken) return {};
+        // Returning a hold early is safe and preserves its acknowledgement.
+        // Never admit a grant while a later revocation could be queued.
+        char buffer[4096];
+        int remaining = sizeof buffer;
+        for (;;) {
+            if (queued.empty()) {
+                const int n = receive(buffer, remaining);
+                if (n < 0 || n >= remaining) return lost();
+                if (!n) return last;
+                remaining -= n;
+                queued.assign(buffer, n);
+                if (queued.back() != '\n') return lost();
+            }
+            const auto nl = queued.find('\n');
+            if (nl == std::string::npos || nl >= 99) return lost();
+            auto line = queued.substr(0, nl + 1);
+            queued.erase(0, nl + 1);
+            Record record;
+            if (!parse_record(line, record) || record.seq - 1 != seq ||
+                record.ts < timestamp || (!seq && (record.duty || !record.trim)) ||
+                record.ts > duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count())
+                return lost();
+            seq = record.seq;
+            timestamp = record.ts;
+            last = std::move(line);
+            if (!record.duty) return last;
+        }
+    }
+};
 
 bool write_progress_line(std::ostream& out, const std::string& line) {
     static std::mutex output;
@@ -60,37 +167,43 @@ bool write_progress_line(std::ostream& out, const std::string& line) {
 }
 
 Grant Heartbeat::accept(std::string_view frame, std::int64_t now_ms, std::int64_t steady_ms) {
-    if (frame.size() >= 100 || frame.substr(0, 5) != "NIF1 " || frame.back() != '\n') return {};
-    frame.remove_prefix(5);
-    std::int64_t fields[4]{};
-    for (int i = 0; i < 4; ++i) {
-        const auto end = frame.find(i == 3 ? '\n' : ' ');
-        if (!end || end == frame.npos || frame.front() == '-') return {};
-        const auto p = std::from_chars(frame.data(), frame.data() + end, fields[i]);
-        if (p.ec != std::errc{} || p.ptr != frame.data() + end) return {};
-        frame.remove_prefix(end + 1);
+    Record record;
+    if (!parse_record(frame, record)) return {};
+    const auto [ts, seq, duty, trim] = record;
+    if (ts < last_stamp) return {};
+    if (ts > now_ms) {
+        if (seq == last_seq && ts == last_stamp) last = {};
+        return {};
     }
-    const auto ts = fields[0], seq = fields[1], duty = fields[2], trim = fields[3];
-    if (!frame.empty() || !ts || !seq || ts > now_ms || now_ms - ts >= ttl_ms ||
-        duty > 1000 || trim > 1 || (trim && duty) || ts < last_stamp) return {};
-    // Re-reading the same file never extends the monotonic expiry. New
+    // Re-reading the same record never extends the monotonic expiry. New
     // writers use a time-based sequence and start with an explicit pause.
     if (seq == last_seq) {
-        if (ts != last_stamp || duty != last.permille || bool(trim) != last.release ||
-            steady_ms >= expires) return {};
+        if (now_ms - ts >= ttl_ms || steady_ms >= expires) last = {};
+        if (ts != last_stamp || duty != last.permille || bool(trim) != last.release) return {};
         return last;
     }
     if (seq < last_seq && (ts <= last_stamp || duty)) return {};
     last_stamp = ts;
     last_seq = seq;
+    // Consume a late generation even when its first read is stale. A wall
+    // clock correction must never revive it without a fresh publication.
+    if (now_ms - ts >= ttl_ms) {
+        expires = steady_ms;
+        last = {};
+        return {};
+    }
     expires = steady_ms + ttl_ms - (now_ms - ts);
     last = {static_cast<int>(duty), bool(trim)};
     return last;
 }
 
 InferenceGate::InferenceGate(std::filesystem::path file, std::atomic<int>& state, Reclaim drop,
-                             std::ostream* drain_events)
+                             std::ostream* drain_events, int pipe_fd)
     : path(std::move(file)), status(state), reclaim(drop), events(drain_events) {
+    if (pipe_fd >= 0) {
+        if (!path.empty()) throw std::invalid_argument("ambiguous inference control source");
+        pipe = std::make_unique<PermitPipe>(pipe_fd);
+    }
     status.store(-1);
 #ifdef _WIN32
     timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
@@ -136,11 +249,16 @@ void InferenceGate::refresh(Clock::time_point now, std::int64_t* read_ns) {
     const auto previous = heartbeat.sequence();
     const bool paused = grant.permille <= 0;
     const auto before_read = read_ns ? Clock::now() : Clock::time_point{};
-    const auto frame = read_frame(path);
+    const bool pipe_was_open = pipe && !pipe->failed();
+    const auto frame = pipe ? pipe->read_latest() : read_frame(path);
     now = Clock::now();
     if (read_ns) *read_ns = duration_cast<nanoseconds>(now - before_read).count();
     grant = heartbeat.accept(frame, duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count(),
                              duration_cast<milliseconds>(now.time_since_epoch()).count());
+    if (pipe && grant.permille < 0) pipe->discard();
+    if (pipe_was_open && pipe->failed() && events &&
+        !write_progress_line(*events, "NPIPE1 CLOSED " + std::to_string(ns(now))))
+        throw std::runtime_error("pipe closure event write failed");
     const bool new_hold = events && grant.permille == 0 && heartbeat.sequence() != previous;
     const auto seen = new_hold ? ns(Clock::now()) : 0;
     pacing.update(now, grant.permille);

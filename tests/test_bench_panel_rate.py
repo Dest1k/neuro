@@ -4,6 +4,7 @@ import base64
 import gzip
 import io
 import json
+import os
 from pathlib import Path
 import struct
 import sys
@@ -49,6 +50,8 @@ class PanelTests(unittest.TestCase):
         if self.wrong_count:
             tiles //= 2
         tail = f"{count} {count} {count} 0 0 0" if config["worker"] == "loopback" else "0 0 0 0 0 0"
+        if "--inference-pipe" in command:
+            self.pipe_reader = self.enterContext(os.fdopen(os.dup(kwargs["stdin"]), "rb"))
         child = MagicMock(returncode=0)
         child.poll.return_value = None
         child.__enter__.return_value = child
@@ -60,9 +63,14 @@ class PanelTests(unittest.TestCase):
                 prefix = (f"NPROG1 1000000000 0 -2\nNPROG1 3050000000 {tiles // 2} -2\n"
                           f"NPROG1 5950000000 {tiles} -2\n").encode()
             if "--drain-events" in command:
-                frame = (cwd / command[command.index("--inference-state") + 1]).read_bytes()
-                self.assertEqual(frame.split()[3], b"1000")
-                prefix = b"NRESUME1 2 1050000000 1040000000 0\n"
+                if "--inference-pipe" in command:
+                    self.assertFalse((cwd / "rate.state").exists())
+                    prefix = b"NDRAIN1 1 1010000000 0 0 0 1010000001\n"
+                else:
+                    frame = (cwd / command[command.index("--inference-state") + 1]).read_bytes()
+                    self.assertEqual(frame.split()[3], b"1000")
+                    prefix = b""
+                prefix += b"NRESUME1 2 1050000000 1040000000 0\n"
                 for i in range(50):
                     completed = (0 if i < 10 else 1 if i < 30 else 2) * tiles // 2
                     prefix += f"NPROG1 {1000000000 + i * 100000000} {completed} 1000\n".encode()
@@ -103,13 +111,90 @@ class PanelTests(unittest.TestCase):
             result = self.run_cli(rate, "--miner", __file__, "--compact", "--controlled",
                                   "--seconds", "5", "--warmup", "2")
         self.assertTrue(result["controlled"])
-        self.assertFalse(result["batch"])
+        self.assertFalse(result["batch"] or result["pipe"])
+        self.assertEqual(self.spawn.call_args.kwargs["stdin"], rate.subprocess.DEVNULL)
         sample = result["samples"][0]["steady"]
         self.assertEqual(sample["attempts"], 1)
         for args in (["--batch", "--warmup", 2], []):
             with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 self.run_cli(rate, "--miner", __file__, "--compact", "--controlled", *args)
         self.assertEqual(self.spawn.call_count, 1)
+
+    def test_pipe_waits_for_worker_and_releases_reader(self):
+        writer = rate._control().InferencePipe()
+
+        def ready(*args):
+            self.assertEqual(writer.sequence, 1)
+            with self.assertRaises(RuntimeError):
+                _ = writer.reader
+            return nullcontext()
+
+        with (patch.object(rate.time, "perf_counter", side_effect=[10., 15.]),
+              patch.object(rate._control(), "InferencePipe", return_value=writer),
+              patch.object(rate, "notify", side_effect=ready)):
+            result = self.run_cli(rate, "--miner", __file__, "--compact", "--controlled",
+                                  "--seconds", "5", "--warmup", "2", "--pipe")
+        cmd = self.spawn.call_args.args[0]
+        self.assertEqual(cmd[-3:], ["--progress", "--inference-pipe", "--drain-events"])
+        self.assertNotIn("--inference-state", cmd)
+        self.assertFalse(writer.active)
+        sample = result["samples"][0]
+        self.assertTrue(result["pipe"] and sample["pipe"])
+        self.assertFalse(sample["pipe_closed_at_exit"])
+        self.assertEqual(sample["steady"]["attempts"], 1)
+        fields = [line.split()[2:] for line in self.pipe_reader]
+        self.assertEqual(fields[0], [b"1", b"0", b"1"])
+        self.assertEqual(len(fields), sample["pipe_sequence"])
+        self.assertGreaterEqual(len(fields), 2)
+        for seq, frame in enumerate(fields[1:], 2):
+            self.assertEqual(frame, [str(seq).encode(), b"1000", b"0"])
+
+    def test_pipe_rejects_noncontrolled_before_io(self):
+        with self.assertRaisesRegex(ValueError, "controlled"):
+            rate.measure(__file__, 5, 0, 8192, pipe=True)
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            self.run_cli(rate, "--miner", __file__, "--cols", 8192, "--pipe")
+        self.spawn.assert_not_called()
+        self.socket.assert_not_called()
+
+    def test_only_clean_exit_can_explain_a_broken_heartbeat(self):
+        for rc, failure in ((None, BrokenPipeError()), (1, BrokenPipeError()),
+                            (0, BlockingIOError()), (0, BrokenPipeError())):
+            proc, writer = MagicMock(), MagicMock()
+            proc.poll.return_value = rc
+            writer.send.side_effect = [2, failure]
+            expect = (nullcontext() if rc == 0 and isinstance(failure, BrokenPipeError)
+                      else self.assertRaisesRegex(RuntimeError, "heartbeat"))
+            with (self.subTest(rc=rc, failure=failure),
+                  patch.object(rate.threading, "Thread",
+                               side_effect=lambda target: SimpleNamespace(start=target, join=lambda: None)),
+                  patch.object(rate.threading, "Event") as stop, expect):
+                stop.return_value.wait.side_effect = [False, True]
+                with rate._heartbeat(writer, proc) as status:
+                    pass
+                self.assertTrue(status["pipe_closed_at_exit"])
+
+    def test_rate_allows_only_optional_empty_startup_hold_before_valid_resume(self):
+        progress = b"".join(f"NPROG1 {1_000_000_000+i*100_000_000} {61440*i} 1000\n".encode()
+                            for i in range(50))
+        hold = b"NDRAIN1 1 900 0 0 0 910\n"
+        grant = b"NRESUME1 3 1200 1000 0\n"
+
+        def check(events, seq=3):
+            return rate.steady_work(events + progress, 5, 2, 1536, 5120, 61440 * 50,
+                                    controlled=True, pipe_sequence=seq)
+        self.assertEqual(check(hold + grant), check(grant))
+        with self.assertRaises(ValueError):
+            rate.steady_work(hold + grant + progress + b"NPIPE1 CLOSED 6050000000\n",
+                             5, 2, 1536, 5120, 61440 * 50, controlled=True, pipe_sequence=3)
+        for bad in (hold + hold + grant, grant + hold, hold.replace(b" 1 ", b" 2 ") + grant,
+                    hold.replace(b"0 0 0", b"1 2 3") + grant, hold.replace(b"910", b"899") + grant,
+                    hold.replace(b"910", b"2000") + grant, grant.replace(b" 3 ", b" 1 "),
+                    grant.replace(b" 3 ", b" 4 ")):
+            with self.subTest(events=bad), self.assertRaises(ValueError):
+                check(bad)
+        with self.assertRaises(ValueError):
+            check(hold + grant, None)
 
     def test_lost_grant_and_missing_resume_fail_full_duty(self):
         data = b"NPROG1 1000000000 0 -1\nNPROG1 1200000000 61440 0\n"

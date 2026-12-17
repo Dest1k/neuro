@@ -6,6 +6,12 @@
 #include <iostream>
 #include <sstream>
 #include <stdexcept>
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#else
+#include <unistd.h>
+#endif
 
 using namespace neuro::host;
 using namespace std::chrono;
@@ -14,6 +20,99 @@ int trims;
 void release() noexcept { ++trims; }
 void require(bool ok, const char* message) {
     if (!ok) throw std::runtime_error(message);
+}
+
+struct ControlPair {
+    int fds[2]{-1, -1};
+    ControlPair() {
+#ifdef _WIN32
+        require(!_pipe(fds, 4096, _O_BINARY), "create control pipe");
+#else
+        require(!::pipe(fds), "create control pipe");
+#endif
+    }
+    static void close_end(int& fd) {
+        if (fd < 0) return;
+#ifdef _WIN32
+        _close(fd);
+#else
+        close(fd);
+#endif
+        fd = -1;
+    }
+    ~ControlPair() { close_end(fds[0]); close_end(fds[1]); }
+    void send(const std::string& line) const {
+#ifdef _WIN32
+        const int n = _write(fds[1], line.data(), static_cast<unsigned>(line.size()));
+#else
+        const auto n = write(fds[1], line.data(), line.size());
+#endif
+        require(n > 0 && static_cast<std::size_t>(n) == line.size(), "write control pipe");
+    }
+};
+
+void check_pipe() {
+    const auto frame = [](int seq, int rate, int age = 0) {
+        const auto now = duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count();
+        return "NIF1 " + std::to_string(now - age) + " " + std::to_string(seq)
+             + " " + std::to_string(rate) + (seq == 1 ? " 1\n" : " 0\n");
+    };
+    std::atomic<int> state{-2};
+    for (int test = 0; test < 9; ++test) {
+        ControlPair pair;
+        std::ostringstream events;
+        InferenceGate gate({}, state, nullptr, &events, pair.fds[0]);
+        require(!gate.admit_prepared() && state == -1, "empty pipe granted work");
+        if (test == 0) {
+            pair.send(frame(2, 1000));
+            require(!gate.admit_prepared() && state == -1, "no initial pause");
+            continue;
+        }
+        // Do not rely on operand evaluation order for publication timestamps.
+        pair.send(frame(1, 0));
+        pair.send(frame(2, 1000));
+        if (test == 8) {
+            pair.send(frame(3, 300));
+            require(!gate.admit_prepared() && state == 0, "missing startup trim");
+            require(gate.admit_prepared() && state == 300, "positive grant not coalesced");
+            gate.finish(gate.begin_compute());
+            gate.confirm_attempt();
+            require(events.str().find("NRESUME1 3 ") != std::string::npos, "wrong applied sequence");
+            continue;
+        }
+        require(!gate.admit_prepared() && state == 0, "missing initial pause");
+        require(gate.admit_prepared() && state == 1000, "initial grant ignored");
+        gate.finish(gate.begin_compute());
+        gate.confirm_attempt();
+        require(gate.admit_prepared(), "fresh pipe heartbeat not retained");
+        pair.send(frame(3, 250));
+        pair.send(frame(4, 0));
+        pair.send(frame(5, 550));
+        require(!gate.admit_prepared() && state == 0 && events.str().find("NDRAIN1 4 ") != std::string::npos,
+                "queued revocation skipped");
+        require(gate.admit_prepared() && state == 550, "partial grant ignored");
+        if (test == 1 || test == 2) {
+            if (test == 2) pair.send(frame(6, 1000));
+            pair.close_end(pair.fds[1]);
+            require(!gate.admit_prepared() && state == -1, "grant survived EOF");
+            const auto closed = events.str();
+            require(closed.find("NPIPE1 CLOSED ") != std::string::npos &&
+                    !gate.admit_prepared() && events.str() == closed, "missing or repeated pipe loss");
+        } else if (test == 3) {
+            std::this_thread::sleep_for(milliseconds(370));
+            require(!gate.admit_prepared() && state == -1, "expired pipe grant");
+            pair.send(frame(6, 1000));
+            require(gate.admit_prepared(), "fresh grant failed after expiry");
+        } else {
+            if (test == 4) pair.send(frame(7, 1000));
+            if (test == 5) pair.send("NIF1 malformed\n");
+            if (test == 6) pair.send("NIF1 1 6 ");
+            if (test == 7) pair.send(frame(6, 1000, -5000));
+            require(!gate.admit_prepared() && state == -1, "damaged command retained grant");
+            pair.send(frame(6, 1000));
+            require(!gate.admit_prepared() && state == -1, "damaged pipe was reused");
+        }
+    }
 }
 
 void check_admission(const std::filesystem::path& path, bool report) {
@@ -137,6 +236,12 @@ int main() {
     require(parser.accept("NIF1 1300 1 0 1\n", 1300, 510).permille == 0, "paused restart");
     require(parser.accept("NIF1 1300 2 402 0\n", 1300, 510).permille == 402, "adaptive permit");
     require(parser.accept("NIF1 1300 2 402 0\n", 1650, 512).permille < 0, "wall expiry");
+    require(parser.accept("NIF1 1300 2 402 0\n", 1305, 513).permille < 0, "expired grant revived");
+    require(parser.accept("NIF1 1301 3 999 0\n", 1700, 514).permille < 0, "late grant");
+    require(parser.accept("NIF1 1301 3 999 0\n", 1400, 515).permille < 0, "late grant revived");
+    require(parser.accept("NIF1 1401 4 200 0\n", 1402, 516).permille == 200, "fresh grant rejected");
+    require(parser.accept("NIF1 1401 4 200 0\n", 1400, 517).permille < 0, "clock moved backwards");
+    require(parser.accept("NIF1 1401 4 200 0\n", 1402, 518).permille < 0, "future grant revived");
     const auto path = std::filesystem::temp_directory_path() /
         ("neuro-nif-" + std::to_string(steady_clock::now().time_since_epoch().count()));
     auto write = [&](int generation, int rate, bool drop) {
@@ -190,5 +295,6 @@ int main() {
     set_compute_release_hook(nullptr);
     check_admission(path, false);
     check_admission(path, true);
+    check_pipe();
     std::cout << "inference gate ok\n";
 }

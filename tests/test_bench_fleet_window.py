@@ -1,6 +1,7 @@
-"""In-memory time, scheduler, peers and child processes. Only scratch logs touch disk."""
+"""Simulated scheduler and workers, real private pipes. Only scratch logs touch disk."""
 from contextlib import contextmanager, nullcontext
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -11,6 +12,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import bench_fleet_window as fleet
+from inference_control import InferencePipe
 
 
 class WindowTests(unittest.TestCase):
@@ -20,7 +22,8 @@ class WindowTests(unittest.TestCase):
             os=SimpleNamespace(geteuid=lambda: 1000, environ={}), sys=SimpleNamespace(platform="linux"),
             time=SimpleNamespace(monotonic=lambda: self.ns / 1e9, perf_counter_ns=lambda: self.ns,
                                  sleep=self.tick),
-            Peer=self.peer, Writer=self.writer, read_metrics=self.metrics, ThreadPoolExecutor=self.executor,
+            Peer=self.peer, Writer=self.writer, InferencePipe=self.channel,
+            read_metrics=self.metrics, ThreadPoolExecutor=self.executor,
             subprocess=SimpleNamespace(Popen=self.spawn, TimeoutExpired=subprocess.TimeoutExpired,
                                        STDOUT=-2, DEVNULL=-3))
         self.enterContext(patch.multiple(fleet, **replacements))
@@ -33,8 +36,10 @@ class WindowTests(unittest.TestCase):
         self.root = self.base / fault
         self.ns, self.end, self.index = 0, 0, -1
         self.workers, self.events = [], []
+        self.pipe, self.channels = panel.get("pipe", False), []
+        self.devices = panel.pop("devices", [0, 1])
         self.releases, self.generated = [], 0
-        return fleet.run_window(self.root, __file__, [0, 1], self.request, self.guard, "fixture",
+        return fleet.run_window(self.root, __file__, self.devices, self.request, self.guard, "fixture",
                                 first_token_events=first_token_events, drain_events=drain_events,
                                 limits={"itl_ms": 10}, **panel)
 
@@ -114,15 +119,69 @@ class WindowTests(unittest.TestCase):
         writer.owned = owned
         return writer
 
+    def channel(self):
+        writer = InferencePipe()
+        self.channels.append(writer)
+        return writer
+
+    def attach(self, p, stdin):
+        index = len(self.workers) - 1
+        writer = self.channels[index]
+        self.assertEqual(writer.reader, stdin)
+        reader = p.reader = self.enterContext(os.fdopen(os.dup(stdin), "rb", buffering=0))
+        os.set_blocking(reader.fileno(), False)
+        initial = reader.read(256).split()
+        self.assertEqual(initial[0], b"NIF1")
+        self.assertEqual(initial[2:], [b"1", b"0", b"1"])
+        p.action = fleet.Decision(0, True, "start")
+        p.sequence = 1
+        original = writer.send
+
+        def send(action):
+            with self.assertRaises(RuntimeError):
+                _ = writer.reader
+            self.assertTrue(all(w.ready for w in self.workers))
+            if index == 1 and ((self.fault == "pipe-break-revoke" and action.reason == "request")
+                               or (self.fault == "pipe-break-grant" and action.reason == "return")
+                               or (self.fault == "pipe-break-stream" and self.index == 4)):
+                reader.close()
+            seq = original(action)
+            data = reader.read(256).split()
+            self.assertEqual(data[0], b"NIF1")
+            self.assertEqual(list(map(int, data[2:])), [seq, action.permille, int(action.release)])
+            self.assertEqual(seq, p.sequence + 1)
+            p.action, p.sequence = action, seq
+            return seq
+
+        writer.send = send
+        if self.fault == "pipe-handoff" and index == 1:
+            def fail_handoff():
+                raise OSError("handoff failed")
+            writer.child_started = fail_handoff
+
     def spawn(self, cmd, *, cwd, stdout, **kwargs):
         self.assertEqual(cmd[cmd.index("--stop-file") + 1], self.root / "stop")
         self.assertEqual(cmd.count("--drain-events"), int(self.drain_events))
+        self.assertEqual(cmd.count("--progress"), 1)
+        self.assertEqual(cmd.count("--inference-pipe"), int(self.pipe))
+        self.assertEqual(cmd.count("--inference-state"), int(not self.pipe))
+        if not self.pipe:
+            self.assertEqual(kwargs["stdin"], subprocess.DEVNULL)
+            self.assertEqual(cmd[cmd.index("--inference-state") + 1], cwd / "state")
         p = SimpleNamespace(pid=100 + len(self.workers), returncode=None, tiles=0, log=stdout,
                             killed=False, terminated=False, waited=False, action=None,
                             held=True, last=(0, 0, 0), observed=None)
         self.workers.append(p)
+        if self.pipe:
+            p.ready = False
+            self.attach(p, kwargs["stdin"])
 
         def wait(timeout):
+            if self.pipe:
+                self.assertTrue(all(not w.active for w in self.channels))
+                if not p.reader.closed:
+                    self.assertEqual(p.reader.read(256), b"")
+                    p.reader.close()
             self.assertEqual(timeout, 3)
             self.assertTrue((self.root / "stop").exists() or p.terminated)
             if self.fault == "hung" and p.pid == 100 and not p.killed:
@@ -176,6 +235,16 @@ class WindowTests(unittest.TestCase):
         for p in self.workers:
             if p.waited:
                 continue
+            if self.pipe and p.sequence == 1:
+                if p.pid == 101 and self.fault == "pipe-timeout":
+                    continue
+                if p.pid == 101 and self.fault == "pipe-delayed" and not getattr(p, "delayed", False):
+                    p.delayed = True
+                    continue
+                p.ready = True
+                # One device's startup trim expired during CUDA discovery.
+                if p.pid == 101:
+                    p.observed = 1
             if self.drain_events:
                 self.control_events(p, start)
             duty = p.action.permille
@@ -186,7 +255,10 @@ class WindowTests(unittest.TestCase):
                     continue
                 if self.fault == "lost-duty":
                     duty = -1
+            if self.pipe and p.sequence == 1 and p.pid == 101:
+                duty = 1000 if self.fault == "pipe-early" else -1
             p.log.write(f"NPROG1 {self.ns} {p.tiles} {duty}\n".encode())
+            p.log.flush()
 
     def assert_aborted(self):
         saved = json.loads((self.root / "result.json").read_bytes())
@@ -194,6 +266,103 @@ class WindowTests(unittest.TestCase):
         self.assertFalse(saved.get("measurement_valid"))
         self.assertEqual(len(self.workers), 2)
         self.assertTrue(all(p.waited and p.log.closed for p in self.workers))
+
+    def test_pipe_rejects_missing_drain_events_before_baseline(self):
+        for options in (dict(pipe=True), dict(pipe=1, drain_events=True)):
+            with self.subTest(options=options), self.assertRaisesRegex(RuntimeError, "pipe requires"):
+                self.simulate(**options)
+            self.assertEqual(self.index, -1)
+            self.assertFalse(self.root.exists())
+
+    def test_four_pipes_match_one_epoch_with_separate_pids_and_grants(self):
+        devices = [5, 1, 0, 3]
+        report = self.simulate("pipe-delayed", pipe=True, drain_events=True, panel_mode="compact",
+                               devices=devices)
+        self.assertTrue(report["pipe"] and report["finished"] and report["measurement_valid"])
+        self.assertEqual(len(self.channels), 4)
+        self.assertEqual(len(report["drains"]), 3)
+        self.assertTrue(all(not w.active for w in self.channels))
+        self.assertTrue(all(p.reader.closed and p.waited for p in self.workers))
+        self.assertFalse(list(self.root.glob("*/state")))
+        for seq, frame in enumerate(report["frames"], 2):
+            self.assertEqual(frame["sequences"], {str(d): seq for d in devices})
+        masks = {f["reason"]: f["duty"] for f in report["frames"]}
+        self.assertEqual(masks["even"], [1000, 0, 1000, 0])
+        self.assertEqual(masks["odd"], [0, 1000, 0, 1000])
+        self.assertEqual(masks["hold"], [0] * 4)
+        self.assertEqual(masks["return"], [1000] * 4)
+        for epoch, group in enumerate(report["drains"], 1):
+            self.assertEqual([w["device"] for w in group["workers"]], devices)
+            for i, worker in enumerate(group["workers"]):
+                self.assertEqual((worker["pid"], worker["epoch"]), (100 + i, epoch))
+                self.assertEqual(worker["sequence"], group["sequences"][str(devices[i])])
+        self.assertEqual(fleet.read_drains(self.root, report), report["drains"])
+
+    def test_pipe_loss_during_measurement_is_not_normal_shutdown(self):
+        report = self.simulate("pipe-one", pipe=True, drain_events=True, devices=[3])
+        output = self.root / "3" / "output"
+        initial = output.read_bytes()
+        stop = report["pipe_shutdown_ns"]
+        output.write_bytes(initial + f"NPIPE1 CLOSED {stop}\n".encode())
+        self.assertEqual(fleet.read_drains(self.root, report), report["drains"])
+        for bad in (f"NPIPE1 CLOSED {stop-1}\n", "NPIPE1 BROKEN\n",
+                    f"NPIPE1 CLOSED {stop}\nNPIPE1 CLOSED {stop+1}\n"):
+            output.write_bytes(initial + bad.encode())
+            with self.assertRaises(ValueError):
+                fleet.read_drains(self.root, report)
+
+    def test_pipe_single_card_and_staggered_decode(self):
+        single = self.simulate("pipe-one", pipe=True, drain_events=True, devices=[3])
+        self.assertTrue(single["measurement_valid"])
+        self.assertEqual(single["drains"][0]["workers"][0]["device"], 3)
+        report = self.simulate("stagger", pipe=True, drain_events=True, decode=True, first_token_events=True)
+        self.assertTrue(report["measurement_valid"])
+        controlled = report["calls"][6]
+        self.assertTrue(controlled["arrival"]["ok"])
+        self.assertEqual(controlled["batch"][1]["overlap"]["active_devices"], 2)
+        for worker in report["drains"][-1]["workers"]:
+            self.assertGreaterEqual(worker["resume_grant_ns"], controlled["batch"][1]["first_ns"])
+            self.assertGreater(worker["idle_first_done_ns"], controlled["batch"][0]["done_ns"])
+
+    def test_pipe_rejects_incomplete_ack_on_one_device(self):
+        for fault in ("missing-ack", "wrong-seq", "busy-held", "busy-gap", "missing-resume"):
+            with self.subTest(fault=fault):
+                report = self.simulate(fault, pipe=True, drain_events=True)
+                self.assertTrue(report["finished"] and report["drain_error"])
+                self.assertFalse(report["measurement_valid"])
+                self.assertTrue(all(not d["workers"] for d in report["drains"]))
+
+    def test_broken_pipe_aborts_group_before_another_batch(self):
+        for fault, last in (("pipe-break-revoke", 3), ("pipe-break-grant", 3), ("pipe-break-stream", 4)):
+            with self.subTest(fault=fault):
+                with self.assertRaises((BrokenPipeError, RuntimeError)):
+                    self.simulate(fault, pipe=True, drain_events=True)
+                self.assert_aborted()
+                self.assertEqual(self.index, last)
+                saved = json.loads((self.root / "result.json").read_bytes())
+                self.assertEqual(saved["pipe_error"]["device"], 1)
+                self.assertTrue(all(not w.active for w in self.channels))
+                if last == 4:
+                    self.assertIn(("http-exit", 4, True), self.events)
+
+    def test_pipe_aborts_on_lease_loss_and_reaps_hung_workers(self):
+        for fault, message in (("lost-lease", "lease lost"), ("hung", "worker counters")):
+            with self.subTest(fault=fault):
+                with self.assertRaisesRegex(RuntimeError, message):
+                    self.simulate(fault, pipe=True, drain_events=True)
+                self.assert_aborted()
+                self.assertTrue(all(not w.active for w in self.channels))
+                self.assertEqual(self.workers[0].killed, fault == "hung")
+
+    def test_pipe_startup_failures_never_broadcast_grants(self):
+        for fault, message in (("pipe-timeout", "startup timeout"), ("pipe-early", "unexpected work"),
+                               ("pipe-handoff", "handoff failed")):
+            with self.subTest(fault=fault):
+                with self.assertRaisesRegex((OSError, RuntimeError), message):
+                    self.simulate(fault, pipe=True, drain_events=True)
+                self.assert_aborted()
+                self.assertEqual(self.index, 3)
+                self.assertTrue(all(w.sequence == 1 and not w.active for w in self.channels))
 
     def test_explicit_worker_shape_and_complete_counters(self):
         for mode, rows, cols, tiles in (("square", 1024, 1024, 8192),

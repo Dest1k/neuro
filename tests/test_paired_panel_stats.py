@@ -206,6 +206,24 @@ class PairedTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "mixed worker"):
             stats.analyze(data)
 
+    def test_pipe_and_state_captures_cannot_be_pooled(self):
+        data = mirrors([100, 102])
+        trials = []
+        for run in data["captures"]:
+            if run["mode"] == "n":
+                run["shape"] = stats.panel.SHAPES["compact"]
+                run["trial"].update(compact=True, run_mode="controlled", batch=False, pipe=True,
+                                    pipe_sequence=80 + len(trials), pipe_closed_at_exit=bool(len(trials) % 2))
+                trials.append(run["trial"])
+        self.assertTrue(stats.analyze(data)["conditions"]["pipe"])
+        for i, trial in enumerate(trials):
+            for key in ("pipe", "pipe_sequence", "pipe_closed_at_exit"):
+                del trial[key]
+            if i == 0:
+                with self.assertRaisesRegex(ValueError, "mixed worker"):
+                    stats.analyze(data)
+        self.assertFalse(stats.analyze(data)["conditions"]["pipe"])
+
     def test_multiple_srb_solutions_per_a_are_allowed(self):
         data = mirrors([100, 102])
         data["captures"][0]["unique_a_roots"] = 1

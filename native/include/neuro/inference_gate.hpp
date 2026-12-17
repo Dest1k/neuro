@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <iosfwd>
+#include <memory>
 #include <string>
 #include <string_view>
 
@@ -43,12 +44,14 @@ public:
     Clock::time_point next() const noexcept { return deadline; }
 };
 
+class PermitPipe;
+
 class InferenceGate {
     using Clock = std::chrono::steady_clock;
 public:
     using Reclaim = void (*)();
     InferenceGate(std::filesystem::path path, std::atomic<int>& status, Reclaim reclaim = nullptr,
-                  std::ostream* drain_events = nullptr);
+                  std::ostream* drain_events = nullptr, int pipe_fd = -1);
     ~InferenceGate();
     InferenceGate(const InferenceGate&) = delete;
     InferenceGate& operator=(const InferenceGate&) = delete;
@@ -68,6 +71,7 @@ public:
     void confirm_attempt();
 private:
     const std::filesystem::path path;
+    std::unique_ptr<PermitPipe> pipe;
     std::atomic<int>& status;
     const Reclaim reclaim;
     std::ostream* const events;

@@ -165,10 +165,11 @@ def _conditions(runs, duration):
                 "duplicate, out-of-order or overlapping trial")
         end_ns = trial["start_ns"] + duration
         seen.add(trial["trial_sha256"])
-    n_mode, batch, progress, timed, _, n_exe = modes["n"]
+    n_mode, batch, progress, timed, pipe, _, n_exe = modes["n"]
     return dict(gpu_sha256=host[0], device_index=host[1], pci_bus_id=host[2], driver_version=host[3],
                 capture_sha256=host[4], run_mode=n_mode, batch=batch, progress=progress,
-                attempt_timing=timed, neuro_executable_sha256=n_exe, srb_executable_sha256=modes["s"][-1])
+                attempt_timing=timed, pipe=pipe, neuro_executable_sha256=n_exe,
+                srb_executable_sha256=modes["s"][-1])
 
 
 def analyze(data, *, start_ns=0, stop_ns=None, planned_pairs=None):

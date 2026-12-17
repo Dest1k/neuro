@@ -252,7 +252,8 @@ void print_usage() {
         << "                         С --inference-state одна попытка за раз, без него нужен --batch.\n"
         << "--progress               Счётчики NPROG1 для локальных замеров каждые 50 мс.\n"
         << "--attempt-timing         Замеры этапов попытки с --drain-events.\n"
-        << "--drain-events           NDRAIN1 и NRESUME1 для CUDA с --progress и --inference-state.\n"
+        << "--drain-events           NDRAIN1 и NRESUME1 для CUDA с --progress и контроллером.\n"
+        << "--inference-pipe         NIF1 через отдельный stdin. Нужны --progress и --drain-events.\n"
         << "--inference-state FILE   Динамический приоритет инференса. Без свежего сигнала пауза.\n"
         << "--release-context        Выгружать контекст CUDA при длительной паузе инференса.\n"
         << "--journal-per-device     Отдельный журнал для каждого номера GPU.\n"
@@ -272,7 +273,7 @@ const char* arg_value(int argc, char** argv, int& index) {
 int run(int argc, char** argv) {
     std::string config_path, inference_path, stop_path;
     bool per_device = false, release_context = false, progress = false, wide = false;
-    bool compact = false, batch = false, drain_events = false, timing = false;
+    bool compact = false, batch = false, drain_events = false, timing = false, pipe = false;
     int device_override = -1;
     bool force_cpu = false;
     for (int i = 1; i < argc; ++i) {
@@ -294,6 +295,7 @@ int run(int argc, char** argv) {
         else if (arg == "--batch") batch = true;
         else if (arg == "--compact") compact = true;
         else if (arg == "--progress") progress = true;
+        else if (arg == "--inference-pipe") pipe = true;
         else if (arg == "--attempt-timing") timing = true;
         else if (arg == "--drain-events") drain_events = true;
         else if (arg == "--release-context") release_context = true;
@@ -323,10 +325,13 @@ int run(int argc, char** argv) {
     }
     if (device_override >= 0) config.device = device_override;
     if (force_cpu) config.backend = "cpu";
+    if (pipe && (!inference_path.empty() || !drain_events || !progress))
+        fail("--inference-pipe требует --progress, --drain-events и отдельный stdin без --inference-state.");
+    const bool controlled = pipe || !inference_path.empty();
     if (compact) {
-        if (wide || (!batch && inference_path.empty()) || config.backend != "cuda" ||
+        if (wide || (!batch && !controlled) || config.backend != "cuda" ||
             config.rows != 1024 || config.cols != 1024)
-            fail("--compact требует --batch или --inference-state и исходного профиля CUDA 1024×1024 без --wide.");
+            fail("--compact требует --batch или контроллер и исходного профиля CUDA 1024×1024 без --wide.");
         config.rows = 1536;
         config.cols = 5120;
         config.journal += ".compact1536";
@@ -366,18 +371,18 @@ int run(int argc, char** argv) {
     }
     const bool use_cuda = config.backend == "cuda";
     if (timing && !drain_events) fail("--attempt-timing требует --drain-events.");
-    if (drain_events && (!progress || inference_path.empty() || !use_cuda || batch))
-        fail("--drain-events требует CUDA, --progress и --inference-state без --batch.");
+    if (drain_events && (!progress || !controlled || !use_cuda || batch))
+        fail("--drain-events требует CUDA, --progress и контроллер без --batch.");
     const neuro::fullk::Shape panel{config.rows, config.cols};
     // A controlled compact worker goes through the single-attempt gate.
     // Never queue a standalone group behind a revocable inference grant.
-    if (neuro::fullk::compact_panel(panel) && !batch && inference_path.empty())
-        fail("Для размера 1536×5120 нужен --batch или --inference-state.");
-    if (batch && (!use_cuda || !inference_path.empty() || release_context ||
+    if (neuro::fullk::compact_panel(panel) && !batch && !controlled)
+        fail("Для размера 1536×5120 нужен --batch или контроллер.");
+    if (batch && (!use_cuda || controlled || release_context ||
                   !neuro::fullk::batch_panel(panel)))
-        fail("--batch требует CUDA 1024×8192 или 1536×5120 без --inference-state и --release-context.");
-    if (release_context && (!use_cuda || inference_path.empty()))
-        fail("--release-context требует CUDA и --inference-state.");
+        fail("--batch требует CUDA 1024×8192 или 1536×5120 без контроллера и --release-context.");
+    if (release_context && (!use_cuda || !controlled))
+        fail("--release-context требует CUDA и контроллер.");
 #ifndef NEURO_MINER_CUDA
     if (use_cuda) fail("В этой сборке нет CUDA. Запустите с --cpu или соберите Windows-пакет с CUDA.");
 #endif
@@ -440,13 +445,13 @@ int run(int argc, char** argv) {
     neuro::wire::PoolSession pool(session);
     neuro::host::EngineStats stats;
     std::unique_ptr<neuro::host::InferenceGate> gate;
-    if (!inference_path.empty()) {
+    if (controlled) {
         neuro::host::InferenceGate::Reclaim reclaim = nullptr;
 #ifdef NEURO_MINER_CUDA
         if (release_context) reclaim = &neuro::host::reclaim_idle_cuda_context;
 #endif
         gate = std::make_unique<neuro::host::InferenceGate>(
-            inference_path, stats.inference_duty, reclaim, drain_events ? &std::cout : nullptr);
+            inference_path, stats.inference_duty, reclaim, drain_events ? &std::cout : nullptr, pipe ? 0 : -1);
         options.gate = gate.get();
     }
     const auto compute = [&](const neuro::fullk::Input& input) {

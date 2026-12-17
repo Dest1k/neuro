@@ -15,13 +15,22 @@ def _ns(x):
     return type(x) is int and 0 <= x < 2**63
 
 
-def _records(path, commands):
+def _records(path, commands, *, shutdown_ns=None):
     _check(path.is_file() and not path.is_symlink() and path.stat().st_size <= 16 * 1024**2)
     result = {}
     last_seq = last_clock = 0
+    closed = False
     for line in path.read_bytes().splitlines():
+        if b"NPIPE" in line:
+            fields = line.split()
+            _check(not closed and len(fields) == 3 and fields[:2] == [b"NPIPE1", b"CLOSED"]
+                   and fields[2].isdigit() and len(fields[2]) <= 19 and _ns(int(fields[2]))
+                   and _ns(shutdown_ns) and max(last_clock, shutdown_ns) <= int(fields[2]))
+            closed = True
+            continue
         if not (b"NDRAIN" in line or b"NRESUME" in line):
             continue
+        _check(not closed)
         tag, *fields = line.split()
         drain = tag == b"NDRAIN1"
         _check((drain or tag == b"NRESUME1") and len(fields) == (6 if drain else 4)
@@ -80,7 +89,12 @@ def read_drains(root, data):
         commands = _commands(frames, i, key)
         directory = Path(root) / key
         _check(not directory.is_symlink())
-        records = _records(directory / "output", commands)
+        shutdown_ns = None
+        if data.get("pipe") is True:
+            shutdown_ns = data["pipe_shutdown_ns"]
+            _check(_ns(shutdown_ns) and shutdown_ns >= frames[-1]["end_ns"]
+                   and min(commands) == 2 and "pipe_error" not in data and "pipe_close_error" not in data)
+        records = _records(directory / "output", commands, shutdown_ns=shutdown_ns)
         for j, (index, batch, evt) in enumerate(zip(indices, calls, drains)):
             frame = frames[index]
             stop = indices[j + 1] if j + 1 < len(indices) else len(frames)

@@ -22,14 +22,14 @@ if __package__:
     from .fleet_geometry import FleetGeometry
     from .fleet_drain import read_drains
     from .bench_vllm_residual import summarize_overlap
-    from .inference_control import Decision, Policy, RequestGate, Writer
+    from .inference_control import Decision, InferencePipe, Policy, RequestGate, Writer
     from .vllm_signals import Collector, read_metrics
 else:
     from bench_pearl_peer import Peer
     from fleet_geometry import FleetGeometry
     from fleet_drain import read_drains
     from bench_vllm_residual import summarize_overlap
-    from inference_control import Decision, Policy, RequestGate, Writer
+    from inference_control import Decision, InferencePipe, Policy, RequestGate, Writer
     from vllm_signals import Collector, read_metrics
 
 
@@ -94,7 +94,7 @@ def summarize_arrival(batch, trace, samples, devices, *, macs_per_tile=8 * 16 * 
 
 def run_window(root, exe, devices, request, available, metrics, *, panel_mode=None,
                rows=None, cols=None, limits=None, settle_seconds=0, first_token_events=False,
-               decode=False, drain_events=False):
+               decode=False, drain_events=False, pipe=False):
     """Call request(i) for a pre-agreed sequence of synthetic streams.
 
     Select panel_mode="square" (default), "wide" or "compact", or supply
@@ -103,6 +103,8 @@ def run_window(root, exe, devices, request, available, metrics, *, panel_mode=No
     fresh event per stream to run_once(first_token_event=events[j]).
     By default hold through confirmed completion. Set decode=True only
     for an explicit experiment after the idle test, with first-token events.
+    Pass pipe=True with drain_events=True for a dedicated NIF1 stdin per
+    worker. A single RequestGate still publishes each group decision.
     request returns a list of simultaneous run_once reports for one batch.
     available(n) must abort on loss of the lease or unexpected demand.
     The controller gets no permission to alter inference or terminate clients.
@@ -115,6 +117,7 @@ def run_window(root, exe, devices, request, available, metrics, *, panel_mode=No
     require(type(decode) is bool and (not decode or first_token_events),
             "decode requires first-token events")
     require(type(drain_events) is bool, "invalid drain option")
+    require(type(pipe) is bool and (not pipe or drain_events), "pipe requires drain events")
     geometry = FleetGeometry.select(panel_mode=panel_mode, rows=rows, cols=cols)
     root, exe = Path(root).resolve(), Path(exe).resolve(strict=True)
     root.mkdir(mode=0o700)
@@ -122,7 +125,7 @@ def run_window(root, exe, devices, request, available, metrics, *, panel_mode=No
     report = {"settle_seconds": settle_seconds, "devices": devices, **asdict(geometry),
               "first_token_events": first_token_events, "calls": [], "phases": [], "trace": [],
               "workers": {}, "finished": False, "pool_acceptance_checked": False}
-    report.update(decode=decode, drain_events=drain_events, drains=[], frames=[])
+    report.update(decode=decode, drain_events=drain_events, pipe=pipe, drains=[], frames=[])
     workers, peers, writers = {}, {}, {}
     collector = Collector()
 
@@ -139,6 +142,26 @@ def run_window(root, exe, devices, request, available, metrics, *, panel_mode=No
         require(s.kv_fraction is None or s.kv_fraction < .85, "memory pressure")
         return s
 
+    def wait_for_readers():
+        # CUDA discovery precedes the console. Do not accumulate grants in
+        # any FIFO while waiting for the slowest worker to start.
+        waiting = set(devices)
+        until = time.monotonic() + 10
+        while waiting:
+            require(time.monotonic() < until, "pipe startup timeout")
+            s = snapshot()
+            require(not (s.prefill or s.decoding), "foreign work")
+            for d in tuple(waiting):
+                with (root / str(d) / "output").open("rb") as log:
+                    row = next((r for r in log if r.startswith(b"NPROG1 ") and r.endswith(b"\n")), None)
+                if row:
+                    _, stamp, tiles, duty = row.split()
+                    require(int(stamp) > 0 and int(tiles) == 0 and int(duty) in (-1, 0),
+                            "unexpected work before first pipe grant")
+                    waiting.remove(d)
+            if waiting:
+                time.sleep(.06)
+
     def send(duties, reason, snap, release=False):
         start = time.perf_counter_ns()
         frames = {}
@@ -147,6 +170,12 @@ def run_window(root, exe, devices, request, available, metrics, *, panel_mode=No
             try:
                 frames[str(d)] = w.send(Decision(duties.get(d, 0), release, reason))
             except OSError as exc:
+                if pipe:
+                    # A split decision is terminal. Withdraw every permit,
+                    # including a grant just written to an earlier device.
+                    report["pipe_error"] = dict(device=d, reason=reason, error=type(exc).__name__)
+                    channels.close()
+                    raise
                 failure = exc
         if failure is not None:
             raise failure
@@ -216,8 +245,8 @@ def run_window(root, exe, devices, request, available, metrics, *, panel_mode=No
         if gate:
             group = gate.arrive(count)
             entered = group[0].request_in_ns
-            if not gate.failed:
-                report["drains"][-1]["request_in_ns"] = entered
+            require(not gate.failed, "failed to inhibit workers")
+            report["drains"][-1]["request_in_ns"] = entered
         else:
             entered = time.perf_counter_ns()
         with ThreadPoolExecutor(max_workers=1) as pool:
@@ -239,7 +268,10 @@ def run_window(root, exe, devices, request, available, metrics, *, panel_mode=No
                 # The executor drains HTTP while all grants are already revoked.
                 if workers:
                     stop_workers()
-                    send({}, "abort", None)
+                    if pipe:
+                        channels.close()
+                    else:
+                        send({}, "abort", None)
                 raise
         for result in batch:
             result["request_in_ns"] = entered
@@ -290,24 +322,37 @@ def run_window(root, exe, devices, request, available, metrics, *, panel_mode=No
         limits = limits or dict(itl_ms=statistics.median(itls) * 1.12 if itls else None,
                                 ttft_ms=max(ttfts) * 1.25 if ttfts else None)
         report["limits"] = limits
-        with ExitStack() as stack:
+        with ExitStack() as stack, ExitStack() as channels:
             try:
                 for d in devices:
                     snapshot()
                     work = root / str(d)
                     peer = peers[d] = stack.enter_context(Peer(
                         work, d, geometry.cols, rows=geometry.rows, panel_mode=geometry.panel_mode))
-                    writer = writers[d] = stack.enter_context(Writer(work / "state").owned())
+                    if pipe:
+                        writer = channels.enter_context(InferencePipe().owned())
+                        # Each pipe owns its own startup trim. It is not a
+                        # fleet request and must not enter the group trace.
+                        require(writer.sequence == 1, "missing initial trim")
+                        control = ["--inference-pipe"]
+                    else:
+                        writer = stack.enter_context(Writer(work / "state").owned())
+                        control = ["--inference-state", writer.path]
+                    writers[d] = writer
                     log = stack.enter_context((work / "output").open("xb"))
-                    cmd = [exe, "--config", peer.profile, "--progress", "--inference-state",
-                           writer.path, "--stop-file", root / "stop"]
+                    cmd = [exe, "--config", peer.profile, "--progress", *control, "--stop-file", root / "stop"]
                     if drain_events:
                         cmd.append("--drain-events")
                     workers[d] = subprocess.Popen(
-                        cmd, cwd=work, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                        cmd, cwd=work, stdin=writer.reader if pipe else subprocess.DEVNULL,
+                        stdout=log, stderr=subprocess.STDOUT,
                         env=dict(os.environ, NEURO_MAX_SECONDS="80", NEURO_MAX_ATTEMPTS="",
                                  RAYON_NUM_THREADS="2"))
                     report["workers"][str(d)] = {"pid": workers[d].pid}
+                    if pipe:
+                        writer.child_started()
+                if pipe:
+                    wait_for_readers()
                 phase("warmup", devices, 3.)
                 phase("all", devices, 1.)
                 if len(devices) > 1:
@@ -321,7 +366,15 @@ def run_window(root, exe, devices, request, available, metrics, *, panel_mode=No
                 stream(6, 2)
                 phase("final", devices, .95)
             finally:
+                if pipe:
+                    report["pipe_shutdown_ns"] = time.perf_counter_ns()
                 stop_workers()
+                # Signal EOF to all workers before waiting on any one PID.
+                # A close error must not prevent reaping the children.
+                try:
+                    channels.close()
+                except OSError:
+                    report["pipe_close_error"] = True
                 reap_errors = []
                 for d, proc in workers.items():
                     try:
@@ -334,6 +387,7 @@ def run_window(root, exe, devices, request, available, metrics, *, panel_mode=No
                             reap_errors.append(d)
                     report["workers"][str(d)]["exit"] = proc.returncode
                 require(not reap_errors, "unable to reap all workers")
+                require(not report.get("pipe_close_error"), "failed to close all pipes")
         samples = []
         for d in devices:
             log = root / str(d) / "output"
@@ -377,7 +431,8 @@ def run_window(root, exe, devices, request, available, metrics, *, panel_mode=No
                     valid = valid and summary["ok"] and all(
                         v["coverage"] >= .75 and not v["duty_lost_fraction"] and not v["duty_ungated_fraction"]
                         for v in summary["per_device"].values())
-        report["measurement_valid"] = valid
+        # Keep independent proof verification available on a missing ACK.
+        report["measurement_valid"] = valid and (not pipe or "drain_error" not in report)
         report["finished"] = True
         return report
     finally:

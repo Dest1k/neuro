@@ -136,6 +136,14 @@ def trial_identity(info, mode, compact, seconds, receipts):
             "invalid trial flags")
     batch, progress, timed = info["batch"], info["progress"], info["attempt_timing"]
     run_mode, srb_id = info.get("run_mode"), info.get("srb_id")
+    pipe = info.get("pipe", False)
+    require(type(pipe) is bool, "invalid pipe flag")
+    if pipe:
+        require(run_mode == "controlled" and type(info.get("pipe_sequence")) is int
+                and 2 <= info["pipe_sequence"] < 2**63 and type(info.get("pipe_closed_at_exit")) is bool,
+                "incomplete or invalid pipe evidence")
+    else:
+        require("pipe_sequence" not in info and "pipe_closed_at_exit" not in info, "unexpected pipe evidence")
     if mode == "s":
         require(run_mode == "srb" and _index(srb_id) and not (batch or compact or progress or timed),
                 "invalid SRB trial")
@@ -158,7 +166,7 @@ def trial_identity(info, mode, compact, seconds, receipts):
             and receipts <= info["acknowledged_frames"] <= 512, "invalid trial timing or ACK count")
     host = tuple(info[k] for k in ("gpu_sha256", "device_index", "pci_bus_id",
                                     "driver_version", "capture_sha256"))
-    return host, (run_mode, batch, progress, timed, srb_id, info["executable_sha256"])
+    return host, (run_mode, batch, progress, timed, pipe, srb_id, info["executable_sha256"])
 
 
 def _check_arguments(args, info):
@@ -176,7 +184,8 @@ def _check_arguments(args, info):
         if info["progress"]:
             expected.append("--progress")
         if info["run_mode"] == "controlled":
-            expected.extend(["--inference-state", "rate.state", "--drain-events"])
+            expected.extend(["--inference-pipe"] if info.get("pipe") else ["--inference-state", "rate.state"])
+            expected.append("--drain-events")
         if info["attempt_timing"]:
             expected.append("--attempt-timing")
     require(args == expected, "inconsistent worker arguments")
@@ -202,6 +211,7 @@ def _trial(root, mode, compact, seconds, receipts, manifest, timing):
               "seconds", "srb_id", "executable_sha256", "capture_sha256", "manifest_sha256")
     require(all(k in meta for k in fields), "incomplete trial metadata")
     info = {k: meta[k] for k in fields}
+    info.update({k: meta[k] for k in ("pipe", "pipe_sequence", "pipe_closed_at_exit") if k in meta})
     info.update(timing, trial_sha256=hashlib.sha256(raw).hexdigest(), stdout_sha256=meta.get("stdout_sha256"),
                 gpu_sha256=hashlib.sha256(gpu["uuid"].lower().encode("ascii")).hexdigest(),
                 pci_bus_id=f"{domain.zfill(8)}:{address}", device_index=gpu.get("index"),
@@ -216,7 +226,8 @@ def _trial(root, mode, compact, seconds, receipts, manifest, timing):
         else:
             from capture_panel_receipts import progress_bytes
         expected = progress_bytes(_read(output, 4 << 20), seconds, compact, info["run_mode"] == "controlled",
-                                  info["acknowledged_frames"], attempt_timing=info["attempt_timing"])
+                                  info["acknowledged_frames"], attempt_timing=info["attempt_timing"],
+                                  pipe_sequence=info.get("pipe_sequence"))
     else:
         require(not output.exists() and not output.is_symlink(), "unexpected progress log")
     observed = {k: meta[k] for k in ("stdout_sha256", "counters", "process_progress", "attempt_profile")

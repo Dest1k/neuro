@@ -74,7 +74,7 @@ class PanelReceiptTests(unittest.TestCase):
             (root / "receipt_ns.json").write_text(json.dumps(data), encoding="ascii")
         return root
 
-    def tracked(self, kind, *, timed=False):
+    def tracked(self, kind, *, timed=False, pipe=False):
         controlled, compact = kind == "controlled", kind != "srb"
         mode = "n" if compact else "s"
         gpu = dict(uuid="GPU-aaaaaaaa-1111-2222-3333-0123456789ab", index=2,
@@ -83,13 +83,15 @@ class PanelReceiptTests(unittest.TestCase):
                            acknowledged_frames=2)
         batch, progress, srb_id = compact and not controlled, compact, None if compact else 1
         args = peer.command(mode, "miner", 12345, root, batch, compact, controlled=controlled,
-                            progress=progress, attempt_timing=timed, srb_id=srb_id)
+                            progress=progress, attempt_timing=timed, srb_id=srb_id, pipe=pipe)
         meta = dict(schema="pearl-panel-trial-v1", engine=mode, batch=batch, compact=compact,
                     run_mode=kind, progress=progress, attempt_timing=timed, gpu=gpu, srb_id=srb_id,
                     executable_sha256="b" * 64, capture_sha256="a" * 64, seconds=20,
                     manifest_sha256=hashlib.sha256((root / "manifest.json").read_bytes()).hexdigest(),
                     timing_sha256=hashlib.sha256((root / "receipt_ns.json").read_bytes()).hexdigest(),
                     argv=["bench.log" if a == str(root / "bench.log") else a for a in args[1:]])
+        if pipe:
+            meta.update(pipe=True, pipe_sequence=90, pipe_closed_at_exit=False)
         if progress:
             lines = [f"NPROG1 {i * 100000000} {i * 61440} {1000 if controlled else -2}"
                      for i in range(230)]
@@ -100,7 +102,8 @@ class PanelReceiptTests(unittest.TestCase):
             lines.append(f"1 257 {257 * 61440} 2 2 2 0 0 0")
             output = ("\n".join(lines) + "\n").encode()
             (root / "progress.log").write_bytes(output)
-            meta.update(peer.progress_bytes(output, 20, compact, controlled, 2, attempt_timing=timed))
+            meta.update(peer.progress_bytes(output, 20, compact, controlled, 2, attempt_timing=timed,
+                                            pipe_sequence=meta.get("pipe_sequence")))
         (root / "trial.json").write_text(json.dumps(meta), encoding="ascii")
         return root, meta
 
@@ -111,6 +114,7 @@ class PanelReceiptTests(unittest.TestCase):
             self.assertTrue(result["passed"])
             info = result["trial"]
             self.assertEqual(info["run_mode"], kind)
+            self.assertNotIn("pipe", info)
             self.assertEqual(info["trial_sha256"], hashlib.sha256((root / "trial.json").read_bytes()).hexdigest())
             self.assertEqual(info["attempt_timing"], timed)
             self.assertEqual(info["gpu_sha256"], hashlib.sha256(meta["gpu"]["uuid"].lower().encode()).hexdigest())
@@ -118,6 +122,25 @@ class PanelReceiptTests(unittest.TestCase):
             self.assertEqual(info["acknowledged_frames"], 2)
             for forbidden in (meta["gpu"]["uuid"], "argv", "loopback-neuro-worker", "profile.json"):
                 self.assertNotIn(forbidden, json.dumps(result))
+
+    def test_pipe_replay_checks_worker_sequence_arguments_and_metadata(self):
+        root, meta = self.tracked("controlled", pipe=True, timed=True)
+        info = panel.verify_panel(root, self.ref, compact=True)["trial"]
+        self.assertTrue(info["pipe"])
+        self.assertEqual(info["pipe_sequence"], 90)
+        self.assertFalse(info["pipe_closed_at_exit"])
+        _, state = self.tracked("controlled", timed=True)
+        for override in (dict(pipe_sequence=70), dict(pipe_sequence=True), dict(pipe_sequence=2**63),
+                         dict(pipe_closed_at_exit=0), dict(pipe=False), dict(pipe=1), dict(argv=state["argv"])):
+            (root / "trial.json").write_text(json.dumps(dict(meta, **override)), encoding="ascii")
+            with self.subTest(override=override), self.assertRaises(ValueError):
+                panel.verify_panel(root, self.ref, compact=True)
+        for key in ("pipe", "pipe_sequence", "pipe_closed_at_exit"):
+            stripped = {k: v for k, v in meta.items() if k != key}
+            (root / "trial.json").write_text(json.dumps(stripped), encoding="ascii")
+            with self.subTest(missing=key), self.assertRaises(ValueError):
+                panel.verify_panel(root, self.ref, compact=True)
+        self.assertEqual(self.checker.call_count, 1)
 
     def test_trial_rejects_mismatched_metadata_or_corrupt_progress(self):
         root, meta = self.tracked("controlled", timed=True)

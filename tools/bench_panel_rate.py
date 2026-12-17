@@ -29,34 +29,50 @@ HEIGHTS = (1024, 1536, 2048, 4096, 8192)
 COMPACT = (1536, 5120)
 
 
+def _control():
+    # Standalone measurements do not need the controller or its metric collectors.
+    if __package__:
+        from . import inference_control
+    else:
+        import inference_control
+    return inference_control
+
+
 @contextmanager
 def _full_grant(path):
     # Exclusive, isolated rate test only. Never share this with an inference service.
-    if __package__:
-        from .inference_control import Decision, Writer
-    else:
-        from inference_control import Decision, Writer
-    grant = Decision(1000, False, "fixed-rate-test")
+    with _control().Writer(path).owned() as writer, _heartbeat(writer):
+        yield
+
+
+@contextmanager
+def _heartbeat(writer, proc=None):
+    grant = _control().Decision(1000, False, "fixed-rate-test")
     stop = threading.Event()
     errors = []
-    with Writer(path).owned() as writer:
-        def heartbeat():
-            try:
-                while not stop.wait(.06):
-                    writer.send(grant)
-            except Exception as error:
+    status = dict(pipe_closed_at_exit=False)
+
+    def heartbeat():
+        try:
+            while not stop.wait(.06):
+                writer.send(grant)
+        except Exception as error:
+            # A final write can race a clean exit while communicate drains stdout.
+            if isinstance(error, BrokenPipeError) and proc is not None and proc.poll() == 0:
+                status["pipe_closed_at_exit"] = True
+            else:
                 errors.append(error)
 
-        writer.send(grant)
-        thread = threading.Thread(target=heartbeat)
-        thread.start()
-        try:
-            yield
-        finally:
-            stop.set()
-            thread.join()
-        if errors:
-            raise RuntimeError("lost full duty heartbeat") from errors[0]
+    writer.send(grant)
+    thread = threading.Thread(target=heartbeat)
+    thread.start()
+    try:
+        yield status
+    finally:
+        stop.set()
+        thread.join()
+    if errors:
+        raise RuntimeError("lost full duty heartbeat") from errors[0]
 
 
 def supported(rows, cols, wide, batch, compact, controlled=False):
@@ -71,8 +87,10 @@ def supported(rows, cols, wide, batch, compact, controlled=False):
     return rows == 1024 or cols == 8192
 
 
-def steady_work(output, seconds, warmup, rows, cols, final_tiles, *, controlled=False):
+def steady_work(output, seconds, warmup, rows, cols, final_tiles, *, controlled=False, pipe_sequence=None):
     """Compare completed attempts on the worker's own monotonic clock."""
+    if b"NPIPE" in output:
+        raise ValueError("control pipe failed before worker exit")
     records = []
     per_attempt = rows * cols // 128
     for line in output.splitlines():
@@ -92,10 +110,19 @@ def steady_work(output, seconds, warmup, rows, cols, final_tiles, *, controlled=
     if not records:
         raise ValueError("missing progress counters")
     if controlled:
-        resumes = [line.split() for line in output.splitlines() if line.startswith(b"NRESUME")]
-        if (len(resumes) != 1 or len(resumes[0]) != 5 or resumes[0][0] != b"NRESUME1"
-                or resumes[0][-1] != b"0" or not 0 < int(resumes[0][3]) <= int(resumes[0][2])
-                or any(line.startswith(b"NDRAIN") for line in output.splitlines())
+        events = [line.split() for line in output.splitlines() if line.startswith((b"NRESUME", b"NDRAIN"))]
+        ack = 0
+        if pipe_sequence is not None and len(events) == 2:
+            # Startup hold #1 can expire during CUDA initialization. No other hold is valid.
+            initial = events.pop(0)
+            if (len(initial) != 7 or initial[:2] != [b"NDRAIN1", b"1"]
+                    or initial[3:6] != [b"0"] * 3 or not 0 < int(initial[2]) <= int(initial[6])):
+                raise ValueError("invalid initial pipe hold")
+            ack = int(initial[6])
+        if (len(events) != 1 or len(events[0]) != 5 or events[0][0] != b"NRESUME1"
+                or events[0][-1] != b"0" or not 0 < int(events[0][3]) <= int(events[0][2])
+                or ack > int(events[0][3])
+                or pipe_sequence is not None and not 2 <= int(events[0][1]) <= pipe_sequence
                 or any(b[0] - a[0] > 250_000_000 for a, b in zip(records, records[1:]))):
             raise ValueError("interrupted full grant")
     origin = records[0][0]
@@ -113,7 +140,9 @@ def steady_work(output, seconds, warmup, rows, cols, final_tiles, *, controlled=
 
 
 def measure(exe, seconds, device, cols, wide=False, rows=1024, batch=False, compact=False, warmup=None,
-            controlled=False, timing=False):
+            controlled=False, timing=False, pipe=False):
+    if pipe and not controlled:
+        raise ValueError("pipe requires controlled mode")
     if timing and not controlled:
         raise ValueError("attempt profiling requires controlled mode")
     if controlled and warmup is None:
@@ -143,16 +172,25 @@ def measure(exe, seconds, device, cols, wide=False, rows=1024, batch=False, comp
         if warmup is not None:
             cmd.append("--progress")
         if controlled:
-            cmd += ["--inference-state", "rate.state", "--drain-events"]
+            cmd += ["--inference-pipe"] if pipe else ["--inference-state", "rate.state"]
+            cmd.append("--drain-events")
         if timing:
             cmd.append("--attempt-timing")
         env = dict(os.environ, NEURO_MAX_ATTEMPTS="", NEURO_MAX_SECONDS=str(seconds))
         start = time.perf_counter()
-        with (_full_grant(root / "rate.state") if controlled else nullcontext()), subprocess.Popen(
-                cmd, cwd=root, env=env, stdin=subprocess.DEVNULL,
+        if pipe:
+            control = _control().InferencePipe().owned()
+        else:
+            control = _full_grant(root / "rate.state") if controlled else nullcontext()
+        with control as writer, subprocess.Popen(
+                cmd, cwd=root, env=env, stdin=writer.reader if pipe else subprocess.DEVNULL,
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as proc:
             try:
-                with notify(listener, proc, wallet, start + 10):
+                if pipe:
+                    writer.child_started()
+                # Wait until the worker has initialized and authorized before feeding the pipe.
+                with notify(listener, proc, wallet, start + 10), (
+                        _heartbeat(writer, proc) if pipe else nullcontext()) as status:
                     output, _ = proc.communicate(timeout=seconds + 8)
                 elapsed = time.perf_counter() - start
                 if proc.returncode:
@@ -170,8 +208,10 @@ def measure(exe, seconds, device, cols, wide=False, rows=1024, batch=False, comp
         sample = miner_report(output, elapsed, cols=cols, rows=rows)
         if not sample["attempts"] or elapsed < seconds * .95:
             raise RuntimeError("worker stopped early")
-        sample.update(rows=rows, cols=cols, batch=batch, controlled=controlled, configured_seconds=seconds,
+        sample.update(rows=rows, cols=cols, batch=batch, controlled=controlled, pipe=pipe, configured_seconds=seconds,
                       configured_th_s=sample["th_s"] * elapsed / seconds)
+        if pipe:
+            sample.update(status, pipe_sequence=writer.sequence)
         if timing:
             if __package__:
                 from .attempt_profile import timings
@@ -180,7 +220,7 @@ def measure(exe, seconds, device, cols, wide=False, rows=1024, batch=False, comp
             sample["timing"] = timings(output, sample["attempts"])
         if warmup is not None:
             sample["steady"] = steady_work(output, seconds, warmup, rows, cols, sample["checked_tiles"],
-                                           controlled=controlled)
+                                           controlled=controlled, pipe_sequence=sample.get("pipe_sequence"))
         return sample
 
 
@@ -194,10 +234,13 @@ def main():
     parser.add_argument("--wide", action="store_true", help="use --wide for the 8192-column runs")
     parser.add_argument("--compact", action="store_true", help="use 1536x5120 from a square profile")
     parser.add_argument("--controlled", action="store_true", help="isolated full grant with --compact and --warmup")
+    parser.add_argument("--pipe", action="store_true", help="send --controlled NIF1 grants over stdin")
     parser.add_argument("--attempt-timing", action="store_true", help="sample the controlled CUDA stream")
     parser.add_argument("--batch", action="store_true", help="batch standalone CUDA 1024x8192 or 1536x5120 attempts")
     parser.add_argument("--warmup", type=int, help="exclude this many initial seconds from a separate steady rate")
     args = parser.parse_args()
+    if args.pipe and not args.controlled:
+        parser.error("--pipe requires --controlled")
     if args.attempt_timing and not args.controlled:
         parser.error("--attempt-timing requires --controlled")
     if args.controlled and args.warmup is None:
@@ -217,12 +260,12 @@ def main():
         parser.error("unsupported mode or shape. 1536x5120 requires --batch or --compact --controlled without --wide")
     results = [measure(args.miner, args.seconds, args.device, cols, args.wide and cols == 8192,
                        rows=args.rows, batch=args.batch, compact=args.compact, warmup=args.warmup,
-                       controlled=args.controlled, timing=args.attempt_timing)
+                       controlled=args.controlled, timing=args.attempt_timing, pipe=args.pipe)
                for cols in args.cols]
     medians = {w: statistics.median(r["th_s"] for r in results if r["cols"] == w)
                for w in sorted(set(args.cols))}
     print(json.dumps(dict(samples=results, median_wall_th_s=medians, device=args.device, rows=args.rows,
-                          batch=args.batch, controlled=args.controlled,
+                          batch=args.batch, controlled=args.controlled, pipe=args.pipe,
                           executable_sha256=hashlib.sha256(args.miner.read_bytes()).hexdigest(),
                           pool_acceptance_checked=False), allow_nan=False))
 

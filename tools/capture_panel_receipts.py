@@ -4,12 +4,12 @@
 No public shares or personal profiles. Use a fresh directory per sample.
 Keep receipt_ns.json alongside manifest.json. The latter remains readable by
 older tools. A local receipt counts only after independent verification.
-Group official samples by trial.json run_mode, physical GPU and executable.
+Group official samples by trial.json run_mode, transport, physical GPU and executable.
 The controlled mode is an isolated rate trial, never a production controller.
 """
 import argparse
 import base64
-from contextlib import nullcontext
+from contextlib import ExitStack, nullcontext
 import gzip
 import hashlib
 import json
@@ -26,10 +26,10 @@ import zlib
 
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from bench_panel_rate import _full_grant, steady_work
+    from bench_panel_rate import _control, _full_grant, _heartbeat, steady_work
     from test_miner_loopback import HEADER, require
 else:
-    from .bench_panel_rate import _full_grant, steady_work
+    from .bench_panel_rate import _control, _full_grant, _heartbeat, steady_work
     from .test_miner_loopback import HEADER, require
 
 JOB = dict(job_id="offline", header=HEADER, target=f"{1 << 210:064x}", cert_version=3)
@@ -60,7 +60,7 @@ def _header(value):
     return value.lower()
 
 
-def capture(sock, seconds, folder, *, drain=False, compact=False, header=HEADER):
+def capture(sock, seconds, folder, *, drain=False, compact=False, header=HEADER, on_authorized=None):
     job = dict(JOB, header=_header(header))
 
     def send(**fields):
@@ -72,6 +72,8 @@ def capture(sock, seconds, folder, *, drain=False, compact=False, header=HEADER)
         require(first["method"] == "mining.authorize" and first["params"]["wallet"].startswith(WALLET),
                 "unexpected local miner")
     send(id=first["id"], result=True, type="v2", error=None)
+    if on_authorized is not None:
+        on_authorized()
     send(method="mining.notify", params=job)
     start_ns = time.perf_counter_ns()
     window_ns = int(seconds * 1_000_000_000)
@@ -121,9 +123,11 @@ def capture(sock, seconds, folder, *, drain=False, compact=False, header=HEADER)
 
 
 def validate_mode(mode, batch, compact, *, controlled=False, progress=False, device=0, srb_id=None,
-                  attempt_timing=False):
+                  attempt_timing=False, pipe=False):
     require(mode in ("n", "s"), "unknown engine")
-    require(all(type(x) is bool for x in (batch, compact, controlled, progress, attempt_timing)), "invalid mode flag")
+    require(all(type(x) is bool for x in (batch, compact, controlled, progress, attempt_timing, pipe)),
+            "invalid mode flag")
+    require(not pipe or controlled, "--pipe requires --controlled")
     require(not attempt_timing or controlled, "--attempt-timing requires --controlled")
     require(type(device) is int and device >= 0, "invalid GPU index")
     require(srb_id is None or mode == "s" and type(srb_id) is int and srb_id >= 0,
@@ -136,9 +140,9 @@ def validate_mode(mode, batch, compact, *, controlled=False, progress=False, dev
 
 
 def command(mode, exe, port, work, batch=False, compact=False, *, controlled=False, progress=False,
-            srb_id=None, attempt_timing=False):
+            srb_id=None, attempt_timing=False, pipe=False):
     validate_mode(mode, batch, compact, controlled=controlled, progress=progress, srb_id=srb_id,
-                  attempt_timing=attempt_timing)
+                  attempt_timing=attempt_timing, pipe=pipe)
     if mode == "s":
         args = [exe, "--disable-cpu", "--algorithm", "pearl", "--gpu-intensity", "31",
                 "--pool", f"127.0.0.1:{port}", "--wallet", WALLET,
@@ -156,7 +160,8 @@ def command(mode, exe, port, work, batch=False, compact=False, *, controlled=Fal
     if progress or controlled:
         args.append("--progress")
     if controlled:
-        args.extend(["--inference-state", "rate.state", "--drain-events"])
+        args.extend(["--inference-pipe"] if pipe else ["--inference-state", "rate.state"])
+        args.append("--drain-events")
     if attempt_timing:
         args.append("--attempt-timing")
     return args
@@ -196,9 +201,12 @@ def srb_device(exe, work, gpu, expected):
     return ids[0]
 
 
-def progress_bytes(output, seconds, compact, controlled, receipts, *, attempt_timing=False):
+def progress_bytes(output, seconds, compact, controlled, receipts, *, attempt_timing=False, pipe_sequence=None):
     """Audit the worker stdout. Receipts include all ACKs in the shutdown tail."""
-    validate_mode("n", compact and not controlled, compact, controlled=controlled, attempt_timing=attempt_timing)
+    validate_mode("n", compact and not controlled, compact, controlled=controlled,
+                  attempt_timing=attempt_timing, pipe=pipe_sequence is not None)
+    require(pipe_sequence is None or type(pipe_sequence) is int and 2 <= pipe_sequence < 2**63,
+            "invalid pipe sequence")
     require(type(output) is bytes and 0 < len(output) <= 4 * 1024**2, "invalid worker output size")
     require(type(seconds) is int and 20 <= seconds <= 117 and type(receipts) is int and 0 <= receipts <= 512,
             "invalid capture duration or ACK count")
@@ -209,7 +217,8 @@ def progress_bytes(output, seconds, compact, controlled, receipts, *, attempt_ti
             and counts[3] == counts[4] == counts[5] == receipts and not any(counts[6:]),
             "inconsistent final worker counters")
     # This includes the process tail. It is not the receipt interval.
-    sample = steady_work(output, seconds + 3, 0, rows, cols, counts[2], controlled=controlled)
+    sample = steady_work(output, seconds + 3, 0, rows, cols, counts[2], controlled=controlled,
+                         pipe_sequence=pipe_sequence)
     require(sample["attempts"] > 0, "no completed work")
     if controlled:
         resume = next(line.split() for line in output.splitlines() if line.startswith(b"NRESUME1"))
@@ -234,10 +243,10 @@ def progress_bytes(output, seconds, compact, controlled, receipts, *, attempt_ti
 
 def trial(mode, exe, seconds, folder, batch=False, compact=False, *, header=HEADER,
           controlled=False, progress=False, device=0, srb_id=None, expected_sha256=None,
-          attempt_timing=False):
+          attempt_timing=False, pipe=False):
     header = _header(header)
     validate_mode(mode, batch, compact, controlled=controlled, progress=progress, device=device,
-                  srb_id=srb_id, attempt_timing=attempt_timing)
+                  srb_id=srb_id, attempt_timing=attempt_timing, pipe=pipe)
     progress = progress or controlled
     # NEURO counts startup and shutdown against its 120 s process timer.
     require(type(seconds) is int and 20 <= seconds <= 120 and (mode != "n" or seconds <= 117),
@@ -263,18 +272,31 @@ def trial(mode, exe, seconds, folder, batch=False, compact=False, *, header=HEAD
         listener.listen(1)
         listener.settimeout(30)
         args = command(mode, exe, listener.getsockname()[1], work, batch, compact,
-                       controlled=controlled, progress=progress, srb_id=srb_id, attempt_timing=attempt_timing)
+                       controlled=controlled, progress=progress, srb_id=srb_id,
+                       attempt_timing=attempt_timing, pipe=pipe)
         if compact:
             profile = (work / "profile.json").read_bytes()
         output = folder / "progress.log"
+        status = None
+        if pipe:
+            control = _control().InferencePipe().owned()
+        else:
+            control = _full_grant(work / "rate.state") if controlled else nullcontext()
         with (output.open("xb") if progress else nullcontext(subprocess.DEVNULL)) as stdout, \
-                (_full_grant(work / "rate.state") if controlled else nullcontext()), \
-                subprocess.Popen(args, cwd=root, env=env, stdin=subprocess.DEVNULL,
+                control as writer, \
+                subprocess.Popen(args, cwd=root, env=env, stdin=writer.reader if pipe else subprocess.DEVNULL,
                                  stdout=stdout, stderr=subprocess.DEVNULL) as proc:
             try:
-                with listener.accept()[0] as link:
+                if pipe:
+                    writer.child_started()
+                with listener.accept()[0] as link, ExitStack() as stack:
+                    def authorized():
+                        # Do not queue grants during CUDA startup. Keep sending through clean exit.
+                        nonlocal status
+                        status = stack.enter_context(_heartbeat(writer, proc))
+
                     rows = capture(link, seconds, folder, drain=mode == "n",
-                                   compact=compact, header=header)
+                                   compact=compact, header=header, on_authorized=authorized if pipe else None)
                     if mode == "n":
                         # No receipt after the cutoff participates in the sample.
                         require(proc.wait(timeout=2) == 0, "miner did not exit cleanly")
@@ -301,10 +323,14 @@ def trial(mode, exe, seconds, folder, batch=False, compact=False, *, header=HEAD
                 timing_sha256=hashlib.sha256(timing).hexdigest(),
                 capture_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
                 argv=["bench.log" if a == str(work / "bench.log") else a for a in args[1:]])
+    if pipe:
+        require(status is not None, "missing pipe heartbeat")
+        info.update(status, pipe=True, pipe_sequence=writer.sequence)
     if progress:
         require(output.stat().st_size <= 4 * 1024**2, "oversize worker output")
         info.update(progress_bytes(output.read_bytes(), seconds, compact, controlled,
-                                   json.loads(timing)["acknowledged_frames"], attempt_timing=attempt_timing))
+                                   json.loads(timing)["acknowledged_frames"], attempt_timing=attempt_timing,
+                                   pipe_sequence=info.get("pipe_sequence")))
     with (folder / "trial.json").open("x", encoding="ascii") as out:
         json.dump(info, out)
     with (folder / "manifest.json").open("xb") as out:
@@ -326,6 +352,7 @@ def main():
     parser.add_argument("--progress", action="store_true", help="save NEURO progress.log and check counters")
     parser.add_argument("--controlled", action="store_true",
                         help="NEURO compact at constant full grant, implies --progress")
+    parser.add_argument("--pipe", action="store_true", help="send --controlled NIF1 grants over stdin")
     parser.add_argument("--attempt-timing", action="store_true", help="profile controlled worker attempts")
     parser.add_argument("--capture-dir", required=True, type=Path)
     args = parser.parse_args()
@@ -333,17 +360,17 @@ def main():
     try:
         validate_mode(mode, args.batch, args.compact, controlled=args.controlled,
                       progress=args.progress, device=args.device, srb_id=args.srb_id,
-                      attempt_timing=args.attempt_timing)
+                      attempt_timing=args.attempt_timing, pipe=args.pipe)
     except ValueError as error:
         parser.error(str(error))
     count = trial(mode, args.miner, args.seconds, args.capture_dir, batch=args.batch,
                   compact=args.compact, header=args.header_hex, expected_sha256=args.sha256,
                   controlled=args.controlled, progress=args.progress, device=args.device, srb_id=args.srb_id,
-                  attempt_timing=args.attempt_timing)
+                  attempt_timing=args.attempt_timing, pipe=args.pipe)
     print(json.dumps(dict(engine=args.engine, batch=args.batch, receipts=count, seconds=args.seconds,
                           executable_sha256=args.sha256.lower(), verified=False, pool_acceptance_checked=False,
                           controlled=args.controlled, device=args.device, progress=args.progress or args.controlled,
-                          attempt_timing=args.attempt_timing,
+                          attempt_timing=args.attempt_timing, pipe=args.pipe,
                           **({"compact": True} if args.compact else {}))))
 
 
