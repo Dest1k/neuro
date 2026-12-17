@@ -63,11 +63,21 @@ def _verify(raw, reference, work, deadline):
             and report.get("proof_bytes") == len(raw))
 
 
-def _progress(path, resumes):
-    if not path.exists():
-        return []
+def _totals_match(output, counters):
+    """Match the sole complete native footer against validated manifest integers."""
+    if not output.endswith(b"\n") or output.count("Сеанс завершён".encode("utf-8")) != 1:
+        return False
+    # Match the final line only. Diagnostics before it need not be UTF-8.
+    start = output.rfind(b"\n", 0, -1) + 1
+    final = output[start:-1].removesuffix(b"\r")
+    expected = ("Сеанс завершён. Заданий {}, попыток {}, тайлов {}, найдено {}, "
+                "отправлено {}, принято {}, отклонено {}, устарело {}, без ответа {}.")
+    return final == expected.format(*counters).encode("utf-8")
+
+
+def _progress(output, resumes):
     rows = []
-    for line in _read(path, 4 * LIMIT).splitlines():
+    for line in output.splitlines():
         if line.startswith(b"NPROG1 "):
             stamp, tiles, duty = map(int, line.split()[1:])
             require(stamp >= 0 and tiles >= 0 and -2 <= duty <= 1000, "invalid progress")
@@ -163,7 +173,14 @@ def verify_window(root, reference, timeout=300, *, limits=None):
                 roots.add(meta["root_a"])
                 events.append((stamp, valid))
             resumes[key] = {}
-            progress[key] = _progress(root / key / "output", resumes[key])
+            path = root / key / "output"
+            output = _read(path, 4 * LIMIT) if path.exists() else b""
+            progress[key] = _progress(output, resumes[key])
+            # Use the same bytes for progress and totals. A disagreement
+            # invalidates measurement without changing proof or drain replay.
+            if (data.get("drain_events") is True and len(devices) == 4
+                    and not _totals_match(output, data["workers"][key]["counters"])):
+                data["measurement_valid"] = False
 
     result = _counts(receipts, progress)
     result.update(asdict(geometry))

@@ -224,7 +224,9 @@ class WindowTests(unittest.TestCase):
                     raise OSError("cannot reap")
             p.waited = True
             p.returncode = -9 if p.killed else -15 if p.terminated else 0
-            stdout.write(f"1 {p.tiles // self.tiles_per_attempt} {p.tiles} 0 0 0 0 0 0\n".encode())
+            stdout.write((f"Сеанс завершён. Заданий 1, попыток {p.tiles // self.tiles_per_attempt}, "
+                          f"тайлов {p.tiles}, найдено 0, отправлено 0, принято 0, отклонено 0, "
+                          "устарело 0, без ответа 0.\n").encode("utf-8"))
             return p.returncode
 
         def kill():

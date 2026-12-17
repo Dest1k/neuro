@@ -24,6 +24,12 @@ def proof(n):
     return fake_proof(n, 1024, 2048)
 
 
+def native_totals(counters):
+    return ("Сеанс завершён. Заданий {}, попыток {}, тайлов {}, найдено {}, "
+            "отправлено {}, принято {}, отклонено {}, устарело {}, без ответа {}."
+            .format(*counters))
+
+
 class VerificationTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -221,8 +227,9 @@ class VerificationTests(unittest.TestCase):
             if d == 0:
                 events.append([stamp, "proof-1.b64"])
                 (path / "proof-1.b64").write_bytes(proof(1))
-            (path / "output").write_text("\n".join(logs[d]) + "\n")
             counters = [1, tiles[d] // 16384, tiles[d]] + [len(events)] * 3 + [0] * 3
+            final = native_totals(counters)
+            (path / "output").write_text("\n".join(logs[d] + [final]) + "\n", encoding="utf-8")
             data["workers"][str(d)] = dict(exit=0, error=None, pid=100 + d,
                                            counters=counters, receipts=events)
         data["drains"] = fleet.read_drains(root, data)
@@ -250,7 +257,7 @@ class VerificationTests(unittest.TestCase):
         self.assertTrue(self.decode_trial()["qualified"])
         root = self.root / "healthy"
         output = root / "3" / "output"
-        original = output.read_text().splitlines()
+        original = output.read_text(encoding="utf-8").splitlines()
         data = json.loads((root / "result.json").read_text())
         entry = data["drains"][-1]["request_in_ns"]
         hold = next(f for f in data["frames"] if f["reason"] == "drain")
@@ -273,7 +280,7 @@ class VerificationTests(unittest.TestCase):
                 following = lines[resume].split()
                 following[4] = fields[5]
                 lines[resume] = " ".join(following)
-                output.write_text("\n".join(lines) + "\n")
+                output.write_text("\n".join(lines) + "\n", encoding="utf-8")
                 result = fleet.verify_window(root, __file__, limits=limits)
                 self.assertTrue(result["proof_ok"])
                 self.assertEqual(result["drain_ok"], valid)
@@ -284,7 +291,7 @@ class VerificationTests(unittest.TestCase):
         root = self.root / "healthy"
         path = root / "3" / "output"
         data = json.loads((root / "result.json").read_text())
-        records = path.read_text().splitlines()
+        records = path.read_text(encoding="utf-8").splitlines()
         first = data["drains"][-1]["sequences"]["3"]
         request, probe, hold, idle = [i for i, row in enumerate(records)
                                       if row.startswith(("NDRAIN1 ", "NRESUME1 "))
@@ -299,11 +306,11 @@ class VerificationTests(unittest.TestCase):
         fields[4] = old[2]
         records[idle] = " ".join(fields)
         records[probe] = ""
-        path.write_text("\n".join(records) + "\n")
+        path.write_text("\n".join(records) + "\n", encoding="utf-8")
         rebuilt = fleet.read_drains(root, data)
         self.assertEqual(len(rebuilt[-1]["workers"]), 4)
         records[hold] = ""
-        path.write_text("\n".join(records) + "\n")
+        path.write_text("\n".join(records) + "\n", encoding="utf-8")
         with self.assertRaises(ValueError):
             fleet.read_drains(root, data)
 
@@ -311,7 +318,7 @@ class VerificationTests(unittest.TestCase):
         self.assertTrue(self.decode_trial()["qualified"])
         root = self.root / "healthy"
         output = root / "0" / "output"
-        lines = output.read_text().splitlines()
+        lines = output.read_text(encoding="utf-8").splitlines()
         entry = json.loads((root / "result.json").read_text())["drains"][-1]["request_in_ns"]
         limits = fleet.Limits(4, 8, 3, 5, 1.05, 1.07, .97, "server_itl_ms")
         # Change only one raw sample after the summary is complete.
@@ -324,7 +331,7 @@ class VerificationTests(unittest.TestCase):
                 self.assertEqual(fields[3], "45")
                 fields[3] = "999"
                 changed[target] = " ".join(fields)
-                output.write_text("\n".join(changed) + "\n")
+                output.write_text("\n".join(changed) + "\n", encoding="utf-8")
                 result = fleet.verify_window(root, __file__, limits=limits)
                 self.assertTrue(result["proof_ok"] and result["drain_ok"])
                 self.assertFalse(result["decode_overlap_ok"] or result["qualified"])
@@ -347,6 +354,59 @@ class VerificationTests(unittest.TestCase):
                 self.assertTrue(result["proof_ok"] and result["drain_ok"])
                 self.assertEqual(result["decode_overlap"]["verified_with_progress"], int(valid))
                 self.assertEqual(result["decode_overlap_ok"], valid)
+                self.assertEqual(result["qualified"], valid)
+
+    def test_tp4_native_totals_must_be_one_complete_line(self):
+        self.assertTrue(self.decode_trial()["qualified"])
+        root = self.root / "healthy"
+        output = root / "3" / "output"
+        original = output.read_text(encoding="utf-8").splitlines()
+        final = original[-1]
+        self.assertIn("попыток 8, тайлов 131072", final)
+        limits = fleet.Limits(4, 8, 3, 5, 1.05, 1.07, .97, "server_itl_ms")
+        variants = {
+            "missing": original[:-1],
+            "ahead": original[:-1] + [native_totals([1, 9, 147456, 0, 0, 0, 0, 0, 0])],
+            "indented-duplicate": original[:-1] + [" " + final, final],
+            "trailing-data": original + ["unexpected output"],
+            "leading-zero": original[:-1] + [final.replace("попыток 8", "попыток 08", 1)],
+            "duplicate": original + [final],
+            "corrupt": original[:-1] + [final.replace("попыток 8", "попыток eight", 1)],
+            "negative": original[:-1] + [final.replace("попыток 8", "попыток -8", 1)],
+            "jobs": original[:-1] + [final.replace("Заданий 1", "Заданий 2", 1)],
+            "attempts": original[:-1] + [final.replace("попыток 8", "попыток 9", 1)],
+            "tiles": original[:-1] + [final.replace("тайлов 131072", "тайлов 131073", 1)],
+            "found": original[:-1] + [final.replace("найдено 0", "найдено 1", 1)],
+            "submits": original[:-1] + [final.replace("отправлено 0", "отправлено 1", 1)],
+            "accepted": original[:-1] + [final.replace("принято 0", "принято 1", 1)],
+            "rejected": original[:-1] + [final.replace("отклонено 0", "отклонено 1", 1)],
+            "stale": original[:-1] + [final.replace("устарело 0", "устарело 1", 1)],
+            "unknown": original[:-1] + [final.replace("без ответа 0", "без ответа 1", 1)],
+        }
+        for name, lines in variants.items():
+            with self.subTest(kind=name):
+                output.write_text("\n".join(lines) + "\n", encoding="utf-8")
+                result = fleet.verify_window(root, __file__, limits=limits)
+                self.assertTrue(result["proof_ok"] and result["drain_ok"])
+                self.assertFalse(result["measurement_valid"] or result["qualified"])
+
+    def test_native_totals_line_endings_and_unrelated_log_bytes(self):
+        self.assertTrue(self.decode_trial()["qualified"])
+        root = self.root / "healthy"
+        output = root / "0" / "output"
+        raw = output.read_bytes().replace(b"\r\n", b"\n")
+        limits = fleet.Limits(4, 8, 3, 5, 1.05, 1.07, .97, "server_itl_ms")
+        for name, content, valid in (
+                ("crlf", raw.replace(b"\n", b"\r\n"), True),
+                ("other-output", b"diagnostic: \xff\n" + raw, True),
+                ("truncated", raw[:-1], False),
+                ("bare-cr", raw[:-1] + b"\r", False),
+                ("bad-total", raw[:-2] + b"\xff.\n", False)):
+            with self.subTest(name=name):
+                output.write_bytes(content)
+                result = fleet.verify_window(root, __file__, limits=limits)
+                self.assertTrue(result["proof_ok"] and result["drain_ok"])
+                self.assertEqual(result["measurement_valid"], valid)
                 self.assertEqual(result["qualified"], valid)
 
     def test_tp4_decode_intersection_credited_only_once(self):
@@ -388,6 +448,11 @@ class VerificationTests(unittest.TestCase):
                 events.append([done + i * 1_000_000, name])
             worker["receipts"] = events
             worker["counters"][3:6] = [count] * 3
+            # Keep both sources consistent so only the attempt bound can fail.
+            output = root / "3" / "output"
+            lines = output.read_text(encoding="utf-8").splitlines()
+            lines[-1] = native_totals(worker["counters"])
+            output.write_text("\n".join(lines) + "\n", encoding="utf-8")
             path.write_text(json.dumps(data))
             return fleet.verify_window(root, __file__, limits=limits)
 

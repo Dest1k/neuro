@@ -346,6 +346,12 @@ Unused attempts on another device cannot cover a discrepancy. Excess
 receipts invalidate the measurement while preserving the proof and drain
 verdicts. A proof failure does not remove a receipt from this check.
 
+For four-device captures with drain events, replay also compares all
+nine counters in each worker's final output line with `result.json`.
+The native summary must appear exactly once and end with LF or CRLF.
+Missing, truncated, duplicate or inconsistent summaries invalidate the
+measurement. The offline proof check and drain replay remain independent.
+
 For both samples around a receipt, the reported duty must match a
 partial decode grant for that device in the same resumed period. Replay
 uses the publication start as the earliest possible observation and
