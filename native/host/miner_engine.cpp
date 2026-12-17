@@ -217,7 +217,7 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
                     ticket = live.ticket;
                 }
                 if (!coordinator.current(ticket)) continue;
-                const auto plan = ledger.claim(*ticket.job);
+                const auto plan = ledger.claim(*ticket.job, options.reserve_group);
                 const bool rollover = plan.index == 0 && coordinator.series_complete(ticket);
                 if (rollover) {
                     // The consumer keeps the item queued until commit has sealed
@@ -513,6 +513,9 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
                 ledger.finish(item.series, item.index, AttemptOutcome::discarded);
                 ++stats.stale;
             }
+            // A late claim may have pre-covered a fresh series after the
+            // network thread disconnected. Now there are no writers left.
+            ledger.lose_connection(ledger.connection());
         } catch (const std::exception& error) {
             fail(error.what());
         }

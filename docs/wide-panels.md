@@ -189,3 +189,46 @@ done
 python -IB tools/test_miner_loopback.py --miner "$MINER" --backend cuda --rows 8192 --cols 8192 --reclaim --capture-dir "$NEW_DIR"
 python -IB tools/test_miner_loopback.py --verify-dir "$NEW_DIR" --rows 8192 --cols 8192 --reference "$CHECKER"
 ```
+
+## Series transitions and Windows waits
+
+Every 64 attempts a fresh seed starts an independent zero-B series.
+When the header key and shape are unchanged, reset the previously
+mutated A rows and hash the union of the old and new dirty chunks.
+Keep a fresh stamp. At attempt zero CUDA clears the resident signal
+and receives the sole changed row. Rewinds to a later index and jumps
+still load the entire signal. On a hit, the proof path reconstructs
+and checks the complete matrices.
+
+The grouped CUDA path publishes the new seed and its on-disk tail in
+one atomic checkpoint. A late claim after a disconnect is reconciled
+once both threads have stopped. The durable image may skip an unused
+group on a crash before admission. Clean exits keep the exact live prefix.
+ACK and intent transitions still replace a grouped checkpoint before
+the following attempt gets a permit. The format is unchanged.
+
+On Windows the worker selects blocking CUDA waits to avoid occupying
+a full CPU core while the card works. In a separate pair of short trials
+with grouped reservations, process CPU time per 14 s window fell from
+13.92 and 13.25 s to 3.89 and 4.81 s. Configured rates were 52.46,
+46.49 TH/s before and 50.36, 48.62 TH/s after. This is process CPU
+time measured with GetProcessTimes. Total system power was not measured.
+
+An A–B–B–A test compared ae3236a with all three changes applied
+at 1024×8192. Over 23 s per run A completed 35173 and 33210 attempts
+at 52.545 and 49.612 TH/s and used 22.812 and 22.391 CPU seconds.
+B completed 37258 and 32864 attempts at 55.660 and 49.096 TH/s
+and used 3.359 and 4.969 CPU seconds. The 2.5% rate difference is
+within the run spread. CPU time fell by about 82%.
+
+The Windows binary SHA-256 was
+0d6bb6f13a71b05af1f0963c056b94f783d57b2224c854036b16ab54d95d775b.
+All 66 GPU results on an easy local job, including attempts zero
+and one of the second series, had distinct roots and passed the
+independent verifier. Reproduce on a dedicated GPU with a fresh
+capture directory. This loopback test does not contact a public pool.
+
+```sh
+python -IB tools/test_miner_loopback.py --miner "$MINER" --backend cuda --cols 8192 --wide --rollover --capture-dir "$NEW_DIR" --timeout 100
+python -IB tools/test_miner_loopback.py --verify-dir "$NEW_DIR" --cols 8192 --reference "$CHECKER" --rollover
+```

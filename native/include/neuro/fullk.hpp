@@ -73,6 +73,7 @@ struct Input {
     // cache still holds that attempt. signal_stamp 0 always uploads the whole
     // signal. bt may be empty when bt_resident_stamp is nonzero; the callback
     // then reads the process Bt cache if the device no longer has that stamp.
+    // A one-row upload at attempt zero denotes an otherwise zero matrix.
     bool device_fuse_a = false;
     std::vector<std::int8_t> signal_a;
     std::array<std::uint8_t, 32> a_noise_seed{};

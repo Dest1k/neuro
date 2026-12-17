@@ -41,7 +41,10 @@ public:
 
     // Continues an open series for this job or durably reserves the next seed.
     // Connection and gzip are transport and do not change the job identity.
-    MinerPlan claim(const Job& job);
+    // With precover_new, publish a new seed and its on-disk group reservation
+    // atomically. Before launching, callers still run reserve_attempt to track
+    // the exact prefix and refresh any coverage superseded by another write.
+    MinerPlan claim(const Job& job, bool precover_new = false);
     // Sequential compute can reserve the rest of the series on disk. A crash
     // then consumes that tail; the in-memory prefix stays exact. An ordinary
     // checkpoint (including an ACK) always supersedes the grouped reservation.

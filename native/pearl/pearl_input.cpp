@@ -251,7 +251,8 @@ void digest_signal(SignalCommitment& cache, const Digest& job_key, const std::ui
         }
     }
     if (rc != 0) {
-        if (cache.hash) pearl_matrix_hash_invalidate(cache.hash);
+        pearl_matrix_hash_free(cache.hash);
+        cache.hash = nullptr;
         pearl_keyed_digest_int8(cache.signal.data(), cache.signal.size(), job_key.data(),
                                 cache.commitment.data());
     }
@@ -260,16 +261,36 @@ void digest_signal(SignalCommitment& cache, const Digest& job_key, const std::ui
 void replay_signal(SignalCommitment& cache, const Request& request, const Digest& job_key,
                    const Digest& seed) {
     const std::size_t bytes = static_cast<std::size_t>(request.shape.rows) * fullk::inner;
-    if (cache.signal.size() != bytes) cache.signal.assign(bytes, 0);
-    else std::fill(cache.signal.begin(), cache.signal.end(), 0);
+    const bool incremental = cache.ready && cache.hash && cache.job_key == job_key &&
+        cache.rows == request.shape.rows && cache.signal.size() == bytes &&
+        cache.attempt < max_attempts && cache.mutation_rows.size() == cache.attempt + 1 &&
+        std::all_of(cache.mutation_rows.begin(), cache.mutation_rows.end(),
+                    [&](int row) { return row >= 0 && row < cache.rows; });
+    std::vector<std::uint64_t> dirty;
+    cache.ready = false;  // A failed mutation must force a cold replay.
+    if (incremental) {
+        // All other rows are still zero. The donor deduplicates old/new chunk
+        // offsets, including collisions, after the last write to each row.
+        dirty.reserve((cache.mutation_rows.size() + request.attempt_index + 1) *
+                      (fullk::inner / digest_chunk));
+        for (const int row : cache.mutation_rows) {
+            std::fill_n(cache.signal.data() + static_cast<std::size_t>(row) * fullk::inner,
+                        fullk::inner, std::int8_t{0});
+            mark_changed_row(dirty, row);
+        }
+    } else {
+        cache.signal.assign(bytes, 0);
+    }
     cache.mutation_rows.clear();
     cache.job_key = job_key;
     cache.seed = seed;
     cache.rows = request.shape.rows;
     cache.changed_row = -1;
-    for (std::uint32_t index = 0; index <= request.attempt_index; ++index)
+    for (std::uint32_t index = 0; index <= request.attempt_index; ++index) {
         mutate_cached_row(cache, request, index);
-    digest_signal(cache, job_key, nullptr, 0, true);
+        if (incremental) mark_changed_row(dirty, cache.changed_row);
+    }
+    digest_signal(cache, job_key, dirty.data(), dirty.size(), !incremental);
     cache.attempt = request.attempt_index;
     cache.ready = true;
     static std::uint64_t next_signal_stamp = 1;
@@ -280,13 +301,16 @@ void replay_signal(SignalCommitment& cache, const Request& request, const Digest
 void resume_signal(SignalCommitment& cache, const Request& request, const Digest& job_key) {
     if (request.attempt_index == cache.attempt) return;
     std::vector<std::uint64_t> dirty;
-    dirty.reserve(static_cast<std::size_t>(request.attempt_index - cache.attempt) * 4);
+    dirty.reserve(static_cast<std::size_t>(request.attempt_index - cache.attempt) *
+                  (fullk::inner / digest_chunk));
+    cache.ready = false;
     for (std::uint32_t index = cache.attempt + 1; index <= request.attempt_index; ++index) {
         mutate_cached_row(cache, request, index);
         mark_changed_row(dirty, cache.changed_row);
     }
     digest_signal(cache, job_key, dirty.data(), dirty.size(), false);
     cache.attempt = request.attempt_index;
+    cache.ready = true;
 }
 
 // Function-local so the donor hash tree is not constructed before main and is
@@ -390,7 +414,8 @@ PreparedInput prepare_zero_b(const Request& request) {
     }
     if (!narrow) {
         result.signal_a = signal_cache.signal;
-    } else if (resumable && request.attempt_index == prior_attempt + 1) {
+    } else if ((!resumable && request.attempt_index == 0) ||
+               (resumable && request.attempt_index == prior_attempt + 1)) {
         const int row = signal_cache.changed_row;
         if (row < 0 || row >= request.shape.rows)
             throw std::runtime_error("narrow signal row is outside the matrix");

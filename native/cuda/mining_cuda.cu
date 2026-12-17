@@ -182,6 +182,14 @@ fullk::Result compute_cuda(const fullk::Input& input, int device) {
     std::lock_guard<std::mutex> lock(cache().mutex);
     check(cudaSetDevice(device), "cudaSetDevice");
     if (cache().checked_device != device) {
+#ifdef _WIN32
+        // This worker owns its CUDA device context. Sleep during WDDM waits
+        // instead of burning a CPU core while the card completes the panel.
+        unsigned flags = 0;
+        check(cudaGetDeviceFlags(&flags), "get worker scheduling mode");
+        check(cudaSetDeviceFlags((flags & ~cudaDeviceScheduleMask) | cudaDeviceScheduleBlockingSync),
+              "set blocking worker waits");
+#endif
         cudaDeviceProp properties{};
         check(cudaGetDeviceProperties(&properties, device), "cudaGetDeviceProperties");
         if (properties.major != 12 || properties.minor != 0 || properties.warpSize != 32)
@@ -205,6 +213,19 @@ fullk::Result compute_cuda(const fullk::Input& input, int device) {
                                  resident.signal_stamp == input.signal_stamp && resident.signal;
         bool signal_ready = false;
         if (have_signal && resident.signal_attempt == input.signal_attempt) {
+            signal_ready = true;
+        } else if (input.signal_attempt == 0 && input.signal_a.size() == row_bytes &&
+                   input.changed_row >= 0 && input.changed_row < input.shape.rows) {
+            // Zero-B attempt zero mutates exactly one row. Never retain rows
+            // from a previous seed, including after a cancelled preparation.
+            const auto offset = static_cast<std::size_t>(input.changed_row) * row_bytes;
+            check(cudaMemsetAsync(resident.signal, 0, a_count, resident.stream),
+                  "clear initial signal");
+            check(cudaMemcpyAsync(resident.signal + offset, input.signal_a.data(), row_bytes,
+                                  cudaMemcpyHostToDevice, resident.stream),
+                  "upload initial signal row");
+            resident.signal_stamp = input.signal_stamp;
+            resident.signal_attempt = 0;
             signal_ready = true;
         } else if (have_signal && input.signal_attempt == resident.signal_attempt + 1 &&
                    input.changed_row >= 0 && input.changed_row < input.shape.rows) {

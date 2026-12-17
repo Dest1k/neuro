@@ -792,7 +792,7 @@ std::uint64_t MinerLedger::connection() const {
     return impl_->state.connection;
 }
 
-MinerPlan MinerLedger::claim(const Job& job) {
+MinerPlan MinerLedger::claim(const Job& job, bool precover_new) {
     std::lock_guard<std::mutex> lock(impl_->mutex);
     require(!impl_->poisoned, "ledger is poisoned");
     validate_job(job);
@@ -841,7 +841,10 @@ MinerPlan MinerLedger::claim(const Job& job) {
         series.seed = derive_seed(state.root, fp, series.job_series);
         const auto plan = MinerPlan{series.id, series.seed, 0};
         state.open.push_back(std::move(series));
-        impl_->durable();
+        // Only a new series is guaranteed to have a free suffix from zero.
+        // On interruption before reserve_attempt the unused group may be
+        // skipped. The normal disconnect path writes the exact prefix.
+        impl_->rewrite(precover_new ? plan.series : 0);
         return plan;
     } catch (...) {
         // A staged page may already exist. Never flip a second time without

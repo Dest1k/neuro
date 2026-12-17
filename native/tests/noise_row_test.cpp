@@ -164,6 +164,28 @@ int main() {
         require(jumped.signal_a == full_jump.signal_a, "jumped signal differs from the full replay");
         require(jumped.commitment_a == full_jump.commitment_a, "jumped commitment differs");
         request.narrow_deferred = true;
+        request.defer_a_noise = true;
+        request.attempt_index = 0;
+        request.seed[0] ^= 0xa5;
+        auto initial = neuro::pearl::prepare_zero_b(request);
+        require(initial.signal_a.size() == neuro::noise::kInner && initial.signal_attempt == 0 &&
+                initial.signal_stamp != jumped.signal_stamp && initial.changed_row >= 0 &&
+                initial.changed_row < request.shape.rows, "initial sparse signal");
+        const auto initial_row = initial.signal_a;
+        neuro::pearl::fuse_noisy_a(initial);
+        request.defer_a_noise = request.narrow_deferred = false;
+        const auto dense = neuro::pearl::prepare_zero_b(request);
+        require(initial.noisy.a == dense.noisy.a && initial.signal_a == dense.signal_a,
+                "sparse reconstruction for a new seed");
+        for (int r = 0; r < request.shape.rows; ++r) {
+            const auto start = dense.signal_a.begin() + r * neuro::noise::kInner;
+            if (r == initial.changed_row)
+                require(std::equal(initial_row.begin(), initial_row.end(), start), "initial row bytes");
+            else
+                require(std::all_of(start, start + neuro::noise::kInner, [](auto v) { return !v; }),
+                        "stale row in initial signal");
+        }
+        request.narrow_deferred = true;
         request.defer_a_noise = false;
         bool rejected_narrow = false;
         try {

@@ -107,6 +107,23 @@ class PanelTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "journal"):
             self.measure(2048)
 
+    def test_rollover_requires_all_distinct_roots_across_the_boundary(self):
+        cmd = ["--verify-dir", self.work, "--cols", 8192, "--reference", __file__, "--rollover"]
+        for i in range(1, 66):
+            (self.work / f"share{i}.b64").write_bytes(capture(1024, 8192, i))
+        with patch.object(loop, "verify") as verify:
+            with self.assertRaisesRegex(ValueError, "artifact"):
+                self.run_cli(loop, *cmd)
+            last = self.work / "share66.b64"
+            last.write_bytes(capture(1024, 8192, 1))
+            with self.assertRaisesRegex(ValueError, "duplicate"):
+                self.run_cli(loop, *cmd)
+            verify.assert_not_called()
+            last.write_bytes(capture(1024, 8192, 66))
+            result = self.run_cli(loop, *cmd)
+            self.assertEqual(len(result["proofs"]), 66)
+            self.assertEqual(verify.call_count, 66)
+
     def test_saved_artifacts_require_exact_rows_and_two_distinct_roots(self):
         for i in (1, 2):
             (self.work / f"share{i}.b64").write_bytes(capture(4096, 8192, i))

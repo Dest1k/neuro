@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify two shares from a packaged miner on a temporary IPv4 loopback pool."""
+"""Verify a pair of shares or a full series rollover from a packaged miner on a temporary IPv4 loopback pool."""
 
 import argparse
 import base64
@@ -75,7 +75,7 @@ def verify(raw, reference, work, deadline):
             "unexpected official verifier report")
 
 
-def serve(conn, wallet, deadline, state=None, cols=1024, rows=1024):
+def serve(conn, wallet, deadline, state=None, cols=1024, rows=1024, *, count=2):
     pending = bytearray()
     ids = set()
 
@@ -114,13 +114,14 @@ def serve(conn, wallet, deadline, state=None, cols=1024, rows=1024):
         # One cold attempt followed by a sufficiently long no-launch interval.
         # Pacing at 1/1000 leaves the peer time to revoke the permit.
         grant(1, 1, 0)
-    for _ in range(2):
+    roots = set()
+    for _ in range(count):
         request, params = receive("mining.submit")
         require(params["job_id"] == JOB["job_id"], "wrong job_id")
         encoded = params["plain_proof"].encode("ascii")
         raw, proof = decode(encoded, cols, rows)
-        if proofs:
-            require(proofs[0][2]["root_a"] != proof["root_a"], "second share repeats the A commitment")
+        require(proof["root_a"] not in roots, "share repeats the A commitment")
+        roots.add(proof["root_a"])
         proofs.append((encoded, raw, proof))
         # A local receipt only. Independent verification completes after the miner exits.
         send(id=request, result=True, error=None)
@@ -142,7 +143,8 @@ def run(args, work, deadline):
                       wallet=wallet, worker="loopback", backend=args.backend, device=args.device,
                       rows=args.rows, cols=1024 if args.wide else args.cols, journal="test.ledger")
         (work / "test.json").write_text(json.dumps(config), encoding="ascii")
-        env = dict(os.environ, NEURO_MAX_ATTEMPTS="2", NEURO_MAX_SECONDS=str(args.timeout))
+        count = 66 if getattr(args, "rollover", False) else 2
+        env = dict(os.environ, NEURO_MAX_ATTEMPTS=str(count), NEURO_MAX_SECONDS=str(args.timeout))
         command = [args.miner, "--config", "test.json"]
         if args.wide:
             command.append("--wide")
@@ -163,7 +165,7 @@ def run(args, work, deadline):
                     continue
             with conn:
                 listener.close()
-                proofs = serve(conn, wallet, deadline, state, args.cols, args.rows)
+                proofs = serve(conn, wallet, deadline, state, args.cols, args.rows, count=count)
                 output, _ = miner.communicate(timeout=remaining(deadline))
             require(miner.returncode == 0, "miner did not exit successfully")
         finally:
@@ -178,12 +180,12 @@ def run(args, work, deadline):
             "expected unchanged profile and separate nonempty journal")
     lines = output.decode("utf-8", errors="replace").strip().splitlines()
     counters = [int(x) for x in re.findall(r"\d+", lines[-1])] if lines else []
-    require(len(counters) == 9 and counters[:2] == [1, 2] and counters[3:] == [2, 2, 2, 0, 0, 0],
+    require(len(counters) == 9 and counters[:2] == [1, count] and counters[3:] == [count, count, count, 0, 0, 0],
             "unexpected final miner counters " + str(counters))
-    max_tiles = 2 * args.rows * args.cols // 128
-    require(counters[2] == max_tiles if args.backend == "cuda" else 2 <= counters[2] <= max_tiles,
+    max_tiles = count * args.rows * args.cols // 128
+    require(counters[2] == max_tiles if args.backend == "cuda" else count <= counters[2] <= max_tiles,
             "unexpected scanned tile count")
-    return proofs, dict(backend=args.backend, tiles=counters[2], loopback_acks=2)
+    return proofs, dict(backend=args.backend, tiles=counters[2], loopback_acks=count)
 
 
 def main():
@@ -199,6 +201,8 @@ def main():
     parser.add_argument("--rows", type=int, choices=HEIGHTS, default=1024)
     parser.add_argument("--cols", type=int, choices=WIDTHS, default=1024)
     parser.add_argument("--device", type=int, default=0)
+    parser.add_argument("--rollover", action="store_true",
+                        help="exercise one complete 64-attempt series and two attempts with a new seed")
     parser.add_argument("--reclaim", action="store_true", help="drop worker CUDA context between proofs")
     parser.add_argument("--timeout", type=int, default=45)
     args = parser.parse_args()
@@ -219,7 +223,7 @@ def main():
     deadline = time.monotonic() + args.timeout
     with tempfile.TemporaryDirectory(prefix="neuro-loopback-") as directory:
         work = Path(directory)
-        names = ("share1.b64", "share2.b64")
+        names = [f"share{i+1}.b64" for i in range(66 if args.rollover else 2)]
         if args.miner:
             args.miner = args.miner.resolve(strict=True)
             proofs, result = run(args, work, deadline)
@@ -231,7 +235,7 @@ def main():
                 with path.open("rb") as source_file:
                     encoded = source_file.read(LIMIT + 1)
                 proofs.append((encoded, *decode(encoded, args.cols, args.rows)))
-            require(proofs[0][2]["root_a"] != proofs[1][2]["root_a"], "duplicate A commitment")
+            require(len({p[2]["root_a"] for p in proofs}) == len(names), "duplicate A commitment")
         if args.capture_dir:
             args.capture_dir.mkdir(parents=True, exist_ok=True)
             for name, (encoded, _, _) in zip(names, proofs):

@@ -145,9 +145,9 @@ void long_run_stays_bounded(const fs::path& path) {
     require(again.bytes() < 4ull * 1024ull * 1024ull, "reopen stays under 4 MiB");
 }
 
-void grouped_writes(const fs::path& path, bool grouped) {
+void grouped_writes(const fs::path& path, bool grouped, bool precover = false) {
     MinerLedger ledger(path, "miner-test");
-    const auto plan = ledger.claim(job());
+    const auto plan = ledger.claim(job(), precover);
     // Every replacement creates a new file. Give the previous checkpoint an
     // old timestamp to count publications even on coarse-resolution volumes.
     const auto old = fs::last_write_time(path) - std::chrono::hours(24);
@@ -164,17 +164,37 @@ void grouped_writes(const fs::path& path, bool grouped) {
         observe([&] { ledger.reserve_attempt(plan.series, i, grouped); });
         observe([&] { ledger.finish(plan.series, i, AttemptOutcome::miss); });
     }
-    require(writes == (grouped ? 1u : 128u), "unexpected number of checkpoint replacements");
+    require(writes == (grouped ? (precover ? 0u : 1u) : 128u), "unexpected number of checkpoint replacements");
     const auto next = ledger.claim(job());
     require(next.series != plan.series && next.index == 0 && next.seed != plan.seed, "group rollover");
 }
 
-void group_restart(const fs::path& path, bool clean) {
+void precovered_before_launch(const fs::path& path, bool clean) {
     MinerPlan plan{};
     {
         MinerLedger ledger(path, "miner-test");
         const auto epoch = ledger.next_connection();
-        plan = ledger.claim(job());
+        // The network thread can disconnect between current(ticket)
+        // and claim. A clean shutdown seals the actual prefix after join.
+        ledger.lose_connection(epoch);
+        plan = ledger.claim(job(), true);
+        const auto unstarted = ledger.claim(job(), true);
+        require(unstarted.series == plan.series && unstarted.index == 0,
+                "claim advanced the live prefix before admission");
+        if (clean) ledger.lose_connection(epoch);
+    }
+    MinerLedger again(path, "miner-test");
+    const auto next = again.claim(job());
+    require(next.index == 0 && (next.series == plan.series) == clean &&
+            (next.seed == plan.seed) == clean, "wrong restart before first launch");
+}
+
+void group_restart(const fs::path& path, bool clean, bool precover = false) {
+    MinerPlan plan{};
+    {
+        MinerLedger ledger(path, "miner-test");
+        const auto epoch = ledger.next_connection();
+        plan = ledger.claim(job(), precover);
         for (std::uint32_t i = 0; i < 7; ++i) {
             ledger.reserve_attempt(plan.series, i, true);
             ledger.finish(plan.series, i, AttemptOutcome::miss);
@@ -401,6 +421,11 @@ int main() {
         long_run_stays_bounded(dir.root / "long.ledger");
         grouped_writes(dir.root / "plain-writes.ledger", false);
         grouped_writes(dir.root / "group-writes.ledger", true);
+        grouped_writes(dir.root / "combined-writes.ledger", true, true);
+        precovered_before_launch(dir.root / "before-clean.ledger", true);
+        precovered_before_launch(dir.root / "before-crash.ledger", false);
+        group_restart(dir.root / "combined-clean.ledger", true, true);
+        group_restart(dir.root / "combined-crash.ledger", false, true);
         group_restart(dir.root / "clean.ledger", true);
         group_restart(dir.root / "crash.ledger", false);
         group_transitions(dir.root / "group-transitions.ledger");

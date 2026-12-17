@@ -28,8 +28,8 @@ struct Request {
     // fuse_noisy_a. The default path still returns the fused matrix.
     bool defer_a_noise = false;
     // With defer_a_noise, avoid copying full matrices into the result.
-    // signal_a is the one changed row when the cached attempt advances by one,
-    // the full signal after a replay or a multi-row jump, and empty when this
+    // signal_a is one row on a fresh attempt zero or a one-index advance,
+    // the full signal on other replays and multi-row jumps, and empty when this
     // attempt is already cached. Noisy A, noisy Bt, and zero signal Bt stay
     // empty. Stamps and commitments are still set. fuse_noisy_a restores the
     // full matrices from the process cache before it fuses. Illegal alone.
@@ -68,8 +68,9 @@ Digest derive_row_seed(const std::vector<std::uint8_t>& root_seed, std::uint32_t
 // Requires attempt_index in [0,63]. Starts A/Bt at zero, replays mutations 0..i
 // retaining all earlier rows (and overwriting collisions), commits, derives noise,
 // and returns row-major noisy A plus transposed noisy Bt for fullk arithmetic.
-// The same header, root seed, and row count resume the keyed matrix tree; a
-// different one rebuilds it. The returned bytes stay the full replay.
+// The same job key and row count allow reuse of the keyed matrix tree.
+// A new seed or a rewind resets every previously mutated row to zero and
+// replays the requested prefix. Full results stay identical to cold replay.
 // Zero-B noisy Bt is reused for the same job key, column count, certificate
 // binding, and B noise seed. Noisy A is rebuilt every attempt.
 // Calls through this adapter are serialized around the donor's global config;

@@ -119,6 +119,72 @@ pearl::Digest current_job_key(const pearl::Request& request) {
     return key;
 }
 
+enum class Upload { replay, jump, row, none };
+
+void check_replays(pearl::Request request) {
+    request.defer_a_noise = true;
+    request.narrow_deferred = true;
+    request.seed.assign(pearl::attempt_seed_bytes, 0);
+    std::uint64_t stamp = 0;
+    const auto check = [&](std::uint32_t attempt, Upload upload) {
+        request.attempt_index = attempt;
+        const auto input = pearl::prepare_zero_b(request);
+        const int rows = request.shape.rows;
+        // Recreate A from scratch, then hash all its bytes without the donor tree.
+        std::vector<std::int8_t> signal(static_cast<std::size_t>(rows) * fullk::inner);
+        std::vector<int> mutations;
+        for (std::uint32_t i = 0; i <= attempt; ++i) {
+            const auto seed = pearl::derive_row_seed(request.seed, i);
+            int row = -1;
+            require(pearl_fill_random_a_row(seed.data(), pearl::attempt_seed_bytes, rows,
+                                            fullk::inner, signal.data(), &row) == 0,
+                    "reference A row generation failed");
+            mutations.push_back(row);
+        }
+        pearl::Digest expected{};
+        blake3_hasher hasher;
+        blake3_hasher_init_keyed(&hasher, input.job_key.data());
+        blake3_hasher_update(&hasher, signal.data(), signal.size());
+        blake3_hasher_finalize(&hasher, expected.data(), expected.size());
+        check_digest(input.commitment_a, expected, "full keyed A after replay/resume");
+        require(input.mutation_rows == mutations && input.changed_row == mutations.back() &&
+                    input.signal_attempt == attempt, "wrong replay history");
+        require(input.signal_stamp != 0 && (input.signal_stamp != stamp) == (upload == Upload::replay),
+                "replay/resume stamp mismatch");
+        stamp = input.signal_stamp;
+        if (upload == Upload::none) {
+            require(input.signal_a.empty(), "duplicate attempt uploaded a signal");
+        } else if (upload == Upload::row || (attempt == 0 && input.signal_a.size() == fullk::inner)) {
+            const auto offset = static_cast<std::size_t>(mutations.back()) * fullk::inner;
+            require(input.signal_a.size() == fullk::inner &&
+                        std::equal(input.signal_a.begin(), input.signal_a.end(), signal.data() + offset),
+                    "wrong single-row upload after replay");
+        } else {
+            require(input.signal_a == signal, "wrong full upload after replay/jump");
+        }
+        return mutations;
+    };
+    for (const int rows : {1024, 8192}) {
+        request.shape = {rows, 8192};
+        auto mutations = check(63, Upload::replay);
+        if (rows == 1024) {
+            std::sort(mutations.begin(), mutations.end());
+            require(std::adjacent_find(mutations.begin(), mutations.end()) != mutations.end(),
+                    "zero seed fixture must include a repeated row");
+        }
+        request.seed[0] = 1;
+        check(0, Upload::replay);
+        check(1, Upload::row);
+        check(1, Upload::none);
+        check(17, Upload::jump);
+        check(2, Upload::replay);
+        request.seed[0] = 0;
+        check(63, Upload::replay);
+    }
+    request.header[0] ^= 1;
+    check(63, Upload::replay);
+}
+
 std::size_t check_invalid_requests(const pearl::Request& valid) {
     using Mutation = std::function<void(pearl::Request&)>;
     std::vector<Mutation> mutations;
@@ -259,6 +325,7 @@ int main() {
         require(other.noisy.bt != restored.noisy.bt, "a different header reused noisy Bt");
         require(other.noisy.bt_resident_stamp != restored.noisy.bt_resident_stamp,
                 "a different header reused the Bt stamp");
+        check_replays(valid);
 
         std::cout << "{\"schema\":\"neuro.pearl_input_test.v1\",\"status\":\"PASS\","
                      "\"kind\":\"cpu_pearl_input_and_arithmetic\","
