@@ -42,6 +42,30 @@ def hit_intervals(times, entry, seen):
                 window_ns=window, stage_ns=stage_ns, overlap_ns=overlap_ns)
 
 
+def _stage_durations(times):
+    return {stage: last - first
+            for stage, first, last in zip(STAGES, times, times[1:])}
+
+
+def _device_profile(table):
+    """Include every recorded hit once, even when no hold matched it."""
+    first_done = min(table, default=None)
+    first = _stage_durations(table[first_done]) if table else None
+    later = [_stage_durations(times) for done, times in table.items()
+             if done != first_done]
+    p50 = maximum = None
+    if later:
+        # Nearest rank uses the lower middle sample for an even count.
+        rank = (len(later) + 1) // 2
+        p50, maximum = {}, {}
+        for stage in STAGES:
+            values = sorted(item[stage] for item in later)
+            p50[stage] = values[rank - 1]
+            maximum[stage] = values[-1]
+    return dict(count=len(table), first_stage_ns=first, later_count=len(later),
+                later_p50_ns=p50, later_max_ns=maximum)
+
+
 def _summarize(epochs):
     matched = [e["matches"][0] for e in epochs if e["matched"]]
     first = sum(m["first_hit"] for m in matched)
@@ -113,4 +137,5 @@ def summarize_slowest(drains, hits):
         epochs=epochs,
         all=_summarize(epochs),
         slow=_summarize([epoch for epoch in epochs if epoch["slow"]]),
+        by_device={device: _device_profile(table) for device, table in hits.items()},
     )

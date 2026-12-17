@@ -241,6 +241,84 @@ class SlowAckTests(unittest.TestCase):
         self.assertEqual(result["slow"]["first_hit_epochs"], 2)
         self.assertEqual(result["slow"]["later_hit_epochs"], 0)
 
+    def test_by_device_zero_one_and_drain_independence(self):
+        empty = summarize_slowest([], {"0": {}})
+        self.assertEqual(empty["by_device"]["0"], dict(
+            count=0, first_stage_ns=None, later_count=0,
+            later_p50_ns=None, later_max_ns=None))
+
+        durations = (11, 12, 13, 14, 15, 16)
+        one_times = hit(100, durations)
+        no_drains = summarize_slowest([], {"7": {100: one_times}})
+        one = no_drains["by_device"]["7"]
+        self.assertEqual(one["count"], 1)
+        self.assertEqual(one["first_stage_ns"], dict(zip(STAGES, durations)))
+        self.assertEqual(one["later_count"], 0)
+        self.assertIsNone(one["later_p50_ns"])
+        self.assertIsNone(one["later_max_ns"])
+
+        repeated = summarize_slowest([
+            event(1, 0, [worker(7, 1, 100, 200, 6_000_000)]),
+            event(2, 10_000_000, [worker(7, 1, 100, 10_000_200, 16_000_000)]),
+        ], {"7": {100: one_times}})
+        self.assertEqual(repeated["all"]["matched"], 2)
+        self.assertEqual(repeated["by_device"], no_drains["by_device"])
+
+    def test_by_device_later_rank_even_odd_and_large_timestamps(self):
+        base = (1, 3, 5, 7, 9, 11)
+        big = 2**53 + 101
+        a = (11, 0, 31, 40, 53, 65)
+        b = (21, 25, 29, 42, 63, 61)
+        c = (17, 26, 35, 38, 51, 63)
+        hits = {
+            "0": {big: hit(big, base), big + 1000: hit(big + 1000, a),
+                  big + 2000: hit(big + 2000, b)},
+            "1": {big: hit(big, base), big + 1000: hit(big + 1000, b),
+                  big + 2000: hit(big + 2000, a), big + 3000: hit(big + 3000, c)},
+        }
+        result = summarize_slowest([], hits)
+        even = result["by_device"]["0"]
+        odd = result["by_device"]["1"]
+        self.assertEqual(even["count"], 3)
+        self.assertEqual(even["first_stage_ns"], dict(zip(STAGES, base)))
+        self.assertEqual(even["later_count"], 2)
+        self.assertEqual(even["later_p50_ns"], dict(zip(STAGES, (11, 0, 29, 40, 53, 61))))
+        self.assertEqual(even["later_max_ns"], dict(zip(STAGES, (21, 25, 31, 42, 63, 65))))
+        self.assertEqual(odd["count"], 4)
+        self.assertEqual(odd["first_stage_ns"], dict(zip(STAGES, base)))
+        self.assertEqual(odd["later_count"], 3)
+        self.assertEqual(odd["later_p50_ns"], dict(zip(STAGES, (17, 25, 31, 40, 53, 63))))
+        self.assertEqual(odd["later_max_ns"], dict(zip(STAGES, (21, 26, 35, 42, 63, 65))))
+
+    def test_by_device_one_later_hit_keeps_integer_precision(self):
+        durations = (2**53 + 1, 0, 1, 2, 3, 4)
+        log = b"".join(b"NHIT1 " + b" ".join(str(t).encode() for t in times) + b"\n"
+                       for times in (hit(100), hit(1000, durations)))
+        table = parse_hits(log, 2)
+        profile = summarize_slowest([], {"7": table})["by_device"]["7"]
+        self.assertEqual(profile["later_count"], 1)
+        for key in ("later_p50_ns", "later_max_ns"):
+            self.assertEqual(profile[key], dict(zip(STAGES, durations)))
+            self.assertTrue(all(type(t) is int for t in profile[key].values()))
+
+    def test_by_device_permutations_and_device_isolation(self):
+        base = (10, 20, 30, 40, 50, 60)
+        first = hit(100, base)
+        second = hit(1000, tuple(value + 10 for value in base))
+        third = hit(2000, tuple(value + 20 for value in base))
+        one = hit(500, tuple(value + 30 for value in base))
+        a = {"0": {2000: third, 100: first, 1000: second}, "1": {500: one}}
+        b = {"1": {500: one}, "0": {1000: second, 100: first, 2000: third}}
+        result_a = summarize_slowest([], a)
+        result_b = summarize_slowest([], b)
+        self.assertEqual(result_a["by_device"], result_b["by_device"])
+        device = result_a["by_device"]["0"]
+        self.assertEqual(device["count"], 3)
+        self.assertEqual(device["first_stage_ns"], dict(zip(STAGES, base)))
+        self.assertEqual(device["later_count"], 2)
+        self.assertEqual(result_a["by_device"]["1"]["count"], 1)
+        self.assertIsNone(result_a["by_device"]["1"]["later_p50_ns"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -557,6 +557,12 @@ class VerificationTests(unittest.TestCase):
         self.assertIs(last["matches"][0]["first_hit"], True)
         self.assertEqual(timing["all"]["first_hit_epochs"], 0)
         self.assertEqual(timing["all"]["later_hit_epochs"], 0)
+        profiles = timing["by_device"]
+        self.assertEqual({d: p["count"] for d, p in profiles.items()},
+                         {"0": 1, "1": 0, "2": 0, "3": 0})
+        self.assertEqual(profiles["0"]["first_stage_ns"], dict.fromkeys(timing["stages"], 1))
+        self.assertIsNone(profiles["0"]["later_p50_ns"])
+        self.assertIsNone(profiles["1"]["first_stage_ns"])
         for bad in (b"", hit * 2, b"NHIT1 OVERFLOW\n", hit.replace(b"NHIT1", b"NHIT2")):
             with self.subTest(bad=bad):
                 self.assertEqual(replay(bad), dict(baseline, timing_ok=False))
@@ -574,6 +580,7 @@ class VerificationTests(unittest.TestCase):
         self.assertTrue(slow["timing_ok"] and slow["proof_ok"])
         self.assertFalse(slow["drain_ok"] or slow["qualified"])
         group = slow["hit_timing"]["slow"]
+        self.assertEqual(slow["hit_timing"]["by_device"], profiles)
         self.assertEqual((group["epochs"], group["matched"], group["ties"]), (1, 1, 0))
         self.assertEqual((group["first_hit_epochs"], group["later_hit_epochs"]), (1, 0))
         self.assertEqual(group["window_ns"], group["uncovered_ns"])

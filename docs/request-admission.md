@@ -493,3 +493,12 @@ durations. Ties and unmatched groups have separate counts.
 In both summaries, `first_hit_epochs` and `later_hit_epochs` partition
 `matched`. Two holds linked to the same hit count as two epochs. Tied
 workers keep their individual hit labels without adding to either count.
+
+`hit_timing.by_device` uses each worker's full NHIT1 history, including
+warm-up. Each hit contributes once regardless of how many holds matched
+it. Each device entry gives `count` and the earliest hit's six full stage
+durations in `first_stage_ns`. For the remaining `later_count` hits,
+`later_p50_ns` and `later_max_ns` report each stage independently in
+nanoseconds. The p50 uses nearest rank, taking the lower middle sample
+for an even count. An empty sample has a null duration map. Stage maxima
+can come from different hits.
