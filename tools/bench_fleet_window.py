@@ -271,6 +271,8 @@ def run_window(root, exe, devices, request, available, metrics, *, panel_mode=No
                                      last_ns=time.perf_counter_ns()))
 
     gate = None
+    # Keep diagnostic fields out of all intermediate saves, including group 7.
+    end_phases = {}
 
     def publish(action, epoch, sample):
         before = time.perf_counter_ns()
@@ -307,12 +309,12 @@ def run_window(root, exe, devices, request, available, metrics, *, panel_mode=No
 
     def drain(count):
         quiet = 0
-        for _ in range(28):
+        for polls in range(1, 29):
             s = snapshot(count)
             send({}, "drain", s)
             quiet = 0 if s.running or s.waiting or s.prefill or s.decoding else quiet + 1
             if quiet == 3:
-                return
+                return polls
             time.sleep(.06)
         raise RuntimeError("no idle confirmation")
 
@@ -330,11 +332,14 @@ def run_window(root, exe, devices, request, available, metrics, *, panel_mode=No
             entered = time.perf_counter_ns()
         with ThreadPoolExecutor(max_workers=1) as pool:
             callback_ns = None
+            request_return_ns = None
 
             def invoke():
-                nonlocal callback_ns
+                nonlocal callback_ns, request_return_ns
                 callback_ns = time.perf_counter_ns()
-                return request(index, events) if events else request(index)
+                result = request(index, events) if events else request(index)
+                request_return_ns = time.perf_counter_ns()
+                return result
 
             dispatch_ns = time.perf_counter_ns()
             future = pool.submit(invoke)
@@ -350,6 +355,7 @@ def run_window(root, exe, devices, request, available, metrics, *, panel_mode=No
                         s = snapshot(count)
                         report["trace"].append([time.perf_counter_ns(), "baseline", [], asdict(s)])
                     time.sleep(.06)
+                future_seen_ns = time.perf_counter_ns()
                 batch = future.result()
             except BaseException:
                 # The executor drains HTTP while all grants are already revoked.
@@ -368,12 +374,16 @@ def run_window(root, exe, devices, request, available, metrics, *, panel_mode=No
                 result["entry_ttft_ms"] = (result["first_ns"] - entered) / 1e6
         report["calls"].append(dict(index=index, dispatch_ns=dispatch_ns,
                                     callback_ns=callback_ns, controlled=bool(gate), batch=batch))
+        save_begin_ns = time.perf_counter_ns()
         save()
+        save_end_ns = time.perf_counter_ns()
         require(len(batch) == count and all(x.get("ok") and x["itl_est_ms"] for x in batch),
                 "stream failed")
         require(request_binding(report["calls"]) != "invalid", "invalid request ID binding")
         require(all(event.is_set() for event in events), "missing first token event")
-        drain(count)
+        drain_begin_ns = time.perf_counter_ns()
+        drain_polls = drain(count)
+        drain_end_ns = time.perf_counter_ns()
         if gate:
             for ticket in group:
                 gate.end(ticket)
@@ -387,6 +397,12 @@ def run_window(root, exe, devices, request, available, metrics, *, panel_mode=No
         else:
             # Match the inter-batch gap even while no worker is running.
             time.sleep(1.)
+        if gate and index in (4, 5, 6):
+            end_phases[index] = dict(
+                request_return_ns=request_return_ns, future_seen_ns=future_seen_ns,
+                save_begin_ns=save_begin_ns, save_end_ns=save_end_ns,
+                drain_begin_ns=drain_begin_ns, drain_end_ns=drain_end_ns,
+                drain_polls=drain_polls)
         return batch
 
     try:
@@ -511,6 +527,8 @@ def run_window(root, exe, devices, request, available, metrics, *, panel_mode=No
                         for v in summary["per_device"].values())
         # Keep independent proof verification available on a missing ACK.
         report["measurement_valid"] = valid and (not pipe or "drain_error" not in report)
+        for index, phases in end_phases.items():
+            report["calls"][index]["end_phases"] = phases
         report["finished"] = True
         return report
     finally:

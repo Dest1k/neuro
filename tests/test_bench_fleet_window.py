@@ -580,6 +580,81 @@ class WindowTests(unittest.TestCase):
                         hold = report["drains"][call["index"] - 4]
                         self.assertLessEqual(hold["inhibit_published_ns"], call["dispatch_ns"])
 
+    def test_end_phases_are_final_only_and_cover_the_last_done_to_gate_end(self):
+        ms = 1_000_000
+        make_request, metrics, write = self.request, self.metrics, Path.write_text
+        snapshots = []
+        polls = 0
+
+        def request(index):
+            # Return a completed batch, as the real executor callback does.
+            rows = make_request(index).result()
+            if index == 6:
+                rows[0]["last_ns"] = rows[0]["done_ns"] = self.end - 5 * ms
+            self.ns = self.end + ms
+            return rows
+
+        @contextmanager
+        def executor(max_workers):
+            def submit(fn):
+                rows = fn()
+                self.ns += 2 * ms
+                return SimpleNamespace(done=lambda: True, result=lambda: rows)
+
+            yield SimpleNamespace(submit=submit)
+            self.ns += 3 * ms
+
+        def record(path, text, **kwargs):
+            if path.name == "result.json":
+                snapshots.append(json.loads(text))
+                self.ns += 4 * ms
+            return write(path, text, **kwargs)
+
+        def sample(url, timeout):
+            nonlocal polls
+            text = metrics(url, timeout)
+            if self.index == 6 and polls < 28:
+                polls += 1
+                # Break every quiet pair through poll 24 and stay busy on 25.
+                if (polls % 3 == 0 and polls <= 24) or polls == 25:
+                    return text.replace("requests_running 0", "requests_running 1")
+            return text
+
+        with patch.object(fleet, "ThreadPoolExecutor", executor), patch.object(self, "request", request), \
+                patch.object(Path, "write_text", record), patch.object(fleet, "read_metrics", sample):
+            data = self.simulate()
+        self.assertEqual([len(s["calls"]) for s in snapshots], [1, 2, 3, 4, 5, 6, 7, 8, 8])
+        self.assertTrue(all("end_phases" not in c for s in snapshots[:-1] for c in s["calls"]))
+        self.assertEqual(snapshots[-1]["calls"], data["calls"])
+        self.assertEqual([c["index"] for c in data["calls"] if "end_phases" in c], [4, 5, 6])
+        for call, event, count in zip(data["calls"][4:7], data["drains"], (3, 3, 28)):
+            done = max(row["done_ns"] for row in call["batch"])
+            end = done + (10 + 60 * (count - 1)) * ms
+            self.assertEqual(call["end_phases"], dict(
+                request_return_ns=done + ms, future_seen_ns=done + 3 * ms,
+                save_begin_ns=done + 6 * ms, save_end_ns=done + 10 * ms,
+                drain_begin_ns=done + 10 * ms, drain_end_ns=end, drain_polls=count))
+            self.assertEqual(event["request_end_ns"], end)
+
+    def test_end_phases_are_absent_on_incomplete_windows(self):
+        for fault, error in (("partial-batch", "stream failed"), ("no-drain", "no idle confirmation"),
+                             ("ids-missing", "request ID binding")):
+            with self.subTest(fault=fault):
+                with self.assertRaisesRegex(RuntimeError, error):
+                    self.simulate(fault)
+                self.assert_aborted()
+                data = json.loads((self.root / "result.json").read_bytes())
+                self.assertTrue(all("end_phases" not in c for c in data["calls"]))
+
+    def test_failed_summary_does_not_publish_end_phases(self):
+        with patch.object(fleet, "summarize_arrival", return_value={}):
+            with self.assertRaises(KeyError):
+                self.simulate()
+        self.assert_aborted()
+        data = json.loads((self.root / "result.json").read_bytes())
+        self.assertEqual(len(data["calls"]), 8)
+        self.assertTrue(all("end_phases" not in c for c in data["calls"]))
+
     def test_controlled_stop_and_resumption(self):
         report = self.simulate()
         self.assertTrue(report["finished"] and report["measurement_valid"])
