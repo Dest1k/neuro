@@ -12,10 +12,12 @@ holds at most two shares. Intent is durable before the first submit byte.
 A dropped connection marks an unanswered intent uncertain and does not resend
 it. `hs` on submit is 0. The authorize and submit lines follow the donor
 dialect: `mining.authorize`, `mining.notify`, `mining.submit`, and optional
-top-level `type:"v2"`. On a Kryptex host the wallet string is the account
-plus `.worker` when a worker is set and that exact suffix is not already
-present. A dot inside the account is not a worker. Other pools do not
-append. The separate worker field is still sent. After a v2 response a
+top-level `type:"v2"`. On a Kryptex host one CLI field `login/worker` is split once into the
+account and the worker. It is not sent as `login/worker.worker`, and a
+second slash or a conflicting worker is refused. The wallet string is then
+the account plus `.worker` when a worker is set and that exact suffix is
+not already present. A dot inside the account is not a worker. Other pools
+do not append and do not split. The separate worker field is still sent. After a v2 response a
 submit gzips the plain proof once. Inbound pool lines stay within 65535
 bytes. One outbound share may be larger: one bounded proof plus a short
 JSON wrapper. Schannel encrypts that share in pieces no larger than

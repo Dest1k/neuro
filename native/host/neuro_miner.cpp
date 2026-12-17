@@ -281,6 +281,13 @@ int main(int argc, char** argv) {
     }
     if (device_override >= 0) config.device = device_override;
     if (force_cpu) config.backend = "cpu";
+    try {
+        const auto identity = neuro::host::kryptex_identity(config.pool_host, config.wallet, config.worker);
+        config.wallet = identity.login;
+        config.worker = identity.worker;
+    } catch (const std::invalid_argument&) {
+        fail("Запись Kryptex login/worker неоднозначна.");
+    }
     if (config.pool_host.empty()) fail("Не задан адрес пула.");
     if (config.pool_port < 1 || config.pool_port > 65535) fail("Не задан порт пула.");
     if (config.worker.empty()) fail("Не задан воркер.");

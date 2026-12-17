@@ -8,6 +8,7 @@
 #include <condition_variable>
 #include <cctype>
 #include <deque>
+#include <stdexcept>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -21,16 +22,39 @@ bool ends_with_text(std::string_view value, std::string_view suffix) {
 }
 } // namespace
 
-std::string kryptex_authorize_wallet(std::string_view host, std::string_view wallet,
-                                     std::string_view worker) {
+namespace {
+bool kryptex_host(std::string_view host) {
     std::string lowered(host);
     for (char& c : lowered)
         c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    std::string out(wallet);
-    if (worker.empty() || lowered.find("kryptex") == std::string::npos) return out;
-    const std::string suffix = std::string(".") + std::string(worker);
-    if (!ends_with_text(out, suffix)) out += suffix;
-    return out;
+    return lowered.find("kryptex") != std::string::npos;
+}
+} // namespace
+
+KryptexIdentity kryptex_identity(std::string_view host, std::string_view wallet,
+                                 std::string_view worker) {
+    KryptexIdentity identity{std::string(wallet), std::string(worker)};
+    if (!kryptex_host(host)) return identity;
+    const auto slash = identity.login.find('/');
+    if (slash == std::string::npos) return identity;
+    if (identity.login.find('/', slash + 1) != std::string::npos || identity.worker.find('/') != std::string::npos)
+        throw std::invalid_argument("kryptex login/worker record is ambiguous");
+    const std::string left = identity.login.substr(0, slash);
+    const std::string right = identity.login.substr(slash + 1);
+    if (left.empty() || right.empty() || (!identity.worker.empty() && identity.worker != right))
+        throw std::invalid_argument("kryptex login/worker record is ambiguous");
+    identity.login = left;
+    identity.worker = right;
+    return identity;
+}
+
+std::string kryptex_authorize_wallet(std::string_view host, std::string_view wallet,
+                                     std::string_view worker) {
+    const auto identity = kryptex_identity(host, wallet, worker);
+    if (identity.worker.empty() || !kryptex_host(host)) return identity.login;
+    const std::string suffix = std::string(".") + identity.worker;
+    if (ends_with_text(identity.login, suffix)) return identity.login;
+    return identity.login + suffix;
 }
 
 std::string submit_message(int id, std::string_view job_id, std::string_view plain_proof_b64,
@@ -63,13 +87,23 @@ void set_phase(EngineStats& stats, const char* phase) {
     std::lock_guard<std::mutex> lock(stats.text_mu);
     stats.phase = phase;
 }
+void scrub_secret(std::string& message, const std::string& secret) {
+    if (secret.size() < 3) return;
+    const std::string replacement = "pool error";
+    for (auto at = message.find(secret); at != std::string::npos; at = message.find(secret, at + replacement.size()))
+        message.replace(at, secret.size(), replacement);
+}
 void note_error(EngineStats& stats, const EngineOptions& options, std::string message) {
-    if (!options.password.empty() && options.password != "x" &&
-        message.find(options.password) != std::string::npos)
-        message = "pool error";
-    if (!options.wallet.empty() && options.wallet.size() > 8 &&
-        message.find(options.wallet) != std::string::npos)
-        message = "pool error";
+    if (!options.password.empty() && options.password != "x") scrub_secret(message, options.password);
+    scrub_secret(message, options.wallet);
+    scrub_secret(message, options.worker);
+    try {
+        const auto identity = kryptex_identity(options.pool_host, options.wallet, options.worker);
+        scrub_secret(message, identity.login);
+        scrub_secret(message, identity.worker);
+        scrub_secret(message, kryptex_authorize_wallet(options.pool_host, identity.login, identity.worker));
+    } catch (const std::invalid_argument&) {
+    }
     if (message.size() > 180) message.resize(180);
     for (char& c : message)
         if (c == '\n' || c == '\r') c = ' ';
@@ -83,14 +117,13 @@ void sleep_ms(int ms, const std::atomic<bool>& stop) {
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
 }
 
-std::string authorize_wallet(const EngineOptions& options) {
-    return kryptex_authorize_wallet(options.pool_host, options.wallet, options.worker);
-}
 std::string authorize_line(int id, const EngineOptions& options) {
+    const auto identity = kryptex_identity(options.pool_host, options.wallet, options.worker);
+    const auto wallet = kryptex_authorize_wallet(options.pool_host, identity.login, identity.worker);
     return "{\"jsonrpc\":\"2.0\",\"id\":" + std::to_string(id) +
            ",\"method\":\"mining.authorize\",\"params\":{\"wallet\":\"" +
-           cp_json_escape(authorize_wallet(options).c_str()) + "\",\"worker\":\"" +
-           cp_json_escape(options.worker.c_str()) + "\",\"agent\":\"" +
+           cp_json_escape(wallet.c_str()) + "\",\"worker\":\"" +
+           cp_json_escape(identity.worker.c_str()) + "\",\"agent\":\"" +
            cp_json_escape(options.agent.c_str()) + "\",\"password\":\"" +
            cp_json_escape(options.password.c_str()) + "\",\"type\":\"v2\"}}";
 }

@@ -580,6 +580,53 @@ void kryptex_accounts() {
             "another pool does not append");
     require(kryptex_authorize_wallet("pool.example", "testwallet", "rig") == "testwallet",
             "another pool keeps a plain wallet");
+    require(kryptex_authorize_wallet("example.kryptex.network", "acct/rig", "") == "acct.rig",
+            "slash record becomes account.worker");
+    require(kryptex_authorize_wallet("example.kryptex.network", "acct/rig", "rig") == "acct.rig",
+            "matching slash worker is not duplicated");
+    require(kryptex_authorize_wallet("example.kryptex.network", "login.name/rig", "") == "login.name.rig",
+            "dotted login keeps its dots through the slash");
+    const auto split = kryptex_identity("example.kryptex.network", "acct/rig", "");
+    require(split.login == "acct" && split.worker == "rig", "slash record fills the worker field");
+    require(kryptex_authorize_wallet("pool.example", "acct/rig", "") == "acct/rig",
+            "another pool does not split a slash");
+    bool ambiguous = false;
+    try {
+        (void)kryptex_authorize_wallet("example.kryptex.network", "acct/rig", "other");
+    } catch (const std::invalid_argument&) {
+        ambiguous = true;
+    }
+    require(ambiguous, "a different worker beside the slash is refused");
+    ambiguous = false;
+    try {
+        (void)kryptex_authorize_wallet("example.kryptex.network", "acct/rig/extra", "");
+    } catch (const std::invalid_argument&) {
+        ambiguous = true;
+    }
+    require(ambiguous, "a second slash is refused");
+}
+
+void slash_reaches_authorize(const fs::path& path) {
+    ScriptPool pool;
+    pool.push(notify("job-slash", miss_target()));
+    Coordinator coordinator;
+    MinerLedger ledger(path, "slash");
+    auto opt = options();
+    opt.wallet = "acct/rig";
+    opt.worker.clear();
+    opt.max_attempts = 1;
+    std::atomic<bool> stop{false};
+    EngineStats stats;
+    std::thread worker([&] { run_miner(coordinator, ledger, pool, miss_result, opt, stop, stats); });
+    StopJoin join{stop, worker};
+    require(wait_until([&] { return pool.count_method("mining.authorize") >= 1; }, 5000),
+            "slash record did not authorize");
+    stop.store(true);
+    join.worker.join();
+    require(pool.authorize_has("\"wallet\":\"acct.rig\""), "live path sends account.worker");
+    require(pool.authorize_has("\"worker\":\"rig\""), "live path keeps the worker field");
+    require(!pool.authorize_has("acct/rig"), "live path does not send the slash record");
+    require(!pool.authorize_has("acct/rig.rig"), "live path does not duplicate the worker");
 }
 
 void tls_is_refused() {
@@ -614,6 +661,7 @@ int main() {
         drop_before_submit(dir.root / "drop.ledger");
         restart_continues(dir.root / "restart.ledger");
         kryptex_accounts();
+        slash_reaches_authorize(dir.root / "slash.ledger");
         lost_ack_is_not_resent(dir.root / "proof.ledger");
         tcp_framing(dir.root / "tcp.ledger");
         tls_is_refused();

@@ -56,9 +56,19 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
                std::atomic<bool>& stop, EngineStats& stats);
 
 // Kryptex reads the worker from the wallet string as ACCOUNT.WORKER.
-// A dot inside the account is not a worker. Append the worker once when the
-// host contains "kryptex" and the wallet does not already end in "." + worker.
-// Any other host is unchanged. The separate worker field is still sent.
+// A dot inside the account is not a worker. One CLI field login/worker is the
+// account and the worker; it is split once and is never sent as login/worker.worker.
+// A second slash, an empty side, or a different worker field is refused.
+// Append ".worker" once when the host contains "kryptex" and that exact suffix
+// is not already present. Any other host is unchanged. The worker field is
+// still sent separately.
+struct KryptexIdentity {
+    std::string login;
+    std::string worker;
+};
+
+KryptexIdentity kryptex_identity(std::string_view host, std::string_view wallet,
+                                 std::string_view worker);
 std::string kryptex_authorize_wallet(std::string_view host, std::string_view wallet,
                                      std::string_view worker);
 
