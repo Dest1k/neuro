@@ -71,3 +71,56 @@ Omit `--pipe` for the file rate comparison. The controlled worker has
 one attempt in flight. Keep the existing standalone release and journals
 intact. Revert to the file launch path by removing the pipe option in the
 harness before the next start. No service or release has been switched.
+
+## Locating a slow acknowledgement
+
+The same worker binary produced the following counts on the saved laptop
+captures. The 5 ms threshold is the initial drain screening bound. Each row
+has 32 synthetic arrivals. Only the two high-hit rows use the proof fixture.
+
+| Capture | ACK over 5 ms | Callback already done at request entry among those | Max ACK (ms) |
+|---|---:|---:|---:|
+| Ordinary, target one | 0 | 0 | 2.5323 |
+| High-hit A | 4 | 4 | 9.2310 |
+| High-hit B | 3 | 2 | 11.3709 |
+
+For every slow request, the last synchronous callback finished no later
+than 0.5086 ms after entry. The delay occurs mostly before the worker
+observes the hold. These logs lack individual proof and ledger timestamps,
+so they cannot attribute that delay to either operation. A nearby receipt
+can belong to an earlier attempt.
+
+For a diagnostic run on an exclusively leased device, add
+`--attempt-timing` to the **capture** command for `bench_pipe_proofs.py`.
+Use the same reference command for offline replay. Keep a separate
+untimed control with matched conditions. Timing adds host checkpoints
+and the existing sampled CUDA events. Do not mix the two rates.
+
+The worker records up to 2048 verified hits, including warmup. It emits
+the following rows after the worker joins, before the final counters.
+All seven values use host steady-clock nanoseconds.
+
+```text
+NHIT1 done before_proof after_proof after_verify ledger_begin ledger_end finished
+```
+
+* `done` is the exact callback return timestamp used for NDRAIN1. Match
+  it by equality within one worker log. A miss or an unrelated completion
+  leaves the request unmatched.
+* `to_proof` includes the winning tile lookup and materialization.
+  `proof` includes the CPU tile check and proof construction. `verify`
+  covers the verifier call and adjacent coordinator checks.
+* `to_ledger` includes result handling and confirmation. `ledger` times
+  the call to finish the attempt in the ledger. `finish` includes queue
+  handling and accounting. This does not measure network acceptance.
+* `overlap_ns` intersects each stage with the period from the later of
+  request entry and callback return to the instant the hold was seen.
+  A queue wait can service the hold before the attempt finishes.
+  Any remaining gap is unattributed. Overlap alone cannot prove causality.
+
+A requested trace with missing, malformed, overlapping or excess records
+fails the timing check. The independent proof and drain verdicts remain
+available. Legacy captures without timing retain their original format.
+The Linux CPU test uses a real proof, a scripted peer and a hold during
+the callback. It checks matching completion times and exactly one submit.
+The CUDA cost of the new timing option remains unmeasured.

@@ -338,10 +338,11 @@ bool InferenceGate::wait(const std::atomic<bool>& stop) {
     return false;
 }
 
-void InferenceGate::finish(Clock::time_point compute_start) {
+steady_clock::time_point InferenceGate::finish(Clock::time_point compute_start) {
     const auto now = Clock::now();
     pacing.finish(now, now - compute_start, grant.permille);
     if (events) current.done = ns(now);
+    return now;
 }
 
 void InferenceGate::confirm_attempt() {

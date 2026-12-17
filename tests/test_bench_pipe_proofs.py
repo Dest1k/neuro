@@ -13,6 +13,9 @@ from fleet_proof_fixture import fake_proof
 
 
 class ReplayTests(unittest.TestCase):
+    WARMUP = b"NHIT1 199 201 201 204 205 208 209\n"
+    HIT = b"NHIT1 290 291 295 296 300 308 309\n"
+
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.reference = self.root / "fixture"
@@ -32,6 +35,65 @@ class ReplayTests(unittest.TestCase):
     def replay(self):
         (self.root / "commands.json").write_text(json.dumps(self.data))
         return proof.replay(self.root, self.reference)
+
+    def test_exact_done_with_warmup_and_clipped_intervals(self):
+        self.data["attempt_timing"] = True
+        log = self.output.read_bytes()
+        self.output.write_bytes(self.WARMUP + self.HIT + log)
+        result = self.replay()
+        self.assertTrue(result["proof_ok"] and result["drain_ok"] and result["timing_ok"])
+        self.assertEqual(result["hit_timing"]["hits"], 2)
+        match, = result["hit_timing"]["matches"]
+        self.assertEqual((match["sequence"], match["done_ns"], match["hold_seen_ns"]), (3, 290, 310))
+        self.assertEqual((match["window_start_ns"], match["window_ns"]), (290, 20))
+        self.assertEqual(match["stage_ns"], dict(to_proof=1, proof=4, verify=1, to_ledger=4, ledger=8, finish=1))
+        self.data["requests"][0][0] = 294
+        self.data["frames"][3] = [295, 300, 0]
+        match, = self.replay()["hit_timing"]["matches"]
+        self.assertEqual((match["window_start_ns"], match["window_ns"]), (294, 16))
+        self.assertEqual(match["overlap_ns"], dict(match["stage_ns"], to_proof=0, proof=1))
+        # A queue wait may service the hold before the attempt finishes.
+        self.output.write_bytes(self.WARMUP + self.HIT.replace(b"309", b"340") + log)
+        match, = self.replay()["hit_timing"]["matches"]
+        self.assertEqual((match["stage_ns"]["finish"], match["overlap_ns"]["finish"]), (32, 2))
+        # A near miss with identical receipts cannot stand in for the exact callback.
+        self.output.write_bytes(self.WARMUP + self.HIT.replace(b"290", b"289") + log)
+        self.assertEqual(self.replay()["hit_timing"]["matches"], [])
+
+    def test_missing_or_corrupt_timing_preserves_proof_and_drain(self):
+        self.data["attempt_timing"] = True
+        log = self.output.read_bytes()
+        both = self.WARMUP + self.HIT
+        for rows in (b"", self.HIT, both + b"NHIT1 OVERFLOW\n", both + self.HIT,
+                     self.HIT * 2, self.HIT + self.WARMUP, both.replace(b"295", b"no"),
+                     both.replace(b"308", b"299"), both.replace(b" 309", b""), both.replace(b"209", b"300"),
+                     both.replace(b"309", str(2**63).encode())):
+            with self.subTest(rows=rows):
+                self.output.write_bytes(rows + log)
+                result = self.replay()
+                self.assertTrue(result["proof_ok"] and result["drain_ok"])
+                self.assertFalse(result["timing_ok"])
+                self.assertNotIn("hit_timing", result)
+
+    def test_cli_enforces_only_requested_diagnostics(self):
+        args = ["bench", "--root", str(self.root), "--reference", str(self.reference)]
+        for flag, status in ((None, 0), (False, 0), (True, 1), (1, 1)):
+            if flag is not None:
+                self.data["attempt_timing"] = flag
+            (self.root / "commands.json").write_text(json.dumps(self.data))
+            with self.subTest(flag=flag), patch.object(sys, "argv", args), patch("builtins.print") as out:
+                self.assertEqual(proof.main(), status)
+                self.assertEqual(json.loads(out.call_args.args[0])["passed"], status == 0)
+
+    def test_capture_records_and_forwards_opt_in_without_launch(self):
+        for flag in (False, True):
+            root = self.root / str(flag)
+            with (patch.object(proof, "Peer") as peer, patch("subprocess.Popen", side_effect=OSError) as launch,
+                  self.assertRaises(OSError)):
+                peer.return_value.__enter__.return_value.receipts = []
+                proof.capture(self.reference, 0, 1, root, attempt_timing=flag)
+            self.assertEqual(launch.call_args.args[0].count("--attempt-timing"), int(flag))
+            self.assertIs(json.loads((root / "commands.json").read_bytes())["attempt_timing"], flag)
 
     def test_control_failure_does_not_invalidate_independent_proof(self):
         result = self.replay()

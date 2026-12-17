@@ -658,7 +658,7 @@ void publish_permit(const fs::path& path, int seq, int rate, bool drop = false) 
 
 enum class DrainResult { success, exception, invalid_buffers };
 
-void drain_events(const fs::path& path, DrainResult result) {
+void drain_events(const fs::path& path, DrainResult result, bool hit = false) {
     using namespace std::chrono;
     const auto now_ns = [] { return duration_cast<nanoseconds>(steady_clock::now().time_since_epoch()).count(); };
     // Count complete, flushed records while running. Parse the bytes only after join.
@@ -676,8 +676,12 @@ void drain_events(const fs::path& path, DrainResult result) {
     opt.max_attempts = 2;
     InferenceGate gate(signal, stats.inference_duty, nullptr, &events);
     opt.gate = &gate;
+    if (hit) {
+        opt.defer_a_noise = true;
+        pool.acknowledge_submits(SubmitBurst::normal);
+    }
     AttemptProfile timing;
-    timing.attempts = AttemptProfile::warmup;
+    if (!hit) timing.attempts = AttemptProfile::warmup;
     opt.timing = &timing;
     Gate first;
     std::atomic<bool> stop{false};
@@ -690,6 +694,7 @@ void drain_events(const fs::path& path, DrainResult result) {
             first.pass();
             if (result == DrainResult::exception) throw std::runtime_error("controlled callback failed");
             if (result == DrainResult::invalid_buffers) return neuro::fullk::Result{};
+            if (hit) return deferred_hit(input);
         }
         return miss_result(input);
     };
@@ -701,7 +706,7 @@ void drain_events(const fs::path& path, DrainResult result) {
     publish_permit(signal, 2, 0);
     require(wait_until([&] { return records.count == 1; }, 2000) && !stats.jobs,
             "no drain acknowledgment while waiting for a job");
-    pool.push(notify("drain", miss_target()));
+    pool.push(notify("drain", hit ? easy_target() : miss_target()));
     publish_permit(signal, 3, 1000);
     require(first.wait_finished(1, 5000), "instrumented callback did not enter");
     publish_permit(signal, 4, 0);
@@ -714,6 +719,7 @@ void drain_events(const fs::path& path, DrainResult result) {
     } else {
         require(wait_until([&] { return stats.inference_duty == 0; }, 2000) && records.count == 3 &&
                     stats.attempts == 1, "did not drain the first callback");
+        if (hit) require(wait_until([&] { return stats.accepted == 1; }, 5000), "missing timed hit");
         suspend_compute(false);
         publish_permit(signal, 5, 0);
         require(wait_until([&] { return records.count == 4; }, 2000),
@@ -728,7 +734,10 @@ void drain_events(const fs::path& path, DrainResult result) {
     worker.join();
     std::ostringstream report;
     timing.write(report);
-    if (result == DrainResult::success) {
+    if (hit) {
+        require(timing.attempts == 2 && timing.hits.size() == 1 && stats.found == 1 &&
+                stats.submits == 1 && stats.misses == 1, "warmup hit changed accounting");
+    } else if (result == DrainResult::success) {
         require(timing.attempts == AttemptProfile::warmup + 2 && timing.groups[5].count == 1
                 && timing.groups[5].gaps == 1 && timing.groups[0].count == 1
                 && timing.groups[0].gaps == 0, "wrong sample or gap count");
@@ -761,6 +770,14 @@ void drain_events(const fs::path& path, DrainResult result) {
     require(admit == first_admit && admit <= submit && submit <= entered && entered <= released &&
                 released <= done && done == resume && done <= seen,
             "drain timestamps do not bound the synchronous callback");
+    if (hit) {
+        std::istringstream rows(report.str());
+        std::int64_t completed, before, built, checked, writing, written, finished;
+        require((rows >> tag >> completed >> before >> built >> checked >> writing >> written >> finished)
+                    && tag == "NHIT1" && completed == done && completed <= before && before <= built
+                    && built <= checked && checked <= writing && writing <= written && written <= finished
+                    && finished <= seen && !(rows >> tag), "hit timeline does not match the drain");
+    }
     const auto first_ack = ack;
     drain(5);
     require(done == resume && seen >= first_ack, "new idle drain reused an older acknowledgment");
@@ -1534,6 +1551,7 @@ int main() {
         delayed_share_at_rollover(dir.root / "boundary.ledger");
         controlled_compact(dir.root / "controlled.ledger");
         drain_events(dir.root / "drain.ledger", DrainResult::success);
+        drain_events(dir.root / "hit-drain.ledger", DrainResult::success, true);
         drain_events(dir.root / "failed-drain.ledger", DrainResult::exception);
         drain_events(dir.root / "invalid-drain.ledger", DrainResult::invalid_buffers);
         for (const auto event : {PauseEvent::cold, PauseEvent::missing, PauseEvent::expired})

@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cstdint>
 #include <ostream>
+#include <vector>
 
 namespace neuro::host {
 
@@ -33,6 +34,16 @@ struct AttemptProfile {
     };
     static constexpr std::uint64_t warmup = 256;
     static constexpr std::uint64_t stride = 61; // Coprime to the 64-attempt series.
+    // Retain every verified hit, including warmup, up to the loopback
+    // peer's limit. No file or console writes on the compute path.
+    struct Hit {
+        Clock::time_point done, before_proof, after_proof, after_verify;
+        Clock::time_point ledger_begin, ledger_end, finish;
+    };
+    static constexpr std::size_t hit_limit = 2048;
+    Hit pending{};
+    std::vector<Hit> hits;
+    bool overflow = false;
     std::array<Bucket, 8> groups{};
     std::array<Clock::time_point, mark_count> stamps{};
     std::array<double, 5> sample_us{};
@@ -57,6 +68,11 @@ struct AttemptProfile {
 
     void record(bool hit) {
         mark(finished);
+        if (hit) {
+            pending.finish = stamps[finished];
+            if (hits.size() < hit_limit) hits.push_back(pending);
+            else overflow = true;
+        }
         if (attempts++ < warmup) return;
         const int group = (sample ? 4 : 0) + (hit ? 2 : 0) + (rollover ? 1 : 0);
         auto& b = groups[group];
@@ -83,6 +99,15 @@ struct AttemptProfile {
     }
 
     void write(std::ostream& out) const {
+        for (const auto& h : hits) {
+            out << "NHIT1";
+            for (auto t : {h.done, h.before_proof, h.after_proof, h.after_verify,
+                           h.ledger_begin, h.ledger_end, h.finish})
+                out << ' ' << std::chrono::duration_cast<std::chrono::nanoseconds>(
+                    t.time_since_epoch()).count();
+            out << '\n';
+        }
+        if (overflow) out << "NHIT1 OVERFLOW\n";
         for (std::size_t i = 0; i < groups.size(); ++i) {
             const auto& b = groups[i];
             if (!b.count) continue;

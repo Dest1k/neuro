@@ -205,6 +205,20 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
                    (!options.gate || options.gate->admit_prepared(profile ? &profile->read_ns : nullptr));
         };
         try {
+            Checkpoint proof_timing;
+            if (profile) {
+                profile->hits.reserve(AttemptProfile::hit_limit);
+                proof_timing = [profile](Stage stage, const Ticket&) {
+                    using Clock = AttemptProfile::Clock;
+                    auto& hit = profile->pending;
+                    switch (stage) {
+                    case Stage::before_proof: hit.before_proof = Clock::now(); break;
+                    case Stage::after_proof: hit.after_proof = Clock::now(); break;
+                    case Stage::after_verify: hit.after_verify = Clock::now(); break;
+                    default: break;
+                    }
+                };
+            }
             // Admission is rechecked after preparation. Start accounting
             // there so slow CPU setup or disk I/O cannot consume a grant.
             Compute paced;
@@ -213,8 +227,11 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
                     if (profile) profile->mark(AttemptProfile::submitted);
                     const auto begin = options.gate->begin_compute();
                     auto output = compute(input);
-                    options.gate->finish(begin);
-                    if (profile) profile->mark(AttemptProfile::completed);
+                    const auto done = options.gate->finish(begin);
+                    if (profile) {
+                        profile->pending.done = done;
+                        profile->mark(AttemptProfile::completed);
+                    }
                     return output;
                 };
             }
@@ -281,7 +298,11 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
                     throw;
                 }
                 const auto finish = [&](std::uint32_t index, const Result& result) {
+                    if (profile && result.status == Status::found)
+                        profile->pending.ledger_begin = AttemptProfile::Clock::now();
                     ledger.finish(plan.series, index, outcome_of(result.status));
+                    if (profile && result.status == Status::found)
+                        profile->pending.ledger_end = AttemptProfile::Clock::now();
                     if (result.status == Status::error) return;
                     if (result.status == Status::cancelled) {
                         stats.cancelled.fetch_add(1, std::memory_order_relaxed);
@@ -315,7 +336,7 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
                     ledger.reserve_attempt(plan.series, plan.index + i, options.reserve_group);
                 if (!options.scan_batch) {
                     if (profile) profile->begin(plan.index == 0);
-                    const auto result = coordinator.run_attempt(ticket, plan.seed, plan.index, arithmetic, {},
+                    const auto result = coordinator.run_attempt(ticket, plan.seed, plan.index, arithmetic, proof_timing,
                                                                 options.defer_a_noise, allow_launch);
                     if (profile) profile->mark(AttemptProfile::verified);
                     if (options.gate && result.status != Status::error)

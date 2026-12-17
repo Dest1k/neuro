@@ -41,7 +41,52 @@ def _counts(log):
     return counts
 
 
-def capture(exe, device, cycles, root):
+def _hit_timing(log, data):
+    """Only equal callback completion times link events. Overlap does not imply causation."""
+    hits = {}
+    last_done = last_finish = 0
+    expected = data["counters"][3]
+    for line in verify._read(log, 16 * verify.LIMIT).splitlines():
+        if b"NHIT" not in line:
+            continue
+        drain.require(re.fullmatch(rb"NHIT1(?: [0-9]{1,19}){7}", line))
+        times = list(map(int, line.split()[1:]))
+        drain.require(last_done < times[0] and last_finish <= times[0] and times == sorted(times)
+                      and times[-1] < 2**63 and len(hits) < expected)
+        last_done, last_finish = times[0], times[-1]
+        hits[last_done] = times
+    drain.require(len(hits) == expected)
+
+    events = drain._records(log, {int(k): v for k, v in data["frames"].items()})
+    stages = ("to_proof", "proof", "verify", "to_ledger", "ledger", "finish")
+    matches = []
+    for entry, seq, _ in data["requests"]:
+        seen, _, _, done, _ = events[seq]
+        if done not in hits:
+            continue
+        start = max(entry, done)
+        times = hits[done]
+        spans = list(zip(stages, times, times[1:]))
+        matches.append(dict(sequence=seq, done_ns=done, window_start_ns=start, hold_seen_ns=seen,
+                            window_ns=max(0, seen - start), stage_ns={k: b - a for k, a, b in spans},
+                            overlap_ns={k: max(0, min(seen, b) - max(start, a)) for k, a, b in spans}))
+    return dict(hits=len(hits), matches=matches)
+
+
+def _with_timing(result, log, data):
+    enabled = data.get("attempt_timing", False)
+    if enabled is not False:
+        result["timing_ok"] = False
+        if enabled is True and result.get("drain_ok", True):
+            try:
+                result.update(hit_timing=_hit_timing(log, data), timing_ok=True)
+            except (OSError, ValueError, KeyError, TypeError, IndexError):
+                pass  # Keep the independent proof and drain results.
+    return result
+
+
+def capture(exe, device, cycles, root, *, attempt_timing=False):
+    drain.require(type(attempt_timing) is bool)
     drain.require(type(device) is int and 0 <= device <= 31 and type(cycles) is int and 1 <= cycles <= 64)
     exe = exe.resolve(strict=True)
     root = root.resolve()
@@ -52,9 +97,12 @@ def capture(exe, device, cycles, root):
     requests = []
     cmd = [exe, "--config", "profile.json", "--progress", "--drain-events", "--inference-pipe",
            "--stop-file", "stop"]
+    if attempt_timing:
+        cmd.append("--attempt-timing")
     env = dict(os.environ, NEURO_MAX_ATTEMPTS="", NEURO_MAX_SECONDS=str(cycles + 27), RAYON_NUM_THREADS="2")
     data = dict(exe_sha256=hashlib.sha256(exe.read_bytes()).hexdigest(), device=device, cycles=cycles,
-                frames=writer.frames, failures=writer.failures, requests=requests, target=214)
+                frames=writer.frames, failures=writer.failures, requests=requests, target=214,
+                attempt_timing=attempt_timing)
 
     def sample_for(duration):
         end = time.monotonic() + duration
@@ -97,7 +145,8 @@ def capture(exe, device, cycles, root):
         (root / "commands.json").write_text(json.dumps(data), encoding="ascii")
     drain.require(not peer.error and not writer.failures and not gate.failed
                   and data["counters"][3] == len(peer.receipts))
-    return dict(receipts=len(peer.receipts), proof_ok=None, **drain.summary(log, writer.frames, requests))
+    result = dict(receipts=len(peer.receipts), proof_ok=None, **drain.summary(log, writer.frames, requests))
+    return _with_timing(result, log, data)
 
 
 def replay(root, reference, *, seen=None):
@@ -141,10 +190,10 @@ def replay(root, reference, *, seen=None):
         result.update(stats, drain_ok=True)
     except (ValueError, KeyError, TypeError, IndexError, AttributeError):
         pass
-    return result
+    return _with_timing(result, root / "output", data)
 
 
-if __name__ == "__main__":
+def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, required=True, action="append",
                         help="capture directory, repeat for offline union verification")
@@ -153,16 +202,24 @@ if __name__ == "__main__":
     mode.add_argument("--reference", type=Path)
     parser.add_argument("--device", type=int)
     parser.add_argument("--cycles", type=int)
+    parser.add_argument("--attempt-timing", action="store_true", help="capture per-hit host timings")
     args = parser.parse_args()
     if args.miner:
         if args.device is None or args.cycles is None or len(args.root) != 1:
             parser.error("capture needs one new --root, a leased --device and --cycles")
-        print(json.dumps(capture(args.miner, args.device, args.cycles, args.root[0])))
+        result = capture(args.miner, args.device, args.cycles, args.root[0], attempt_timing=args.attempt_timing)
+        print(json.dumps(result))
+        return 0 if result.get("timing_ok", True) else 1
     else:
-        if args.device is not None or args.cycles is not None:
+        if args.device is not None or args.cycles is not None or args.attempt_timing:
             parser.error("offline verification takes only --root and --reference")
         union = set()
         reports = [replay(root, args.reference, seen=union) for root in args.root]
-        ok = all(r["proof_ok"] and r["drain_ok"] and not r["duplicates_with_earlier"] for r in reports)
+        ok = all(r["proof_ok"] and r["drain_ok"] and not r["duplicates_with_earlier"]
+                 and r.get("timing_ok", True) for r in reports)
         print(json.dumps(dict(runs=reports, unique_verified_solutions=len(union), passed=ok)))
-        sys.exit(0 if ok else 1)
+        return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

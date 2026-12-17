@@ -66,7 +66,8 @@ public:
     void service_control();
     // Charge only the synchronous arithmetic call. Queue and checkpoint
     // delays must not become device usage at the next partial grant.
-    void finish(Clock::time_point compute_start);
+    // Return the exact completion used by NDRAIN1, on the same host clock.
+    Clock::time_point finish(Clock::time_point compute_start);
     // Called after the coordinator has ruled out backend and result errors.
     void confirm_attempt();
 private:
