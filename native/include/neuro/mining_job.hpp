@@ -124,7 +124,9 @@ public:
     // Sequential, single-use indices 0..63 in one generation, with a root seed
     // pinned by the first attempt. No concurrent arithmetic attempts per job.
     // Signal A retains earlier row mutations; reconstruction is deterministic.
-    // An error consumes a claimed index; cancellation/new work resets the plan.
+    // Both errors and cancellations consume a claimed index. Returning false
+    // from allow_launch cancels the attempt. An exception from allow_launch
+    // remains an error even if the job was replaced during the check.
     Result run_attempt(const Ticket& job_ticket, const Seed& root_seed, std::uint32_t index,
                        const Compute& compute, const Checkpoint& checkpoint = {},
                        bool defer_a_noise = false,

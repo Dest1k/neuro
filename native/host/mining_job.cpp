@@ -373,10 +373,25 @@ Result Coordinator::evaluate_claimed(const Ticket& ticket, const Compute& comput
         // CPU preparation can span a change in the inference budget. Cancel
         // the reserved index without submitting work on a newly busy GPU.
         std::optional<ComputeLease> admission;
-        if (allow_launch) admission.emplace(true);
-        if (allow_launch && (!*admission || !allow_launch() || !current(ticket))) {
-            result.status = Status::cancelled;
-            return result;
+        if (allow_launch) {
+            admission.emplace(true);
+            // A replacement job cannot clear a control failure such as a lost drain ACK.
+            bool admitted;
+            try {
+                admitted = *admission && allow_launch();
+            } catch (const std::exception& error) {
+                result.status = Status::error;
+                result.error = std::string("launch admission failed: ") + error.what();
+                return result;
+            } catch (...) {
+                result.status = Status::error;
+                result.error = "launch admission failed: non-standard exception";
+                return result;
+            }
+            if (!admitted || !current(ticket)) {
+                result.status = Status::cancelled;
+                return result;
+            }
         }
         fullk::Result arithmetic;
         try {

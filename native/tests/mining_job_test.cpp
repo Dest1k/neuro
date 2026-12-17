@@ -281,6 +281,38 @@ void commit_failures(const Job& job, const Compute& compute) {
     require(!stale.commit(ready, sink), "job change between proof and commit allowed stale handoff");
 }
 
+void replacement_during_admission(const Job& job) {
+    enum class Decision { fail, throw_other, deny, allow };
+    for (auto decision : {Decision::fail, Decision::throw_other, Decision::deny, Decision::allow}) {
+        Coordinator coordinator;
+        const auto ticket = coordinator.publish(job);
+        auto replacement = job;
+        replacement.header.back() ^= 1;
+        Ticket next;
+        int admissions = 0, calls = 0;
+        const auto admit = [&]() -> bool {
+            ++admissions;
+            // Replace the job between the last checkpoint and the admission result.
+            next = coordinator.publish(replacement);
+            if (decision == Decision::fail) throw std::runtime_error("drain event write failed");
+            if (decision == Decision::throw_other) throw 42;
+            return decision == Decision::allow;
+        };
+        const auto result = coordinator.run_attempt(ticket, pearl_golden::fixed_seed, 0,
+            [&](const fullk::Input&) { ++calls; return fullk::Result{}; }, {}, true, admit);
+        require(admissions == 1 && calls == 0 && !result.share && coordinator.current(next) &&
+                coordinator.cancelled(ticket), "replaced job crossed the admission boundary");
+        if (decision == Decision::fail || decision == Decision::throw_other) {
+            const auto cause = decision == Decision::fail ? "drain event write failed" : "non-standard exception";
+            require(result.status == Status::error && result.error.find("admission") != std::string::npos &&
+                    result.error.find(cause) != std::string::npos, "replacement hid a launch admission failure");
+        } else {
+            require(result.status == Status::cancelled && result.error.empty(),
+                    "a replaced job must be cancelled after an ordinary admission decision");
+        }
+    }
+}
+
 void controlled_concurrency(const Job& job, const Compute& compute) {
     {
         Coordinator coordinator;
@@ -469,6 +501,7 @@ int main() {
         cancellations(job, fixture_backend);
         backend_failures(job, fixture_backend, arithmetic, genuine);
         commit_failures(job, fixture_backend);
+        replacement_during_admission(job);
         controlled_concurrency(job, fixture_backend);
         std::cout << "{\"schema\":\"neuro.mining_job_test.v1\",\"status\":\"PASS\","
                      "\"kind\":\"bounded_cpu_host_lifecycle\",\"checks\":" << checks.load()
