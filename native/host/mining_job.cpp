@@ -36,9 +36,8 @@ void validate(const Job& job) {
         throw std::invalid_argument("connection identity must be nonzero");
     if (job.cert_version != 2 && job.cert_version != 3)
         throw std::invalid_argument("only certificate versions 2 and 3 are supported");
-    fullk::validate_shape(job.shape);
-    if (job.shape.rows % 128 || job.shape.cols % 128)
-        throw std::invalid_argument("job dimensions must be multiples of 128");
+    if (!fullk::valid_panel(job.shape))
+        throw std::invalid_argument("unsupported job dimensions");
     (void)proof::scaled_target(job.target);
 }
 

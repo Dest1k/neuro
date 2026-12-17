@@ -69,6 +69,30 @@ void continuation(const fs::path& path) {
     rejects([&] { again.reserve_attempt(series, 1); }, "spent index");
 }
 
+void panel_identity(const fs::path& path) {
+    auto a = job(), b = job();
+    a.shape = {1024, 2048};
+    b.shape = {1024, 4096};
+    std::uint64_t first = 0, second = 0;
+    {
+        MinerLedger ledger(path, "miner-test");
+        first = ledger.claim(a).series;
+        ledger.reserve_attempt(first, 0);
+        ledger.finish(first, 0, AttemptOutcome::miss);
+        const auto next = ledger.claim(b);
+        second = next.series;
+        require(first != second && next.index == 0, "wide fields shared an attempt series");
+        ledger.reserve_attempt(second, 0);
+        ledger.finish(second, 0, AttemptOutcome::miss);
+    }
+    MinerLedger ledger(path, "miner-test");
+    const auto left = ledger.claim(a), right = ledger.claim(b);
+    require(left.series == first && right.series == second && left.index == 1 && right.index == 1,
+            "width-specific prefix lost on restart");
+    a.shape.cols = 1152;
+    rejects([&] { (void)ledger.claim(a); }, "unapproved ledger width");
+}
+
 void uncertain_is_not_resubmitted(const fs::path& path) {
     std::uint64_t series = 0;
     {
@@ -368,6 +392,7 @@ int main() {
     try {
         TemporaryDirectory dir;
         continuation(dir.root / "continue.ledger");
+        panel_identity(dir.root / "panel.ledger");
         uncertain_is_not_resubmitted(dir.root / "uncertain.ledger");
         failures(dir.root);
         long_run_stays_bounded(dir.root / "long.ledger");

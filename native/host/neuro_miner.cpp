@@ -241,6 +241,7 @@ void print_usage() {
         << "Этот файл не входит в общий архив. Журнал пишется рядом с ним, не в папку версии.\n"
         << "Ручной запуск: --config путь к своему miner.local.json.\n"
         << "Образец miner.example.json не содержит пула и кошелька.\n"
+        << "--progress               Счётчики NPROG1 для локальных замеров каждые 50 мс.\n"
         << "--inference-state FILE   Динамический приоритет инференса. Без свежего сигнала пауза.\n"
         << "--release-context        Выгружать контекст CUDA при длительной паузе инференса.\n"
         << "--journal-per-device     Отдельный журнал для каждого номера GPU.\n"
@@ -259,7 +260,7 @@ const char* arg_value(int argc, char** argv, int& index) {
 
 int run(int argc, char** argv) {
     std::string config_path, inference_path, stop_path;
-    bool per_device = false, release_context = false;
+    bool per_device = false, release_context = false, progress = false;
     int device_override = -1;
     bool force_cpu = false;
     for (int i = 1; i < argc; ++i) {
@@ -277,6 +278,7 @@ int run(int argc, char** argv) {
             stop_path = arg_value(argc, argv, i);
             if (stop_path.empty()) fail("Нужен путь к файлу остановки.");
         } else if (arg == "--journal-per-device") per_device = true;
+        else if (arg == "--progress") progress = true;
         else if (arg == "--release-context") release_context = true;
         else if (arg == "--cpu") force_cpu = true;
         else if (arg == "--help" || arg == "-h") {
@@ -317,9 +319,9 @@ int run(int argc, char** argv) {
     if (config.worker.empty()) fail("Не задан воркер.");
     if (config.wallet.empty()) fail("Не задан кошелёк. Положите его в переменную среды, не в общий архив.");
     if (config.backend != "cuda" && config.backend != "cpu") fail("backend должен быть cuda или cpu.");
-    if (config.rows < 128 || config.cols < 128 || config.rows > 1024 || config.cols > 1024 ||
-        config.rows % 128 != 0 || config.cols % 128 != 0)
-        fail("Размер матрицы должен быть кратен 128, от 128 до 1024. Рабочий размер в образце — 1024.");
+    if (!neuro::fullk::valid_panel({config.rows, config.cols}) ||
+        (config.backend == "cpu" && config.cols > neuro::fullk::max_dimension))
+        fail("Допустимы размеры от 128 до 1024 с шагом 128. Для CUDA также доступны 1024×2048 и 1024×4096.");
     std::string password = "x";
     if (!config.password_env.empty()) {
         const auto value = env_or_empty(config.password_env);
@@ -404,7 +406,7 @@ int run(int argc, char** argv) {
         stop.store(true);
     });
     try {
-        neuro::ui::run_console(display, stats, stop, max_seconds, options.max_attempts, stop_path);
+        neuro::ui::run_console(display, stats, stop, max_seconds, options.max_attempts, stop_path, progress);
     } catch (...) {
         stop.store(true);
         neuro::host::resume_compute();

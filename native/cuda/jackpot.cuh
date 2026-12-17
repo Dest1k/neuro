@@ -2,7 +2,7 @@
 #pragma once
 
 #include <cuda_runtime_api.h>
-#include <stdint.h>
+#include <cstdint>
 
 // One thread per tile. `winner` is a device unsigned, already set to 0xFFFFFFFF.
 // The smallest meeting tile index is stored with atomicMin. No allocation and

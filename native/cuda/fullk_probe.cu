@@ -80,10 +80,9 @@ constexpr std::uint32_t kPanelSeed = 0x12345678u;
 void require_panel_shape(int rows, int cols) {
     // Pearl-shaped panels only. The 16-multiple kernel bound is wider; this
     // measurement stays inside the proof/input contract of multiples of 128.
-    if (rows < 128 || cols < 128 || rows > fullk::max_dimension || cols > fullk::max_dimension ||
-        rows % 128 != 0 || cols % 128 != 0) {
+    if (!fullk::valid_panel({rows, cols})) {
         throw std::invalid_argument(
-            "panel rows and cols must be multiples of 128 in [128, 1024]");
+            "panel rows and cols must be multiples of 128 in [128, 1024] or exactly 1024x2048 or 1024x4096");
     }
 }
 

@@ -27,7 +27,7 @@ struct Request {
     // still produced. A CUDA callback can fuse A, and a later hit can call
     // fuse_noisy_a. The default path still returns the fused matrix.
     bool defer_a_noise = false;
-    // With defer_a_noise, do not copy the 4 MiB matrices into the result.
+    // With defer_a_noise, avoid copying full matrices into the result.
     // signal_a is the one changed row when the cached attempt advances by one,
     // the full signal after a replay or a multi-row jump, and empty when this
     // attempt is already cached. Noisy A, noisy Bt, and zero signal Bt stay
@@ -62,7 +62,7 @@ struct PreparedInput {
 // This deterministic test/search policy is not a production entropy source.
 Digest derive_row_seed(const std::vector<std::uint8_t>& root_seed, std::uint32_t index);
 
-// Requires M,N multiples of 128 in [128,1024], header[76], seed[32], certificate
+// Requires a fullk::valid_panel shape, header[76], seed[32], certificate
 // version 2 (legacy seed binding) or 3, and contiguous 8x16 transcript tiles.
 // Invalid input throws std::invalid_argument before donor functions are called.
 // Requires attempt_index in [0,63]. Starts A/Bt at zero, replays mutations 0..i

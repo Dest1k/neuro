@@ -13,16 +13,34 @@ inline constexpr int rank = 128;
 inline constexpr int milestones = inner / rank;
 inline constexpr int hash_rows = 8;
 inline constexpr int hash_cols = 16;
-// This correctness-first launch is bounded. Large mining panels need a later
-// scheduling/staging design; accepting arbitrary dimensions is not that design.
+// Preserve the original rectangular profile. The only wider fields reuse
+// the same 1024-row A and commit to one contiguous Bt of the selected width.
 inline constexpr int max_dimension = 1024;
 
 struct Shape { int rows; int cols; };
 
+// Check serialized dimensions at their original width before narrowing.
+inline constexpr bool supported_extent(std::uint64_t rows, std::uint64_t cols) noexcept {
+    return (rows > 0 && rows <= max_dimension && cols > 0 && cols <= max_dimension) ||
+           (rows == 1024 && (cols == 2048 || cols == 4096));
+}
+
+inline constexpr bool valid_shape(Shape shape) noexcept {
+    return supported_extent(shape.rows, shape.cols) &&
+           shape.rows % 16 == 0 && shape.cols % 16 == 0;
+}
+
+inline constexpr bool valid_panel_dimensions(std::uint64_t rows, std::uint64_t cols) noexcept {
+    return supported_extent(rows, cols) && rows % 128 == 0 && cols % 128 == 0;
+}
+
+inline constexpr bool valid_panel(Shape shape) noexcept {
+    return valid_panel_dimensions(shape.rows, shape.cols);
+}
+
 inline void validate_shape(Shape shape) {
-    if (shape.rows < 16 || shape.cols < 16 || shape.rows % 16 || shape.cols % 16 ||
-        shape.rows > max_dimension || shape.cols > max_dimension) {
-        throw std::invalid_argument("rows and cols must be multiples of 16 in [16, 1024]");
+    if (!valid_shape(shape)) {
+        throw std::invalid_argument("expected multiples of 16 in [16,1024], 1024x2048 or 1024x4096");
     }
 }
 

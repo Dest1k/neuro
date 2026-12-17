@@ -181,6 +181,8 @@ void unfinished_and_identity(const fs::path& path) {
         mutation = a; mutation.cert_version = 2; changed.push_back(mutation);
         mutation = a; mutation.shape.rows = 256; changed.push_back(mutation);
         mutation = a; mutation.shape.cols = 256; changed.push_back(mutation);
+        mutation = a; mutation.shape = {1024, 2048}; changed.push_back(mutation);
+        mutation = a; mutation.shape = {1024, 4096}; changed.push_back(mutation);
         mutation = a; mutation.job_id += "-different"; changed.push_back(mutation);
         std::uint32_t expected = 6;
         for (const auto& item : changed) {
@@ -198,6 +200,17 @@ void unfinished_and_identity(const fs::path& path) {
         rejects([&] { journal.begin(base_id, 1); }, "new connection without rebind");
         a.connection = 3;
         require(journal.bind(a, seed(), 4, 1).next_attempt == 1, "fresh connection can rebind same complete work");
+    }
+    {
+        SearchJournal journal(path, "recovery-peer");
+        auto wide = job(journal.next_connection());
+        wide.job_id = "roundtrip-A";
+        for (const int cols : {2048, 4096}) {
+            wide.shape = {1024, cols};
+            require(journal.bind(wide, seed(), 4, cols).resumed, "journal lost a wide field on reopen");
+        }
+        wide.shape.cols = 1152;
+        rejects([&] { (void)journal.bind(wide, seed(), 4, 4097); }, "unsupported journal width");
     }
 }
 

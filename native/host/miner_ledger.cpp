@@ -180,9 +180,7 @@ void validate_job(const Job& job) {
                 job.job_id.find('\0') == std::string::npos,
             "invalid job id");
     require(job.cert_version == 2 || job.cert_version == 3, "invalid certificate version");
-    require(job.shape.rows >= 128 && job.shape.cols >= 128 && job.shape.rows <= 1024 &&
-                job.shape.cols <= 1024 && job.shape.rows % 128 == 0 && job.shape.cols % 128 == 0,
-            "invalid job dimensions");
+    require(fullk::valid_panel(job.shape), "invalid job dimensions");
     (void)proof::scaled_target(job.target);
 }
 

@@ -47,6 +47,6 @@ private:
 };
 
 void run_console(const Display& display, host::EngineStats& stats, std::atomic<bool>& stop,
-                 int max_seconds, int max_attempts, const std::string& stop_path);
+                 int max_seconds, int max_attempts, const std::string& stop_path, bool progress = false);
 
 } // namespace neuro::ui

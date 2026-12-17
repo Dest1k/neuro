@@ -1,7 +1,7 @@
 #pragma once
 
 #include <cuda_runtime_api.h>
-#include <stdint.h>
+#include <cstdint>
 
 // Fuses zero-B noisy A into `noisy` from a resident signal matrix.
 // `pairs` is caller-owned scratch of inner*2 uint32 values.

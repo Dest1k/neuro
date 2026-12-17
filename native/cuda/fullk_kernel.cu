@@ -225,9 +225,7 @@ void fullk_kernel_staged(const std::int8_t* a, const std::int8_t* bt,
 cudaError_t launch_fullk(const std::int8_t* a, const std::int8_t* bt,
                         std::uint32_t* transcript, std::int32_t* final_c,
                         Shape shape, cudaStream_t stream) {
-    if (!a || !bt || !transcript || shape.rows < 16 || shape.cols < 16
-        || shape.rows > max_dimension || shape.cols > max_dimension
-        || shape.rows % 16 != 0 || shape.cols % 16 != 0) {
+    if (!a || !bt || !transcript || !valid_shape(shape)) {
         return cudaErrorInvalidValue;
     }
     const bool aligned = reinterpret_cast<std::uintptr_t>(a) % 16 == 0

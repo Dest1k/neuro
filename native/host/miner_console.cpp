@@ -344,12 +344,12 @@ struct Terminal {
 } // namespace
 
 void run_console(const Display& display, host::EngineStats& stats, std::atomic<bool>& stop,
-                 int max_seconds, int max_attempts, const std::string& stop_path) {
+                 int max_seconds, int max_attempts, const std::string& stop_path, bool progress) {
     using namespace std::chrono;
     Monitor monitor(display);
     Terminal term;
     const auto start = steady_clock::now();
-    if (!term.active)
+    if (!term.active && !progress)
         std::cout << "NEURO 0.3.0  /  PEARL   " << safe(display.endpoint) << (display.tls ? " TLS" : " TCP")
                   << "   " << safe(display.device) << "   " << display.rows << "x" << display.cols
                   << "   Ctrl+C для выхода\n" << std::flush;
@@ -367,7 +367,15 @@ void run_console(const Display& display, host::EngineStats& stats, std::atomic<b
             (max_attempts && stats.attempts.load() >= static_cast<std::uint64_t>(max_attempts)))
             stop.store(true);
         if (stop.load()) break;
-        if (elapsed >= next_draw || paused != host::compute_suspended()) {
+        if (progress) {
+            // Pair only *completed* work with the local monotonic clock. No pool,
+            // account, job or proof content belongs in a timing trace.
+            const auto tiles = stats.tiles.load();
+            const auto now_ns = duration_cast<nanoseconds>(steady_clock::now().time_since_epoch()).count();
+            std::cout << "NPROG1 " << now_ns << ' ' << tiles << ' '
+                      << stats.inference_duty.load() << '\n' << std::flush;
+            if (!std::cout) stop.store(true);
+        } else if (elapsed >= next_draw || paused != host::compute_suspended()) {
             paused = host::compute_suspended();
             if (elapsed >= next_metrics) {
                 metrics = gpu_metrics(display.pci_bus);

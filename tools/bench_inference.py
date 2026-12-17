@@ -278,10 +278,10 @@ def notify(listener, proc, wallet, deadline):
         raise
 
 
-def miner_report(output, elapsed):
+def miner_report(output, elapsed, cols=1024):
     lines = output.strip().splitlines()
     fields = [int(x) for x in re.findall(rb"\d+", lines[-1])] if lines else []
-    if len(fields) != 9 or fields[0] != 1 or any(fields[3:]) or fields[2] != fields[1] * 8192:
+    if len(fields) != 9 or fields[0] != 1 or any(fields[3:]) or fields[2] != fields[1] * 1024 * cols // 128:
         raise RuntimeError("missing final counters, unexpected share or incorrect CUDA tile count")
     _, attempts, tiles = fields[:3]
     samples = []
@@ -303,7 +303,7 @@ def alongside(args, torch, step, policy, deadline):
         wallet = "fixture-" + secrets.token_hex(8)
         profile = dict(pool_host="127.0.0.1", pool_port=listener.getsockname()[1], tls=False,
                        wallet=wallet, worker="loopback", backend="cuda", device=args.device,
-                       rows=1024, cols=1024, journal="test.ledger")
+                       rows=1024, cols=args.cols, journal="test.ledger")
         (work / "test.json").write_text(json.dumps(profile), encoding="ascii")
         cmd = [args.miner, "--config", "test.json"]
         state = work / "state.txt"
@@ -338,7 +338,7 @@ def alongside(args, torch, step, policy, deadline):
                 if proc.poll() is None:
                     proc.kill()
                     proc.wait(timeout=2)
-        result["miner"] = miner_report(output, ended - sent)
+        result["miner"] = miner_report(output, ended - sent, args.cols)
         result["miner"]["startup_seconds"] = sent - started
         if control:
             result["control"] = control.report()
@@ -352,6 +352,7 @@ def main():
     parser.add_argument("--miner", type=Path, help="CUDA miner executable, enables both paired tests")
     parser.add_argument("--protected-first", action="store_true", help="run controlled miner before unthrottled")
     parser.add_argument("--repeat-baseline", action="store_true", help="sample thermal drift after paired phases")
+    parser.add_argument("--cols", type=int, choices=(1024, 2048, 4096), default=1024)
     parser.add_argument("--device", type=int, default=0)
     parser.add_argument("--output", type=Path, help="also save JSON report to this new file")
     parser.add_argument("--seconds", type=int, default=12, help="per phase, 4..22")

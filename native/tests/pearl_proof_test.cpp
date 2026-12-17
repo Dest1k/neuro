@@ -258,6 +258,71 @@ void malformed_boundaries(const neuro::pearl::Request& request,
             "extreme anchor must fail its bounded subtraction check before Rust FFI");
 }
 
+void check_wide_fields() {
+    namespace fullk = neuro::fullk;
+    auto request = request_for(neuro::pearl_golden::fixtures.front());
+    request.cert_version = 3;
+    request.defer_a_noise = request.narrow_deferred = true;
+    Target easy{};
+    easy.fill(0xff);
+    easy[0] = easy[1] = 0;
+    easy[2] = 0x1f;
+    neuro::pearl::Digest previous_root{};
+    std::uint64_t previous_stamp = 0;
+    for (const int cols : {2048, 4096}) {
+        request.shape = {1024, cols};
+        auto input = neuro::pearl::prepare_zero_b(request);
+        require(input.noisy.bt.empty() && input.signal_bt.empty(), "wide miss copied full Bt");
+        require(input.noisy.bt_resident_stamp != 0 && input.noisy.bt_resident_stamp != previous_stamp,
+                "Bt cache reused a stamp across widths");
+        require(input.commitment_b != previous_root, "Bt root did not bind the field width");
+        previous_root = input.commitment_b;
+        previous_stamp = input.noisy.bt_resident_stamp;
+        neuro::pearl::fuse_noisy_a(input);
+        const auto bt_bytes = std::size_t(cols) * fullk::inner;
+        require(input.noisy.a.size() == std::size_t(request.shape.rows) * fullk::inner &&
+                input.noisy.bt.size() == bt_bytes && input.signal_bt.size() == bt_bytes,
+                "deferred proof did not restore the full field");
+
+        // The last global 8x16 tile occupies the bottom half of a 16x16
+        // scalar panel. Preserve absolute noise coordinates from the field.
+        const Tile tile{1024 - fullk::hash_rows, cols - fullk::hash_cols};
+        constexpr auto bytes = 16 * fullk::inner;
+        const auto& a = input.noisy.a;
+        const auto& bt = input.noisy.bt;
+        const fullk::Input panel{{16, 16}, {a.end() - bytes, a.end()}, {bt.end() - bytes, bt.end()}};
+        const auto reference = fullk::reference(panel);
+        fullk::Result selected;
+        const auto tiles = fullk::tile_count(request.shape);
+        selected.transcript.resize(fullk::transcript_words(request.shape));
+        for (int step = 1; step <= fullk::milestones; ++step)
+            selected.transcript[step * tiles - 1] = reference.transcript[step * 2 - 1];
+        const auto jackpot = neuro::proof::evaluate_tile(input, selected, tile, easy);
+        require(jackpot.meets_target, "wide test vector failed its fixed easy target");
+
+        const auto proof = neuro::proof::build_plain(request, input, tile);
+        const auto witness = neuro::proof::make_witness(request, input, tile);
+        require(neuro::proof::build_witness(request, tile, witness) == proof,
+                "wide witness differs from the full plain proof");
+        (void)verify(request, proof, easy, true, "last tile of wide field");
+        const auto rejected = verify(request, proof, Target{}, false, "wide zero target");
+        require(rejected.error.find("Jackpot hash 0x" + hash_be_hex(jackpot.hash)) != std::string::npos &&
+                rejected.error.find("recomputed msg=" + message_hex(jackpot.message)) != std::string::npos,
+                "Rust verifier disagreed with the noisy final tile of the wide field");
+        ++semantic_rejections;
+
+        // n is a little-endian u64. A forged high byte must not truncate
+        // to an approved width; swapping two approved widths also changes
+        // the required tree size and bounds for the authenticated leaves.
+        const auto oversized = verify(request, flipped_byte(proof, 15), easy, false, "wide n overflow");
+        require(oversized.error.find("dimensions") != std::string::npos, "wide n narrowed before preflight");
+        const auto other = replaced_byte(proof, 9, cols == 2048 ? 16 : 8);
+        (void)verify(request, other, easy, false, "width differs from committed Bt tree");
+        expect_invalid([&] { (void)neuro::proof::evaluate_tile(input, selected, {tile.row, cols}, easy); },
+                       "tile immediately outside wide field");
+    }
+}
+
 } // namespace
 
 int main() {
@@ -271,6 +336,7 @@ int main() {
         Target expected_bound{};
         expected_bound[0] = 0x40;
         require(bound == expected_bound, "fixed target must scale exactly to 2^254");
+        check_wide_fields();
 
         for (std::size_t i = 0; i < neuro::proof_golden::fixtures.size(); ++i) {
             const auto& input_gold = neuro::pearl_golden::fixtures[i];
@@ -369,6 +435,7 @@ int main() {
                                  neuro::proof_golden::fixtures[1].loser);
         const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
         std::cout << "PASS real plain proof: fixtures=3 selected_tiles=6 tile_evaluations=" << tile_checks
+                  << " wide_fields=2"
                   << " transcript_words=" << transcript_words << " message_words=" << message_words
                   << " hash_bytes=" << hash_bytes << " proof_b64_bytes=" << proof_bytes
                   << " witness_equal_bytes=" << witness_equal_bytes

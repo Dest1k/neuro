@@ -24,11 +24,8 @@ namespace {
 std::mutex donor_config_mutex;
 
 void validate_request(const Request& request) {
-    const int rows = request.shape.rows;
-    const int cols = request.shape.cols;
-    if (rows < 128 || cols < 128 || rows > fullk::max_dimension ||
-        cols > fullk::max_dimension || rows % 128 != 0 || cols % 128 != 0) {
-        throw std::invalid_argument("Pearl input dimensions must be multiples of 128 in [128,1024]");
+    if (!fullk::valid_panel(request.shape)) {
+        throw std::invalid_argument("unsupported Pearl input dimensions");
     }
     if (request.header.size() != static_cast<std::size_t>(header_bytes)) {
         throw std::invalid_argument("Pearl input header must contain exactly 76 bytes");

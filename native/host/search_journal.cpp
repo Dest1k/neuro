@@ -120,8 +120,7 @@ void validate_job(const Job& job) {
             "invalid job id");
     require(job.connection != 0, "job connection must be nonzero");
     require(job.cert_version == 2 || job.cert_version == 3, "invalid certificate version");
-    fullk::validate_shape(job.shape);
-    require(job.shape.rows % 128 == 0 && job.shape.cols % 128 == 0, "invalid job dimensions");
+    require(fullk::valid_panel(job.shape), "invalid job dimensions");
     (void)proof::scaled_target(job.target);
 }
 bool same_work(const Job& a, const Job& b) {
@@ -184,7 +183,7 @@ void apply(const Bytes& payload, State& state) {
             input.bytes(work.job.target);
             work.job.cert_version = static_cast<int>(input.u32());
             const auto rows = input.u32(), cols = input.u32();
-            require(rows <= 1024 && cols <= 1024, "invalid dimensions");
+            require(fullk::valid_panel_dimensions(rows, cols), "invalid dimensions");
             work.job.shape = {static_cast<int>(rows), static_cast<int>(cols)};
             const auto gzip = input.u8();
             require(gzip <= 1, "invalid encoding flag");

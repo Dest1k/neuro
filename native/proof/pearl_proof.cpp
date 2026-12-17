@@ -142,11 +142,8 @@ bool hash_at_most(const pearl::Digest& hash_le, const Target& bound_be) {
 namespace detail {
 
 void validate_request(const pearl::Request& request) {
-    const int m = request.shape.rows;
-    const int n = request.shape.cols;
-    if (m < 128 || n < 128 || m > fullk::max_dimension || n > fullk::max_dimension ||
-        m % 128 != 0 || n % 128 != 0) {
-        throw std::invalid_argument("proof dimensions must be multiples of 128 in [128,1024]");
+    if (!fullk::valid_panel(request.shape)) {
+        throw std::invalid_argument("unsupported proof dimensions");
     }
     if (request.header.size() != pearl::header_bytes || request.seed.size() != pearl::attempt_seed_bytes) {
         throw std::invalid_argument("proof request requires header76 and attempt seed32");
@@ -210,8 +207,7 @@ void preflight(std::string_view proof_b64) {
     const auto n = reader.u64();
     const auto k = reader.u64();
     const auto rank = reader.u64();
-    if (m < 128 || n < 128 || m > fullk::max_dimension || n > fullk::max_dimension ||
-        m % 128 != 0 || n % 128 != 0 || k != fullk::inner || rank != fullk::rank) {
+    if (!fullk::valid_panel_dimensions(m, n) || k != fullk::inner || rank != fullk::rank) {
         throw std::invalid_argument("plain proof dimensions are outside the bounded dense profile");
     }
     check_matrix(reader, m, fullk::hash_rows);

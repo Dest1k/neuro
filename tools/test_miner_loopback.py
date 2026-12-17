@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify two 1024x1024 shares from a packaged miner on a temporary IPv4 loopback pool."""
+"""Verify two shares from a packaged miner on a temporary IPv4 loopback pool."""
 
 import argparse
 import base64
@@ -38,14 +38,14 @@ def remaining(deadline):
     return seconds
 
 
-def decode(encoded):
+def decode(encoded, cols=1024):
     require(len(encoded) <= LIMIT, "oversized encoded proof")
     wire = base64.b64decode(encoded, validate=True)
     decoder = zlib.decompressobj(16 + zlib.MAX_WBITS)
     raw = decoder.decompress(wire, LIMIT + 1)
     require(len(raw) <= LIMIT and decoder.eof and not decoder.unused_data,
             "expected one bounded gzip member")
-    require(raw[:40] == struct.pack("<5Q", 1024, 1024, 4096, 128, 32),
+    require(raw[:40] == struct.pack("<5Q", 1024, cols, 4096, 128, 32),
             "wrong proof shape, rank or A leaf count")
     # 32 A leaves (length + data), index vector, total leaf count, then the root.
     offset = 40 + 32 * (8 + 1024) + 8 + 32 * 8 + 8
@@ -71,7 +71,7 @@ def verify(raw, reference, work, deadline):
             "unexpected official verifier report")
 
 
-def serve(conn, wallet, deadline, state=None):
+def serve(conn, wallet, deadline, state=None, cols=1024):
     pending = bytearray()
     ids = set()
 
@@ -114,7 +114,7 @@ def serve(conn, wallet, deadline, state=None):
         request, params = receive("mining.submit")
         require(params["job_id"] == JOB["job_id"], "wrong job_id")
         encoded = params["plain_proof"].encode("ascii")
-        raw, proof = decode(encoded)
+        raw, proof = decode(encoded, cols)
         if proofs:
             require(proofs[0][2]["root_a"] != proof["root_a"], "second share repeats the A commitment")
         proofs.append((encoded, raw, proof))
@@ -136,7 +136,7 @@ def run(args, work, deadline):
         listener.listen(1)
         config = dict(pool_host="127.0.0.1", pool_port=listener.getsockname()[1], tls=False,
                       wallet=wallet, worker="loopback", backend=args.backend, device=args.device,
-                      rows=1024, cols=1024, journal="test.ledger")
+                      rows=1024, cols=args.cols, journal="test.ledger")
         (work / "test.json").write_text(json.dumps(config), encoding="ascii")
         env = dict(os.environ, NEURO_MAX_ATTEMPTS="2", NEURO_MAX_SECONDS=str(args.timeout))
         command = [args.miner, "--config", "test.json"]
@@ -157,7 +157,7 @@ def run(args, work, deadline):
                     continue
             with conn:
                 listener.close()
-                proofs = serve(conn, wallet, deadline, state)
+                proofs = serve(conn, wallet, deadline, state, args.cols)
                 output, _ = miner.communicate(timeout=remaining(deadline))
             require(miner.returncode == 0, "miner did not exit successfully")
         finally:
@@ -169,7 +169,7 @@ def run(args, work, deadline):
     counters = [int(x) for x in re.findall(r"\d+", summary)]
     require(len(counters) == 9 and counters[:2] == [1, 2] and counters[3:] == [2, 2, 2, 0, 0, 0],
             "unexpected final miner counters " + str(counters))
-    require(counters[2] == 16384 if args.backend == "cuda" else 2 <= counters[2] <= 16384,
+    require(counters[2] == 2 * 1024 * args.cols // 128 if args.backend == "cuda" else 2 <= counters[2] <= 16384,
             "unexpected scanned tile count")
     return proofs, dict(backend=args.backend, tiles=counters[2], loopback_acks=2)
 
@@ -183,12 +183,15 @@ def main():
     mode.add_argument("--reference", type=Path)
     mode.add_argument("--capture-dir", type=Path)
     parser.add_argument("--backend", choices=("cpu", "cuda"), default="cpu")
+    parser.add_argument("--cols", type=int, choices=(1024, 2048, 4096), default=1024)
     parser.add_argument("--device", type=int, default=0)
     parser.add_argument("--reclaim", action="store_true", help="drop worker CUDA context between proofs")
     parser.add_argument("--timeout", type=int, default=45)
     args = parser.parse_args()
     if not 1 <= args.timeout <= 120 or args.device < 0:
         parser.error("timeout must be 1..120 seconds and device must be nonnegative")
+    if args.miner and args.backend == "cpu" and args.cols != 1024:
+        parser.error("wide panels require CUDA")
     if args.reclaim and (not args.miner or args.backend != "cuda"):
         parser.error("--reclaim requires a CUDA miner")
     if args.verify_dir and not args.reference:
@@ -207,7 +210,7 @@ def main():
             for name in names:
                 with (args.verify_dir / name).open("rb") as source_file:
                     encoded = source_file.read(LIMIT + 1)
-                proofs.append((encoded, *decode(encoded)))
+                proofs.append((encoded, *decode(encoded, args.cols)))
             require(proofs[0][2]["root_a"] != proofs[1][2]["root_a"], "duplicate A commitment")
         if args.capture_dir:
             args.capture_dir.mkdir(parents=True, exist_ok=True)
@@ -219,7 +222,7 @@ def main():
             for _, raw, _ in proofs:
                 verify(raw, args.reference, work, deadline)
             result.update(status="verified", verified=True, passed=True, upstream_commit=REFERENCE)
-        result.update(size=1024, cert_version=3, gzip=True, pool_acceptance_checked=False,
+        result.update(size=1024, cols=args.cols, cert_version=3, gzip=True, pool_acceptance_checked=False,
                       proofs=[p[2] for p in proofs])
     print(json.dumps(result))
 
