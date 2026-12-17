@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 import re
 
-__all__ = ["summarize_energy"]
+__all__ = ["gpu_uuid_key", "summarize_energy"]
 
 _NS_LIMIT = 2**63
 _BYTES_LIMIT = 2**63
@@ -29,17 +29,23 @@ def _integer(value, name, low, high):
     return value
 
 
+def gpu_uuid_key(value):
+    """Validate a full GPU UUID and compare its hex digits case-insensitively."""
+    if not isinstance(value, str) or not _GPU_UUID.fullmatch(value):
+        raise ValueError("invalid GPU UUID")
+    return value.lower()
+
+
 def _validate_devices(devices):
     if not isinstance(devices, dict) or not devices:
         raise ValueError("devices must be a non-empty dict")
-    seen = set()
+    keys = {}
     for device, card_uuid in devices.items():
         _integer(device, "device index", 0, _DEVICE_LIMIT)
-        if not isinstance(card_uuid, str) or not _GPU_UUID.fullmatch(card_uuid):
-            raise ValueError("invalid GPU UUID")
-        if card_uuid.lower() in seen:
-            raise ValueError("device uuids must be unique")
-        seen.add(card_uuid.lower())
+        keys[device] = gpu_uuid_key(card_uuid)
+    if len(set(keys.values())) != len(keys):
+        raise ValueError("device uuids must be unique")
+    return keys
 
 
 def _power_mw(left, right, stamp):
@@ -91,7 +97,7 @@ def summarize_energy(samples, devices, first_ns, last_ns, *, max_gap_ns):
     """Summarize board energy over [first_ns, last_ns].
 
     ``devices`` maps integer GPU indices to unique GPU UUIDs. Each
-    sample must carry the exact UUID recorded for its device. Matching two
+    sample must carry the same full UUID (hex case may differ). Matching two
     indices to the same UUID, even with different hex case, is invalid.
     For each device, times must increase strictly in input order and
     total_bytes must stay constant. Samples must bracket the window and
@@ -107,7 +113,7 @@ def summarize_energy(samples, devices, first_ns, last_ns, *, max_gap_ns):
     if first_ns >= last_ns:
         raise ValueError("first_ns must be less than last_ns")
     _integer(max_gap_ns, "max_gap_ns", 1, _NS_LIMIT)
-    _validate_devices(devices)
+    uuid_keys = _validate_devices(devices)
     if not isinstance(samples, list):
         raise ValueError("samples must be a list")
 
@@ -120,7 +126,7 @@ def summarize_energy(samples, devices, first_ns, last_ns, *, max_gap_ns):
         device = _integer(sample["device"], "sample device", 0, _DEVICE_LIMIT)
         if device not in devices:
             raise ValueError("sample device is not in the device map")
-        if not isinstance(sample["uuid"], str) or sample["uuid"] != devices[device]:
+        if gpu_uuid_key(sample["uuid"]) != uuid_keys[device]:
             raise ValueError("sample uuid does not match the device map")
         _integer(sample["time_ns"], "time_ns", 0, _NS_LIMIT)
         _integer(sample["power_mw"], "power_mw", 0, _NS_LIMIT)

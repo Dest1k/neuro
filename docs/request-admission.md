@@ -189,6 +189,33 @@ Initial screening targets are p99 drain at most 5 ms, p95 TTFT and ITL
 increases at most 5%, throughput loss at most 3%, and no new errors,
 OOM or preemptions. Use independent held-out data before release.
 
+For a four-worker recording, check the device map with
+`tools.fleet_identity.verify_identity(report, plan, frames, first_ns, last_ns, max_gap_ns=...)`.
+Keep the plan and all observations private. Each plan row records
+`device`, full GPU `uuid`, PCI `pci` (domain:bus:device.function), worker
+`pid` and process `start_ticks` since boot. Record the mapping independently
+when the workers start. Each observer frame has a monotonic `time_ns`
+and four `cards` with the same fields. Match by device index. UUID hex
+case and four- or eight-digit PCI domains may vary. Reject duplicate
+bindings, PID reuse, missing cards or changes anywhere in the recording.
+
+Use the request clock for coverage. In a pipe run, observe the workers
+from `report["frames"][0]["start_ns"]` through
+`report["frames"][-1]["end_ns"]`, including holds and pauses.
+Capture both edges before pipe shutdown. Pass the separate observer
+frames to the verifier as `frames`. Require strictly
+increasing times, both boundaries, an observation in the closed window
+and bounded gaps across it. Groups 1–3 precede worker startup and group 7
+follows shutdown. Check the baseline board mapping separately.
+
+To check that each process started by its first observation, record the
+capture host's `boot_id`, `clock_ticks_per_second` and `boottime_ns` on
+every observer frame. The boot ID and tick rate must stay constant as
+boot time increases. Partial clock records fail. When all three fields
+are absent throughout, ticks only identify process generations. A successful check
+returns the plan's index-to-UUID map for energy analysis. It cannot
+establish that a worker actually used the reported GPU.
+
 For offline board energy, call `tools.fleet_energy.summarize_energy(samples,
 devices, first_ns, last_ns, max_gap_ns=...)`. Map each integer index to
 one full `GPU-...` UUID and use a common monotonic clock. Each sample
