@@ -38,6 +38,59 @@ def require(ok, why):
         raise RuntimeError(why)
 
 
+def _wait_process(proc, interrupts):
+    """Retry one interrupted wait within its original three-second budget."""
+    timeout = 3
+    deadline = time.monotonic() + timeout
+    for _ in range(2):
+        try:
+            proc.wait(timeout=timeout)
+            return True
+        except KeyboardInterrupt as error:
+            interrupts.append(error)
+            if proc.returncode is not None:
+                return True
+            timeout = max(0, deadline - time.monotonic())
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+    return False
+
+
+def _reap_workers(workers, report, primary_error, interrupts):
+    """Reap each owned child after EOF, preserving any earlier failure."""
+    problems, unreaped = [], []
+    if report.get("pipe_close_error"):
+        problems.append("failed to close all pipes")
+
+    for device, proc in workers.items():
+        if not _wait_process(proc, interrupts):
+            # One escalation per child. A failed kill can race a normal exit,
+            # so still try the final wait and record its actual status.
+            try:
+                proc.kill()
+            except OSError:
+                problems.append(f"failed to kill worker on device {device}")
+            except KeyboardInterrupt as error:
+                interrupts.append(error)
+            if not _wait_process(proc, interrupts):
+                unreaped.append(device)
+        report["workers"].setdefault(str(device), {"pid": proc.pid})["exit"] = proc.returncode
+
+    if unreaped:
+        problems.append(f"unable to reap all workers, unreaped devices: {unreaped}")
+    if primary_error is not None:
+        if interrupts:
+            problems.append("KeyboardInterrupt during worker shutdown")
+        for problem in problems:
+            primary_error.add_note(problem)
+    elif interrupts:
+        for problem in problems:
+            interrupts[0].add_note(problem)
+        raise interrupts[0]
+    elif problems:
+        raise RuntimeError(", ".join(problems))
+
+
 def samples_from(path, device):
     rows = []
     with path.open("rb") as source:
@@ -129,6 +182,7 @@ def run_window(root, exe, devices, request, available, metrics, *, panel_mode=No
               "workers": {}, "finished": False, "pool_acceptance_checked": False}
     report.update(decode=decode, drain_events=drain_events, pipe=pipe, drains=[], frames=[])
     workers, peers, writers = {}, {}, {}
+    shutdown_interrupts = []
     collector = Collector()
 
     def save():
@@ -164,6 +218,16 @@ def run_window(root, exe, devices, request, available, metrics, *, panel_mode=No
             if waiting:
                 time.sleep(.06)
 
+    def close_channels():
+        # A first close can happen on an abort, before the final cleanup.
+        # Defer errors until every owned process has had its bounded wait.
+        try:
+            channels.close()
+        except OSError:
+            report["pipe_close_error"] = True
+        except KeyboardInterrupt as error:
+            shutdown_interrupts.append(error)
+
     def send(duties, reason, snap, release=False):
         start = time.perf_counter_ns()
         frames = {}
@@ -176,7 +240,7 @@ def run_window(root, exe, devices, request, available, metrics, *, panel_mode=No
                     # A split decision is terminal. Withdraw every permit,
                     # including a grant just written to an earlier device.
                     report["pipe_error"] = dict(device=d, reason=reason, error=type(exc).__name__)
-                    channels.close()
+                    close_channels()
                     raise
                 failure = exc
         if failure is not None:
@@ -220,13 +284,20 @@ def run_window(root, exe, devices, request, available, metrics, *, panel_mode=No
     def stop_workers():
         try:
             (root / "stop").touch()
+            return
+        except KeyboardInterrupt as error:
+            shutdown_interrupts.append(error)
         except OSError:
-            for proc in workers.values():
+            pass
+        for proc in workers.values():
+            try:
                 if proc.poll() is None:
-                    try:
-                        proc.terminate()
-                    except OSError:
-                        pass
+                    proc.terminate()
+            except KeyboardInterrupt as error:
+                shutdown_interrupts.append(error)
+            except OSError:
+                # Final bounded waits still apply to this child.
+                pass
 
     def drain(count):
         quiet = 0
@@ -271,7 +342,7 @@ def run_window(root, exe, devices, request, available, metrics, *, panel_mode=No
                 if workers:
                     stop_workers()
                     if pipe:
-                        channels.close()
+                        close_channels()
                     else:
                         send({}, "abort", None)
                 raise
@@ -326,6 +397,7 @@ def run_window(root, exe, devices, request, available, metrics, *, panel_mode=No
                                 ttft_ms=max(ttfts) * 1.25 if ttfts else None)
         report["limits"] = limits
         with ExitStack() as stack, ExitStack() as channels:
+            primary_error = None
             try:
                 for d in devices:
                     snapshot()
@@ -368,29 +440,15 @@ def run_window(root, exe, devices, request, available, metrics, *, panel_mode=No
                 stream(5, 1)
                 stream(6, 2)
                 phase("final", devices, .95)
+            except BaseException as error:
+                primary_error = error
+                raise
             finally:
                 if pipe:
                     report["pipe_shutdown_ns"] = time.perf_counter_ns()
                 stop_workers()
-                # Signal EOF to all workers before waiting on any one PID.
-                # A close error must not prevent reaping the children.
-                try:
-                    channels.close()
-                except OSError:
-                    report["pipe_close_error"] = True
-                reap_errors = []
-                for d, proc in workers.items():
-                    try:
-                        proc.wait(timeout=3)
-                    except (OSError, subprocess.TimeoutExpired):
-                        try:
-                            proc.kill()
-                            proc.wait(timeout=3)
-                        except (OSError, subprocess.TimeoutExpired):
-                            reap_errors.append(d)
-                    report["workers"][str(d)]["exit"] = proc.returncode
-                require(not reap_errors, "unable to reap all workers")
-                require(not report.get("pipe_close_error"), "failed to close all pipes")
+                close_channels()
+                _reap_workers(workers, report, primary_error, shutdown_interrupts)
         samples = []
         for d in devices:
             log = root / str(d) / "output"

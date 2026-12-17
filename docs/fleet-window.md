@@ -6,6 +6,15 @@ The caller owns the GPU lease, the existing miner restoration path, and the
 inference request budget. Run the entire group under a bounded supervisor
 that reaps child processes before returning the GPU to another miner.
 
+On shutdown the harness requests a stop and closes all permit pipes before
+waiting for any worker. For each launched child it allows three seconds,
+then at most one kill attempt and a final three-second wait. An interrupted
+wait may retry once with the time left in that stage. The harness visits
+the remaining children even if an earlier worker could not be collected.
+It propagates the first failure with cleanup notes and leaves `finished`
+false. Treat a missing or null worker `exit` as unconfirmed termination.
+Keep the lease until the supervisor has accounted for every child.
+
 Call run_window(root, exe, devices, request, available, metrics). Use a new
 directory, an absolute path to the CUDA miner, distinct physical ordinals,
 and a loopback vLLM Prometheus URL. Record the mapping of ordinals to

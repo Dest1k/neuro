@@ -176,6 +176,9 @@ class WindowTests(unittest.TestCase):
             writer.child_started = fail_handoff
 
     def spawn(self, cmd, *, cwd, stdout, **kwargs):
+        if self.fault in ("partial-start", "partial-reap-failure") and len(self.workers) == 1:
+            self.spawn_error = OSError("spawn failed")
+            raise self.spawn_error
         self.assertEqual(cmd[cmd.index("--stop-file") + 1], self.root / "stop")
         self.assertEqual(cmd.count("--drain-events"), int(self.drain_events))
         self.assertEqual(cmd.count("--progress"), 1)
@@ -186,6 +189,7 @@ class WindowTests(unittest.TestCase):
             self.assertEqual(cmd[cmd.index("--inference-state") + 1], cwd / "state")
         p = SimpleNamespace(pid=100 + len(self.workers), returncode=None, tiles=0, log=stdout,
                             killed=False, terminated=False, waited=False, action=None,
+                            waits=[], kills=0,
                             held=True, last=(0, 0, 0), observed=None)
         self.workers.append(p)
         if self.pipe:
@@ -198,18 +202,40 @@ class WindowTests(unittest.TestCase):
                 if not p.reader.closed:
                     self.assertEqual(p.reader.read(256), b"")
                     p.reader.close()
-            self.assertEqual(timeout, 3)
+            p.waits.append(timeout)
+            if hasattr(p, "interrupt"):
+                self.assertTrue(0 <= timeout <= 3)
+            else:
+                self.assertEqual(timeout, 3)
             self.assertTrue((self.root / "stop").exists() or p.terminated)
-            if self.fault == "hung" and p.pid == 100 and not p.killed:
-                raise subprocess.TimeoutExpired("fake", timeout)
+            if p.pid == 100:
+                first = self.fault in ("interrupt-wait", "interrupt-reap-failure")
+                after_kill = self.fault == "interrupt-after-kill"
+                if (first and len(p.waits) == 1) or (after_kill and len(p.waits) == 2):
+                    self.ns += 2_000_000_000
+                    p.interrupt = KeyboardInterrupt("wait interrupted")
+                    raise p.interrupt
+                stalled = self.fault == "hung" or self.fault.endswith("reap-failure")
+                if after_kill or (stalled and not p.killed):
+                    raise subprocess.TimeoutExpired("fake", timeout)
+                if self.fault == "kill-error" and len(p.waits) == 1:
+                    raise subprocess.TimeoutExpired("fake", timeout)
+                if self.fault.endswith("reap-failure"):
+                    raise OSError("cannot reap")
             p.waited = True
             p.returncode = -9 if p.killed else -15 if p.terminated else 0
             stdout.write(f"1 {p.tiles // self.tiles_per_attempt} {p.tiles} 0 0 0 0 0 0\n".encode())
             return p.returncode
 
+        def kill():
+            p.kills += 1
+            if self.fault == "kill-error":
+                raise OSError("kill failed")
+            p.killed = True
+
         p.wait = wait
         p.poll = lambda: p.returncode
-        p.kill = lambda: setattr(p, "killed", True)
+        p.kill = kill
         p.terminate = lambda: setattr(p, "terminated", True)
         return p
 
@@ -618,6 +644,106 @@ class WindowTests(unittest.TestCase):
                 report = self.simulate(fault)
                 self.assertFalse(report["measurement_valid"])
                 self.assertTrue(all(p.waited for p in self.workers))
+
+    def test_keyboard_interrupt_during_first_wait_reaps_every_worker(self):
+        devices = [5, 1, 0, 3]
+        with self.assertRaises(KeyboardInterrupt) as caught:
+            self.simulate("interrupt-wait", pipe=True, drain_events=True,
+                          panel_mode="compact", devices=devices)
+        self.assertEqual(len(self.workers), 4)
+        self.assertIs(caught.exception, self.workers[0].interrupt)
+        self.assertEqual(self.workers[0].waits, [3, 1])
+        self.assertEqual(self.workers[0].kills, 0)
+        self.assertTrue(all(p.waited and p.reader.closed for p in self.workers))
+        self.assertTrue(all(not w.active for w in self.channels))
+        saved = json.loads((self.root / "result.json").read_bytes())
+        self.assertFalse(saved["finished"])
+        self.assertFalse(saved.get("measurement_valid"))
+        self.assertEqual([saved["workers"][str(d)]["exit"] for d in devices], [0] * 4)
+
+    def test_interrupted_final_wait_does_not_repeat_kill_or_restart_timeout(self):
+        with self.assertRaises(KeyboardInterrupt) as caught:
+            self.simulate("interrupt-after-kill", pipe=True, drain_events=True,
+                          devices=[5, 1, 0, 3])
+        first = self.workers[0]
+        self.assertIs(caught.exception, first.interrupt)
+        self.assertEqual(first.kills, 1)
+        self.assertEqual(first.waits, [3, 3, 1])
+        self.assertTrue(all(p.waited for p in self.workers[1:]))
+        self.assertIn("unreaped devices", " ".join(caught.exception.__notes__))
+        saved = json.loads((self.root / "result.json").read_bytes())
+        self.assertFalse(saved["finished"])
+        self.assertIsNone(saved["workers"]["5"]["exit"])
+
+    def test_partial_start_collects_every_launched_worker(self):
+        devices = [5, 1, 0, 3]
+        with self.assertRaisesRegex(OSError, "spawn failed"):
+            self.simulate("partial-start", pipe=True, drain_events=True,
+                          panel_mode="compact", devices=devices)
+        self.assertEqual(len(self.workers), 1)
+        self.assertTrue(self.workers[0].waited and self.workers[0].reader.closed)
+        self.assertTrue(all(not w.active for w in self.channels))
+        self.assertFalse(json.loads((self.root / "result.json").read_bytes())["finished"])
+
+    def test_partial_start_preserves_spawn_failure_if_reaping_also_fails(self):
+        with self.assertRaises(OSError) as caught:
+            self.simulate("partial-reap-failure", pipe=True, drain_events=True,
+                          devices=[5, 1, 0, 3])
+        self.assertIs(caught.exception, self.spawn_error)
+        self.assertIn("unreaped devices", " ".join(caught.exception.__notes__))
+        self.assertEqual([p.kills for p in self.workers], [1])
+        self.assertTrue(all(not w.active for w in self.channels))
+        saved = json.loads((self.root / "result.json").read_bytes())
+        self.assertFalse(saved["finished"])
+        self.assertEqual(set(saved["workers"]), {"5"})
+
+    def test_partial_start_preserves_spawn_failure_on_stop_interrupt(self):
+        with patch.object(Path, "touch", side_effect=KeyboardInterrupt):
+            with self.assertRaises(OSError) as caught:
+                self.simulate("partial-start", pipe=True, drain_events=True)
+        self.assertIs(caught.exception, self.spawn_error)
+        self.assertIn("KeyboardInterrupt", " ".join(caught.exception.__notes__))
+        self.assertTrue(self.workers[0].terminated and self.workers[0].waited)
+        self.assertTrue(all(not w.active for w in self.channels))
+
+    def test_pipe_close_failure_does_not_replace_lease_loss(self):
+        close = InferencePipe._shutdown
+
+        def fail_after_close(writer):
+            close(writer)
+            if writer is self.channels[0]:
+                raise OSError("pipe close failed")
+
+        with patch.object(InferencePipe, "_shutdown", fail_after_close):
+            with self.assertRaisesRegex(RuntimeError, "lease lost") as caught:
+                self.simulate("lost-lease", pipe=True, drain_events=True)
+        self.assertIn("failed to close all pipes", caught.exception.__notes__)
+        self.assert_aborted()
+        self.assertTrue(json.loads((self.root / "result.json").read_bytes())["pipe_close_error"])
+
+    def test_one_reap_failure_still_collects_remaining_workers(self):
+        with self.assertRaisesRegex(RuntimeError, "unable to reap"):
+            self.simulate("reap-failure")
+        self.assertEqual(len(self.workers), 2)
+        self.assertTrue(self.workers[0].killed)
+        self.assertFalse(self.workers[0].waited)
+        self.assertTrue(self.workers[1].waited)
+
+    def test_kill_error_still_waits_for_exit_and_fails_the_window(self):
+        with self.assertRaisesRegex(RuntimeError, "failed to kill worker"):
+            self.simulate("kill-error", pipe=True, drain_events=True)
+        self.assert_aborted()
+        self.assertEqual([p.kills for p in self.workers], [1, 0])
+        self.assertEqual(self.workers[0].waits, [3, 3])
+        self.assertTrue(all(p.reader.closed for p in self.workers))
+
+    def test_interrupt_and_reap_failure_raise_the_original_interrupt(self):
+        with self.assertRaises(KeyboardInterrupt) as caught:
+            self.simulate("interrupt-reap-failure", pipe=True, drain_events=True)
+        self.assertIs(caught.exception, self.workers[0].interrupt)
+        self.assertTrue(self.workers[1].waited and self.workers[1].reader.closed)
+        self.assertTrue(all(not w.active for w in self.channels))
+        self.assertIn("unreaped devices", "; ".join(caught.exception.__notes__))
 
     def test_shutdown_fallbacks_reap_all_owned_workers(self):
         with self.assertRaisesRegex(RuntimeError, "worker counters"):
