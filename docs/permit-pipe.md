@@ -1,0 +1,73 @@
+# Compact control via a private pipe, 2026-12-17
+
+The default file transport remains available. Use a dedicated anonymous
+pipe per worker, one RequestGate for the group, Python with nonblocking
+pipe support (3.12+ on Windows) and an authorized exclusive GPU lease.
+Flags on the worker are `--inference-pipe --progress --drain-events`.
+The first command is a zero with trim, sequence 1. A single issuer reads
+before each prepared launch. It coalesces positive heartbeats, preserves
+queued holds and never extends the original TTL on reread. A fresh grant
+can recover a missed heartbeat on the same connection. Closing the pipe,
+a gap in sequence or invalid framing requires a new channel. NPIPE1 CLOSED
+must invalidate a full-grant trial and any fleet run still measuring.
+In the Linux harness use `run_window(..., pipe=True, drain_events=True)`.
+Keep decode disabled until a separately authorized idle-only run passes.
+
+## Single-GPU evidence
+
+[Measurements and executable hashes](permit-pipe-windows.json) from one
+RTX 5080 Laptop, Windows, driver 617.14. Loopback v3 jobs only. The first
+binary predates the clock rollback fix and terminal event. G denotes file,
+P pipe. At 1000‰, compact 1536 by 5120, attempts measured after 4 s warmup
+in 16 s launches, GPPG then PGGP. Weighted rates were 63.313 and 64.543
+TMAC/s (P +1.94%). Approximate full-run energy was 1.479 and 1.399 J/TMAC
+by 200 ms NVML board power integration. Power and clock drift between
+launches was large. This is diagnostic evidence, insufficient for an
+efficiency or parity claim. Retain the opt-in only.
+
+The final binary at 2f23c58 passed 32 ordinary synthetic arrivals. Maximum
+acknowledgment was 2.5323 ms. Under an interrupted heartbeat, counters
+stayed flat after expiry, then advanced on the same PID 3.7361 ms after a
+fresh grant. Closing the writer after another full grant produced a terminal
+signal after 0.3831 ms and a flat counter over 18 progress samples.
+A separate 32 s timed full-grant run at target 2^210, header suffix 24301
+(little endian), produced 31 independently verified solutions inside the
+window. The 34 total ACKs include shutdown. Ordinary unmarked misses spent
+4.54 µs reading a permit. Unmarked hits averaged 9.19 ms in postcheck.
+
+Two further 32-cycle runs at target 2^214 used the same fleet fixture.
+The first used a private driver equivalent to the packaged capture, the
+second used the packaged capture. The packaged verifier replayed both.
+The 142 + 146 solutions all passed the independent reference, with 288
+distinct solution identities including shutdown. No comparison to a pool
+or SRBMiner. All 64 arrivals produced matching drain and return records.
+
+| High-hit run | Last callback tail max | ACK p95 | ACK max | First done after grant max |
+|---|---:|---:|---:|---:|
+| A | 0.450 ms | 8.476 ms | 9.231 ms | 20.108 ms |
+| B | 0.533 ms | 9.625 ms | 11.371 ms | 22.807 ms |
+
+At the slowest ACK the callback had returned 10.862 ms before the worker
+saw the hold. Inspect host postcheck and proof preparation next. Bound the
+time until a hold can be observed while preserving the success check
+before acknowledging drain. Do not equate ACK with GPU runtime or a
+one-card tail with TP4. A 32-sample nearest-rank p99 is the maximum.
+
+## Reproduction
+
+Use private fresh output directories. Collect with the lease, verify the
+original counters, command journal, worker output and proof files offline.
+An independent checker is required. No model or external pool is used.
+
+```sh
+python -IB tools/bench_panel_rate.py --miner "$EXE" --compact --controlled --seconds 16 --warmup 4 --pipe
+python -IB tools/bench_worker_drain.py --miner "$EXE" --device 0 --cycles 32 --output "$D" --pipe
+python -IB tools/bench_pipe_proofs.py --miner "$EXE" --root "$A" --device 0 --cycles 32
+python -IB tools/bench_pipe_proofs.py --miner "$EXE" --root "$B" --device 0 --cycles 32
+python3 -IB tools/bench_pipe_proofs.py --reference "$REF" --root "$A" --root "$B"
+```
+
+Omit `--pipe` for the file rate comparison. The controlled worker has
+one attempt in flight. Keep the existing standalone release and journals
+intact. Revert to the file launch path by removing the pipe option in the
+harness before the next start. No service or release has been switched.

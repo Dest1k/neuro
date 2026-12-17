@@ -1,0 +1,168 @@
+"""Leased single-GPU revocation under frequent local v3 hits. No model or pool.
+
+Capture and replay are separate. A receipt timestamp does not identify which
+callback was running at request entry. Never use these counts as an SRB pair.
+"""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import time
+from types import SimpleNamespace
+
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import bench_worker_drain as drain
+    import verify_fleet_window as verify
+    import verify_panel_receipts as panel
+    from bench_pearl_peer import Peer, MAX_PROOFS
+else:
+    from . import bench_worker_drain as drain, verify_fleet_window as verify
+    from .bench_pearl_peer import Peer, MAX_PROOFS
+    from . import verify_panel_receipts as panel
+
+
+def _idle():
+    return SimpleNamespace(running=0, waiting=0, ttft_ms=None, itl_ms=None,
+                           prefill=False, decoding=False, kv_fraction=.3)
+
+
+def _counts(log):
+    drain.require(log.strip())
+    counts = [int(x) for x in re.findall(rb"\d+", log.strip().splitlines()[-1])]
+    drain.require(len(counts) == 9 and counts[0] == 1 and counts[1] > 0
+                  and counts[2] == counts[1] * 61440 and 0 < counts[3] <= counts[1]
+                  and counts[3] == counts[4] == counts[5] and not any(counts[6:]))
+    return counts
+
+
+def capture(exe, device, cycles, root):
+    drain.require(type(device) is int and 0 <= device <= 31 and type(cycles) is int and 1 <= cycles <= 64)
+    exe = exe.resolve(strict=True)
+    root = root.resolve()
+    root.mkdir(mode=0o700)
+    log = root / "output"
+    writer = drain.PipeRecorder()
+    gate = drain.RequestGate(writer, drain.Policy())
+    requests = []
+    cmd = [exe, "--config", "profile.json", "--progress", "--drain-events", "--inference-pipe",
+           "--stop-file", "stop"]
+    env = dict(os.environ, NEURO_MAX_ATTEMPTS="", NEURO_MAX_SECONDS=str(cycles + 27), RAYON_NUM_THREADS="2")
+    data = dict(exe_sha256=hashlib.sha256(exe.read_bytes()).hexdigest(), device=device, cycles=cycles,
+                frames=writer.frames, failures=writer.failures, requests=requests, target=214)
+
+    def sample_for(duration):
+        end = time.monotonic() + duration
+        while time.monotonic() < end:
+            drain.require(not gate.failed and proc.poll() is None and not peer.error)
+            gate.observe(_idle, raise_on_error=True)
+            time.sleep(.045)
+
+    try:
+        with Peer(root, device, panel_mode="compact") as peer, writer.owned(), log.open("xb") as out:
+            data["receipts"] = peer.receipts
+            with subprocess.Popen(cmd, cwd=root, env=env, stdin=writer.reader,
+                                  stdout=out, stderr=subprocess.STDOUT) as proc:
+                data["pid"] = proc.pid
+                try:
+                    writer.child_started()
+                    until = time.monotonic() + 8
+                    while b"NPROG1 " not in log.read_bytes():
+                        drain.require(time.monotonic() < until and proc.poll() is None and not peer.error)
+                        time.sleep(.04)
+                    sample_for(5)
+                    for i in range(cycles):
+                        ticket, = gate.arrive()
+                        seq = writer.sequence
+                        time.sleep(.060)
+                        drain.require(gate.observe(_idle).permille == 0)
+                        time.sleep(.045)
+                        end = time.perf_counter_ns()
+                        gate.end(ticket)
+                        requests.append((ticket.request_in_ns, seq, end))
+                        sample_for(.57 + .009 * (i % 5))
+                    (root / "stop").touch()
+                    drain.require(proc.wait(timeout=6) == 0)
+                finally:
+                    if proc.poll() is None:
+                        proc.kill()
+                        proc.wait(timeout=4)
+        data.update(peer_error=peer.error, counters=_counts(log.read_bytes()))
+    finally:
+        (root / "commands.json").write_text(json.dumps(data), encoding="ascii")
+    drain.require(not peer.error and not writer.failures and not gate.failed
+                  and data["counters"][3] == len(peer.receipts))
+    return dict(receipts=len(peer.receipts), proof_ok=None, **drain.summary(log, writer.frames, requests))
+
+
+def replay(root, reference, *, seen=None):
+    """Check all captured proofs including the shutdown tail. Replay drain independently."""
+    reference = reference.resolve(strict=True)
+    drain.require(hashlib.sha256(reference.read_bytes()).hexdigest() == panel.CHECKER_SHA256)
+    data = json.loads(verify._read(root / "commands.json", 4 * verify.LIMIT))
+    counts = _counts(verify._read(root / "output", 16 * verify.LIMIT))
+    receipts = data["receipts"]
+    drain.require(data["target"] == 214 and data["peer_error"] is None and data["counters"] == counts
+                  and 0 < len(receipts) == counts[3] <= MAX_PROOFS
+                  and len(list(root.glob("proof-*.b64"))) == len(receipts))
+    geometry = verify.FleetGeometry.select(panel_mode="compact")
+    roots, proofs, keys = set(), set(), set()
+    deadline = time.monotonic() + 240
+    last = verified = 0
+    with tempfile.TemporaryDirectory() as work:
+        for i, (stamp, name) in enumerate(receipts, 1):
+            drain.require(name == f"proof-{i}.b64" and type(stamp) is int and last <= stamp < 2**63)
+            last = stamp
+            raw, meta = geometry.decode_proof(verify._read(root / name, verify.LIMIT))
+            if verify._verify(raw, reference, Path(work), deadline):
+                verified += 1
+                keys.add(panel._solution_key(verify.HEADER, panel._solution(raw, "compact")))
+            roots.add(meta["root_a"])
+            proofs.add(meta["proof_sha256"])
+    duplicates = 0 if seen is None else len(keys.intersection(seen))
+    if seen is not None:
+        seen.update(keys)
+    result = dict(proof_ok=verified == len(receipts) == len(roots) == len(proofs) == len(keys),
+                  verified=verified, unique_verified_solutions=len(keys), duplicates_with_earlier=duplicates,
+                  receipts=len(receipts), unique_roots=len(roots), attempts=counts[1],
+                  drain_ok=False, reference_sha256=panel.CHECKER_SHA256, pool_acceptance_checked=False)
+    try:
+        frames = {int(k): v for k, v in data["frames"].items()}
+        requests = data["requests"]
+        drain.require(data["failures"] == [] and type(data["cycles"]) is int
+                      and len(requests) == data["cycles"] and 1 <= len(requests) <= 64
+                      and [r[1] for r in requests] == sorted(set(r[1] for r in requests)))
+        stats = drain.summary(root / "output", frames, requests)
+        result.update(stats, drain_ok=True)
+    except (ValueError, KeyError, TypeError, IndexError, AttributeError):
+        pass
+    return result
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", type=Path, required=True, action="append",
+                        help="capture directory, repeat for offline union verification")
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--miner", type=Path)
+    mode.add_argument("--reference", type=Path)
+    parser.add_argument("--device", type=int)
+    parser.add_argument("--cycles", type=int)
+    args = parser.parse_args()
+    if args.miner:
+        if args.device is None or args.cycles is None or len(args.root) != 1:
+            parser.error("capture needs one new --root, a leased --device and --cycles")
+        print(json.dumps(capture(args.miner, args.device, args.cycles, args.root[0])))
+    else:
+        if args.device is not None or args.cycles is not None:
+            parser.error("offline verification takes only --root and --reference")
+        union = set()
+        reports = [replay(root, args.reference, seen=union) for root in args.root]
+        ok = all(r["proof_ok"] and r["drain_ok"] and not r["duplicates_with_earlier"] for r in reports)
+        print(json.dumps(dict(runs=reports, unique_verified_solutions=len(union), passed=ok)))
+        sys.exit(0 if ok else 1)
