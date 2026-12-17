@@ -42,6 +42,10 @@ add_library(neuro_miner_console STATIC native/host/miner_console.cpp native/host
 target_link_libraries(neuro_miner_console PUBLIC neuro_miner_engine)
 add_executable(neuro_miner native/host/neuro_miner.cpp)
 target_link_libraries(neuro_miner PRIVATE neuro_miner_console)
+add_test(NAME neuro_miner_bounds
+         COMMAND "${Python3_EXECUTABLE}" -IB "${CMAKE_SOURCE_DIR}/native/tests/miner_bounds.py"
+                 "$<TARGET_FILE:neuro_miner>")
+set_tests_properties(neuro_miner_bounds PROPERTIES TIMEOUT 45)
 if(MSVC)
   target_compile_options(neuro_miner PRIVATE /utf-8)
   target_compile_options(neuro_miner_console PRIVATE /utf-8)

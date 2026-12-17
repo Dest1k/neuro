@@ -6,5 +6,5 @@ if not defined LOCALAPPDATA exit /b 2
 echo Start the metrics controller separately. Missing signal pauses mining.
 "%~dp0neuro-miner.exe" --inference-state "%LOCALAPPDATA%\neuro-miner\gpu.state"
 set "result=%errorlevel%"
-if not "%result%"=="0" pause
+if not "%result%"=="0" if not defined NEURO_MAX_SECONDS if not defined NEURO_MAX_ATTEMPTS pause
 exit /b %result%

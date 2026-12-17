@@ -230,8 +230,12 @@ std::string join_path(const std::string& dir, const std::string& name) {
 int bounded_env(const char* name, int upper) {
     const char* value = std::getenv(name);
     if (!value || !*value) return 0;
-    const int parsed = std::atoi(value);
-    if (parsed < 1 || parsed > upper) return 0;
+    const std::string text(value);
+    int parsed = 0;
+    const auto end = text.data() + text.size();
+    const auto result = std::from_chars(text.data(), end, parsed);
+    if (result.ec != std::errc{} || result.ptr != end || parsed < 1 || parsed > upper)
+        fail(std::string(name) + " требует целого числа от 1 до " + std::to_string(upper) + ".");
     return parsed;
 }
 
@@ -290,6 +294,9 @@ int run(int argc, char** argv) {
             fail("Неизвестный параметр. Нужен --config.");
         }
     }
+    // Reject malformed bounds before opening the profile, GPU or ledger.
+    const int max_seconds = bounded_env("NEURO_MAX_SECONDS", 120);
+    const int max_attempts = bounded_env("NEURO_MAX_ATTEMPTS", 100000);
     if (config_path.empty()) {
         config_path = user_config_path();
         if (config_path.empty() || !file_readable(config_path)) {
@@ -373,8 +380,7 @@ int run(int argc, char** argv) {
     options.defer_a_noise = use_cuda;
     options.reserve_group = use_cuda;
     options.agent = "neuro-miner";
-    options.max_attempts = bounded_env("NEURO_MAX_ATTEMPTS", 100000);
-    const int max_seconds = bounded_env("NEURO_MAX_SECONDS", 120);
+    options.max_attempts = max_attempts;
     neuro::wire::SessionConfig session;
     session.host = config.pool_host;
     session.port = config.pool_port;
