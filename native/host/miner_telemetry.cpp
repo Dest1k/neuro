@@ -25,6 +25,7 @@ using FindDevice = int (__cdecl*)(const char*, Device*);
 using ReadUtilization = int (__cdecl*)(Device, Utilization*);
 using ReadTemperature = int (__cdecl*)(Device, int, unsigned*);
 using ReadPower = int (__cdecl*)(Device, unsigned*);
+using ReadLimits = int (__cdecl*)(Device, unsigned*, unsigned*);
 using ReadMemory = int (__cdecl*)(Device, Memory*);
 
 struct Nvml {
@@ -34,6 +35,7 @@ struct Nvml {
     ReadUtilization utilization = nullptr;
     ReadTemperature temperature = nullptr;
     ReadPower power = nullptr;
+    ReadLimits limits = nullptr;
     ReadMemory memory = nullptr;
 
     template<class Fn>
@@ -59,6 +61,7 @@ struct Nvml {
         utilization = symbol<ReadUtilization>("nvmlDeviceGetUtilizationRates");
         temperature = symbol<ReadTemperature>("nvmlDeviceGetTemperature");
         power = symbol<ReadPower>("nvmlDeviceGetPowerUsage");
+        limits = symbol<ReadLimits>("nvmlDeviceGetPowerManagementLimitConstraints");
         memory = symbol<ReadMemory>("nvmlDeviceGetMemoryInfo");
     }
     Nvml(const Nvml&) = delete;
@@ -85,8 +88,12 @@ GpuMetrics gpu_metrics(const std::string& pci_bus_id) noexcept {
     if (api.temperature && api.temperature(device, gpu_sensor, &degrees) == 0 && degrees <= INT_MAX)
         result.temperature = static_cast<int>(degrees);
     unsigned milliwatts = 0;
-    if (api.power && api.power(device, &milliwatts) == 0 && milliwatts != UINT_MAX)
-        result.watts = static_cast<int>((milliwatts + 500ULL) / 1000);
+    if (api.power && api.power(device, &milliwatts) == 0 && milliwatts != UINT_MAX) {
+        unsigned low = 0, high = 0;
+        if (!api.limits || api.limits(device, &low, &high) != 0 || high < low || high == UINT_MAX)
+            high = 0;
+        result.watts = power_watts(milliwatts, high);
+    }
     Memory info{};
     if (api.memory && api.memory(device, &info) == 0 && info.total && (info.total >> 20) <= INT_MAX) {
         result.total_mib = static_cast<int>(info.total >> 20);

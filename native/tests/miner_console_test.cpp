@@ -11,6 +11,10 @@ void require(bool v) {
 }
 int main() {
     using namespace neuro;
+    static_assert(ui::power_watts(5300000, 175000) == -1);
+    static_assert(ui::power_watts(5300000, 0) == -1);
+    static_assert(ui::power_watts(176500, 175000) == 177);
+    static_assert(ui::power_watts(64500, 0) == 65);
     ui::Monitor ui({"prl-eu.kryptex.network:8048", "GPU 0 NVIDIA GeForce RTX 5080 Laptop GPU",
                     "", true, 1024, 1024});
     host::EngineStats stats;
