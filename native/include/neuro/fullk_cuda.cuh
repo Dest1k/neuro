@@ -15,4 +15,11 @@ cudaError_t launch_fullk(const std::int8_t* a, const std::int8_t* bt,
                         std::uint32_t* transcript, std::int32_t* final_c,
                         Shape shape, cudaStream_t stream = nullptr);
 
+// SM120 compact path only, shape 1536x5120. Both inputs must already
+// use the physical layout in compact_layout.cuh and be 16-byte aligned.
+// Same output format and asynchronous completion contract as launch_fullk.
+cudaError_t launch_packed_fullk(const std::int8_t* a, const std::int8_t* bt,
+                               std::uint32_t* transcript, std::int32_t* final_c,
+                               Shape shape, cudaStream_t stream = nullptr);
+
 } // namespace neuro::fullk

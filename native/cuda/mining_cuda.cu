@@ -4,6 +4,7 @@
 #include "neuro/compute_suspend.hpp"
 #include "neuro/fullk_cuda.cuh"
 #include "neuro/pearl_input.hpp"
+#include "compact_layout.cuh"
 #include "jackpot.cuh"
 #include "noise_fuse.cuh"
 
@@ -236,6 +237,22 @@ struct Uploads {
     std::vector<std::int8_t> bt_fallback;
 };
 
+// Pack only on a Bt cache miss. Walk consecutive 128-row K64 panels.
+// The source can be the row-major copy currently owned by bt_fallback.
+void pack_compact_bt(Uploads& uploads, const std::int8_t* src, int rows) {
+    std::vector<std::int8_t> packed(static_cast<std::size_t>(rows) * fullk::inner);
+    for (int base = 0; base < rows; base += 128) {
+        for (int k0 = 0; k0 < fullk::inner; k0 += 64) {
+            for (int p = base; p < base + 128; ++p) {
+                const auto* row = src + compact::bt_row(p) * fullk::inner;
+                for (int k = k0; k < k0 + 64; k += 16)
+                    std::memcpy(packed.data() + compact::offset(p, k), row + k, 16);
+            }
+        }
+    }
+    uploads.bt_fallback.swap(packed);
+}
+
 void enqueue_panel(Resident& resident, const fullk::Input& input, Uploads& uploads,
                    std::int8_t* staging = nullptr) {
     auto& signal_fallback = uploads.signal_fallback;
@@ -322,7 +339,8 @@ void enqueue_panel(Resident& resident, const fullk::Input& input, Uploads& uploa
         }
         check(launch_fuse_noisy_a(resident.signal, input.a_noise_seed.data(), input.a_noise_label.data(),
                                   input.shape.rows, fullk::inner, fullk::rank, resident.pairs,
-                                  resident.uniform, resident.a, resident.stream, resident.sparse ? &map : nullptr),
+                                  resident.uniform, resident.a, resident.stream, resident.sparse ? &map : nullptr,
+                                  resident.sparse),
               "fuse noisy A");
     } else {
         check(cudaMemcpyAsync(resident.a, input.a.data(), a_count, cudaMemcpyHostToDevice, resident.stream),
@@ -347,12 +365,16 @@ void enqueue_panel(Resident& resident, const fullk::Input& input, Uploads& uploa
         }
         if (!bt_bytes)
             throw std::invalid_argument("CUDA backend input lengths do not match the bounded shape");
+        if (resident.sparse) {
+            pack_compact_bt(uploads, bt_bytes, input.shape.cols);
+            bt_bytes = uploads.bt_fallback.data();
+        }
         check(cudaMemcpyAsync(resident.bt, bt_bytes, bt_count, cudaMemcpyHostToDevice, resident.stream),
               "upload noisy Bt");
         resident.bt_stamp = input.bt_resident_stamp;
     }
-    check(fullk::launch_fullk(resident.a, resident.bt, resident.transcript, nullptr,
-                              input.shape, resident.stream),
+    const auto launch = resident.sparse ? fullk::launch_packed_fullk : fullk::launch_fullk;
+    check(launch(resident.a, resident.bt, resident.transcript, nullptr, input.shape, resident.stream),
           "launch full-K kernel");
 }
 

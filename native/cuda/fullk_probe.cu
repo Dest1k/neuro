@@ -2,9 +2,11 @@
 // This program does not generate Pearl noise/proofs, connect to a pool, or mine.
 #include "neuro/fullk_cuda.cuh"
 #include "fixtures/fullk_golden.hpp"
+#include "compact_layout.cuh"
 
 #include <cuda_runtime.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -163,6 +165,24 @@ void record_launch_interval(const cudaDeviceProp& properties, const std::string&
     cudaEventDestroy(start);
 }
 
+void upload_packed(DeviceBuffer<std::int8_t>& dest, const std::vector<std::int8_t>& dense,
+                   int rows, bool is_a) {
+    std::vector<std::int8_t> packed(dense.size());
+    for (int p = 0; p < rows; ++p) {
+        // Walk physical slots. Only A's permutation is its own inverse.
+        const int row = is_a ? neuro::compact::a_row(p) : neuro::compact::bt_row(p);
+        if (row < 0 || row >= rows) throw std::runtime_error("Invalid compact row");
+        for (int k = 0; k < fullk::inner; k += 16) {
+            const int offset = neuro::compact::offset(p, k);
+            if (offset < 0 || offset > rows * fullk::inner - 16 || offset % 16)
+                throw std::runtime_error("Invalid compact vector offset");
+            std::copy_n(dense.data() + row * fullk::inner + k, 16, packed.data() + offset);
+        }
+    }
+    check(cudaMemcpy(dest.data(), packed.data(), dest.bytes(), cudaMemcpyHostToDevice),
+          is_a ? "copy packed A" : "copy packed Bt");
+}
+
 // One Pearl-shaped panel checked against the scalar reference, then optionally
 // timed. The reference run is outside the CUDA-event interval. Not a hashrate.
 void record_reference_panel(const cudaDeviceProp& properties, int rows, int cols,
@@ -187,26 +207,35 @@ void record_reference_panel(const cudaDeviceProp& properties, int rows, int cols
               "read final C");
         compare(values, expected.final_c.data(), expected.final_c.size(), kPanelCase, "final C");
     };
-    auto launch_once = [&](bool keep_c) {
+    int launches = 0;
+    auto launch_once = [&](bool keep_c, bool packed = false) {
         check(cudaMemset(transcript.data(), 0xa5, transcript.bytes()), "poison transcript");
         if (keep_c) check(cudaMemset(final_c.data(), 0x5a, final_c.bytes()), "poison final C");
-        check(fullk::launch_fullk(a.data(), bt.data(), transcript.data(),
-                                  keep_c ? final_c.data() : nullptr, shape),
-              "launch full-K kernel");
+        const auto launch = packed ? fullk::launch_packed_fullk : fullk::launch_fullk;
+        check(launch(a.data(), bt.data(), transcript.data(), keep_c ? final_c.data() : nullptr, shape, nullptr),
+              packed ? "launch packed full-K kernel" : "launch full-K kernel");
         check(cudaDeviceSynchronize(), "synchronize full-K kernel");
         gpu_observed = true;
+        ++launches;
         compare_outputs(keep_c);
     };
     launch_once(true);
     if (repeats == 0) {
         launch_once(false);
+        if (fullk::compact_panel(shape)) {
+            upload_packed(a, input.a, rows, true);
+            upload_packed(bt, input.bt, cols, false);
+            launch_once(true, true);
+            launch_once(false, true);
+        }
         std::cout << "{\"schema\":\"neuro.fullk_probe.v1\",\"status\":\"PASS\","
                   << "\"exact\":true,\"gpu_execution_observed\":true,\"device\":" << quote(properties.name)
                   << ",\"compute_capability\":" << quote(std::to_string(properties.major) + "." + std::to_string(properties.minor))
                   << ",\"case\":" << quote(kPanelCase)
                   << ",\"rows\":" << rows << ",\"cols\":" << cols
                   << ",\"seed\":" << kPanelSeed
-                  << ",\"cases\":1,\"launches\":2,\"k\":4096,\"mining_evidence\":false,\"hashrate\":null}\n";
+                  << ",\"cases\":1,\"launches\":" << launches
+                  << ",\"k\":4096,\"mining_evidence\":false,\"hashrate\":null}\n";
         return;
     }
     check(cudaMemset(transcript.data(), 0xa5, transcript.bytes()), "poison transcript before timing");
@@ -252,27 +281,45 @@ void record_reference_panel(const cudaDeviceProp& properties, int rows, int cols
 
 int host_validation() {
     // Every call must be rejected before any CUDA runtime operation. Non-null
-    // pointers below are ordinary host scalars, used only with invalid shapes.
-    std::int8_t a = 0, bt = 0;
+    // pointers below are host placeholders. No call may dereference them.
+    alignas(16) std::int8_t a[16]{}, bt[16]{};
     std::uint32_t transcript = 0;
     std::int32_t final_c = 0;
     std::size_t checks = 0;
     for (auto shape : {fullk::Shape{0,16}, {16,0}, {-16,16}, {16,-16},
                        {15,16}, {16,17}, {1040,16}, {16,1040},
                        {std::numeric_limits<int>::max(),16}}) {
-        if (fullk::launch_fullk(&a, &bt, &transcript, &final_c, shape) != cudaErrorInvalidValue)
+        if (fullk::launch_fullk(a, bt, &transcript, &final_c, shape) != cudaErrorInvalidValue)
             throw std::runtime_error("Invalid shape was not rejected at the host boundary");
         ++checks;
     }
     for (int missing = 0; missing < 3; ++missing) {
-        auto result = fullk::launch_fullk(missing == 0 ? nullptr : &a,
-                                         missing == 1 ? nullptr : &bt,
+        auto result = fullk::launch_fullk(missing == 0 ? nullptr : a,
+                                         missing == 1 ? nullptr : bt,
                                          missing == 2 ? nullptr : &transcript,
                                          nullptr, {16,16});
         if (result != cudaErrorInvalidValue)
             throw std::runtime_error("Null required buffer was not rejected at the host boundary");
         ++checks;
     }
+    constexpr fullk::Shape compact{1536, 5120};
+    auto reject_packed = [&](const std::int8_t* lhs, const std::int8_t* rhs, std::uint32_t* words,
+                             std::int32_t* values, fullk::Shape shape, const char* reason) {
+        if (fullk::launch_packed_fullk(lhs, rhs, words, values, shape) != cudaErrorInvalidValue)
+            throw std::runtime_error(std::string("Expected cudaErrorInvalidValue for packed full-K ") + reason);
+        ++checks;
+    };
+    for (auto shape : {fullk::Shape{0, 5120}, {1536, 0}, {1024, 8192}})
+        reject_packed(a, bt, &transcript, &final_c, shape, "non-compact shape");
+    reject_packed(nullptr, bt, &transcript, &final_c, compact, "null A");
+    reject_packed(a, nullptr, &transcript, &final_c, compact, "null Bt");
+    reject_packed(a, bt, nullptr, &final_c, compact, "null transcript");
+    // Exercise half the required alignment to catch accidentally weaker checks.
+    alignas(4) std::uint8_t scratch[8]{};
+    reject_packed(a + 8, bt, &transcript, &final_c, compact, "misaligned A");
+    reject_packed(a, bt + 8, &transcript, &final_c, compact, "misaligned Bt");
+    reject_packed(a, bt, reinterpret_cast<std::uint32_t*>(scratch + 2), &final_c, compact, "misaligned transcript");
+    reject_packed(a, bt, &transcript, reinterpret_cast<std::int32_t*>(scratch + 2), compact, "misaligned final C");
     std::cout << "{\"schema\":\"neuro.fullk_host_validation.v1\",\"status\":\"PASS\","
               << "\"checks\":" << checks << ",\"gpu_execution_observed\":false,"
               << "\"mining_evidence\":false}\n";

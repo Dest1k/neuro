@@ -77,7 +77,33 @@ __device__ __forceinline__ std::uint32_t lanek_hash(const std::int32_t (&d)[32][
 }
 #endif
 
-template<int Rows = 128, int Cols = 128, int Group = 1, bool Tree = true, int Stripe = 1>
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 900
+// One issuer for both input slabs. The single arrival and all 16384
+// bytes must complete before any lane may consume this phase.
+__device__ __forceinline__ void lanek_bulk(unsigned bar, unsigned dst,
+        const std::int8_t* a, const std::int8_t* bt, int k) {
+    asm volatile("mbarrier.arrive.expect_tx.shared::cta.b64 _, [%0], 16384;"
+                 :: "r"(bar) : "memory");
+    asm volatile("cp.async.bulk.shared::cta.global.mbarrier::complete_tx::bytes "
+                 "[%0], [%1], 8192, [%2];"
+                 :: "r"(dst), "l"(a + k * 128), "r"(bar) : "memory");
+    asm volatile("cp.async.bulk.shared::cta.global.mbarrier::complete_tx::bytes "
+                 "[%0], [%1], 8192, [%2];"
+                 :: "r"(dst + 8192), "l"(bt + k * 128), "r"(bar) : "memory");
+}
+
+__device__ __forceinline__ void lanek_wait(unsigned bar, int parity) {
+    int ready;
+    do {
+        asm volatile("{ .reg .pred p; mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2;"
+                     " selp.b32 %0, 1, 0, p; }"
+                     : "=r"(ready) : "r"(bar), "r"(parity) : "memory");
+    } while (!ready);
+}
+#endif
+
+template<int Rows = 128, int Cols = 128, int Group = 1, bool Tree = true,
+         int Stripe = 1, bool Packed = false>
 __global__ __launch_bounds__(Rows * Cols / 128, 1)
 void fullk_kernel_lane(const std::int8_t* a, const std::int8_t* bt,
                        std::uint32_t* transcript, std::int32_t* final_c, Shape shape) {
@@ -88,13 +114,14 @@ void fullk_kernel_lane(const std::int8_t* a, const std::int8_t* bt,
     static_assert(inner == 4096 && rank == 128 && milestones == 32);
     static_assert(hash_rows == 8 && hash_cols == 16);
     constexpr int panel = (Rows + Cols) * 64;
-    __shared__ __align__(16) std::int8_t smem[2 * panel];
+    __shared__ __align__(512) std::int8_t smem[2 * panel];
     const unsigned base = static_cast<unsigned>(__cvta_generic_to_shared(smem));
     const int tid = static_cast<int>(threadIdx.x);
     const int lane = tid & 31, warp = tid >> 5;
     // A group of Stripe consecutive CTAs shares a Bt panel. A 1024-row
     // stripe bounds the working set of A even on the tallest fields.
-    static_assert(Stripe == 1 || Stripe == 8);
+    static_assert(Stripe == 1 || Stripe == 8 || (Packed && Stripe == 2));
+    static_assert(!Packed || (Rows == 128 && Cols == 128 && Stripe == 2));
     const int cta_m = (blockIdx.y * Stripe + blockIdx.x % Stripe) * Rows;
     const int cta_n = (blockIdx.x / Stripe) * Cols;
 
@@ -103,9 +130,29 @@ void fullk_kernel_lane(const std::int8_t* a, const std::int8_t* bt,
     const int copy_row = tid >> 2;
     const int k16 = (tid & 3) * 16;
     const unsigned dst = base + copy_row * 64 + (k16 ^ (((copy_row >> 1) & 3) * 16));
-    const auto* src_a = a + cta_m * inner + k16;
-    const auto* src_b = bt + cta_n * inner + k16;
-    lanek_stage<Rows, Cols>(dst, src_a, src_b, copy_row);
+    const auto* src_a = a + cta_m * inner + (Packed ? 0 : k16);
+    const auto* src_b = bt + cta_n * inner + (Packed ? 0 : k16);
+#if __CUDA_ARCH__ >= 900
+    __shared__ __align__(16) unsigned long long bar[2];
+    const unsigned bars = static_cast<unsigned>(__cvta_generic_to_shared(bar));
+    if constexpr (Packed) {
+        if (tid == 0) {
+            asm volatile("mbarrier.init.shared::cta.b64 [%0], 1;" :: "r"(bars) : "memory");
+            asm volatile("mbarrier.init.shared::cta.b64 [%0], 1;" :: "r"(bars + 8) : "memory");
+            asm volatile("fence.proxy.async.shared::cta;" ::: "memory");
+            lanek_bulk(bars, base, src_a, src_b, 0);
+        }
+        __syncthreads();
+    } else
+#else
+    if constexpr (Packed) {
+        asm volatile("trap;");
+        return;
+    } else
+#endif
+    {
+        lanek_stage<Rows, Cols>(dst, src_a, src_b, copy_row);
+    }
 
     const int wm = (warp / (Cols / 64)) * 64;
     const int wn = (warp % (Cols / 64)) * 64;
@@ -126,14 +173,25 @@ void fullk_kernel_lane(const std::int8_t* a, const std::int8_t* bt,
     for (int m = 0; m < milestones; ++m) {
         #pragma unroll
         for (int half_k = 0; half_k < 2; ++half_k) {
-            // Complete each thread's own copies. The CTA barrier also
-            // retires every read of the panel about to be overwritten.
-            asm volatile("cp.async.wait_group 0;\n" ::: "memory");
-            __syncthreads();
-            if (half_k == 0 || m + 1 < milestones) {
-                const int next_k = m * rank + (half_k + 1) * 64;
-                lanek_stage<Rows, Cols>(dst + (1 - half_k) * panel,
-                                        src_a + next_k, src_b + next_k, copy_row);
+            // Each buffer has its own barrier, advancing once per milestone.
+            // Retire all reads of the opposite panel before overwriting it.
+            const int next_k = m * rank + (half_k + 1) * 64;
+            const bool more = half_k == 0 || m + 1 < milestones;
+#if __CUDA_ARCH__ >= 900
+            if constexpr (Packed) {
+                lanek_wait(bars + half_k * 8, m & 1);
+                __syncthreads();
+                if (tid == 0 && more)
+                    lanek_bulk(bars + (1 - half_k) * 8, base + (1 - half_k) * panel,
+                               src_a, src_b, next_k);
+            } else
+#endif
+            {
+                asm volatile("cp.async.wait_group 0;\n" ::: "memory");
+                __syncthreads();
+                if (more)
+                    lanek_stage<Rows, Cols>(dst + (1 - half_k) * panel,
+                                            src_a + next_k, src_b + next_k, copy_row);
             }
             const unsigned cur = base + half_k * panel;
             #pragma unroll

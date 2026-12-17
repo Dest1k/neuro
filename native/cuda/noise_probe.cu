@@ -112,6 +112,7 @@ int check_compact() {
     // Guard slot 65 keeps the negative test in bounds even if validation regresses.
     std::vector<std::int8_t> packed((slots + 1) * inner, poison);
     std::vector<std::int8_t> got(count);
+    std::vector<std::int8_t> logical(count);
     Bytes signal(device_alloc<std::int8_t>(packed.size()));
     Bytes uniform(device_alloc<std::int8_t>(rows * neuro::fullk::rank));
     Bytes noisy(device_alloc<std::int8_t>(count));
@@ -133,20 +134,36 @@ int check_compact() {
         };
         for (std::size_t i = 0; i < prepared.mutation_rows.size(); ++i)
             assign(prepared.mutation_rows[i], static_cast<int>(i + 1));
-        const auto launch = [&] {
+        const auto launch = [&](bool packed_output) {
             return launch_fuse_noisy_a(signal.get(), prepared.a_noise_seed.data(), PEARL_SEED_LABEL_A,
                                        rows, inner, neuro::fullk::rank, pairs.get(), uniform.get(),
-                                       noisy.get(), nullptr, &map);
+                                       noisy.get(), nullptr, &map, packed_output);
         };
         const auto verify = [&](const char* name) {
             check_cuda(cudaMemcpy(signal.get(), packed.data(), packed.size(), cudaMemcpyHostToDevice),
                        "upload compact signal");
-            check_cuda(cudaMemset(noisy.get(), 0xa5, count), "poison compact output");
-            check_cuda(launch(), "launch compact A-noise fuse");
-            check_cuda(cudaMemcpy(got.data(), noisy.get(), count, cudaMemcpyDeviceToHost),
-                       "download compact noisy A");
-            compare_bytes(got, prepared.noisy.a, name);
-            compared += static_cast<int>(count);
+            for (const bool packed_output : {false, true}) {
+                check_cuda(cudaMemset(noisy.get(), 0xa5, count), "poison compact output");
+                check_cuda(launch(packed_output), "launch compact A-noise fuse");
+                check_cuda(cudaMemcpy(got.data(), noisy.get(), count, cudaMemcpyDeviceToHost),
+                           "download compact noisy A");
+                if (packed_output) {
+                    // Walk physical 16-byte vectors in order. Decode the K64 slab,
+                    // row transpose and bank swizzle independently of the writer.
+                    std::fill(logical.begin(), logical.end(), poison);
+                    for (int v = 0; v < rows * inner / 16; ++v) {
+                        const int slab = v / (128 * 4);
+                        const int p = (slab / 64) * 128 + (v / 4) % 128;
+                        const int row = (p / 64) * 64 + (p % 8) * 8 + (p / 8) % 8;
+                        const int k = (slab % 64) * 64 + ((v % 4) ^ ((p / 2) % 4)) * 16;
+                        std::copy_n(got.data() + v * 16, 16, logical.data() + row * inner + k);
+                    }
+                    compare_bytes(logical, prepared.noisy.a, (std::string(name) + " packed").c_str());
+                } else {
+                    compare_bytes(got, prepared.noisy.a, name);
+                }
+                compared += static_cast<int>(count);
+            }
         };
         verify("compact noisy A");
         if (attempt == 7) {
@@ -154,10 +171,13 @@ int check_compact() {
             assign(prepared.mutation_rows.back(), slots);
             verify("remapped compact noisy A");
             map.slot[rows - 1] = slots + 1;
-            if (launch() != cudaErrorInvalidValue)
-                throw std::runtime_error("compact fuse did not reject slot 65");
+            for (const bool packed_output : {false, true})
+                if (launch(packed_output) != cudaErrorInvalidValue)
+                    throw std::runtime_error("compact fuse did not reject slot 65");
         }
     }
+    if (compared != 8 * static_cast<int>(count))
+        throw std::runtime_error("incomplete compact output comparisons");
     return compared;
 }
 
