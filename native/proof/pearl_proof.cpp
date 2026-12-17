@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <cstring>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -208,8 +209,14 @@ static void validate_signals(const pearl::Request& request, const pearl::Prepare
     if (!std::all_of(input.signal_bt.begin(), input.signal_bt.end(), [](std::int8_t x) { return x == 0; })) {
         throw std::invalid_argument("proof producer currently requires an all-zero B signal");
     }
-    if (!std::all_of(input.signal_a.begin(), input.signal_a.end(), [](std::int8_t x) { return x >= -64 && x <= 64; })) {
-        throw std::invalid_argument("A signal is outside the verifier's int7 range [-64,64]");
+    // Most rows are entirely zero. Check their actual bytes independently
+    // of the caller's mutation history. Hash the entire matrix below.
+    static constexpr std::array<std::int8_t, fullk::inner> zero{};
+    for (std::size_t offset = 0; offset < input.signal_a.size(); offset += zero.size()) {
+        const auto* row = input.signal_a.data() + offset;
+        if (std::memcmp(row, zero.data(), zero.size()) == 0) continue;
+        if (!std::all_of(row, row + zero.size(), [](std::int8_t x) { return x >= -64 && x <= 64; }))
+            throw std::invalid_argument("A signal is outside the verifier's int7 range [-64,64]");
     }
     pearl::Digest key{};
     blake3_hasher hasher;
@@ -279,7 +286,15 @@ Target scaled_target(const Target& pool_target_be) {
 Jackpot evaluate_tile(const pearl::PreparedInput& input, const fullk::Result& arithmetic,
                       Tile tile, const Target& pool_target_be) {
     detail::validate_tile(input.noisy.shape, tile);
-    if (arithmetic.transcript.size() != fullk::transcript_words(input.noisy.shape)) {
+    if (arithmetic.winner) {
+        const auto& winner = *arithmetic.winner;
+        if (!arithmetic.jackpot_evaluated || !arithmetic.jackpot_hit ||
+            !arithmetic.transcript.empty() || !arithmetic.final_c.empty() ||
+            winner.shape.rows != input.noisy.shape.rows || winner.shape.cols != input.noisy.shape.cols ||
+            winner.row != tile.row || winner.col != tile.col ||
+            arithmetic.jackpot_row != tile.row || arithmetic.jackpot_col != tile.col)
+            throw std::invalid_argument("inconsistent winning transcript");
+    } else if (arithmetic.transcript.size() != fullk::transcript_words(input.noisy.shape)) {
         throw std::invalid_argument("jackpot evaluation requires the complete milestone transcript");
     }
     const auto bound = scaled_target(pool_target_be);
@@ -291,7 +306,8 @@ Jackpot evaluate_tile(const pearl::PreparedInput& input, const fullk::Result& ar
     for (std::size_t j = 0; j < fullk::milestones; ++j) {
         auto& word = result.message[j % result.message.size()];
         word = (word << 13) | (word >> 19);
-        word ^= arithmetic.transcript[j * tile_count + tile_index];
+        word ^= arithmetic.winner ? arithmetic.winner->words[j]
+                                  : arithmetic.transcript[j * tile_count + tile_index];
     }
     std::array<std::uint8_t, 64> bytes{};
     for (std::size_t i = 0; i < result.message.size(); ++i) {

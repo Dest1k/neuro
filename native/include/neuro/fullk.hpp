@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <stdexcept>
 #include <vector>
 
@@ -102,10 +103,19 @@ struct Input {
     std::vector<int> signal_rows;
 };
 
+// Exact milestone column for one device-selected tile. Keep its absolute
+// coordinates and grid with the words, distinct from a dense transcript.
+struct WinnerTranscript {
+    Shape shape;
+    int row;
+    int col;
+    std::array<std::uint32_t, milestones> words;
+};
+
 struct Result {
     // milestone-major, then tile row, then tile column. Each word is the XOR
     // of the uint32 bit representations of 8x16 cumulative INT32 values.
-    // A device jackpot miss leaves this empty.
+    // Empty on a device miss and when winner is returned instead.
     std::vector<std::uint32_t> transcript;
     std::vector<std::int32_t> final_c; // row-major [rows][cols]
     // Set only by the CUDA callback when device_jackpot was requested.
@@ -114,6 +124,7 @@ struct Result {
     bool jackpot_hit = false;
     int jackpot_row = -1;
     int jackpot_col = -1;
+    std::optional<WinnerTranscript> winner;
 };
 
 // Fixture data only, not Pearl matrix/noise generation or a cryptographic hash.

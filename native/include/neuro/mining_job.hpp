@@ -116,7 +116,8 @@ public:
     // A miss does not establish correctness of all the backend's other tiles.
     // defer_a_noise asks the backend to scan the jackpot. A reported miss
     // returns before the transcript-size check. A reported hit still requires
-    // the full transcript, and evaluate_tile must meet the target.
+    // either the full transcript or, for a deferred backend, the complete
+    // selected tile. In both cases evaluate_tile must meet the target.
     Result run_one(const Ticket& ticket, const Seed& seed, const Compute& compute,
                    const Checkpoint& checkpoint = {});
 

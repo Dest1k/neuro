@@ -275,6 +275,28 @@ void check_deferred_proof(neuro::pearl::Request request, Tile tile,
                    "dense proof with implicit Bt");
     if (!check_rejections) return;
 
+    // Distinguish invalid bytes from a valid-range matrix with the wrong
+    // commitment. The mutation list must not exempt any row from inspection.
+    for (int value : {-128, -65, -64, 64, 65, 127}) {
+        auto bad = input;
+        bad.mutation_rows.clear();
+        std::fill(bad.signal_a.begin(), bad.signal_a.end(), 0);
+        const auto length = bad.signal_a.size();
+        for (std::size_t pos : {std::size_t(0), std::size_t(fullk::inner - 1),
+                                std::size_t(fullk::inner), length - 1}) {
+            bad.signal_a[pos] = static_cast<std::int8_t>(value);
+            try {
+                (void)neuro::proof::build_deferred_plain(request, bad, tile);
+                throw std::runtime_error("forged signal with empty history accepted");
+            } catch (const std::invalid_argument& error) {
+                const auto expected = value == -64 || value == 64 ? "commitments" : "int7 range";
+                require(std::string(error.what()).find(expected) != std::string::npos,
+                        "wrong signal range rejection at row boundary");
+            }
+            bad.signal_a[pos] = 0;
+        }
+    }
+
     const auto reject = [&](const char* label, auto change) {
         auto bad_request = request;
         auto bad = input;

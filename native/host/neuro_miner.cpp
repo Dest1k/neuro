@@ -436,7 +436,11 @@ int run(int argc, char** argv) {
     }
     const auto compute = [&](const neuro::fullk::Input& input) {
 #ifdef NEURO_MINER_CUDA
-        if (use_cuda) return neuro::host::compute_cuda(input, config.device);
+        if (use_cuda) {
+            using neuro::host::TranscriptDownload;
+            return neuro::host::compute_cuda(input, config.device, input.device_jackpot
+                ? TranscriptDownload::winner : TranscriptDownload::full);
+        }
 #else
         (void)use_cuda;
 #endif

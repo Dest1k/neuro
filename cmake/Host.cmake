@@ -2,9 +2,9 @@
 # The base donor archive already contains the genuine transport/utility code.
 # Its generated bounded copy excludes the unused asynchronous reader.
 
-add_library(neuro_mining_job STATIC native/host/mining_job.cpp native/host/compute_suspend.cpp)
+add_library(neuro_mining_job STATIC native/host/mining_job.cpp)
 target_include_directories(neuro_mining_job PUBLIC native/include)
-target_link_libraries(neuro_mining_job PUBLIC neuro_pearl_proof Threads::Threads)
+target_link_libraries(neuro_mining_job PUBLIC neuro_pearl_proof neuro_compute_suspend Threads::Threads)
 
 add_library(neuro_search_journal STATIC native/host/search_journal.cpp)
 target_include_directories(neuro_search_journal PUBLIC native/include)

@@ -123,7 +123,7 @@ void audit_compact_reload() {
     // A dense call changes the resident layout. Keep the sparse sequence
     // uninterrupted until all cache transitions have been exercised.
     std::vector<std::vector<std::uint32_t>> sparse(cases);
-    std::size_t compared = 0;
+    std::size_t compared = 0, nonzero_winners = 0;
     for (const bool packed : {true, false}) {
         auto request = request_1024();
         request.shape = shape;
@@ -150,6 +150,35 @@ void audit_compact_reload() {
                     sparse[i] = neuro::host::compute_cuda(input, 0).transcript;
                     if (sparse[i].size() != words)
                         throw std::runtime_error("incomplete sparse transcript");
+                    using neuro::host::TranscriptDownload;
+                    input.device_jackpot = true;
+                    // At this fixed bound the selected tile need not be tile zero.
+                    input.jackpot_bound[1] = 16;
+                    const auto full = neuro::host::compute_cuda(input, 0);
+                    const auto hit = neuro::host::compute_cuda(input, 0, TranscriptDownload::winner);
+                    if (!full.jackpot_evaluated || !full.jackpot_hit || full.winner ||
+                        full.transcript != sparse[i] || !hit.jackpot_evaluated || !hit.jackpot_hit ||
+                        hit.jackpot_row != full.jackpot_row || hit.jackpot_col != full.jackpot_col ||
+                        !hit.winner || !hit.transcript.empty() || !hit.final_c.empty() ||
+                        hit.winner->shape.rows != shape.rows || hit.winner->shape.cols != shape.cols ||
+                        hit.winner->row != full.jackpot_row || hit.winner->col != full.jackpot_col)
+                        throw std::runtime_error("winner metadata or dense replay mismatch");
+                    const auto index = std::size_t(hit.jackpot_row / 8) * (shape.cols / 16) +
+                                       hit.jackpot_col / 16;
+                    if (index >= tiles) throw std::runtime_error("winner outside panel");
+                    const int cpu = neuro::jackpot::first_tile_at_most(
+                        sparse[i].data(), shape.rows, shape.cols, input.a_noise_seed.data(),
+                        input.jackpot_bound.data());
+                    if (cpu < 0 || static_cast<std::size_t>(cpu) != index)
+                        throw std::runtime_error("device winner differs from CPU scan");
+                    if (index) ++nonzero_winners;
+                    for (std::size_t j = 0; j < hit.winner->words.size(); ++j)
+                        if (hit.winner->words[j] != sparse[i][j * tiles + index])
+                            throw std::runtime_error("winner milestone mismatch");
+                    input.jackpot_bound.fill(0);
+                    const auto miss = neuro::host::compute_cuda(input, 0, TranscriptDownload::winner);
+                    if (!miss.jackpot_evaluated || miss.jackpot_hit || miss.winner || !miss.transcript.empty())
+                        throw std::runtime_error("miss retained a winning transcript");
                 } else {
                     // Upload the complete CPU-fused matrices, bypassing packed rows.
                     auto& dense = prepared.noisy;
@@ -175,7 +204,9 @@ void audit_compact_reload() {
             }
         }
     }
+    if (!nonzero_winners) throw std::runtime_error("no nonzero winner offsets exercised");
     std::cout << "bench=compact_reload shape=1536x5120 cases=" << cases
+              << " nonzero_winners=" << nonzero_winners
               << " words_per_case=" << words << " compared_words=" << compared
               << " transcript_equal=true gpu_execution_observed=true live_pool=false\n";
 }

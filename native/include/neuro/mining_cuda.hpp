@@ -8,6 +8,8 @@
 
 namespace neuro::host {
 
+enum class TranscriptDownload { full, winner };
+
 // Synchronous, bounded CUDA compute callback for the host Coordinator.
 // The call validates host inputs before touching CUDA, then synchronizes its
 // stream before returning. Device buffers for the same shape are kept for the
@@ -23,12 +25,15 @@ namespace neuro::host {
 // An empty signal or Bt with a nonzero stamp is read from the process cache
 // when the device no longer holds it.
 // Input::device_jackpot scans that transcript on device. A miss returns an
-// empty transcript and jackpot_hit false. A hit downloads the full transcript
-// and names the 8x16 anchor. final_c is empty: the kernel is launched with a
+// empty transcript and jackpot_hit false. Hits download the full transcript
+// by default. TranscriptDownload::winner requires device_jackpot and returns
+// only the 32 words at the winning 8x16 anchor in Result::winner.
+// final_c is empty because the kernel is launched with a
 // null final matrix. It does not submit shares.
 // The library is built when NEURO_ENABLE_CUDA is enabled. The pool replay
 // client that links it still requires the proof library.
-fullk::Result compute_cuda(const fullk::Input& input, int device);
+fullk::Result compute_cuda(const fullk::Input& input, int device,
+                           TranscriptDownload download = TranscriptDownload::full);
 // Standalone only. One stream, up to 32 compact or 8 wide panels and one readback.
 // Entries are row-major tile indices, -1 for no hit. A hit is replayed with
 // compute_cuda and checked by the Coordinator before it can become a share.

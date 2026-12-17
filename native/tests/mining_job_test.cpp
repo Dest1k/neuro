@@ -188,6 +188,53 @@ void backend_failures(const Job& job, const Compute& compute, const fullk::Resul
             "zero target did not finish as a bounded miss");
 }
 
+// A tagged device hit must still match every independently recomputed
+// word and the exact coordinates from the job. Truncation alone never
+// opts a dense callback into this path.
+void winner_contract(const Job& job, const fullk::Result& dense, const Result& accepted) {
+    const auto tile = accepted.share->tile;
+    const auto tiles = fullk::tile_count(job.shape);
+    const auto index = std::size_t(tile.row / 8) * (job.shape.cols / 16) + tile.col / 16;
+    fullk::Result selected;
+    selected.jackpot_evaluated = selected.jackpot_hit = true;
+    selected.jackpot_row = tile.row;
+    selected.jackpot_col = tile.col;
+    selected.winner = fullk::WinnerTranscript{job.shape, tile.row, tile.col, {}};
+    for (int i = 0; i < fullk::milestones; ++i)
+        selected.winner->words[i] = dense.transcript[i * tiles + index];
+
+    const auto run = [&](const fullk::Result& value, bool deferred = true) {
+        Coordinator coordinator;
+        return coordinator.run_attempt(coordinator.publish(job), pearl_golden::fixed_seed, 0,
+            [&](const fullk::Input&) { return value; }, {}, deferred);
+    };
+    const auto hit = run(selected);
+    require(hit.status == Status::found && hit.share && hit.share->hash == accepted.share->hash &&
+            hit.share->proof_b64 == accepted.share->proof_b64, "winner-only proof changed");
+    require(run(selected, false).status == Status::error, "dense caller accepted a tagged winner");
+    auto reject = [&](auto change) {
+        auto bad = selected;
+        change(bad);
+        const auto result = run(bad);
+        require(result.status == Status::error && !result.share, "inconsistent winner accepted");
+    };
+    reject([](auto& r) { r.winner->shape.cols += 128; });
+    reject([](auto& r) { r.winner->row ^= 8; });
+    reject([](auto& r) { r.jackpot_col ^= 16; });
+    reject([](auto& r) { r.jackpot_hit = false; });
+    reject([](auto& r) { r.jackpot_evaluated = false; });
+    reject([](auto& r) { r.final_c.resize(1); });
+    reject([&](auto& r) { r.transcript = dense.transcript; });
+    reject([](auto& r) { r.winner.reset(); r.transcript.resize(32); });
+    auto corrupt = selected;
+    corrupt.winner->words[0] ^= 1u;
+    corrupt.winner->words[16] ^= 1u << 13;
+    const auto mismatch = run(corrupt);
+    require(mismatch.status == Status::error && !mismatch.share &&
+            mismatch.error.find("selected-tile transcript") != std::string::npos,
+            "tagged hit bypassed the scalar milestone check");
+}
+
 void commit_failures(const Job& job, const Compute& compute) {
     Coordinator coordinator, foreign;
     const auto result = found(coordinator, job, compute);
@@ -416,6 +463,7 @@ int main() {
             output.final_c.clear(); // A real CUDA backend may request transcript only.
             return output;
         };
+        winner_contract(job, arithmetic, genuine);
         batch_contract(job);
         identity_and_validation(job);
         cancellations(job, fixture_backend);

@@ -61,8 +61,9 @@ void check_selected_tile(const fullk::Input& panel, fullk::Shape shape,
                          (shape.cols / fullk::hash_cols) + tile.col / fullk::hash_cols;
     const auto local = static_cast<std::size_t>((tile.row - first_row) / fullk::hash_rows);
     for (int milestone = 0; milestone < fullk::milestones; ++milestone) {
-        if (candidate.transcript[static_cast<std::size_t>(milestone) * tiles + spatial] !=
-            expected.transcript[static_cast<std::size_t>(milestone) * 2 + local])
+        const auto observed = candidate.winner ? candidate.winner->words[milestone]
+            : candidate.transcript[static_cast<std::size_t>(milestone) * tiles + spatial];
+        if (observed != expected.transcript[static_cast<std::size_t>(milestone) * 2 + local])
             throw std::runtime_error("selected-tile transcript differs from independent CPU reference");
     }
 }
@@ -403,13 +404,17 @@ Result Coordinator::evaluate_claimed(const Ticket& ticket, const Compute& comput
         };
         proof::Tile tile{-1, -1};
         pearl::Digest hash{};
+        if (arithmetic.winner && (!defer_a_noise || !arithmetic.jackpot_evaluated || !arithmetic.jackpot_hit))
+            throw std::runtime_error("unexpected winning transcript from backend");
         if (arithmetic.jackpot_evaluated && !arithmetic.jackpot_hit) {
             if (stale()) return result;
             result.tiles_scanned = fullk::tile_count(request.shape);
             result.status = Status::miss;
             return result;
         }
-        if (!buffers_match())
+        // evaluate_tile checks the explicit winner against the grid and
+        // rejects any mixed dense/selected buffers before the CPU oracle.
+        if (!arithmetic.winner && !buffers_match())
             throw std::runtime_error("backend returned an invalid arithmetic buffer size");
         if (arithmetic.jackpot_evaluated) {
             tile = {arithmetic.jackpot_row, arithmetic.jackpot_col};

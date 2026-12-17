@@ -17,6 +17,14 @@ int main() {
         expect({{128, 2048}, {}, {}}, 0);
         expect({{128, 128}, {}, {}}, 0);
         expect({{128, 128}, {}, {}}, -1);
+        neuro::fullk::Input valid{};
+        valid.shape = {128, 128};
+        valid.a.resize(128 * neuro::fullk::inner);
+        valid.bt.resize(128 * neuro::fullk::inner);
+        try {
+            (void)neuro::host::compute_cuda(valid, 0, neuro::host::TranscriptDownload::winner);
+            throw std::runtime_error("winner-only download accepted without a device scan");
+        } catch (const std::invalid_argument&) { ++rejected; }
         std::cout << "PASS mining CUDA host boundary: rejected=" << rejected << " gpu_calls=0\n";
         return 0;
     } catch (const std::exception& error) {

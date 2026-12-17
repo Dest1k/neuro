@@ -452,7 +452,10 @@ std::vector<int> scan_cuda_batch(std::uint32_t count, const NextPanel& next, int
     return results;
 }
 
-fullk::Result compute_cuda(const fullk::Input& input, int device) {
+fullk::Result compute_cuda(const fullk::Input& input, int device, TranscriptDownload download) {
+    if (download != TranscriptDownload::full &&
+        (download != TranscriptDownload::winner || !input.device_jackpot))
+        throw std::invalid_argument("invalid CUDA transcript download mode");
     validate_panel(input, device);
     ComputeLease lease;
     std::lock_guard<std::mutex> lock(cache().mutex);
@@ -483,6 +486,20 @@ fullk::Result compute_cuda(const fullk::Input& input, int device) {
         output.jackpot_hit = true;
         output.jackpot_row = (index / tile_cols) * fullk::hash_rows;
         output.jackpot_col = (index % tile_cols) * fullk::hash_cols;
+        if (download == TranscriptDownload::winner) {
+            // read_jackpot_index checked index < tiles and completed the scan.
+            // Fetch one word from each milestone plane. The result outlives
+            // the stream drain on exceptions and is returned only after sync.
+            output.winner.emplace(fullk::WinnerTranscript{input.shape, output.jackpot_row,
+                                                          output.jackpot_col, {}});
+            auto& words = output.winner->words;
+            constexpr auto word = sizeof(std::uint32_t);
+            check(cudaMemcpy2DAsync(words.data(), word, resident.transcript + index,
+                                    word * tiles, word, words.size(), cudaMemcpyDeviceToHost,
+                                    resident.stream), "download winning milestones");
+            check(cudaStreamSynchronize(resident.stream), "complete winning milestone download");
+            return output;
+        }
         output.transcript.resize(transcript_count);
         check(cudaMemcpyAsync(output.transcript.data(), resident.transcript,
                               transcript_count * sizeof(std::uint32_t), cudaMemcpyDeviceToHost,

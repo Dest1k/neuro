@@ -35,8 +35,9 @@ struct Verification {
 Target scaled_target(const Target& pool_target_be);
 
 // Candidate evaluation only. Acceptance still requires the real Rust verifier.
-// The caller must supply the transcript for this PreparedInput; verification
-// independently recomputes the selected tile from committed signal strips.
+// Supply a dense transcript or an explicitly tagged device winner matching
+// this exact grid and tile. Verification independently recomputes the
+// selected tile from committed signal strips.
 Jackpot evaluate_tile(const pearl::PreparedInput& input,
                       const fullk::Result& arithmetic, Tile tile,
                       const Target& pool_target_be);
