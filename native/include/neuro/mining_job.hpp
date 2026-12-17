@@ -83,6 +83,11 @@ public:
     // restored. This is single-use even when next_attempt is zero.
     void restore_progress(const Ticket& ticket, const Seed& root_seed,
                           std::uint32_t next_attempt);
+    // True when attempts 0..63 of this ticket are consumed and none is running.
+    bool series_complete(const Ticket& ticket) const;
+    // Keep the same job ticket and start attempts 0..63 with a new root seed.
+    // Legal only after series_complete. Does not restore a saved proof.
+    void open_series(const Ticket& ticket);
     void invalidate();
     // An old connection's late disconnect must not cancel a newer connection.
     bool disconnect(std::uint64_t connection);

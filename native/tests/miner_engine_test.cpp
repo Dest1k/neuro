@@ -1,0 +1,588 @@
+// SPDX-License-Identifier: MIT
+#include "neuro/fullk.hpp"
+#include "neuro/miner_engine.hpp"
+#include "neuro/pool_session.hpp"
+
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <cstdint>
+#include <deque>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <mutex>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <thread>
+#include <vector>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#else
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#endif
+
+namespace {
+namespace fs = std::filesystem;
+using namespace neuro::host;
+using namespace neuro::wire;
+std::size_t checks = 0;
+
+void require(bool value, const std::string& message) {
+    if (!value) throw std::runtime_error(message);
+    ++checks;
+}
+
+struct TemporaryDirectory {
+    fs::path root;
+    TemporaryDirectory() {
+        const auto now = std::chrono::high_resolution_clock::now().time_since_epoch().count();
+        for (unsigned i = 0; i < 100; ++i) {
+            auto path = fs::temp_directory_path() / ("neuro-miner-engine-" + std::to_string(now) + "-" + std::to_string(i));
+            if (fs::create_directory(path)) { root = std::move(path); return; }
+        }
+        throw std::runtime_error("cannot allocate temporary test directory");
+    }
+    ~TemporaryDirectory() { std::error_code error; fs::remove_all(root, error); }
+};
+
+std::string header_hex() { return std::string(152, 'a'); }
+std::string miss_target() {
+    std::string value(64, '0');
+    value[5] = '8';
+    return value;
+}
+std::string easy_target() { return std::string("00001f") + std::string(58, 'f'); }
+std::string notify(const std::string& job, const std::string& target) {
+    return "{\"id\":null,\"method\":\"mining.notify\",\"params\":{\"job_id\":\"" + job +
+           "\",\"header\":\"" + header_hex() + "\",\"target\":\"" + target + "\",\"cert_version\":3}}";
+}
+
+class ScriptPool final : public PoolTransport {
+public:
+    void connect() override {
+        std::lock_guard<std::mutex> lock(mu_);
+        up_ = true;
+    }
+    void close() noexcept override {
+        std::lock_guard<std::mutex> lock(mu_);
+        up_ = false;
+        inbound_.clear();
+        cv_.notify_all();
+    }
+    void send_line(std::string_view line) override {
+        std::lock_guard<std::mutex> lock(mu_);
+        if (!up_) throw std::runtime_error("pool connection lost");
+        std::string text(line);
+        if (text.empty() || text.back() != '\n') text.push_back('\n');
+        sent_.push_back(text);
+        if (text.find("\"method\":\"mining.authorize\"") != std::string::npos) {
+            inbound_.push_back("{\"id\":1,\"result\":true,\"type\":\"v2\"}");
+            cv_.notify_all();
+        }
+    }
+    std::optional<std::string> recv_line(int timeout_ms) override {
+        std::unique_lock<std::mutex> lock(mu_);
+        if (!up_) throw std::runtime_error("pool connection lost");
+        if (fail_receives_ > 0) {
+            --fail_receives_;
+            throw std::runtime_error("connection lost");
+        }
+        if (inbound_.empty())
+            cv_.wait_for(lock, std::chrono::milliseconds(timeout_ms < 0 ? 0 : timeout_ms), [&] {
+                return !inbound_.empty() || !up_ || fail_receives_ > 0;
+            });
+        if (!up_) throw std::runtime_error("pool connection lost");
+        if (fail_receives_ > 0) {
+            --fail_receives_;
+            throw std::runtime_error("connection lost");
+        }
+        if (inbound_.empty()) return std::nullopt;
+        auto next = std::move(inbound_.front());
+        inbound_.pop_front();
+        return next;
+    }
+    void push(std::string line) {
+        std::lock_guard<std::mutex> lock(mu_);
+        inbound_.push_back(std::move(line));
+        cv_.notify_all();
+    }
+    void fail_once() {
+        std::lock_guard<std::mutex> lock(mu_);
+        fail_receives_ = 1;
+        cv_.notify_all();
+    }
+    int count_method(const char* method) {
+        std::lock_guard<std::mutex> lock(mu_);
+        int count = 0;
+        const auto needle = std::string("\"method\":\"") + method + "\"";
+        for (const auto& line : sent_)
+            if (line.find(needle) != std::string::npos) ++count;
+        return count;
+    }
+    bool authorize_has(const std::string& fragment) {
+        std::lock_guard<std::mutex> lock(mu_);
+        for (const auto& line : sent_)
+            if (line.find("\"method\":\"mining.authorize\"") != std::string::npos &&
+                line.find(fragment) != std::string::npos)
+                return true;
+        return false;
+    }
+    bool submit_has(const std::string& fragment) {
+        std::lock_guard<std::mutex> lock(mu_);
+        for (const auto& line : sent_)
+            if (line.find("\"method\":\"mining.submit\"") != std::string::npos &&
+                line.find(fragment) != std::string::npos)
+                return true;
+        return false;
+    }
+
+private:
+    std::mutex mu_;
+    std::condition_variable cv_;
+    std::deque<std::string> inbound_;
+    std::vector<std::string> sent_;
+    bool up_ = false;
+    int fail_receives_ = 0;
+};
+
+struct Gate {
+    void release(int count) {
+        std::lock_guard<std::mutex> lock(mu);
+        budget += count;
+        cv.notify_all();
+    }
+    void pass() {
+        std::unique_lock<std::mutex> lock(mu);
+        cv.wait(lock, [&] { return budget > 0 || !open; });
+        if (budget > 0) --budget;
+    }
+    void mark() {
+        std::lock_guard<std::mutex> lock(mu);
+        ++finished;
+        cv.notify_all();
+    }
+    bool wait_finished(int count, int ms) {
+        std::unique_lock<std::mutex> lock(mu);
+        return cv.wait_for(lock, std::chrono::milliseconds(ms), [&] { return finished >= count; });
+    }
+    void release_all() {
+        std::lock_guard<std::mutex> lock(mu);
+        open = false;
+        cv.notify_all();
+    }
+    std::mutex mu;
+    std::condition_variable cv;
+    int budget = 0;
+    int finished = 0;
+    bool open = true;
+};
+
+EngineOptions options() {
+    EngineOptions value;
+    value.shape = {128, 128};
+    value.pool_host = "example.kryptex.network";
+    value.wallet = "testwallet";
+    value.worker = "rig";
+    value.password = "x";
+    value.recv_timeout_ms = 20;
+    value.authorize_timeout_ms = 2000;
+    value.reconnect_min_ms = 20;
+    value.reconnect_max_ms = 80;
+    value.defer_a_noise = false;
+    return value;
+}
+
+neuro::fullk::Result miss_result(const neuro::fullk::Input&) {
+    neuro::fullk::Result result;
+    result.jackpot_evaluated = true;
+    result.jackpot_hit = false;
+    return result;
+}
+
+struct StopJoin {
+    std::atomic<bool>& stop;
+    std::thread& worker;
+    Gate* gate = nullptr;
+    ~StopJoin() {
+        stop.store(true);
+        if (gate) gate->release_all();
+        if (worker.joinable()) worker.join();
+    }
+};
+
+template<class F>
+bool wait_until(F&& ready, int ms) {
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
+    while (std::chrono::steady_clock::now() < deadline) {
+        if (ready()) return true;
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    return ready();
+}
+
+int report_field(const std::string& report, const std::string& job, const char* key) {
+    const auto marker = "\"job_id\":\"" + job + "\"";
+    const auto at = report.find(marker);
+    if (at == std::string::npos) return -1;
+    const auto end = report.find('}', at);
+    const auto field = std::string("\"") + key + "\":";
+    const auto pos = report.find(field, at);
+    if (pos == std::string::npos || pos > end) return -1;
+    return std::stoi(report.substr(pos + field.size()));
+}
+
+void series_and_overhead(const fs::path& path, double& seconds, std::uint64_t& attempts) {
+    ScriptPool pool;
+    const auto job = notify("job-a", miss_target());
+    pool.push(job);
+    Coordinator coordinator;
+    MinerLedger ledger(path, "series");
+    auto opt = options();
+    opt.max_attempts = 70;
+    std::atomic<bool> stop{false};
+    EngineStats stats;
+    const auto started = std::chrono::steady_clock::now();
+    std::thread worker([&] { run_miner(coordinator, ledger, pool, miss_result, opt, stop, stats); });
+    StopJoin join{stop, worker};
+    require(wait_until([&] { return stats.attempts.load() >= 8; }, 20000), "series attempts did not start");
+    pool.push(job);
+    require(wait_until([&] { return stats.duplicates.load() >= 1; }, 5000), "duplicate notify did not keep the ticket");
+    require(wait_until([&] { return stats.attempts.load() >= 70; }, 60000), "series did not reach 70 attempts");
+    stop.store(true);
+    join.worker.join();
+    seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+    attempts = stats.attempts.load();
+    require(attempts == 70, "series attempt count");
+    require(stats.misses.load() == 70, "series misses");
+    require(stats.submits.load() == 0, "misses must not be submitted");
+    require(pool.authorize_has("\"wallet\":\"testwallet.rig\""), "kryptex wallet append");
+    require(pool.authorize_has("\"type\":\"v2\""), "authorize requests gzip");
+    const auto report = ledger.report_json();
+    require(report_field(report, "job-a", "next") == 6, "second series continues at index 6");
+    require(ledger.bytes() < 4ull * 1024ull * 1024ull && ledger.frames() <= 32768, "series ledger bound");
+}
+
+void job_change_and_return(const fs::path& path) {
+    ScriptPool pool;
+    pool.push(notify("job-a", miss_target()));
+    Coordinator coordinator;
+    MinerLedger ledger(path, "jobs");
+    auto opt = options();
+    opt.pool_host = "pool.example";
+    std::atomic<bool> stop{false};
+    EngineStats stats;
+    Gate gate;
+    const auto compute = [&](const neuro::fullk::Input&) {
+        gate.pass();
+        auto result = miss_result({});
+        gate.mark();
+        return result;
+    };
+    std::thread worker([&] { run_miner(coordinator, ledger, pool, compute, opt, stop, stats); });
+    StopJoin join{stop, worker, &gate};
+    require(wait_until([&] { return pool.count_method("mining.authorize") >= 1; }, 5000), "job authorize");
+    gate.release(4);
+    require(gate.wait_finished(4, 15000), "prefix on the first job");
+    pool.push(notify("job-a", miss_target()));
+    require(wait_until([&] { return stats.duplicates.load() >= 1; }, 5000), "duplicate while the first job is current");
+    pool.push(notify("job-b", miss_target()));
+    require(wait_until([&] {
+        std::lock_guard<std::mutex> lock(stats.text_mu);
+        return stats.job_id == "job-b";
+    }, 5000), "job change");
+    gate.release(3);
+    require(gate.wait_finished(7, 15000), "work after the job change");
+    pool.push(notify("job-a", miss_target()));
+    require(wait_until([&] {
+        std::lock_guard<std::mutex> lock(stats.text_mu);
+        return stats.job_id == "job-a";
+    }, 5000), "return to the first job");
+    gate.release(2);
+    require(gate.wait_finished(9, 15000), "work after the job returned");
+    stop.store(true);
+    gate.release_all();
+    join.worker.join();
+    const auto report = ledger.report_json();
+    require(report_field(report, "job-a", "next") >= 4, "returned job keeps the spent prefix");
+    require(report_field(report, "job-b", "next") >= 1, "changed job starts its own series");
+    require(pool.count_method("mining.submit") == 0, "job changes do not submit misses");
+    require(!pool.authorize_has("\"wallet\":\"testwallet.rig\""), "non-kryptex host does not append the worker");
+}
+
+void drop_before_submit(const fs::path& path) {
+    ScriptPool pool;
+    pool.push(notify("job-a", miss_target()));
+    Coordinator coordinator;
+    MinerLedger ledger(path, "drop");
+    auto opt = options();
+    opt.pool_host = "pool.example";
+    std::atomic<bool> stop{false};
+    EngineStats stats;
+    std::thread worker([&] { run_miner(coordinator, ledger, pool, miss_result, opt, stop, stats); });
+    StopJoin join{stop, worker};
+    require(wait_until([&] { return stats.attempts.load() >= 3; }, 15000), "drop setup");
+    pool.fail_once();
+    require(wait_until([&] { return pool.count_method("mining.authorize") >= 2; }, 5000), "reconnect reauthorizes");
+    stop.store(true);
+    join.worker.join();
+    require(pool.count_method("mining.submit") == 0, "a drop before a share sends nothing");
+    require(stats.connections.load() >= 2, "drop opens a new connection");
+    require(stats.submits.load() == 0, "drop submit counter");
+}
+
+void restart_continues(const fs::path& path) {
+    {
+        ScriptPool pool;
+        pool.push(notify("job-a", miss_target()));
+        Coordinator coordinator;
+        MinerLedger ledger(path, "restart");
+        auto opt = options();
+        opt.pool_host = "pool.example";
+        opt.max_attempts = 8;
+        std::atomic<bool> stop{false};
+        EngineStats stats;
+        std::thread worker([&] { run_miner(coordinator, ledger, pool, miss_result, opt, stop, stats); });
+        StopJoin join{stop, worker};
+        require(wait_until([&] { return stats.attempts.load() >= 8; }, 20000), "restart prefix");
+        stop.store(true);
+        join.worker.join();
+    }
+    {
+        MinerLedger again(path, "restart");
+        require(report_field(again.report_json(), "job-a", "next") == 8, "reopen continues at the next index");
+    }
+    {
+        ScriptPool pool;
+        pool.push(notify("job-a", miss_target()));
+        Coordinator coordinator;
+        MinerLedger ledger(path, "restart");
+        auto opt = options();
+        opt.pool_host = "pool.example";
+        opt.max_attempts = 4;
+        std::atomic<bool> stop{false};
+        EngineStats stats;
+        std::thread worker([&] { run_miner(coordinator, ledger, pool, miss_result, opt, stop, stats); });
+        StopJoin join{stop, worker};
+        require(wait_until([&] { return stats.attempts.load() >= 4; }, 20000), "restart continuation");
+        stop.store(true);
+        join.worker.join();
+        require(stats.submits.load() == 0, "restart does not resend misses");
+    }
+    {
+        MinerLedger final(path, "restart");
+        require(report_field(final.report_json(), "job-a", "next") == 12, "second process advanced the same series");
+    }
+}
+
+void lost_ack_is_not_resent(const fs::path& path) {
+    const auto job = notify("proof-job", easy_target());
+    {
+        ScriptPool pool;
+        pool.push(job);
+        Coordinator coordinator;
+        MinerLedger ledger(path, "proof");
+        auto opt = options();
+        opt.pool_host = "pool.example";
+        opt.max_attempts = 1;
+        std::atomic<bool> stop{false};
+        EngineStats stats;
+        std::thread worker([&] {
+            run_miner(coordinator, ledger, pool, neuro::fullk::reference, opt, stop, stats);
+        });
+        StopJoin join{stop, worker};
+        require(wait_until([&] { return stats.submits.load() >= 1; }, 120000), "real proof was not submitted");
+        pool.fail_once();
+        require(wait_until([&] { return stats.unknown.load() >= 1 && pool.count_method("mining.authorize") >= 2; }, 5000),
+                "lost response did not drop the connection");
+        require(pool.count_method("mining.submit") == 1, "lost response was not resent in-process");
+        require(pool.submit_has("\"hs\":0"), "submit hashrate stays zero");
+        stop.store(true);
+        join.worker.join();
+    }
+    {
+        MinerLedger reopened(path, "proof");
+        const auto report = reopened.report_json();
+        require(report_field(report, "proof-job", "uncertain") == 1, "lost ack stays uncertain");
+        require(report_field(report, "proof-job", "next") == 1, "the found index stays spent");
+    }
+    {
+        ScriptPool pool;
+        pool.push(job);
+        Coordinator coordinator;
+        MinerLedger ledger(path, "proof");
+        auto opt = options();
+        opt.pool_host = "pool.example";
+        opt.max_attempts = 3;
+        std::atomic<bool> stop{false};
+        EngineStats stats;
+        std::thread worker([&] { run_miner(coordinator, ledger, pool, miss_result, opt, stop, stats); });
+        StopJoin join{stop, worker};
+        require(wait_until([&] { return stats.attempts.load() >= 3; }, 20000), "work after the lost ack");
+        stop.store(true);
+        join.worker.join();
+        require(pool.count_method("mining.submit") == 0, "restart does not resend the uncertain share");
+        require(stats.accepted.load() == 0, "a synthetic gap is not an acceptance");
+    }
+    {
+        MinerLedger after(path, "proof");
+        require(report_field(after.report_json(), "proof-job", "uncertain") == 1, "uncertain share remains after more work");
+    }
+}
+
+struct Socket {
+    int fd = -1;
+    explicit Socket(int value = -1) : fd(value) {}
+    Socket(const Socket&) = delete;
+    Socket& operator=(const Socket&) = delete;
+    Socket(Socket&& other) noexcept : fd(other.fd) { other.fd = -1; }
+    ~Socket() {
+        if (fd < 0) return;
+#ifdef _WIN32
+        closesocket(fd);
+#else
+        ::close(fd);
+#endif
+    }
+};
+
+void send_all(int fd, const std::string& bytes) {
+    std::size_t at = 0;
+    while (at < bytes.size()) {
+#ifdef _WIN32
+        const int wrote = ::send(fd, bytes.data() + at, static_cast<int>(bytes.size() - at), 0);
+#else
+        const auto wrote = ::send(fd, bytes.data() + at, bytes.size() - at, 0);
+#endif
+        if (wrote <= 0) throw std::runtime_error("test peer send failed");
+        at += static_cast<std::size_t>(wrote);
+    }
+}
+
+std::string read_line(int fd) {
+    std::string line;
+    char byte = 0;
+    while (line.size() < 65536) {
+#ifdef _WIN32
+        const int got = ::recv(fd, &byte, 1, 0);
+#else
+        const auto got = ::recv(fd, &byte, 1, 0);
+#endif
+        if (got <= 0) break;
+        line.push_back(byte);
+        if (byte == '\n') break;
+    }
+    return line;
+}
+
+void tcp_framing(const fs::path& path) {
+#ifdef _WIN32
+    WSADATA data{};
+    require(WSAStartup(MAKEWORD(2, 2), &data) == 0, "winsock");
+#endif
+    Socket listener(::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP));
+    require(listener.fd >= 0, "listen socket");
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    address.sin_port = 0;
+    require(::bind(listener.fd, reinterpret_cast<sockaddr*>(&address), sizeof(address)) == 0, "bind");
+    require(::listen(listener.fd, 1) == 0, "listen");
+    socklen_t length = sizeof(address);
+    require(::getsockname(listener.fd, reinterpret_cast<sockaddr*>(&address), &length) == 0, "port");
+    const int port = ntohs(address.sin_port);
+    std::atomic<bool> saw_newline{false};
+    std::atomic<bool> saw_authorize{false};
+    struct PeerJoin {
+        std::thread& peer;
+        Socket& listener;
+        ~PeerJoin() {
+            if (listener.fd >= 0) {
+#ifdef _WIN32
+                shutdown(listener.fd, SD_BOTH);
+#else
+                ::shutdown(listener.fd, SHUT_RDWR);
+#endif
+            }
+            if (peer.joinable()) peer.join();
+        }
+    };
+    std::thread peer([&] {
+        Socket client(::accept(listener.fd, nullptr, nullptr));
+        if (client.fd < 0) return;
+        const auto line = read_line(client.fd);
+        saw_newline.store(!line.empty() && line.back() == '\n');
+        saw_authorize.store(line.find("\"method\":\"mining.authorize\"") != std::string::npos);
+        send_all(client.fd, "{\"id\":1,\"result\":true,\"type\":\"v2\"}\n");
+        send_all(client.fd, notify("tcp-job", miss_target()) + "\n");
+        while (!read_line(client.fd).empty()) {}
+    });
+    PeerJoin peer_join{peer, listener};
+    Coordinator coordinator;
+    MinerLedger ledger(path, "tcp");
+    PoolSession pool(SessionConfig{"127.0.0.1", port, false});
+    auto opt = options();
+    opt.pool_host = "127.0.0.1";
+    opt.max_attempts = 2;
+    std::atomic<bool> stop{false};
+    EngineStats stats;
+    std::thread worker([&] { run_miner(coordinator, ledger, pool, miss_result, opt, stop, stats); });
+    StopJoin join{stop, worker};
+    require(wait_until([&] { return stats.attempts.load() >= 2 && stats.jobs.load() >= 1; }, 15000), "tcp work");
+    stop.store(true);
+    join.worker.join();
+    peer.join();
+    require(saw_newline.load() && saw_authorize.load(), "tcp authorize is one newline frame");
+    require(stats.submits.load() == 0, "tcp misses are not submits");
+}
+
+void tls_is_refused() {
+#ifndef _WIN32
+    require(!PoolSession::tls_linked(), "this Linux build must not claim a TLS stack");
+    bool refused = false;
+    try {
+        PoolSession session(SessionConfig{"127.0.0.1", 9, true});
+        session.connect();
+    } catch (const std::exception& error) {
+        refused = std::string(error.what()).find("refusing to skip certificate verification") != std::string::npos;
+    }
+    require(refused, "TLS without a verifier must fail closed");
+#else
+    require(PoolSession::tls_linked(), "Windows build links Schannel");
+#endif
+}
+
+} // namespace
+
+int main() {
+    try {
+        TemporaryDirectory dir;
+        double seconds = 0;
+        std::uint64_t attempts = 0;
+        series_and_overhead(dir.root / "series.ledger", seconds, attempts);
+        const double rate = seconds > 0 ? static_cast<double>(attempts) / seconds : 0;
+        std::cout << "control overhead: " << attempts << " attempts in " << seconds
+                  << " s, " << rate
+                  << " attempts/s, journal and scripted network on, not a hashrate\n";
+        job_change_and_return(dir.root / "jobs.ledger");
+        drop_before_submit(dir.root / "drop.ledger");
+        restart_continues(dir.root / "restart.ledger");
+        lost_ack_is_not_resent(dir.root / "proof.ledger");
+        tcp_framing(dir.root / "tcp.ledger");
+        tls_is_refused();
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
+    std::cout << "miner engine checks: " << checks << '\n';
+    return 0;
+}

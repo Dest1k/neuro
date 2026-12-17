@@ -1,0 +1,780 @@
+// SPDX-License-Identifier: MIT
+#include "neuro/miner_ledger.hpp"
+#include "blake3.h"
+
+#include <array>
+#include <cerrno>
+#include <cstring>
+#include <fstream>
+#include <limits>
+#include <mutex>
+#include <random>
+#include <sstream>
+#include <stdexcept>
+#include <vector>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
+#include <fcntl.h>
+#include <sys/file.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
+
+namespace neuro::host {
+namespace {
+using Hash = std::array<std::uint8_t, 32>;
+constexpr std::uint64_t max_bytes = 4ull * 1024ull * 1024ull;
+constexpr std::size_t max_jobs = 1024;
+constexpr std::size_t max_open = 1024;
+constexpr std::size_t max_unresolved = 64;
+constexpr char magic[] = "NMLEDG01";
+constexpr char domain[] = "neuro/miner-ledger/frame/v1";
+
+[[noreturn]] void invalid(const std::string& message) {
+    throw std::runtime_error("miner ledger: " + message);
+}
+void require(bool condition, const std::string& message) {
+    if (!condition) invalid(message);
+}
+
+struct AttemptRec {
+    bool reserved = false;
+    AttemptOutcome outcome = AttemptOutcome::running;
+    bool intent = false;
+    bool uncertain = false;
+    bool responded = false;
+    bool accepted = false;
+    std::uint64_t connection = 0;
+    int request_id = 0;
+};
+struct Series {
+    std::uint64_t id = 0;
+    std::uint64_t job_series = 0;
+    Hash fingerprint{};
+    std::string job_id;
+    Seed seed{};
+    std::array<AttemptRec, pearl::max_attempts> attempts{};
+};
+struct JobProgress {
+    Hash fingerprint{};
+    std::uint64_t next_series = 0;
+};
+struct State {
+    std::string scope;
+    Seed root{};
+    std::uint64_t connection = 0;
+    std::uint64_t next_id = 1;
+    std::vector<JobProgress> jobs;
+    std::vector<Series> open;
+};
+
+void put_u8(std::vector<std::uint8_t>& out, std::uint8_t value) { out.push_back(value); }
+void put_u32(std::vector<std::uint8_t>& out, std::uint32_t value) {
+    for (int i = 0; i < 4; ++i) out.push_back(static_cast<std::uint8_t>(value >> (8 * i)));
+}
+void put_u64(std::vector<std::uint8_t>& out, std::uint64_t value) {
+    for (int i = 0; i < 8; ++i) out.push_back(static_cast<std::uint8_t>(value >> (8 * i)));
+}
+void put_bytes(std::vector<std::uint8_t>& out, const void* data, std::size_t size) {
+    const auto* bytes = static_cast<const std::uint8_t*>(data);
+    out.insert(out.end(), bytes, bytes + size);
+}
+
+struct Reader {
+    const std::uint8_t* data;
+    std::size_t size;
+    std::size_t at = 0;
+    std::uint8_t u8() {
+        require(at < size, "truncated record");
+        return data[at++];
+    }
+    std::uint32_t u32() {
+        std::uint32_t value = 0;
+        for (int i = 0; i < 4; ++i) value |= static_cast<std::uint32_t>(u8()) << (8 * i);
+        return value;
+    }
+    std::uint64_t u64() {
+        std::uint64_t value = 0;
+        for (int i = 0; i < 8; ++i) value |= static_cast<std::uint64_t>(u8()) << (8 * i);
+        return value;
+    }
+    void bytes(void* dest, std::size_t count) {
+        require(count <= size - at, "truncated record");
+        std::memcpy(dest, data + at, count);
+        at += count;
+    }
+    std::string str() {
+        const auto length = u32();
+        require(length <= 255 && length <= size - at, "invalid string");
+        std::string value(reinterpret_cast<const char*>(data + at), length);
+        at += length;
+        return value;
+    }
+};
+
+Hash mix(const std::uint8_t* body, std::size_t size) {
+    blake3_hasher hasher;
+    blake3_hasher_init(&hasher);
+    blake3_hasher_update(&hasher, domain, sizeof(domain) - 1);
+    blake3_hasher_update(&hasher, body, size);
+    Hash out{};
+    blake3_hasher_finalize(&hasher, out.data(), out.size());
+    return out;
+}
+
+Hash fingerprint(const Job& job) {
+    blake3_hasher hasher;
+    blake3_hasher_init(&hasher);
+    const char label[] = "neuro/miner/job/v1";
+    blake3_hasher_update(&hasher, label, sizeof(label) - 1);
+    blake3_hasher_update(&hasher, job.job_id.data(), job.job_id.size());
+    blake3_hasher_update(&hasher, job.header.data(), job.header.size());
+    blake3_hasher_update(&hasher, job.target.data(), job.target.size());
+    const std::uint32_t cert = static_cast<std::uint32_t>(job.cert_version);
+    const std::uint32_t rows = static_cast<std::uint32_t>(job.shape.rows);
+    const std::uint32_t cols = static_cast<std::uint32_t>(job.shape.cols);
+    blake3_hasher_update(&hasher, &cert, sizeof(cert));
+    blake3_hasher_update(&hasher, &rows, sizeof(rows));
+    blake3_hasher_update(&hasher, &cols, sizeof(cols));
+    Hash out{};
+    blake3_hasher_finalize(&hasher, out.data(), out.size());
+    return out;
+}
+
+Seed derive_seed(const Seed& root, const Hash& fp, std::uint64_t series) {
+    blake3_hasher hasher;
+    blake3_hasher_init(&hasher);
+    const char label[] = "neuro/miner/series/v1";
+    blake3_hasher_update(&hasher, label, sizeof(label) - 1);
+    blake3_hasher_update(&hasher, root.data(), root.size());
+    blake3_hasher_update(&hasher, fp.data(), fp.size());
+    std::uint8_t number[8];
+    for (int i = 0; i < 8; ++i) number[i] = static_cast<std::uint8_t>(series >> (8 * i));
+    blake3_hasher_update(&hasher, number, sizeof(number));
+    Seed out{};
+    blake3_hasher_finalize(&hasher, out.data(), out.size());
+    return out;
+}
+
+void validate_job(const Job& job) {
+    require(!job.job_id.empty() && job.job_id.size() <= 127 &&
+                job.job_id.find('\0') == std::string::npos,
+            "invalid job id");
+    require(job.cert_version == 2 || job.cert_version == 3, "invalid certificate version");
+    require(job.shape.rows >= 128 && job.shape.cols >= 128 && job.shape.rows <= 1024 &&
+                job.shape.cols <= 1024 && job.shape.rows % 128 == 0 && job.shape.cols % 128 == 0,
+            "invalid job dimensions");
+    (void)proof::scaled_target(job.target);
+}
+
+bool known_outcome(std::uint8_t value) {
+    return value >= static_cast<std::uint8_t>(AttemptOutcome::running) &&
+           value <= static_cast<std::uint8_t>(AttemptOutcome::discarded);
+}
+
+bool terminal(const AttemptRec& attempt) {
+    if (!attempt.reserved || attempt.uncertain || (attempt.intent && !attempt.responded)) return false;
+    return attempt.outcome == AttemptOutcome::miss || attempt.outcome == AttemptOutcome::cancelled ||
+           attempt.outcome == AttemptOutcome::error || attempt.outcome == AttemptOutcome::interrupted ||
+           attempt.outcome == AttemptOutcome::discarded || attempt.outcome == AttemptOutcome::accepted ||
+           attempt.outcome == AttemptOutcome::rejected || attempt.outcome == AttemptOutcome::uncertain;
+}
+
+bool series_settled(const Series& series) {
+    for (const auto& attempt : series.attempts)
+        if (!terminal(attempt)) return false;
+    return true;
+}
+
+std::size_t unresolved_count(const State& state) {
+    std::size_t count = 0;
+    for (const auto& series : state.open)
+        for (const auto& attempt : series.attempts)
+            if (attempt.uncertain || (attempt.intent && !attempt.responded)) ++count;
+    return count;
+}
+
+std::uint32_t first_unreserved(const Series& series) {
+    for (std::uint32_t i = 0; i < series.attempts.size(); ++i)
+        if (!series.attempts[i].reserved) return i;
+    return static_cast<std::uint32_t>(series.attempts.size());
+}
+
+void drop_settled(State& state) {
+    std::vector<Series> keep;
+    keep.reserve(state.open.size());
+    for (auto& series : state.open)
+        if (!series_settled(series)) keep.push_back(std::move(series));
+    state.open = std::move(keep);
+}
+
+bool recover(State& state) {
+    bool changed = false;
+    for (auto& series : state.open) {
+        for (auto& attempt : series.attempts) {
+            if (!attempt.reserved) continue;
+            if (attempt.outcome == AttemptOutcome::running) {
+                attempt.outcome = AttemptOutcome::interrupted;
+                changed = true;
+            } else if (attempt.outcome == AttemptOutcome::found && !attempt.intent && !attempt.responded) {
+                attempt.outcome = AttemptOutcome::discarded;
+                changed = true;
+            } else if ((attempt.outcome == AttemptOutcome::intent || attempt.intent) && !attempt.responded &&
+                       !attempt.uncertain) {
+                attempt.intent = true;
+                attempt.uncertain = true;
+                attempt.outcome = AttemptOutcome::uncertain;
+                changed = true;
+            }
+        }
+    }
+    const auto before = state.open.size();
+    drop_settled(state);
+    return changed || state.open.size() != before;
+}
+
+JobProgress& progress_for(State& state, const Hash& fp) {
+    for (auto& job : state.jobs)
+        if (job.fingerprint == fp) return job;
+    require(state.jobs.size() < max_jobs, "job counter capacity exceeded");
+    state.jobs.push_back(JobProgress{fp, 0});
+    return state.jobs.back();
+}
+
+Series* find_series(State& state, std::uint64_t id) {
+    for (auto& series : state.open)
+        if (series.id == id) return &series;
+    return nullptr;
+}
+Series& series_at(State& state, std::uint64_t id) {
+    auto* series = find_series(state, id);
+    require(series, "unknown series");
+    return *series;
+}
+AttemptRec& attempt_at(Series& series, std::uint32_t index) {
+    require(index < series.attempts.size(), "attempt index exceeds 63");
+    return series.attempts[index];
+}
+
+std::vector<std::uint8_t> header_body(const State& state) {
+    std::vector<std::uint8_t> body;
+    put_u8(body, 1);
+    put_u32(body, static_cast<std::uint32_t>(state.scope.size()));
+    put_bytes(body, state.scope.data(), state.scope.size());
+    put_bytes(body, state.root.data(), state.root.size());
+    put_u64(body, state.connection);
+    put_u64(body, state.next_id);
+    put_u32(body, static_cast<std::uint32_t>(state.jobs.size()));
+    for (const auto& job : state.jobs) {
+        put_bytes(body, job.fingerprint.data(), job.fingerprint.size());
+        put_u64(body, job.next_series);
+    }
+    put_u32(body, static_cast<std::uint32_t>(state.open.size()));
+    for (const auto& series : state.open) {
+        put_u64(body, series.id);
+        put_u64(body, series.job_series);
+        put_bytes(body, series.fingerprint.data(), series.fingerprint.size());
+        put_u32(body, static_cast<std::uint32_t>(series.job_id.size()));
+        put_bytes(body, series.job_id.data(), series.job_id.size());
+        put_bytes(body, series.seed.data(), series.seed.size());
+        for (const auto& attempt : series.attempts) {
+            put_u8(body, attempt.reserved ? 1 : 0);
+            put_u8(body, static_cast<std::uint8_t>(attempt.outcome));
+            put_u8(body, attempt.intent ? 1 : 0);
+            put_u8(body, attempt.uncertain ? 1 : 0);
+            put_u8(body, attempt.responded ? 1 : 0);
+            put_u8(body, attempt.accepted ? 1 : 0);
+            put_u64(body, attempt.connection);
+            put_u32(body, static_cast<std::uint32_t>(attempt.request_id));
+        }
+    }
+    return body;
+}
+
+void apply_header(State& state, Reader& input) {
+    require(state.scope.empty(), "duplicate header");
+    state.scope = input.str();
+    require(!state.scope.empty() && state.scope.size() <= 255, "invalid peer scope");
+    input.bytes(state.root.data(), state.root.size());
+    bool any = false;
+    for (auto byte : state.root) any = any || byte != 0;
+    require(any, "missing ledger root");
+    state.connection = input.u64();
+    state.next_id = input.u64();
+    require(state.next_id > 0, "invalid series counter");
+    const auto jobs = input.u32();
+    require(jobs <= max_jobs, "job counter capacity exceeded");
+    for (std::uint32_t i = 0; i < jobs; ++i) {
+        JobProgress job;
+        input.bytes(job.fingerprint.data(), job.fingerprint.size());
+        job.next_series = input.u64();
+        state.jobs.push_back(job);
+    }
+    const auto open_count = input.u32();
+    require(open_count <= max_open, "too many open series");
+    for (std::uint32_t i = 0; i < open_count; ++i) {
+        Series series;
+        series.id = input.u64();
+        series.job_series = input.u64();
+        require(series.id > 0 && series.id < state.next_id, "series id is outside the checkpoint");
+        input.bytes(series.fingerprint.data(), series.fingerprint.size());
+        series.job_id = input.str();
+        require(!series.job_id.empty() && series.job_id.size() <= 127, "invalid stored job id");
+        input.bytes(series.seed.data(), series.seed.size());
+        for (auto& attempt : series.attempts) {
+            const auto reserved = input.u8();
+            const auto outcome = input.u8();
+            const auto intent = input.u8();
+            const auto uncertain = input.u8();
+            const auto responded = input.u8();
+            const auto accepted = input.u8();
+            require(reserved <= 1 && intent <= 1 && uncertain <= 1 && responded <= 1 && accepted <= 1,
+                    "invalid attempt flags");
+            require(known_outcome(outcome), "invalid attempt outcome");
+            attempt.reserved = reserved != 0;
+            attempt.outcome = static_cast<AttemptOutcome>(outcome);
+            attempt.intent = intent != 0;
+            attempt.uncertain = uncertain != 0;
+            attempt.responded = responded != 0;
+            attempt.accepted = accepted != 0;
+            attempt.connection = input.u64();
+            const auto request = input.u32();
+            require(request <= 0x7fffffffu, "invalid request id");
+            attempt.request_id = static_cast<int>(request);
+        }
+        state.open.push_back(std::move(series));
+    }
+    require(input.at == input.size, "header suffix");
+}
+
+Seed make_root(const std::string& scope) {
+    Seed entropy{};
+    std::random_device device;
+    for (std::size_t i = 0; i < entropy.size();) {
+        const auto value = device();
+        for (int byte = 0; byte < 4 && i < entropy.size(); ++byte, ++i)
+            entropy[i] = static_cast<std::uint8_t>(value >> (8 * byte));
+    }
+#ifndef _WIN32
+    std::ifstream urandom("/dev/urandom", std::ios::binary);
+    if (urandom) {
+        Seed extra{};
+        urandom.read(reinterpret_cast<char*>(extra.data()), static_cast<std::streamsize>(extra.size()));
+        if (urandom.gcount() == static_cast<std::streamsize>(extra.size())) {
+            for (std::size_t i = 0; i < entropy.size(); ++i) entropy[i] ^= extra[i];
+        }
+    }
+#endif
+    blake3_hasher hasher;
+    blake3_hasher_init(&hasher);
+    const char label[] = "neuro/miner/root/v1";
+    blake3_hasher_update(&hasher, label, sizeof(label) - 1);
+    blake3_hasher_update(&hasher, entropy.data(), entropy.size());
+    blake3_hasher_update(&hasher, scope.data(), scope.size());
+    Seed root{};
+    blake3_hasher_finalize(&hasher, root.data(), root.size());
+    return root;
+}
+
+std::string json_escape(const std::string& text) {
+    std::string out;
+    for (unsigned char c : text) {
+        if (c == '"' || c == '\\') {
+            out.push_back('\\');
+            out.push_back(static_cast<char>(c));
+        } else if (c < 0x20) {
+            out += "\\u00";
+            constexpr char hex[] = "0123456789abcdef";
+            out.push_back(hex[c >> 4]);
+            out.push_back(hex[c & 15]);
+        } else {
+            out.push_back(static_cast<char>(c));
+        }
+    }
+    return out;
+}
+
+#ifdef _WIN32
+struct OwnedHandle {
+    HANDLE handle = INVALID_HANDLE_VALUE;
+    ~OwnedHandle() { if (handle != INVALID_HANDLE_VALUE) CloseHandle(handle); }
+    OwnedHandle() = default;
+    explicit OwnedHandle(HANDLE value) : handle(value) {}
+    OwnedHandle(const OwnedHandle&) = delete;
+    OwnedHandle& operator=(const OwnedHandle&) = delete;
+    OwnedHandle(OwnedHandle&& other) noexcept : handle(other.handle) { other.handle = INVALID_HANDLE_VALUE; }
+    OwnedHandle& operator=(OwnedHandle&& other) noexcept {
+        if (this != &other) {
+            if (handle != INVALID_HANDLE_VALUE) CloseHandle(handle);
+            handle = other.handle;
+            other.handle = INVALID_HANDLE_VALUE;
+        }
+        return *this;
+    }
+};
+OwnedHandle open_handle(const std::filesystem::path& path, bool create) {
+    return OwnedHandle(CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, nullptr,
+                                   create ? OPEN_ALWAYS : OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
+}
+void lock_exclusive(HANDLE file) {
+    OVERLAPPED over{};
+    require(LockFileEx(file, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &over) != 0,
+            "ledger is already open");
+}
+void write_new_file(const std::filesystem::path& path, const std::uint8_t* data, std::size_t size) {
+    auto out = open_handle(path, true);
+    require(out.handle != INVALID_HANDLE_VALUE, "cannot write checkpoint");
+    LARGE_INTEGER zero{};
+    require(SetFilePointerEx(out.handle, zero, nullptr, FILE_BEGIN) != 0, "rewind failed");
+    require(SetEndOfFile(out.handle) != 0, "truncate failed");
+    while (size) {
+        DWORD wrote = 0;
+        require(WriteFile(out.handle, data, static_cast<DWORD>(size), &wrote, nullptr) != 0 && wrote > 0,
+                "short write");
+        data += wrote;
+        size -= wrote;
+    }
+    require(FlushFileBuffers(out.handle) != 0, "flush failed");
+}
+void replace_file(const std::filesystem::path& temp, const std::filesystem::path& path) {
+    require(MoveFileExW(temp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0,
+            "cannot replace ledger");
+}
+std::vector<std::uint8_t> read_file(const std::filesystem::path& path) {
+    auto in = open_handle(path, false);
+    require(in.handle != INVALID_HANDLE_VALUE, "cannot read ledger");
+    LARGE_INTEGER size{};
+    require(GetFileSizeEx(in.handle, &size) != 0 && size.QuadPart >= 0, "size failed");
+    std::vector<std::uint8_t> data(static_cast<std::size_t>(size.QuadPart));
+    std::size_t at = 0;
+    while (at < data.size()) {
+        DWORD got = 0;
+        require(ReadFile(in.handle, data.data() + at, static_cast<DWORD>(data.size() - at), &got, nullptr) != 0 &&
+                    got > 0,
+                "short read");
+        at += got;
+    }
+    return data;
+}
+#else
+struct OwnedFd {
+    int fd = -1;
+    ~OwnedFd() { if (fd >= 0) ::close(fd); }
+    explicit OwnedFd(int value) : fd(value) {}
+    OwnedFd(const OwnedFd&) = delete;
+    OwnedFd& operator=(const OwnedFd&) = delete;
+    OwnedFd(OwnedFd&& other) noexcept : fd(other.fd) { other.fd = -1; }
+    OwnedFd& operator=(OwnedFd&& other) noexcept {
+        if (this != &other) {
+            if (fd >= 0) ::close(fd);
+            fd = other.fd;
+            other.fd = -1;
+        }
+        return *this;
+    }
+};
+OwnedFd open_fd(const std::filesystem::path& path, bool create) {
+    return OwnedFd(::open(path.c_str(), O_RDWR | O_CLOEXEC | (create ? O_CREAT : 0), 0600));
+}
+void lock_exclusive(int fd) {
+    for (;;) {
+        if (flock(fd, LOCK_EX | LOCK_NB) == 0) return;
+        if (errno == EINTR) continue;
+        invalid(std::string("ledger is already open (") + std::strerror(errno) + ")");
+    }
+}
+void write_new_file(const std::filesystem::path& path, const std::uint8_t* data, std::size_t size) {
+    auto out = open_fd(path, true);
+    require(out.fd >= 0, "cannot write checkpoint");
+    require(ftruncate(out.fd, 0) == 0, "truncate failed");
+    require(lseek(out.fd, 0, SEEK_SET) == 0, "rewind failed");
+    while (size) {
+        const auto wrote = ::write(out.fd, data, size);
+        require(wrote > 0, "short write");
+        data += wrote;
+        size -= static_cast<std::size_t>(wrote);
+    }
+    require(fsync(out.fd) == 0, "flush failed");
+}
+void replace_file(const std::filesystem::path& temp, const std::filesystem::path& path) {
+    require(rename(temp.c_str(), path.c_str()) == 0, "cannot replace ledger");
+    auto parent = path.parent_path();
+    if (parent.empty()) parent = ".";
+    OwnedFd dir(::open(parent.c_str(), O_RDONLY | O_CLOEXEC));
+    if (dir.fd >= 0) ::fsync(dir.fd);
+}
+std::vector<std::uint8_t> read_file(const std::filesystem::path& path) {
+    auto in = open_fd(path, false);
+    require(in.fd >= 0, "cannot read ledger");
+    struct stat st {};
+    require(fstat(in.fd, &st) == 0 && st.st_size >= 0, "size failed");
+    std::vector<std::uint8_t> data(static_cast<std::size_t>(st.st_size));
+    std::size_t at = 0;
+    while (at < data.size()) {
+        const auto got = ::read(in.fd, data.data() + at, data.size() - at);
+        require(got > 0, "short read");
+        at += static_cast<std::size_t>(got);
+    }
+    return data;
+}
+#endif
+
+} // namespace
+
+struct MinerLedger::Impl {
+    std::filesystem::path path;
+#ifdef _WIN32
+    OwnedHandle lock;
+#else
+    OwnedFd lock;
+#endif
+    State state;
+    std::uint64_t frames = 0;
+    std::uint64_t bytes = 0;
+    bool poisoned = false;
+    std::mutex mutex;
+
+    explicit Impl(const std::filesystem::path& journal, std::string scope)
+#ifdef _WIN32
+        : path(journal), lock(INVALID_HANDLE_VALUE) {
+#else
+        : path(journal), lock(-1) {
+#endif
+        require(!journal.empty(), "empty ledger path");
+        auto parent = journal.parent_path();
+        if (parent.empty()) parent = ".";
+        require(std::filesystem::is_directory(parent), "parent directory must already exist");
+        require(!scope.empty() && scope.size() <= 255, "invalid peer scope");
+        const auto lock_path = std::filesystem::path(journal.string() + ".lock");
+#ifdef _WIN32
+        lock = open_handle(lock_path, true);
+        require(lock.handle != INVALID_HANDLE_VALUE, "cannot open ledger");
+        lock_exclusive(lock.handle);
+#else
+        lock = open_fd(lock_path, true);
+        require(lock.fd >= 0, "cannot open ledger");
+        lock_exclusive(lock.fd);
+#endif
+        std::error_code error;
+        const bool exists = std::filesystem::is_regular_file(journal, error);
+        if (!exists) {
+            state.scope = std::move(scope);
+            state.root = make_root(state.scope);
+            rewrite();
+            return;
+        }
+        const auto size = std::filesystem::file_size(journal, error);
+        require(!error && size > 0, "empty ledger");
+        load(size);
+        require(scope == state.scope, "peer scope differs");
+        if (recover(state)) rewrite();
+    }
+
+    void load(std::uintmax_t size) {
+        auto data = read_file(path);
+        require(data.size() == size, "ledger changed while loading");
+        require(data.size() >= 8 && std::memcmp(data.data(), magic, 8) == 0, "unsupported ledger");
+        std::size_t at = 8;
+        require(data.size() - at >= 4, "torn record length");
+        std::uint32_t length = 0;
+        for (int i = 0; i < 4; ++i) length |= static_cast<std::uint32_t>(data[at + i]) << (8 * i);
+        at += 4;
+        require(length >= 1 && length <= 1024 * 1024 && data.size() >= at + length + 32, "torn record");
+        require(data.size() == at + length + 32, "event after a checkpoint header is not used");
+        const auto* body = data.data() + at;
+        Hash expect{};
+        std::memcpy(expect.data(), body + length, expect.size());
+        require(mix(body, length) == expect, "ledger hash mismatch");
+        Reader input{body, length};
+        require(input.u8() == 1, "checkpoint header required");
+        apply_header(state, input);
+        frames = 1;
+        bytes = data.size();
+    }
+
+    void rewrite() {
+        if (poisoned) invalid("ledger is poisoned");
+        drop_settled(state);
+        auto body = header_body(state);
+        const Hash hash = mix(body.data(), body.size());
+        std::vector<std::uint8_t> record(8 + 4 + body.size() + 32);
+        std::memcpy(record.data(), magic, 8);
+        for (int i = 0; i < 4; ++i) record[8 + i] = static_cast<std::uint8_t>(body.size() >> (8 * i));
+        std::memcpy(record.data() + 12, body.data(), body.size());
+        std::memcpy(record.data() + 12 + body.size(), hash.data(), hash.size());
+        require(record.size() <= max_bytes, "checkpoint exceeds 4 MiB");
+        const auto temp = std::filesystem::path(path.string() + ".next");
+        try {
+            write_new_file(temp, record.data(), record.size());
+            replace_file(temp, path);
+        } catch (...) {
+            poisoned = true;
+            throw;
+        }
+        frames = 1;
+        bytes = record.size();
+    }
+
+    void durable() { rewrite(); }
+};
+
+MinerLedger::MinerLedger(const std::filesystem::path& path, std::string peer_scope)
+    : impl_(std::make_unique<Impl>(path, std::move(peer_scope))) {}
+MinerLedger::~MinerLedger() = default;
+
+std::uint64_t MinerLedger::next_connection() {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    require(impl_->state.connection != std::numeric_limits<std::uint64_t>::max(), "connection epochs exhausted");
+    ++impl_->state.connection;
+    impl_->durable();
+    return impl_->state.connection;
+}
+std::uint64_t MinerLedger::connection() const {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    return impl_->state.connection;
+}
+
+MinerPlan MinerLedger::claim(const Job& job) {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    validate_job(job);
+    const auto fp = fingerprint(job);
+    for (auto& series : impl_->state.open) {
+        if (series.fingerprint != fp) continue;
+        const auto index = first_unreserved(series);
+        if (index < series.attempts.size()) return {series.id, series.seed, index};
+    }
+    require(unresolved_count(impl_->state) < max_unresolved, "unresolved share cap");
+    require(impl_->state.open.size() < max_open, "too many open series");
+    auto& progress = progress_for(impl_->state, fp);
+    require(impl_->state.next_id != std::numeric_limits<std::uint64_t>::max(), "series ids exhausted");
+    Series series;
+    series.id = impl_->state.next_id++;
+    series.job_series = progress.next_series++;
+    series.fingerprint = fp;
+    series.job_id = job.job_id;
+    series.seed = derive_seed(impl_->state.root, fp, series.job_series);
+    const auto plan = MinerPlan{series.id, series.seed, 0};
+    impl_->state.open.push_back(std::move(series));
+    impl_->durable();
+    return plan;
+}
+
+void MinerLedger::reserve_attempt(std::uint64_t series_id, std::uint32_t index) {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    auto& series = series_at(impl_->state, series_id);
+    require(index == first_unreserved(series), "attempt is already consumed, skipped or exhausted");
+    auto& attempt = attempt_at(series, index);
+    attempt.reserved = true;
+    attempt.outcome = AttemptOutcome::running;
+    impl_->durable();
+}
+
+void MinerLedger::finish(std::uint64_t series_id, std::uint32_t index, AttemptOutcome outcome) {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    auto& attempt = attempt_at(series_at(impl_->state, series_id), index);
+    const bool computed = attempt.reserved && attempt.outcome == AttemptOutcome::running &&
+                          (outcome == AttemptOutcome::found || outcome == AttemptOutcome::miss ||
+                           outcome == AttemptOutcome::cancelled || outcome == AttemptOutcome::error);
+    const bool discard = attempt.reserved && attempt.outcome == AttemptOutcome::found &&
+                         !attempt.intent && outcome == AttemptOutcome::discarded;
+    require(computed || discard, "invalid attempt completion transition");
+    attempt.outcome = outcome;
+    impl_->durable();
+}
+
+void MinerLedger::intent(std::uint64_t series_id, std::uint32_t index, std::uint64_t connection, int request_id) {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    require(request_id > 0, "request id must be positive");
+    require(connection == impl_->state.connection && connection > 0, "send belongs to a different connection");
+    auto& attempt = attempt_at(series_at(impl_->state, series_id), index);
+    require(attempt.reserved && attempt.outcome == AttemptOutcome::found && !attempt.intent,
+            "send requires an unsent found attempt");
+    for (const auto& series : impl_->state.open)
+        for (const auto& prior : series.attempts)
+            require(prior.connection != connection || prior.request_id != request_id,
+                    "request id was already used in this connection");
+    attempt.intent = true;
+    attempt.connection = connection;
+    attempt.request_id = request_id;
+    attempt.outcome = AttemptOutcome::intent;
+    impl_->durable();
+}
+
+void MinerLedger::response(std::uint64_t series_id, std::uint32_t index, std::uint64_t connection,
+                           int request_id, bool accepted) {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    auto& attempt = attempt_at(series_at(impl_->state, series_id), index);
+    require(attempt.outcome == AttemptOutcome::intent && attempt.intent && !attempt.responded &&
+                !attempt.uncertain && attempt.connection == connection && attempt.request_id == request_id &&
+                connection == impl_->state.connection && request_id > 0,
+            "response does not match a live pending intent");
+    attempt.responded = true;
+    attempt.accepted = accepted;
+    attempt.outcome = accepted ? AttemptOutcome::accepted : AttemptOutcome::rejected;
+    impl_->durable();
+}
+
+void MinerLedger::uncertain(std::uint64_t series_id, std::uint32_t index) {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    auto& attempt = attempt_at(series_at(impl_->state, series_id), index);
+    require(attempt.outcome == AttemptOutcome::intent && attempt.intent && !attempt.responded,
+            "only a pending intent can become uncertain");
+    attempt.uncertain = true;
+    attempt.outcome = AttemptOutcome::uncertain;
+    impl_->durable();
+}
+
+void MinerLedger::lose_connection(std::uint64_t connection) {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    bool changed = false;
+    for (auto& series : impl_->state.open) {
+        for (auto& attempt : series.attempts) {
+            if (attempt.connection == connection && attempt.outcome == AttemptOutcome::intent &&
+                attempt.intent && !attempt.responded) {
+                attempt.uncertain = true;
+                attempt.outcome = AttemptOutcome::uncertain;
+                changed = true;
+            }
+        }
+    }
+    if (changed) impl_->durable();
+}
+
+bool MinerLedger::healthy() const noexcept {
+    return impl_ && !impl_->poisoned;
+}
+std::uint64_t MinerLedger::bytes() const {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    return impl_->bytes;
+}
+std::uint64_t MinerLedger::frames() const {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    return impl_->frames;
+}
+
+std::string MinerLedger::report_json() const {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    std::ostringstream out;
+    out << "{\"schema\":\"" << domain << "\",\"bytes\":" << impl_->bytes
+        << ",\"frames\":" << impl_->frames << ",\"connection\":" << impl_->state.connection
+        << ",\"jobs\":" << impl_->state.jobs.size() << ",\"open\":[";
+    bool first = true;
+    for (const auto& series : impl_->state.open) {
+        if (!first) out << ',';
+        first = false;
+        std::size_t uncertain = 0;
+        for (const auto& attempt : series.attempts)
+            if (attempt.uncertain || (attempt.intent && !attempt.responded)) ++uncertain;
+        out << "{\"job_id\":\"" << json_escape(series.job_id) << "\",\"series\":" << series.id
+            << ",\"next\":" << first_unreserved(series) << ",\"uncertain\":" << uncertain << '}';
+    }
+    out << "]}";
+    return out.str();
+}
+
+} // namespace neuro::host

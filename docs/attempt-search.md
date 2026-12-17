@@ -422,6 +422,14 @@ compute samples are slower than the kept median, which was taken while
 SRBMiner held the GPU. Not a hashrate and not a pool share. Power was
 not sampled.
 
+The fed6515 kernel stays the verified fast path used by `neuro-miner`
+when CUDA is enabled. No later warm-card remeasurement was taken.
+SRBMiner was stopped and is not started for this package, and power,
+clocks, TDR and the driver stay unchanged. The rejected 16×32 warp,
+64×128 tile, deferred stores and WDDM overlap have no new reason. The
+wall improvement on the cold card is the CPU prepare improvement.
+Compute did not beat the kept median.
+
 ## Pausing compute
 
 `suspend_compute` / `resume_compute` in `native/host/compute_suspend.cpp` stop

@@ -17,6 +17,27 @@ target_link_libraries(neuro_pool_wire PUBLIC neuro_mining_job neuro_search_journ
 add_executable(neuro_pool_replay_client native/host/pool_replay_client.cpp)
 target_link_libraries(neuro_pool_replay_client PRIVATE neuro_pool_wire)
 
+add_library(neuro_miner_ledger STATIC native/host/miner_ledger.cpp)
+target_include_directories(neuro_miner_ledger PUBLIC native/include)
+target_link_libraries(neuro_miner_ledger PUBLIC neuro_mining_job neuro_blake3)
+
+add_library(neuro_pool_session STATIC native/host/pool_session.cpp)
+target_include_directories(neuro_pool_session PUBLIC native/include)
+target_link_libraries(neuro_pool_session PUBLIC neuro_pool_wire)
+if(WIN32)
+  target_link_libraries(neuro_pool_session PUBLIC ws2_32 secur32 crypt32)
+endif()
+
+add_library(neuro_miner_engine STATIC native/host/miner_engine.cpp)
+target_include_directories(neuro_miner_engine PUBLIC native/include)
+target_link_libraries(neuro_miner_engine PUBLIC neuro_miner_ledger neuro_pool_session)
+
+add_executable(neuro_miner native/host/neuro_miner.cpp)
+target_link_libraries(neuro_miner PRIVATE neuro_miner_engine)
+if(MSVC)
+  target_compile_options(neuro_miner PRIVATE /utf-8)
+endif()
+
 if(NEURO_BUILD_CPU_CHECKS)
   add_executable(neuro_search_journal_test native/tests/search_journal_test.cpp)
   target_link_libraries(neuro_search_journal_test PRIVATE neuro_search_journal)
@@ -52,4 +73,15 @@ if(NEURO_BUILD_CPU_CHECKS)
   target_link_libraries(neuro_pool_wire_test PRIVATE neuro_pool_wire)
   add_test(NAME neuro_pool_wire COMMAND neuro_pool_wire_test)
   set_tests_properties(neuro_pool_wire PROPERTIES TIMEOUT 30)
+
+  add_executable(neuro_miner_ledger_test native/tests/miner_ledger_test.cpp)
+  target_link_libraries(neuro_miner_ledger_test PRIVATE neuro_miner_ledger)
+  add_test(NAME neuro_miner_ledger COMMAND neuro_miner_ledger_test)
+  set_tests_properties(neuro_miner_ledger PROPERTIES TIMEOUT 180)
+
+  add_executable(neuro_miner_engine_test native/tests/miner_engine_test.cpp)
+  target_include_directories(neuro_miner_engine_test PRIVATE native)
+  target_link_libraries(neuro_miner_engine_test PRIVATE neuro_miner_engine)
+  add_test(NAME neuro_miner_engine COMMAND neuro_miner_engine_test)
+  set_tests_properties(neuro_miner_engine PROPERTIES TIMEOUT 180)
 endif()

@@ -17,5 +17,7 @@ __pycache__/
 /configs/remote.local.json
 /configs/gpu-owner.local.json
 /configs/pool-endpoint.local.json
+/configs/miner.local.json
+/miner.local.json
 /start/
 /dist/

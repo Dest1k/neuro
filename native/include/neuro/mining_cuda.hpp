@@ -3,6 +3,8 @@
 
 #include "neuro/fullk.hpp"
 
+#include <string>
+
 namespace neuro::host {
 
 // Synchronous, bounded CUDA compute callback for the host Coordinator.
@@ -26,6 +28,8 @@ namespace neuro::host {
 // The library is built when NEURO_ENABLE_CUDA is enabled. The pool replay
 // client that links it still requires the proof library.
 fullk::Result compute_cuda(const fullk::Input& input, int device);
+int cuda_device_count();
+std::string cuda_device_name(int device);
 
 // Scan the transcript left by the last compute_cuda for this shape and device.
 // Does not relaunch GEMM. Returns the first meeting tile index, or -1.

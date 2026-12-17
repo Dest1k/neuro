@@ -113,6 +113,24 @@ void Coordinator::advance_locked() {
     ++generation_;
 }
 
+bool Coordinator::series_complete(const Ticket& ticket) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return current_locked(ticket) && !ticket.attempt && !running_ &&
+           next_attempt_ == pearl::max_attempts;
+}
+
+void Coordinator::open_series(const Ticket& ticket) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!current_locked(ticket) || ticket.attempt)
+        throw std::invalid_argument("a series requires a current unbound job ticket");
+    if (running_) throw std::invalid_argument("an attempt is still running");
+    if (next_attempt_ != pearl::max_attempts)
+        throw std::invalid_argument("a series opens only after attempts 0..63");
+    root_seed_.reset();
+    next_attempt_ = 0;
+    committed_ = 0;
+}
+
 void Coordinator::invalidate() {
     std::lock_guard<std::mutex> lock(mutex_);
     advance_locked();

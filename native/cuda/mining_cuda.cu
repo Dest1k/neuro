@@ -319,4 +319,17 @@ int scan_resident_jackpot(const std::uint8_t seed[32], const std::uint8_t bound[
     return read_jackpot_index(resident, tiles, seed, bound);
 }
 
+int cuda_device_count() {
+    int count = 0;
+    check(cudaGetDeviceCount(&count), "cudaGetDeviceCount");
+    return count;
+}
+
+std::string cuda_device_name(int device) {
+    if (device < 0) throw std::invalid_argument("CUDA device index must be non-negative");
+    cudaDeviceProp prop{};
+    check(cudaGetDeviceProperties(&prop, device), "cudaGetDeviceProperties");
+    return prop.name;
+}
+
 } // namespace neuro::host

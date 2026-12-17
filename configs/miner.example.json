@@ -1,0 +1,11 @@
+{
+  "pool_host": "",
+  "pool_port": 0,
+  "tls": true,
+  "wallet_env": "NEURO_WALLET",
+  "worker": "",
+  "device": 0,
+  "backend": "cuda",
+  "rows": 1024,
+  "cols": 1024
+}
