@@ -225,7 +225,9 @@ def _exchange(endpoint, api_key, body, deadline, result, stamps, max_tokens, wai
         timer = threading.Timer(remaining(), interrupt)
         timer.start()
         try:
+            result["post_begin_ns"] = time.perf_counter_ns()
             conn.request("POST", path, body=body, headers=headers)
+            result["post_return_ns"] = time.perf_counter_ns()
             # A close-delimited gateway can finish its upstream only after
             # forwarding the last chunk. Retain the socket until its own FIN.
             guard = sock.makefile("rb", buffering=0) if wait_eof else nullcontext()
@@ -313,7 +315,8 @@ def run_once(url, model, *, api_key=None, max_tokens=64, timeout=30, prompt_id=0
     result = dict(ok=False, error=None, http_status=None, finish_reason=None,
                   completion_tokens=None, prompt_tokens=None, reasoning_chunks=0, content_chunks=0,
                   reasoning_first_ns=None, content_first_ns=None, done_ns=None, ttft_ms=None,
-                  itl_est_ms=None, decode_tok_s=None, total_tok_s=None)
+                  itl_est_ms=None, decode_tok_s=None, total_tok_s=None,
+                  post_begin_ns=None, post_return_ns=None)
     try:
         if first_token_event is not None and (not isinstance(first_token_event, threading.Event)
                                               or first_token_event.is_set()):

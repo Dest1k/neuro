@@ -158,6 +158,41 @@ class ProbeTests(unittest.TestCase):
         self.assertEqual(payload["messages"][0]["role"], "user")
         self.assertNotIn(KEY.encode(), body)
 
+    def test_post_timestamps_exclude_connection_and_response(self):
+        ms = 1_000_000
+        start = self.wire.start
+        makefile = self.wire.makefile
+
+        def connect(address):
+            self.wire.now += 2 * ms
+
+        def send(data):
+            # The library may split the POST across multiple writes.
+            self.wire.now = start + 5 * ms
+
+        def receive(*args, **kwargs):
+            self.wire.now += 7 * ms
+            return makefile(*args, **kwargs)
+
+        with patch.object(self.wire, "connect", connect), patch.object(self.wire, "sendall", send), \
+                patch.object(self.wire, "makefile", receive):
+            result = bench.run_once(URL, "m")
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["start_ns"], start)
+        self.assertEqual(result["post_begin_ns"], start + 2 * ms)
+        self.assertEqual(result["post_return_ns"], start + 5 * ms)
+        self.assertEqual(result["first_ns"], start + 22 * ms)
+        self.assertEqual(result["ttft_ms"], 22)
+
+    def test_post_timestamps_on_transport_failure(self):
+        for stage in ("connect", "sendall"):
+            with self.subTest(stage=stage), patch.object(self.wire, stage, side_effect=OSError):
+                result = bench.run_once(URL, "m")
+                self.assertEqual(result["error"], "transport")
+                self.assertEqual(result["post_begin_ns"], self.wire.start if stage == "sendall" else None)
+                self.assertIsNone(result["post_return_ns"])
+                self.assertIsNone(result["first_ns"])
+
     def test_explicit_proxy_close(self):
         self.assertTrue(bench.run_once(URL, "m", wait_eof=True)["ok"])
         self.assertTrue(self.wire.eof_requested)
@@ -287,12 +322,17 @@ class ProbeTests(unittest.TestCase):
             result = bench.run_once(URL, "m", api_key=KEY)
             self.assertFalse(result["ok"])
             self.assertEqual(result["http_status"], int(status[:3]))
+            self.assertEqual(result["post_begin_ns"], self.wire.start)
+            self.assertEqual(result["post_return_ns"], self.wire.start)
             self.assertNotIn(TEXT, json.dumps(result))
             self.open.assert_called_once()
 
     def test_deadline_interrupts_slow_peer(self):
         self.wire.payload = None
-        self.assertEqual(bench.run_once(URL, "m", timeout=.03)["error"], "timeout")
+        result = bench.run_once(URL, "m", timeout=.03)
+        self.assertEqual(result["error"], "timeout")
+        self.assertEqual(result["post_begin_ns"], self.wire.start)
+        self.assertEqual(result["post_return_ns"], self.wire.start)
         self.assertTrue(self.wire.interrupted.is_set())
         self.assertTrue(self.wire.closed)
 
