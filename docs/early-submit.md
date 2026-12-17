@@ -127,3 +127,51 @@ run affects the latter comparison. Both adjacent comparisons favored
 test.11, with the first difference below 0.11%. Clock drift and trial
 length preclude a precise throughput gain. The reliable benefit in
 these tests is lower delivery latency under frequent hits.
+
+## Same-target comparison with SRBMiner
+
+Executable e1ab394 and SRBMiner-MULTI 3.9.2, intensity 31 with CPU disabled,
+each ran twice on the same laptop. Follow the [capture procedure](verified-receipts.md)
+using `--compact --batch` for NEURO and `--compact` for verification of
+its two captures. All four jobs used the same v3 local header, target
+2^210, a 62 s deadline starting at notification and a fixed 12 s exclusion
+for a second comparison. Power and clock policies were unchanged.
+Each result must match the miner's geometry and pass the pinned verifier.
+Use both roots and selected tiles to detect duplicates. The two miners
+use different panel and tile shapes.
+
+| Order | Miner | First s | Verified | Last 50 s | Activity % | SM MHz | W |
+|---:|---|---:|---:|---:|---:|---:|---:|
+| 1 | SRBMiner | 12.127 | 63 | 63 | 89.51 | 1666 | 88.64 |
+| 2 | NEURO | 0.946 | 57 | 44 | 83.39 | 1501 | 88.23 |
+| 3 | NEURO | 0.818 | 53 | 41 | 85.12 | 1531 | 90.50 |
+| 4 | SRBMiner | 13.341 | 75 | 75 | 87.05 | 1615 | 92.92 |
+
+[Receipt times and telemetry](early-submit-receipts.json) cover 248
+independently verified distinct solutions. Activity, SM clock and power
+are means of 99 NVML samples per trial during the final 50 seconds.
+The full intervals yielded 110 versus 138 solutions. Trimming both
+sides yielded 85 versus 138, a 38.4% deficit in that sample. The first
+SRBMiner result arrived after 12 s in both trials. Trimming does not
+guarantee steady state. Different solution sizes, clock drift and a
+small number of random hits limit precision. The previous trial yielded
+88 versus 122 in the trimmed windows. Both show a gap. The difference
+between those ratios alone cannot establish a change in relative speed.
+
+## Live pool check
+
+On the same laptop, launch the release's `start-compact.bat` with the
+owner's local Kryptex EU Pearl profile and `NEURO_MAX_SECONDS=118`.
+The compact geometry was 1536×5120. Each attempt accounts for 61,440
+tiles of 524,288 MACs. The table uses the same MAC convention as the
+worker measurements above.
+
+| Trial | Jobs | Attempts | Tiles | Found | Sent | Accepted | Rejected | Stale | Lost | Timer TH/s |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 4 | 267008 | 16404971520 | 2 | 2 | 2 | 0 | 0 | 0 | 72.889 |
+
+The process exited normally after 120.701 s including startup and shutdown
+(71.258 TH/s). The GPU lease was restored. Two acceptances confirm pool
+interoperability for this build. This short run cannot establish sustained
+pool earnings or parity with SRBMiner. The local comparison above uses a
+separate test target and independent verifier.
