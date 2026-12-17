@@ -92,3 +92,16 @@ tests passed on Linux (25) and Windows (13). The unchanged pool and
 recovery scenarios passed 19 and 15 cases with 45 verified proofs.
 The final candidate repeated the 66-proof series boundary test and
 both non-batched reclaim checks. All 70 results passed the independent verifier.
+
+## Packaged EU trial
+
+On the same RTX 5080 Laptop GPU the checked 25-file Windows release
+`v0.4.0-test.6-b0fe59f` ran via `start-batch.bat` on Kryptex EU
+with its existing private profile and TLS. Three jobs produced 212048
+completed attempts and 13896777728 tiles. Both finds were submitted
+and accepted. There were no rejected, stale or unanswered shares.
+With the configured 118 s timer this is 61.745 TH/s. With startup
+and exit included, 120.738 s gives 60.345 TH/s. The worker exited
+normally and the GPU lease restored the original stopped state.
+This verifies pool interoperability. The two shares do not measure
+an advantage over another miner or establish long-run payout.
