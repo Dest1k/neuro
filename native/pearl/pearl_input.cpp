@@ -71,8 +71,11 @@ struct ZeroBNoise {
 // The donor incremental digest keeps chunk chaining values for one buffer address.
 // Resuming a generation therefore mutates this storage in place. The returned
 // PreparedInput still receives its own copy of the replayed signal.
+enum class SignalState { invalid, zero, prepared };
+
 struct SignalCommitment {
-    bool ready = false;
+    SignalState state = SignalState::invalid;
+    bool ready() const { return state == SignalState::prepared; }
     Digest job_key{};
     Digest seed{};
     int rows = 0;
@@ -92,7 +95,7 @@ struct SignalCommitment {
 };
 
 bool same_signal(const SignalCommitment& cache, const Digest& job_key, const Digest& seed, int rows) {
-    return cache.ready && cache.job_key == job_key && cache.seed == seed && cache.rows == rows;
+    return cache.ready() && cache.job_key == job_key && cache.seed == seed && cache.rows == rows;
 }
 
 void mutate_cached_row(SignalCommitment& cache, const Request& request, std::uint32_t index) {
@@ -258,30 +261,40 @@ void digest_signal(SignalCommitment& cache, const Digest& job_key, const std::ui
     }
 }
 
+bool valid_mutations(const SignalCommitment& cache) {
+    return cache.ready() && cache.attempt < max_attempts &&
+        cache.mutation_rows.size() == cache.attempt + 1 &&
+        std::all_of(cache.mutation_rows.begin(), cache.mutation_rows.end(),
+                    [&](int row) { return row >= 0 && row < cache.rows; });
+}
+
+void clear_mutations(SignalCommitment& cache, std::vector<std::uint64_t>& dirty) {
+    for (const int row : cache.mutation_rows) {
+        std::fill_n(cache.signal.data() + static_cast<std::size_t>(row) * fullk::inner,
+                    fullk::inner, std::int8_t{0});
+        mark_changed_row(dirty, row);
+    }
+    cache.mutation_rows.clear();
+}
+
 void replay_signal(SignalCommitment& cache, const Request& request, const Digest& job_key,
                    const Digest& seed) {
     const std::size_t bytes = static_cast<std::size_t>(request.shape.rows) * fullk::inner;
-    const bool incremental = cache.ready && cache.hash && cache.job_key == job_key &&
+    const bool incremental = cache.hash && cache.job_key == job_key &&
         cache.rows == request.shape.rows && cache.signal.size() == bytes &&
-        cache.attempt < max_attempts && cache.mutation_rows.size() == cache.attempt + 1 &&
-        std::all_of(cache.mutation_rows.begin(), cache.mutation_rows.end(),
-                    [&](int row) { return row >= 0 && row < cache.rows; });
+        (cache.state == SignalState::zero || valid_mutations(cache));
     std::vector<std::uint64_t> dirty;
-    cache.ready = false;  // A failed mutation must force a cold replay.
+    cache.state = SignalState::invalid;  // A failed mutation must force a cold replay.
     if (incremental) {
         // All other rows are still zero. The donor deduplicates old/new chunk
         // offsets, including collisions, after the last write to each row.
         dirty.reserve((cache.mutation_rows.size() + request.attempt_index + 1) *
                       (fullk::inner / digest_chunk));
-        for (const int row : cache.mutation_rows) {
-            std::fill_n(cache.signal.data() + static_cast<std::size_t>(row) * fullk::inner,
-                        fullk::inner, std::int8_t{0});
-            mark_changed_row(dirty, row);
-        }
+        clear_mutations(cache, dirty);
     } else {
         cache.signal.assign(bytes, 0);
+        cache.mutation_rows.clear();
     }
-    cache.mutation_rows.clear();
     cache.job_key = job_key;
     cache.seed = seed;
     cache.rows = request.shape.rows;
@@ -292,7 +305,7 @@ void replay_signal(SignalCommitment& cache, const Request& request, const Digest
     }
     digest_signal(cache, job_key, dirty.data(), dirty.size(), !incremental);
     cache.attempt = request.attempt_index;
-    cache.ready = true;
+    cache.state = SignalState::prepared;
     static std::uint64_t next_signal_stamp = 1;
     cache.stamp = next_signal_stamp++;
     if (next_signal_stamp == 0) ++next_signal_stamp;
@@ -303,14 +316,14 @@ void resume_signal(SignalCommitment& cache, const Request& request, const Digest
     std::vector<std::uint64_t> dirty;
     dirty.reserve(static_cast<std::size_t>(request.attempt_index - cache.attempt) *
                   (fullk::inner / digest_chunk));
-    cache.ready = false;
+    cache.state = SignalState::invalid;
     for (std::uint32_t index = cache.attempt + 1; index <= request.attempt_index; ++index) {
         mutate_cached_row(cache, request, index);
         mark_changed_row(dirty, cache.changed_row);
     }
     digest_signal(cache, job_key, dirty.data(), dirty.size(), false);
     cache.attempt = request.attempt_index;
-    cache.ready = true;
+    cache.state = SignalState::prepared;
 }
 
 // Function-local so the donor hash tree is not constructed before main and is
@@ -363,6 +376,26 @@ static void fuse_noisy_a_locked(const PreparedInput& result, fullk::Input& outpu
             output.a.data() + static_cast<std::size_t>(local) * fullk::inner,
             uniform_row.data(), noise_row.data());
     }
+}
+
+bool reset_finished_signal(std::uint64_t stamp) {
+    std::lock_guard<std::mutex> lock(donor_config_mutex);
+    auto& cache = process_cache().signal;
+    if (!stamp || stamp != cache.stamp || !cache.hash || cache.rows != 1536 ||
+        cache.attempt != max_attempts - 1 || !valid_mutations(cache) ||
+        cache.signal.size() != static_cast<std::size_t>(cache.rows) * fullk::inner)
+        return false;
+
+    std::vector<std::uint64_t> dirty;
+    dirty.reserve(max_attempts * (fullk::inner / digest_chunk));
+    cache.state = SignalState::invalid;
+    cache.stamp = 0;
+    clear_mutations(cache, dirty);
+    digest_signal(cache, cache.job_key, dirty.data(), dirty.size(), false);
+    // A donor allocation failure leaves no reusable tree. A cold replay
+    // remains safe even if clearing or hashing the old rows failed.
+    if (cache.hash) cache.state = SignalState::zero;
+    return true;
 }
 
 PreparedInput prepare_zero_b(const Request& request) {
@@ -508,7 +541,7 @@ void materialize_locked(PreparedInput& prepared) {
     if (need_signal) {
         // The stamp survives resume, so the attempt has to match too. A later
         // attempt's matrix must not be fused into an earlier proof.
-        if (!cache.signal.ready || cache.signal.stamp != prepared.signal_stamp ||
+        if (!cache.signal.ready() || cache.signal.stamp != prepared.signal_stamp ||
             cache.signal.attempt != prepared.signal_attempt ||
             cache.signal.signal.size() != a_size) {
             throw std::invalid_argument("deferred signal is not in the process cache");
@@ -558,7 +591,7 @@ fullk::Input materialize_proof_panel(PreparedInput& prepared, int tile_row, int 
     const auto a_size = static_cast<std::size_t>(shape.rows) * fullk::inner;
     const auto bt_size = static_cast<std::size_t>(shape.cols) * fullk::inner;
     // Even a full replay upload is only valid for the current attempt.
-    if (!a.ready || !prepared.signal_stamp || a.stamp != prepared.signal_stamp ||
+    if (!a.ready() || !prepared.signal_stamp || a.stamp != prepared.signal_stamp ||
         a.attempt != prepared.signal_attempt || a.rows != shape.rows || a.signal.size() != a_size ||
         a.job_key != prepared.job_key || a.commitment != prepared.commitment_a ||
         a.row_seed != prepared.row_seed || a.mutation_rows != prepared.mutation_rows ||
@@ -601,7 +634,7 @@ fullk::Input materialize_proof_panel(PreparedInput& prepared, int tile_row, int 
 void copy_cached_signal(std::uint64_t stamp, std::uint32_t attempt, std::vector<std::int8_t>& dest) {
     std::lock_guard<std::mutex> lock(donor_config_mutex);
     const auto& signal = process_cache().signal;
-    if (!signal.ready || signal.stamp != stamp || signal.attempt != attempt || signal.signal.empty())
+    if (!signal.ready() || signal.stamp != stamp || signal.attempt != attempt || signal.signal.empty())
         throw std::invalid_argument("deferred signal is not in the process cache");
     dest = signal.signal;
 }

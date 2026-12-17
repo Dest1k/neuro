@@ -37,7 +37,40 @@ def supported(rows, cols, wide, batch, compact):
     return rows == 1024 or cols == 8192
 
 
-def measure(exe, seconds, device, cols, wide=False, rows=1024, batch=False, compact=False):
+def steady_work(output, seconds, warmup, rows, cols, final_tiles):
+    """Compare completed attempts on the worker's own monotonic clock."""
+    records = []
+    per_attempt = rows * cols // 128
+    for line in output.splitlines():
+        if not line.startswith(b"NPROG1"):
+            continue
+        fields = line.split()
+        if len(fields) != 4 or fields[0] != b"NPROG1" or fields[3] != b"-2":
+            raise ValueError("invalid standalone progress")
+        stamp, tiles = map(int, fields[1:3])
+        if (stamp < 0 or tiles < 0 or tiles > final_tiles or tiles % per_attempt or
+                records and (stamp <= records[-1][0] or tiles < records[-1][1])):
+            raise ValueError("inconsistent progress counters")
+        records.append((stamp, tiles))
+    if not records:
+        raise ValueError("missing progress counters")
+    origin = records[0][0]
+    start = origin + warmup * 1_000_000_000
+    end = origin + seconds * 1_000_000_000
+    points = [(stamp, tiles) for stamp, tiles in records if start <= stamp < end]
+    if (len(points) < 2 or points[0][0] - start > 250_000_000 or
+            end - points[-1][0] > 250_000_000 or records[-1][0] >= end + 250_000_000):
+        raise ValueError("incomplete steady window")
+    (lo, initial), (hi, final) = points[0], points[-1]
+    duration = (hi - lo) / 1e9
+    return dict(warmup_seconds=warmup, start_s=(lo - origin) / 1e9, end_s=(hi - origin) / 1e9,
+                samples=len(points), seconds=duration, attempts=(final - initial) // per_attempt,
+                checked_tiles=final - initial, th_s=(final - initial) * 128 * 4096 / 1e12 / duration)
+
+
+def measure(exe, seconds, device, cols, wide=False, rows=1024, batch=False, compact=False, warmup=None):
+    if warmup is not None and (type(warmup) is not int or not 0 <= warmup <= seconds - 2):
+        raise ValueError("warmup must leave at least two measured seconds")
     if not 5 <= seconds <= 120 or device < 0 or not supported(rows, cols, wide, batch, compact):
         raise ValueError("invalid device, duration or panel shape")
     with tempfile.TemporaryDirectory(prefix="neuro-rate-") as directory, \
@@ -58,6 +91,8 @@ def measure(exe, seconds, device, cols, wide=False, rows=1024, batch=False, comp
             cmd.append("--compact")
         if batch:
             cmd.append("--batch")
+        if warmup is not None:
+            cmd.append("--progress")
         start = time.perf_counter()
         env = dict(os.environ, NEURO_MAX_ATTEMPTS="", NEURO_MAX_SECONDS=str(seconds))
         with subprocess.Popen(cmd, cwd=root, env=env, stdin=subprocess.DEVNULL,
@@ -83,6 +118,8 @@ def measure(exe, seconds, device, cols, wide=False, rows=1024, batch=False, comp
             raise RuntimeError("worker stopped early")
         sample.update(rows=rows, cols=cols, batch=batch, configured_seconds=seconds,
                       configured_th_s=sample["th_s"] * elapsed / seconds)
+        if warmup is not None:
+            sample["steady"] = steady_work(output, seconds, warmup, rows, cols, sample["checked_tiles"])
         return sample
 
 
@@ -96,7 +133,10 @@ def main():
     parser.add_argument("--wide", action="store_true", help="use --wide for the 8192-column runs")
     parser.add_argument("--compact", action="store_true", help="use 1536x5120 from a square profile with --batch")
     parser.add_argument("--batch", action="store_true", help="batch standalone CUDA 1024x8192 or 1536x5120 attempts")
+    parser.add_argument("--warmup", type=int, help="exclude this many initial seconds from a separate steady rate")
     args = parser.parse_args()
+    if args.warmup is not None and not 0 <= args.warmup <= args.seconds - 2:
+        parser.error("--warmup must leave at least two measured seconds")
     if args.cols is None and not args.compact:
         parser.error("--cols is required unless using --compact")
     args.rows = args.rows or (COMPACT[0] if args.compact else 1024)
@@ -109,7 +149,7 @@ def main():
            for cols in args.cols):
         parser.error("unsupported mode or shape. 1536x5120 requires --batch without --wide")
     results = [measure(args.miner, args.seconds, args.device, cols, args.wide and cols == 8192,
-                       rows=args.rows, batch=args.batch, compact=args.compact)
+                       rows=args.rows, batch=args.batch, compact=args.compact, warmup=args.warmup)
                for cols in args.cols]
     medians = {w: statistics.median(r["th_s"] for r in results if r["cols"] == w)
                for w in sorted(set(args.cols))}

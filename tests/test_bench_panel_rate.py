@@ -55,7 +55,11 @@ class PanelTests(unittest.TestCase):
 
         def finish(timeout):
             child.poll.return_value = 0
-            return f"1 {count} {tiles} {tail}\n".encode(), None
+            prefix = b""
+            if "--progress" in command:
+                prefix = (f"NPROG1 1000000000 0 -2\nNPROG1 3050000000 {tiles // 2} -2\n"
+                          f"NPROG1 5950000000 {tiles} -2\n").encode()
+            return prefix + f"1 {count} {tiles} {tail}\n".encode(), None
 
         child.communicate.side_effect = finish
         return child
@@ -69,6 +73,40 @@ class PanelTests(unittest.TestCase):
     def measure(self, rows, wide=False):
         with patch.object(rate.time, "perf_counter", side_effect=[10., 15.]):
             return rate.measure(__file__, 5, 0, 8192, wide=wide, rows=rows)
+
+    def test_warmup_uses_deltas_inside_the_worker_window(self):
+        with patch.object(rate.time, "perf_counter", side_effect=[10., 17.]):
+            result = self.run_cli(rate, "--miner", __file__, "--compact", "--batch",
+                                  "--seconds", "5", "--warmup", "2")
+        self.assertIn("--progress", self.spawn.call_args.args[0])
+        sample = result["samples"][0]
+        self.assertEqual(sample["attempts"], 2)
+        steady = sample["steady"]
+        self.assertEqual((steady["attempts"], steady["checked_tiles"]), (1, 61440))
+        self.assertEqual((steady["start_s"], steady["end_s"], steady["samples"]), (2.05, 4.95, 2))
+        self.assertAlmostEqual(steady["th_s"], 32212254720 / 2.9e12)
+        with self.assertRaisesRegex(ValueError, "warmup"):
+            rate.measure(__file__, 5, 0, 8192, warmup=4)
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            self.run_cli(rate, "--miner", __file__, "--compact", "--batch", "--seconds", 5, "--warmup", -1)
+        self.assertEqual(self.spawn.call_count, 1)
+
+    def test_no_credit_for_stalled_or_invalid_progress(self):
+        start = b"NPROG1 1000000000 0 -2\nNPROG1 3000000000 61440 -2\n"
+        end = b"NPROG1 5950000000 61440 -2\n"
+
+        def parse(data):
+            return rate.steady_work(data, 5, 2, 1536, 5120, 122880)
+
+        self.assertEqual(parse(start + end)["th_s"], 0)
+        for data in (b"", start, start + end + end, end + start,
+                     start + end.replace(b"-2", b"1000"),
+                     start + end.replace(b"61440", b"0"),
+                     start + end.replace(b"61440", b"61439"),
+                     start + end.replace(b"61440", b"184320"),
+                     start + end.replace(b"5950", b"5500")):
+            with self.subTest(data=data), self.assertRaises(ValueError):
+                parse(data)
 
     def test_cuda_panels_and_proof_shape(self):
         for rows in (1024, 2048, 4096, 8192):

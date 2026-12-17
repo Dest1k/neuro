@@ -199,6 +199,65 @@ void check_replays(pearl::Request request) {
     check(63, Upload::replay);
 }
 
+void check_finished_signal(pearl::Request request) {
+    request.defer_a_noise = request.narrow_deferred = true;
+    request.cert_version = 3;
+    request.shape = {1536, 5120};
+    request.seed.assign(pearl::attempt_seed_bytes, 0);
+    const auto cached = [](const pearl::PreparedInput& input) {
+        std::vector<std::int8_t> bytes;
+        pearl::copy_cached_signal(input.signal_stamp, input.signal_attempt, bytes);
+        return bytes;
+    };
+    const auto reject = [&](const pearl::PreparedInput& input, std::uint64_t stamp) {
+        const auto before = cached(input);
+        require(!pearl::reset_finished_signal(stamp) && cached(input) == before,
+                "rejected reset changed the active signal");
+    };
+    request.attempt_index = pearl::max_attempts - 2;
+    const auto early = pearl::prepare_zero_b(request);
+    reject(early, early.signal_stamp);
+    request.attempt_index = pearl::max_attempts - 1;
+    request.shape = {1024, 8192};
+    const auto wide = pearl::prepare_zero_b(request);
+    reject(wide, wide.signal_stamp);
+
+    request.shape = {1536, 5120};
+    auto other_seed = request, other_job = request;
+    other_seed.attempt_index = other_job.attempt_index = 0;
+    other_seed.seed[0] ^= 1;
+    other_job.header[0] ^= 1;
+    for (const auto& next : {request, other_seed, other_job}) {
+        // Record the ordinary replay before repeating it through the reset path.
+        const auto expected = pearl::prepare_zero_b(next);
+        const auto signal = cached(expected);
+        const auto finished = pearl::prepare_zero_b(request);
+        const auto stamp = finished.signal_stamp;
+        reject(finished, 0);
+        reject(finished, wide.signal_stamp);
+        require(stamp && pearl::reset_finished_signal(stamp), "finished compact signal did not reset");
+        bool stale = false;
+        try { (void)cached(finished); }
+        catch (const std::invalid_argument&) { stale = true; }
+        require(stale && !pearl::reset_finished_signal(stamp), "finished stamp survived reset");
+
+        const auto actual = pearl::prepare_zero_b(next);
+        require(actual.signal_stamp && actual.signal_stamp != stamp &&
+                    actual.signal_stamp != expected.signal_stamp && actual.signal_attempt == next.attempt_index &&
+                    actual.signal_a == expected.signal_a && cached(actual) == signal &&
+                    actual.mutation_rows == expected.mutation_rows && actual.changed_row == expected.changed_row &&
+                    actual.row_seed == expected.row_seed && actual.job_key == expected.job_key &&
+                    actual.commitment_a == expected.commitment_a && actual.commitment_b == expected.commitment_b &&
+                    actual.a_noise_seed == expected.a_noise_seed && actual.b_noise_seed == expected.b_noise_seed,
+                "reset changed the compact replay");
+        require(actual.noisy.bt_resident_stamp &&
+                    (actual.noisy.bt_resident_stamp == finished.noisy.bt_resident_stamp) ==
+                        (next.header == request.header),
+                "incorrect Bt reuse after signal reset");
+        reject(actual, stamp);
+    }
+}
+
 void check_proof_panels(pearl::Request request) {
     request.header[0] ^= 0x37;
     request.defer_a_noise = true;
@@ -438,6 +497,7 @@ int main() {
         require(other.noisy.bt_resident_stamp != restored.noisy.bt_resident_stamp,
                 "a different header reused the Bt stamp");
         check_replays(valid);
+        check_finished_signal(valid);
         check_proof_panels(valid);
 
         std::cout << "{\"schema\":\"neuro.pearl_input_test.v1\",\"status\":\"PASS\","

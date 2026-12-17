@@ -797,10 +797,12 @@ void batch_before_wait(const fs::path& path, int limit) {
     std::uint32_t panels = 0, calls = 0;
     opt.scan_batch = [&](std::uint32_t count, const NextPanel& next,
                          const std::function<void()>& before_wait) {
+        std::uint64_t stamp = 0;
         for (std::uint32_t i = 0; i < count; ++i) {
             const auto* panel = next();
-            if (!panel || panel->signal_attempt != panels % 64)
+            if (!panel || panel->signal_attempt != panels % 64 || !panel->signal_stamp)
                 throw std::runtime_error("unexpected compact attempt before wait");
+            stamp = panel->signal_stamp;
             ++panels;
         }
         const bool more = !limit || panels < static_cast<std::uint32_t>(limit);
@@ -812,6 +814,17 @@ void batch_before_wait(const fs::path& path, int limit) {
             before_wait();
             ++calls;
             if (panels == 512) fs::copy_file(path, after);
+        }
+        if (panels % neuro::pearl::max_attempts == 0) {
+            bool stale = false;
+            std::vector<std::int8_t> signal;
+            try {
+                neuro::pearl::copy_cached_signal(stamp, neuro::pearl::max_attempts - 1, signal);
+            } catch (const std::invalid_argument&) {
+                stale = true;
+            }
+            if (stale != bool(before_wait))
+                throw std::runtime_error("unexpected compact cache reset boundary");
         }
         if (!limit && panels == 64) stop.store(true);
         return std::vector<int>(count, -1);

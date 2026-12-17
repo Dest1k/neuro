@@ -79,6 +79,11 @@ Digest derive_row_seed(const std::vector<std::uint8_t>& root_seed, std::uint32_t
 // fail explicitly. This bounded synchronous adapter does not preempt a live job.
 PreparedInput prepare_zero_b(const Request& request);
 
+// Only after consuming a complete compact series. Return the keyed tree to
+// zero while the GPU uses private copies. Matching narrow inputs become stale
+// until prepared again. Refuse a stale stamp, other shape or partial series.
+bool reset_finished_signal(std::uint64_t stamp);
+
 // Fills noisy A from signal_a and a_noise_seed. A narrow deferred result is
 // materialized from the process cache first: full signal A, zero signal Bt,
 // cached noisy Bt, and a sized noisy A. Used when prepare_zero_b deferred the

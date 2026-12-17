@@ -321,18 +321,28 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
                     ++delivered;
                     publishing = false;
                 };
+                std::uint64_t finished_stamp = 0;
                 std::function<void()> pending;
                 if (fullk::compact_panel(ticket.job->shape) && plan.index + count == pearl::max_attempts &&
                     (options.max_attempts <= 0 ||
                      stats.attempts.load(std::memory_order_relaxed) + count <
                          static_cast<std::uint64_t>(options.max_attempts))) {
                     pending = [&] {
-                        if (!stop.load() && coordinator.current(ticket))
-                            ledger.extend_window(plan.series);
+                        if (stop.load() || !coordinator.current(ticket)) return;
+                        ledger.extend_window(plan.series);
+                        // The final row is already staged. Winners replay their
+                        // exact prefix, even when the last attempt itself wins.
+                        if (finished_stamp) pearl::reset_finished_signal(finished_stamp);
                     };
                 }
                 const auto scan = [&](std::uint32_t n, const NextPanel& next) {
-                    return options.scan_batch(n, next, pending);
+                    if (!pending) return options.scan_batch(n, next, pending);
+                    return options.scan_batch(n, [&]() {
+                        const auto* panel = next();
+                        if (panel && panel->signal_attempt == pearl::max_attempts - 1)
+                            finished_stamp = panel->signal_stamp;
+                        return panel;
+                    }, pending);
                 };
                 std::vector<Result> results;
                 try {
