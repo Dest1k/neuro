@@ -1,4 +1,5 @@
 """Synthetic evidence only. No GPU, model, proof checker or network required."""
+import copy
 from dataclasses import replace
 from pathlib import Path
 import sys
@@ -46,7 +47,7 @@ class QualificationTests(unittest.TestCase):
                     self.samples[str(d)][1].extend((t + delta * MS, (i - 4) * 16384, 0)
                                                    for delta in (10, 20, 30))
                     self.samples[str(d)][3].append((t + (n + 1) * MS, t + 60 * MS))
-                    workers.append(dict(device=d, pid=100 + d, epoch=i, hold_seen_ns=t + MS,
+                    workers.append(dict(device=d, pid=100 + d, epoch=i, hold_seen_ns=t + max(1, n) * MS,
                                         last_admitted_ns=t - MS, last_submit_ns=t,
                                         last_done_ns=t + n * MS, drained_ack_ns=t + (n + 1) * MS,
                                         sequence=i, resume_grant_ns=t + 60 * MS,
@@ -230,6 +231,96 @@ class QualificationTests(unittest.TestCase):
         self.assertTrue(self.evaluate()["drain_ok"])
         del ack["hold_seen_ns"]
         self.assertFalse(self.evaluate()["drain_ok"])
+
+    def test_synchronous_completion_must_precede_or_equal_hold_observation(self):
+        worker = self.window["drains"][0]["workers"][-1]
+        self.assertEqual(worker["last_done_ns"], worker["hold_seen_ns"])
+        self.assertTrue(self.evaluate()["qualified"])
+        worker["last_done_ns"] += 1
+        self.assertLess(worker["last_done_ns"], worker["drained_ack_ns"])
+        result = self.evaluate()
+        self.assertTrue(result["proof_ok"])
+        self.assertFalse(result["drain_ok"] or result["qualified"])
+
+    def test_early_decode_grant_cannot_be_an_idle_resume(self):
+        self.window["decode"] = True
+        final = self.window["drains"][-1]
+        worker = final["workers"][0]
+        self.assertEqual(worker["resume_first_done_ns"], worker["idle_first_done_ns"])
+        worker["resume_grant_ns"] = final["request_end_ns"] - 1
+        result = self.evaluate()
+        self.assertTrue(result["proof_ok"])
+        self.assertFalse(result["drain_ok"])
+
+    def test_fresh_done_cannot_hide_stale_admission_or_submission(self):
+        original = self.window
+        for fields in (("last_admitted_ns", "last_submit_ns"),
+                       ("last_admitted_ns",), ("last_submit_ns",)):
+            for reverse in (False, True):
+                with self.subTest(fields=fields, reverse=reverse):
+                    self.window = copy.deepcopy(original)
+                    prior, current = self.window["drains"][:2]
+                    before = prior["workers"][0]
+                    after = current["workers"][0]
+                    self.assertEqual(before["pid"], after["pid"])
+                    for name in fields:
+                        after[name] = before[name]
+                    if reverse:
+                        current["workers"].reverse()
+                    result = self.evaluate()
+                    self.assertTrue(result["proof_ok"])
+                    self.assertFalse(result["drain_ok"] or result["qualified"])
+
+    def test_next_attempt_starts_at_or_after_own_previous_idle_completion(self):
+        previous, current = self.window["drains"][:2]
+        ack = current["workers"][0]
+        end = previous["workers"][0]["idle_first_done_ns"]
+        # Other PIDs have different boundaries. Reorder only the second epoch.
+        previous["workers"][-1].update(resume_first_done_ns=end + MS, idle_first_done_ns=end + MS)
+        current["workers"].reverse()
+        self.assertEqual(current["workers"][-1]["pid"], 101)
+        for delta in (-1, 0, 1):
+            with self.subTest(delta=delta):
+                ack.update(last_admitted_ns=end + delta, last_submit_ns=end + delta)
+                result = self.evaluate()
+                self.assertTrue(result["proof_ok"])
+                self.assertEqual(result["drain_ok"], delta >= 0)
+                self.assertEqual(result["qualified"], delta >= 0)
+                if delta >= 0:
+                    self.assertEqual(result["drain_ms"]["p99"], 4)
+
+    def test_idle_attempt_may_be_the_last_work_at_the_next_hold(self):
+        previous, current = self.window["drains"][:2]
+        resume = previous["workers"][0]
+        ack = current["workers"][0]
+        start, end = resume["resume_first_admitted_ns"], resume["idle_first_done_ns"]
+        # A retained completion has the original admission. A new attempt
+        # can also fit entirely in the last tick of a coarse clock.
+        for admitted, submitted, valid in ((start, start + MS, True), (end, end, True),
+                                           (start - 1, start, False), (start + 1, end, False),
+                                           (start, start - 1, False), (start, end + 1, False)):
+            with self.subTest(admitted=admitted, submitted=submitted):
+                ack.update(last_admitted_ns=admitted, last_submit_ns=submitted, last_done_ns=end)
+                result = self.evaluate()
+                self.assertTrue(result["proof_ok"])
+                self.assertEqual(result["drain_ok"], valid)
+                self.assertEqual(result["qualified"], valid)
+
+    def test_later_idle_attempt_cannot_reuse_decode_timestamps(self):
+        self.window["decode"] = True
+        previous, current = self.window["drains"][:2]
+        resume, ack = previous["workers"][0], current["workers"][0]
+        entry = previous["request_in_ns"]
+        resume.update(resume_grant_ns=entry + 20 * MS, resume_publish_end_ns=entry + 21 * MS,
+                      resume_first_admitted_ns=entry + 22 * MS, resume_first_done_ns=entry + 24 * MS)
+        last_idle = resume["idle_first_done_ns"]
+        for start, valid in ((entry + 22 * MS, False), (previous["request_end_ns"] - 1, False),
+                             (last_idle - MS, True), (last_idle, True)):
+            with self.subTest(start=start):
+                ack.update(last_admitted_ns=start, last_submit_ns=start, last_done_ns=last_idle)
+                result = self.evaluate()
+                self.assertTrue(result["proof_ok"])
+                self.assertEqual(result["drain_ok"], valid)
 
     def test_worker_cannot_forget_a_previous_idle_completion(self):
         worker = self.window["drains"][-1]["workers"][-1]

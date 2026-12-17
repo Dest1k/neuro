@@ -124,6 +124,27 @@ def _arms(data):
     return [[row for call in group for row in call["batch"]] for group in (calls[1:4], calls[4:7])]
 
 
+def _continues_idle(previous, admitted, done):
+    """Check one synchronous worker's last attempt against its previous recovery."""
+    if previous is None:
+        return True
+    end, first_admit, first_done, idle_done = previous
+    if done < idle_done:
+        return False
+    if done > idle_done:
+        # A newer attempt must start after the previous compute has returned.
+        return admitted >= idle_done
+    if admitted == idle_done:
+        # Admission, submission and completion may share a single clock tick.
+        return True
+    if first_done == idle_done:
+        # No later work. The worker reports the original admission again.
+        return admitted == first_admit
+    # The first resume was during decode. Only the raw idle NRESUME1
+    # identifies its exact admission, but neither earlier bound may be crossed.
+    return admitted >= max(end, first_done)
+
+
 def _drains(data, controlled):
     """Match every inhibition to its requests and every GPU to its live PID."""
     _check(data.get("drain_events") is True and "drain_error" not in data)
@@ -143,12 +164,14 @@ def _drains(data, controlled):
     delays, publication, seen_all, work_tail, recovery = [], [], [], [], []
     previous = previous_start = 0
     sequences = {d: 0 for d in devices}
-    last_idle = {pid: 0 for pid in pids.values()}
+    last_idle = {}
     for event in events:
         epoch = event["epoch"]
         _check(_integer(epoch) and epoch > previous)
         previous = epoch
         group = expected.pop(epoch)
+        end = event["request_end_ns"]
+        _check(_integer(end) and end >= max(r["done_ns"] for r in group))
         arrival, published = event["request_in_ns"], event["inhibit_published_ns"]
         start = event.get("publish_start_ns", published)
         _check(_integer(arrival) and _integer(published) and _integer(start) and arrival <= start <= published
@@ -168,27 +191,24 @@ def _drains(data, controlled):
             seen, admitted, submit, done, drained = (ack[k] for k in (
                 "hold_seen_ns", "last_admitted_ns", "last_submit_ns", "last_done_ns", "drained_ack_ns"))
             _check(all(_integer(t) for t in (seen, admitted, submit, done, drained))
-                   and start <= seen <= drained and admitted <= seen
-                   and done >= last_idle[pid]
-                   and (admitted == submit == done == 0 or 0 < admitted <= submit <= done <= drained))
+                   and start <= seen <= drained and done <= seen
+                   and (admitted == submit == done == 0 or 0 < admitted <= submit <= done)
+                   and _continues_idle(last_idle.get(pid), admitted, done))
             grant, returned, launched, resumed, idle = (ack[k] for k in (
                 "resume_grant_ns", "resume_publish_end_ns", "resume_first_admitted_ns",
                 "resume_first_done_ns", "idle_first_done_ns"))
             _check(all(_integer(t) for t in (grant, returned, launched, resumed, idle))
                    and drained <= grant <= returned and grant <= launched <= resumed <= idle
-                   and resumed > done
-                   and grant >= (max(r["first_ns"] for r in group) if data["decode"]
-                                 else event["request_end_ns"]))
-            last_idle[pid] = idle
+                   and resumed > done and idle >= end
+                   and grant >= (max(r["first_ns"] for r in group) if data["decode"] else end)
+                   and (resumed < idle or grant >= end))
+            last_idle[pid] = end, launched, resumed, idle
             _check(all(_integer(ack[k]) and ack[k] == 0 for k in (
                 "admissions_after_hold", "activity_after_drain", "cuda_errors")))
         delays.append((max(a["drained_ack_ns"] for a in acks) - arrival) / 1e6)
         publication.append((published - arrival) / 1e6)
         seen_all.append((max(a["hold_seen_ns"] for a in acks) - arrival) / 1e6)
         work_tail.append(max(0, max(a["last_done_ns"] for a in acks) - arrival) / 1e6)
-        end = event["request_end_ns"]
-        _check(_integer(end) and end >= max(r["done_ns"] for r in group)
-               and all(a["idle_first_done_ns"] >= end for a in acks))
         previous_start = max(a["idle_first_done_ns"] for a in acks)
         recovery.append((previous_start - end) / 1e6)
     return dict(drain_ms=_distribution(delays), publish_ms=_distribution(publication),

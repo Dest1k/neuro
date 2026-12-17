@@ -356,6 +356,18 @@ accepted the reset. Replay now compares completions across the whole
 worker log. The summary check also retains each PID's last confirmed
 idle completion. An unchanged value is valid when no further work ran.
 
+For the same PID, a newer attempt must start at or after the previous
+idle completion. Copying an older admission or submission time into a
+fresh completion invalidates the ACK. If the worker reports the same
+attempt again, its original admission can precede that completion.
+All three times may coincide on a coarse clock.
+
+When decode runs before the idle recovery, the summary's first resume
+can describe decode. The later idle admission must follow both that
+compute and the end of the request. Use the worker's idle `NRESUME1`
+record for the exact admission time. An invalid ACK prevents drain
+qualification and leaves the independent proof verdict available.
+
 Run the CPU regression without a server or GPU.
 
 ```sh
