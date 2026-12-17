@@ -141,3 +141,46 @@ then 1,020.3 ms. Test.15 took 20.4% less time than test.14 on this
 workload. Average first receipt latency **increased** from 231.3 to
 262.5 ms. The longest gaps were still around 66–70 ms. This comparison
 does not measure a 20.4% improvement in sustained Pearl mining.
+
+## Test.15 paired Pearl comparison
+
+Use the [same-target procedure](compact-checkpoint.md) on the same
+RTX 5080 Laptop GPU. Run one bounded worker at a time under the exclusive
+lease with fresh local profiles and journals. Use the same synthetic v3
+job, target 2^210, SRBMiner-MULTI 3.9.2 at intensity 31 with CPU disabled,
+and the test.15 executable above with `--compact --batch`. Set 110 seconds
+per capture and discard 20 seconds from each for the steady comparison.
+Keep all 110 seconds for the separate startup-sensitive counts. Retain
+the laptop's clock and power policy.
+
+| Order | Worker | First s | All verified | Last 90 s | GPU % | SM MHz | W |
+|---:|---|---:|---:|---:|---:|---:|---:|
+| 1 | SRBMiner | 9.266 | 138 | 122 | 90.64 | 1604 | 84.69 |
+| 2 | Test.15 | 3.161 | 116 | 91 | 91.42 | 1556 | 90.30 |
+| 3 | Test.15 | 0.382 | 114 | 92 | 90.22 | 1582 | 95.22 |
+| 4 | SRBMiner | 9.169 | 145 | 128 | 87.04 | 1647 | 89.70 |
+
+All 513 [receipts](verified-share-cost-receipts.json) passed the pinned
+official checker and were distinct by both roots and selected rows.
+NEURO delivered 230 versus 283 solutions over 220 seconds per program.
+The steady intervals yielded 183 versus 250 over 180 seconds per program,
+or 1.017 versus 1.389 verified solutions per second. The observed deficit
+was 26.8%. This does not establish a change in relative speed from the
+test.12 counts of 195 and 294. Both counts decreased and individual
+solution arrivals are noisy. SRBMiner led in both paired comparisons.
+
+## Kryptex EU
+
+The installed Windows package `v0.4.0-test.15-616f375` passed the 27-file
+manifest check. Run `start-compact.bat` on a dedicated GPU with a private
+local profile and `NEURO_MAX_SECONDS=118`.
+
+| Trial | Jobs | Attempts | Tiles | Found | Sent | Accepted | Rejected | Stale | Lost | Timer TH/s |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 8 | 278171 | 17090826240 | 2 | 2 | 2 | 0 | 0 | 0 | 75.937 |
+
+The launcher ran for 120.759 seconds (74.202 trillion MACs/s including
+startup and exit). Both submissions were acknowledged. That confirms
+the live path on this release. The sample is too short to estimate
+income or relative pool performance. The process exited cleanly and the
+previous stopped state of SRBMiner was restored.
