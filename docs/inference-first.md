@@ -103,3 +103,58 @@ Testing included 24 Linux native tests with OpenSSL, 23 without it, six
 Windows host tests and 48 Python tests of the controllers and supervisor.
 The CPU loopback and recovery suites passed 19 and 15 scenarios respectively
 with independent checks of 23 and 22 submitted proofs.
+
+## 0.4.0-test.9 profile selection
+
+The Windows package `v0.4.0-test.9-642a556` contains the same worker as
+[test.8](compact-panel.md), plus fleet options for dedicated and shared
+GPUs. The installer-free package has 26 checksum entries. All passed,
+including a comparison of the packaged scripts, instructions and sample
+profile with source. One physical GPU ran the packaged supervisor and
+worker on three local jobs with a synthetic 1024² CUDA profile. Each
+completed two unique solutions. The offline checker verified all six.
+The profile stayed intact and the journal filenames were checked.
+
+| Options after selecting GPU 0 | Journal suffix | Receipts |
+|---|---|---:|
+| `--standalone --compact --batch` | .compact1536.gpu0 | 2 |
+| `--standalone --wide --batch` | .wide8192.gpu0 | 2 |
+| `--state STATE --wide` | .wide8192.gpu0 | 2 |
+
+The controlled run revoked and restored the grant between receipts.
+The default retained its context. The physical [four-GPU trial](fleet-window.md)
+used earlier workers with 1024² panels. The new options have only been
+exercised on one physical GPU and in local multi-process fixtures.
+
+### Paired synthetic decoder tests
+
+The test.8 and test.9 packages share the decoder harness and worker.
+Each run used a fresh synthetic v3 job with target one. Each phase lasted
+14 s. The order was baseline, adaptive, unrestricted and a second baseline.
+Both miner modes use one scan per attempt. The protected worker can stop
+between attempts. No batch mode was involved.
+
+```sh
+for cols in 8192 1024 1024 8192
+do
+  python -I -B tools/bench_inference.py --miner "$MINER" --cols "$cols" --seconds 14 --gap-ms 1050 --decode 256 --protected-first --repeat-baseline
+done
+```
+
+| Columns | Baseline tok/s | Adaptive tok/s | Unrestricted tok/s | Last baseline tok/s | Adaptive local TH/s | Adaptive p95 first / step ms |
+|---:|---:|---:|---:|---:|---:|---:|
+| 8192 | 813.4 | 724.9 | 373.0 | 504.9 | 9.67 | 9.66 / 5.33 |
+| 1024 | 642.4 | 551.1 | 375.9 | 598.5 | 2.33 | 8.26 / 7.63 |
+| 1024 | 710.4 | 615.7 | 413.1 | 559.7 | 2.66 | 9.15 / 8.19 |
+| 8192 | 770.9 | 894.0 | 382.0 | 750.6 | 13.50 | 9.57 / 3.89 |
+
+All protected runs improved decode rate over the corresponding unrestricted
+run. Baseline drift was substantial, even without the miner. The wider
+worker completed more work during the test, with most permits falling in
+deliberate idle intervals. It had 4.2–5.3 s of idle time compared with
+3.2–3.9 s for the narrower one. The first wide trial gave zero duty
+during decode. These are aggregate local rates including holds. They
+do not establish sustained residual capacity or a latency guarantee
+on vLLM. Keep the wide option opt-in. The [numeric reports](paired-decoder-results.json)
+include both baseline passes, limits, actual job durations, tile counts,
+and requested duty by phase.
