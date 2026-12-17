@@ -91,8 +91,61 @@ class QualificationTests(unittest.TestCase):
                                                   request_end_ns=t + 50 * MS,
                                                   inhibit_published_ns=t + MS // 2, workers=workers))
 
-    def evaluate(self):
-        return qualify_window(self.window, self.verified, limits=self.limits, worker_evidence=self.samples)
+    def evaluate(self, window=None):
+        return qualify_window(self.window if window is None else window, self.verified,
+                              limits=self.limits, worker_evidence=self.samples)
+
+    def test_warmup_and_postcheck_are_in_the_group_timeline(self):
+        normal = self.evaluate()
+        self.assertTrue(normal["qualified"])
+        for index, entry in ((0, 195 * MS), (7, 710 * MS)):
+            with self.subTest(index=index):
+                window = copy.deepcopy(self.window)
+                window["calls"][index]["batch"][0] = stream(entry)
+                result = self.evaluate(window)
+                self.assertTrue(result["proof_ok"] and result["drain_ok"])
+                self.assertFalse(result["measurement_valid"] or result["qualified"])
+
+        # Warm-up and post-check may touch an arm, without contributing metrics.
+        self.window["calls"][0]["batch"][0] = stream(160 * MS)
+        self.window["calls"][7]["batch"][0] = stream(740 * MS)
+        for i in (0, 7):
+            self.window["calls"][i]["batch"][0]["completion_tokens"] = 100
+        result = self.evaluate()
+        self.assertTrue(result["qualified"])
+        for arm in ("baseline", "controlled"):
+            self.assertEqual(result[arm], normal[arm])
+
+    def test_parallel_http_starts_may_differ_but_must_overlap(self):
+        # The second request shares the entry and may start as late as
+        # one tick before the first finishes. Touching is sequential.
+        for gap in (-1, 0, 1):
+            with self.subTest(gap=gap):
+                window = copy.deepcopy(self.window)
+                batch = window["calls"][3]["batch"]
+                batch[1] = stream(batch[0]["done_ns"] + gap - MS)
+                batch[1]["request_in_ns"] = batch[0]["request_in_ns"]
+                window["calls"][6]["batch"][1]["start_ns"] += 2 * MS
+                result = self.evaluate(window)
+                self.assertTrue(result["proof_ok"] and result["drain_ok"])
+                self.assertEqual(result["measurement_valid"], gap < 0)
+                self.assertEqual(result["qualified"], gap < 0)
+
+    def test_one_request_entry_per_batch_and_time_corruption(self):
+        for index, position, field, value in (
+                (3, 1, "request_in_ns", 401 * MS), (0, 0, "done_ns", 100 * MS - 1),
+                (0, 0, "request_in_ns", False), (7, 0, "done_ns", 2**63),
+                (7, 0, "request_in_ns", None)):
+            with self.subTest(index=index, field=field):
+                window = copy.deepcopy(self.window)
+                row = window["calls"][index]["batch"][position]
+                if value is None:
+                    del row[field]
+                else:
+                    row[field] = value
+                result = self.evaluate(window)
+                self.assertTrue(result["proof_ok"] and result["drain_ok"])
+                self.assertFalse(result["measurement_valid"] or result["qualified"])
 
     def test_client_echo_cannot_qualify_inline_token_times_or_error_counts(self):
         old = self.evaluate()

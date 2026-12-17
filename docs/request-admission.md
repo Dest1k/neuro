@@ -313,6 +313,20 @@ python -IB tools/bench_worker_drain.py --miner "$EXE" --device 0 --cycles 24 --o
 The [compact measurements](controlled-profile.md) describe the separate
 controlled rate, standalone proof comparison and rejected kernel variants.
 
+## Request group timing
+
+Replay checks the order of all eight groups. The warm-up (0) must finish
+by the first baseline entry, and the post-check (7) must wait for both
+requests in group 6 to finish. Only groups 1–3 and 4–6 contribute to
+the baseline and controlled statistics, respectively.
+
+The next group may enter on the preceding group's last completion tick.
+Within groups 3 and 6, both requests share one entry timestamp. Their
+HTTP dispatch times can differ, but both must start before either
+finishes. These checks use the recorded timestamps without imposing a
+minimum gap between groups. A timing conflict prevents qualification
+while leaving the independent proof and drain results available.
+
 ## Joint decode qualification
 
 A window with decode enabled must now show useful work during generation.

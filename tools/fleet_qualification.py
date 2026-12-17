@@ -70,16 +70,21 @@ def _union_ns(spans):
     return active
 
 
+def _stream_times(row):
+    begin, start, first, last, done = (row[k] for k in (
+        "request_in_ns", "start_ns", "first_ns", "last_ns", "done_ns"))
+    _check(all(_integer(t) for t in (begin, start, first, last, done))
+           and begin <= start < first < last <= done)
+    return begin, start, first, last, done
+
+
 def stream_stats(requests, *, include_server_itl=True):
     """Pool tokens over the union of [entry, done), including pre-dispatch time."""
     spans, ttft, gaps, itl = [], [], [], []
     tokens = itl_streams = 0
     for row in requests:
         _check(row["ok"] is True and row.get("error") is None)
-        begin, start, first, last, done = (row[k] for k in (
-            "request_in_ns", "start_ns", "first_ns", "last_ns", "done_ns"))
-        _check(all(_integer(t) for t in (begin, start, first, last, done))
-               and begin <= start < first < last <= done)
+        begin, start, first, last, done = _stream_times(row)
         count = row["completion_tokens"]
         _check(_integer(count) and count > 1)
         tokens += count
@@ -108,20 +113,27 @@ def stream_stats(requests, *, include_server_itl=True):
 
 
 def _arms(data):
-    # The current harness includes a warm-up (0) and post-check (7).
+    # Only groups 1 through 6 contribute to the two measured arms.
     calls = data["calls"]
     _check(isinstance(calls, list) and len(calls) == 8)
-    previous_end = 0
     for i, size in enumerate((1, 1, 1, 2, 1, 1, 2, 1)):
         call = calls[i]
         _check(_integer(call["index"]) and call["index"] == i
                and call["controlled"] is (4 <= i <= 6)
                and isinstance(call["batch"], list) and len(call["batch"]) == size
                and all(row["ok"] is True and row.get("error") is None for row in call["batch"]))
-        if 1 <= i <= 6:
-            _check(min(row["request_in_ns"] for row in call["batch"]) >= previous_end)
-            previous_end = max(row["done_ns"] for row in call["batch"])
     return [[row for call in group for row in call["batch"]] for group in (calls[1:4], calls[4:7])]
+
+
+def _check_timeline(calls):
+    """Include the warm-up and post-check when separating request groups."""
+    previous_end = 0
+    for call in calls:
+        entries, starts, _, _, ends = zip(*(_stream_times(row) for row in call["batch"]))
+        # Groups may touch. Within a group the HTTP intervals must overlap,
+        # even though individual dispatch times can differ.
+        _check(len(set(entries)) == 1 and entries[0] >= previous_end and max(starts) < min(ends))
+        previous_end = max(ends)
 
 
 def _continues_idle(previous, admitted, done):
@@ -398,6 +410,7 @@ def qualify_window(data, verified, *, limits=None, worker_evidence=None):
             verdict["qualification_scope"] = "server_evidence_missing"
         elif binding == "untracked":
             verdict["qualification_scope"] = "request_ids_missing" if required else "reported_metrics_only"
+        _check_timeline(data["calls"])
         a = stream_stats(baseline, include_server_itl=inline)
         b = stream_stats(controlled, include_server_itl=inline)
         verdict.update(baseline=a, controlled=b)
