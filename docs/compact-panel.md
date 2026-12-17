@@ -218,3 +218,44 @@ All 19660800 words matched. This includes a real collision on row 638,
 two CUDA context resets, a one-row input after reset, an empty repeat
 after reset, an out-of-order jump, a rewind and a new seed.
 The separate full-K probe above checks multiplication against the CPU.
+
+## Device arithmetic diagnostic
+
+Separate CUDA event measurements on a 60-SM RTX 5080 Laptop GPU used
+fixed 1536×5120 input, K=4096, with a triangular distribution of signed
+bytes from differences of uniform six-bit samples. Each timing group
+covered 192 launches. Discard the first 1.5 s of each 7 s trial. NVML
+was sampled about every 125 ms in the remaining interval. The control
+reuses register operands for every K32 step and only writes one XOR at
+the end. It skips required data movement and intermediate results.
+It cannot mine, generate proofs, or be used as evidence of parity.
+
+| Order | Work | TeraMAC/s | GPU % | SM MHz | W |
+|---:|---|---:|---:|---:|---:|
+| 1 | Matrix and transcript | 74.54 | 99.44 | 1381 | 81.69 |
+| 2 | Repeated register operands | 120.90 | 98.91 | 2009 | 88.39 |
+| 3 | Repeated register operands | 116.97 | 99.00 | 1928 | 84.91 |
+| 4 | Matrix and transcript | 83.38 | 99.09 | 1533 | 89.05 |
+
+At similar utilization the SM clock changed substantially. Different
+inputs, instruction mixes and power behavior prevent attributing the
+entire gap to one cause. The matrix-only samples also omit preparation,
+the jackpot scan and any host work. Their mean of 78.96 TeraMAC/s
+suggests that hiding host overhead alone is unlikely to close the gap.
+
+A separate forward/reverse screen compared four template instantiations
+of `fullk_kernel_lane<Rows,Cols,Group,false>` on this same field. Use
+grid (5120/Cols, 1536/Rows), Rows×Cols/128 threads, null final C and
+5.5 s per variant including 1.5 s warmup. All 1966080 transcript words
+agreed for each alternative. Only the block shape and register staging
+group changed.
+
+| Rows | Cols | Group | Forward TeraMAC/s | Reverse TeraMAC/s |
+|---:|---:|---:|---:|---:|
+| 128 | 128 | 2 | 75.70 | 81.55 |
+| 128 | 256 | 2 | 79.93 | 78.31 |
+| 256 | 128 | 2 | 78.79 | 80.62 |
+| 128 | 256 | 1 | 80.35 | 79.11 |
+
+The larger blocks reduce repeated input reads, but no variant beat the
+current choice in both directions. Keep the release kernel unchanged.
