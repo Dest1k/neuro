@@ -352,6 +352,13 @@ The native summary must appear exactly once and end with LF or CRLF.
 Missing, truncated, duplicate or inconsistent summaries invalidate the
 measurement. The offline proof check and drain replay remain independent.
 
+For the same four-device captures, every receipt must fall between the
+later completion of the two baseline requests in group 3 and the entry
+of the post-check in group 7. Both bounds are inclusive. These are outer
+bounds on when the local peers could receive a frame. A queued submission
+can arrive during shutdown, and its receipt does not identify when the
+attempt ran. Replay checks these bounds even if drain reconstruction fails.
+
 For both samples around a receipt, the reported duty must match a
 partial decode grant for that device in the same resumed period. Replay
 uses the publication start as the earliest possible observation and

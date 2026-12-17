@@ -288,6 +288,19 @@ def _decode_brackets(progress, begin, end, grants):
         previous = stamp, tiles
 
 
+def _check_receipt_times(data, evidence):
+    """Bound frame reception by the calls bracketing the local peers."""
+    calls = data["calls"]
+    # Both baseline clients finish before peer setup. Teardown can still
+    # deliver queued submissions up to the post-check. Allow clock ties.
+    lower = max(row["done_ns"] for row in calls[3]["batch"])
+    upper = calls[7]["batch"][0]["request_in_ns"]
+    _check(set(evidence) == set(data["workers"]))
+    for receipts, _, _, _ in evidence.values():
+        _check(all(_integer(stamp) and lower <= stamp <= upper and type(valid) is bool
+                   for stamp, valid in receipts))
+
+
 def _check_progress(data, controlled, evidence):
     """Check raw samples even when no work during decode is requested."""
     _check(set(evidence) == set(data["workers"]))
@@ -437,9 +450,14 @@ def qualify_window(data, verified, *, limits=None, worker_evidence=None):
                     for w in data["workers"].values()))
     except invalid:
         return verdict
-    if drain["n"] and verdict["measurement_valid"]:
+    if verdict["measurement_valid"]:
         try:
-            _check_progress(data, controlled, worker_evidence)
+            # Receipt bounds rely on the call timeline, even when the
+            # independent drain replay could not reconstruct the holds.
+            if data.get("drain_events") is True and len(data["devices"]) == 4:
+                _check_receipt_times(data, worker_evidence)
+            if drain["n"]:
+                _check_progress(data, controlled, worker_evidence)
         except invalid:
             verdict["measurement_valid"] = False
     if decode is True and proof and drain["n"] and verdict["measurement_valid"]:

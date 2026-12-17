@@ -524,6 +524,46 @@ class VerificationTests(unittest.TestCase):
         self.assertLess(excess["verified"], sum(w["counters"][1] for w in data["workers"].values()))
         self.assertFalse(excess["measurement_valid"] or excess["qualified"])
 
+    def test_tp4_receipts_stay_between_baseline_and_postcheck(self):
+        self.assertTrue(self.decode_trial("idle-only")["qualified"])
+        root = self.root / "idle-only"
+        path = root / "result.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        # Either client can finish last. The earlier completion cannot
+        # establish the lower bound for worker startup.
+        pair = data["calls"][3]["batch"]
+        pair[0]["done_ns"] += 1_000_000
+        lower = max(row["done_ns"] for row in pair)
+        upper = data["calls"][7]["batch"][0]["request_in_ns"]
+        limits = fleet.Limits(4, 8, 3, 5, 1.05, 1.07, .97, "server_itl_ms")
+        for slow_client in (0, 1):
+            for stamp, valid in ((lower - 1, False), (lower, True),
+                                 (upper, True), (upper + 1, False)):
+                with self.subTest(slow_client=slow_client, stamp=stamp):
+                    data["workers"]["0"]["receipts"][0][0] = stamp
+                    path.write_text(json.dumps(data), encoding="utf-8")
+                    result = fleet.verify_window(root, __file__, limits=limits)
+                    self.assertTrue(result["proof_ok"] and result["drain_ok"])
+                    self.assertEqual(result["measurement_valid"], valid)
+                    self.assertEqual(result["qualified"], valid)
+            pair.reverse()
+
+    def test_receipt_time_is_checked_even_if_drain_replay_fails(self):
+        self.assertTrue(self.decode_trial("idle-only")["qualified"])
+        root = self.root / "idle-only"
+        path = root / "result.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        data["drains"].pop()
+        upper = data["calls"][7]["batch"][0]["request_in_ns"]
+        for stamp, valid in ((upper, True), (upper + 1, False)):
+            with self.subTest(stamp=stamp):
+                data["workers"]["0"]["receipts"][0][0] = stamp
+                path.write_text(json.dumps(data), encoding="utf-8")
+                result = fleet.verify_window(root, __file__)
+                self.assertTrue(result["proof_ok"])
+                self.assertFalse(result["drain_ok"] or result["qualified"])
+                self.assertEqual(result["measurement_valid"], valid)
+
     def test_short_and_complete_counters_match_raw_receipts(self):
         short = [1, 3, 49152]
         full = short + [3, 3, 3, 0, 0, 0]

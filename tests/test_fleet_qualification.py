@@ -209,6 +209,23 @@ class QualificationTests(unittest.TestCase):
         self.window["drains"][-1]["workers"][-1]["resume_grant_ns"] -= 11 * MS
         self.assertFalse(self.evaluate()["drain_ok"])
 
+    def test_receipt_times_cover_every_device_even_for_failed_proofs(self):
+        self.verified.update(ok=False, verified=7)
+        upper = self.window["calls"][7]["batch"][0]["request_in_ns"]
+        for receipts, _, _, _ in self.samples.values():
+            receipts.extend([(upper - 1, True), (upper, True)])
+        for device in self.window["devices"]:
+            receipts = self.samples[str(device)][0]
+            for record, valid in (((upper, False), True), ((upper + 1, False), False),
+                                  ((float(upper), False), False), ((upper, 0), False)):
+                with self.subTest(device=device, record=record):
+                    receipts[-1] = record
+                    result = self.evaluate()
+                    self.assertTrue(result["drain_ok"])
+                    self.assertFalse(result["proof_ok"] or result["qualified"])
+                    self.assertEqual(result["measurement_valid"], valid)
+            receipts[-1] = (upper, True)
+
     def test_tp4_uses_last_ack_and_actual_entry(self):
         result = self.evaluate()
         self.assertTrue(result["qualified"])
