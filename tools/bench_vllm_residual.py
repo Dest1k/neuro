@@ -104,7 +104,7 @@ def _events(response, deadline):
             raise _Failure("api_error")
 
 
-def _consume(response, deadline, result, stamps, max_tokens):
+def _consume(response, deadline, result, stamps, max_tokens, first_token_event):
     for payload, stamp in _events(response, deadline):
         if payload.strip() == b"[DONE]":
             result["done_ns"] = stamp
@@ -155,6 +155,8 @@ def _consume(response, deadline, result, stamps, max_tokens):
         content = delta.get("content")
         if reasoning or content:
             stamps.append(stamp)
+            if len(stamps) == 1 and first_token_event is not None:
+                first_token_event.set()
             for name, value in (("reasoning", reasoning), ("content", content)):
                 if value:
                     result[name + "_chunks"] += 1
@@ -162,7 +164,7 @@ def _consume(response, deadline, result, stamps, max_tokens):
                         result[name + "_first_ns"] = stamp
 
 
-def _exchange(endpoint, api_key, body, deadline, result, stamps, max_tokens, wait_eof):
+def _exchange(endpoint, api_key, body, deadline, result, stamps, max_tokens, wait_eof, first_token_event):
     host, address, port, tls, authority, path = endpoint
 
     def remaining():
@@ -216,7 +218,7 @@ def _exchange(endpoint, api_key, body, deadline, result, stamps, max_tokens, wai
                         or transfer not in ("", "chunked")
                         or length is not None and (transfer or not length.isdecimal() or int(length) > MAX_BYTES)):
                     raise _Failure("bad_headers")
-                _consume(response, deadline, result, stamps, max_tokens)
+                _consume(response, deadline, result, stamps, max_tokens, first_token_event)
                 # DONE ends the sample, not the HTTP transfer. Closing at that
                 # marker can race the proxy before it reads the last chunk.
                 trailer = response.read(1025)
@@ -246,9 +248,11 @@ def _summary(gaps):
 
 
 def run_once(url, model, *, api_key=None, max_tokens=64, timeout=30, prompt_id=0,
-             allow_remote=False, allow_plaintext=False, wait_eof=False):
+             allow_remote=False, allow_plaintext=False, wait_eof=False, first_token_event=None):
     """Return one JSON-safe timing record. Only synthetic input is accepted.
 
+    A fresh optional threading.Event signals the first nonempty reasoning
+    or content chunk. It never signals a role, heartbeat or usage record.
     Pass a key explicitly here or use --key-env in the CLI. A remote LAN host
     requires allow_remote. Sending a key over HTTP on LAN additionally requires
     allow_plaintext. Failures never retry and carry no provider message.
@@ -259,6 +263,9 @@ def run_once(url, model, *, api_key=None, max_tokens=64, timeout=30, prompt_id=0
                   reasoning_first_ns=None, content_first_ns=None, done_ns=None, ttft_ms=None,
                   itl_est_ms=None, decode_tok_s=None, total_tok_s=None)
     try:
+        if first_token_event is not None and (not isinstance(first_token_event, threading.Event)
+                                              or first_token_event.is_set()):
+            raise ValueError
         if type(timeout) not in (int, float) or not 0 < timeout <= 120:
             raise ValueError
         endpoint = _endpoint(url, api_key, allow_remote, allow_plaintext)
@@ -269,7 +276,7 @@ def run_once(url, model, *, api_key=None, max_tokens=64, timeout=30, prompt_id=0
     start = time.perf_counter_ns()
     deadline = start + int(timeout * 1e9)
     try:
-        _exchange(endpoint, api_key, body, deadline, result, stamps, max_tokens, wait_eof)
+        _exchange(endpoint, api_key, body, deadline, result, stamps, max_tokens, wait_eof, first_token_event)
         result["ok"] = True
     except _Failure as exc:
         result["error"] = str(exc)

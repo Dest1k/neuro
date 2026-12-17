@@ -128,3 +128,63 @@ and 0.361 TH/s across the four GPUs. Under concurrent demand it fell
 to 0.014 and 0.026 TH/s in overlapping windows. Sustained residual
 throughput is small. This is a feasibility demonstration with material
 latency risk. Production co-location remains unqualified.
+
+## First-chunk guard and offline audit
+
+For new trials pass `first_token_events=True` to `run_window`. The
+request callback then takes `request(i, events)`. Start the streams
+concurrently and give each call to `run_once` its own fresh
+`first_token_event=events[j]`. Keep the same callback for baseline,
+controlled and post-check requests. The first nonempty reasoning or
+content fragment signals each event. Roles, heartbeats and usage records
+do not count. A missing event invalidates the run. Only the miner waits.
+The harness treats a pending first chunk as waiting demand even if metrics
+already show fast decoding on another stream.
+
+The original one-argument callback remains supported. Both modes audit
+the interval from earliest HTTP start to the latest first chunk per
+controlled batch. The audit requires an explicit zero grant for this
+batch and no positive grants until the end of the interval. Each device
+must report at least two samples covering at least 75% of the interval,
+no gap over 200 ms including the edges, zero duty and no tile increase.
+A short interval with insufficient evidence fails the audit. Samples at
+the exact dispatch timestamp are excluded.
+
+To replay from the repository root with the original capture on disk,
+run the following locally. This makes no HTTP requests and starts no
+workers. The published per-request summary omits the raw worker logs.
+
+```python
+import json
+from pathlib import Path
+from tools.bench_fleet_window import samples_from, summarize_arrival
+
+root = Path("WINDOW")
+report = json.loads((root / "result.json").read_text())
+devices = report["devices"]
+samples = [row for d in devices for row in samples_from(root / str(d) / "output", d)]
+for call in report["calls"]:
+    if call["controlled"]:
+        print(call["index"], summarize_arrival(call["batch"], report["trace"], samples, devices))
+```
+
+The previous four-GPU captures predate per-stream feedback. All nine
+controlled batches (12 HTTP streams, 370 device observations) passed
+the offline audit. Durations below run to the slowest first chunk.
+
+| Run | Batch 4 ms | Batch 5 ms | Batch 6 ms, two streams | Device observations |
+|---|---:|---:|---:|---:|
+| 8 | 449.1 | 429.1 | 377.3 | 98 |
+| 9 | 442.4 | 425.5 | 850.6 | 137 |
+| 10 | 413.8 | 429.3 | 844.0 | 135 |
+
+The hold was recorded 18.6–69.5 ms before measured HTTP start. These
+intervals fall outside TTFT. The harness does not wait for a worker
+acknowledgment. Sampling every 50 ms cannot rule out brief activity at
+the boundaries or establish the cause of the TTFT difference in run 10.
+
+A separate synthetic regression test staggers the first chunks at 60
+and 600 ms. Under those conditions the original callback permits a
+premature probe and the audit rejects the run. With per-stream feedback
+the probe waits for both chunks and workers advance during later decode.
+This guard has only been exercised locally with simulated scheduling.

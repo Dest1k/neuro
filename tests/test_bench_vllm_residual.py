@@ -94,6 +94,19 @@ class ProbeTests(unittest.TestCase):
         self.tls.return_value.wrap_socket.return_value = self.wire
         self.enterContext(patch.object(bench, "time", SimpleNamespace(perf_counter_ns=lambda: self.wire.now)))
 
+    def test_first_signal_ignores_empty_chunks_and_fires_once(self):
+        for name in ("reasoning", "reasoning_content", "content"):
+            signal = threading.Event()
+            seen = []
+            self.wire.payload = response(delta(role="assistant", content="") +
+                                         delta(**{name: TEXT}) + delta(content=TEXT) + usage(3) + DONE)
+            with patch.object(signal, "set", side_effect=lambda: seen.append(self.wire.now)):
+                result = bench.run_once(URL, "m", first_token_event=signal)
+            self.assertTrue(result["ok"])
+            self.assertEqual(seen, [result["first_ns"]])
+        signal.set()
+        self.assertEqual(bench.run_once(URL, "m", first_token_event=signal)["error"], "invalid_config")
+
     def test_reasoning_content_counts_and_distinct_token_estimate(self):
         self.wire.payload = response(
             b": heartbeat\r\n\r\n" + delta(role="assistant", content="") +

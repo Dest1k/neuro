@@ -14,6 +14,7 @@ import re
 import statistics
 import subprocess
 import sys
+import threading
 import time
 
 if __package__:
@@ -43,9 +44,55 @@ def samples_from(path, device):
     return rows
 
 
-def run_window(root, exe, devices, request, available, metrics, *, cols=1024, limits=None, settle_seconds=0):
+def summarize_arrival(batch, trace, samples, devices):
+    """Audit the common hold from earliest HTTP start to the last first chunk."""
+    if not batch or any(x.get("ok") is not True or type(x.get("start_ns")) is not int
+                        or type(x.get("first_ns")) is not int
+                        or not 0 <= x["start_ns"] < x["first_ns"] for x in batch):
+        return dict(ok=False, error="invalid_arrival")
+    start = min(x["start_ns"] for x in batch)
+    end = max(x["first_ns"] for x in batch)
+    # A worker report with the same timestamp as dispatch might predate
+    # the zero grant. Only consider observations strictly after dispatch.
+    summary = summarize_overlap(dict(first_ns=start, last_ns=end),
+                                (row for row in samples if row[0] > start), devices)
+    # Do not let an earlier batch's hold stand in for a missing marker.
+    # An arrival scrape can legitimately precede the HTTP thread's start.
+    boundaries = {"baseline", "drain", "abort", "warmup", "all", "even", "odd",
+                  "hold", "return", "final", "idle", "idle-check"}
+    hold = None
+    previous = -1
+    for i, row in enumerate(trace):
+        if (not isinstance(row, (tuple, list)) or len(row) != 4
+                or type(row[0]) is not int or row[0] < previous
+                or not isinstance(row[1], str)):
+            return dict(ok=False, error="invalid_trace", sampled=summary)
+        previous = row[0]
+        if row[0] <= start:
+            if row[1] == "request":
+                hold = i
+            elif row[1] in boundaries:
+                hold = None
+        elif row[0] < end and (row[1] == "request" or row[1] in boundaries):
+            return dict(ok=False, error="interrupted_arrival", sampled=summary)
+    if hold is None:
+        return dict(ok=False, error="missing_arrival_hold", sampled=summary)
+    grants = [row[2] for row in trace[hold:] if row[0] < end]
+    unsafe = sum(not isinstance(grant, list) or len(grant) != len(devices)
+                 or any(type(d) is not int or d != 0 for d in grant) for grant in grants)
+    ok = bool(grants) and not unsafe and summary["ok"] and all(
+        v["coverage"] >= .75 and v["duty_zero_fraction"] == 1 and v["delta_tiles"] == 0
+        for v in summary["per_device"].values())
+    return dict(ok=ok, hold_ns=trace[hold][0], start_ns=start, last_first_ns=end,
+                nonzero_or_invalid_grants=unsafe, sampled=summary)
+
+
+def run_window(root, exe, devices, request, available, metrics, *, cols=1024, limits=None,
+               settle_seconds=0, first_token_events=False):
     """Call request(i) for a pre-agreed sequence of synthetic streams.
 
+    With first_token_events=True call request(i, events) instead. Pass one
+    fresh event per stream to run_once(first_token_event=events[j]).
     request returns a list of simultaneous run_once reports for one batch.
     available(n) must abort on loss of the lease or unexpected demand.
     The controller gets no permission to alter inference or terminate clients.
@@ -54,10 +101,12 @@ def run_window(root, exe, devices, request, available, metrics, *, cols=1024, li
     require(1 <= len(devices) <= 8 and all(type(d) is int and d >= 0 for d in devices)
             and len(set(devices)) == len(devices), "invalid GPU list")
     require(type(settle_seconds) is int and 0 <= settle_seconds <= 15, "invalid baseline settling time")
+    require(type(first_token_events) is bool, "invalid first token option")
     root, exe = Path(root).resolve(), Path(exe).resolve(strict=True)
     root.mkdir(mode=0o700)
     deadline = time.monotonic() + 94
-    report = {"settle_seconds": settle_seconds, "devices": devices, "cols": cols, "calls": [], "phases": [], "trace": [],
+    report = {"settle_seconds": settle_seconds, "devices": devices, "cols": cols,
+              "first_token_events": first_token_events, "calls": [], "phases": [], "trace": [],
               "workers": {}, "finished": False, "pool_acceptance_checked": False}
     workers, peers, writers = {}, {}, {}
     collector = Collector()
@@ -122,8 +171,9 @@ def run_window(root, exe, devices, request, available, metrics, *, cols=1024, li
         if policy:
             # The caller knows the arrival before scheduler metrics are exported.
             send({}, "request", None)
+        events = tuple(threading.Event() for _ in range(count)) if first_token_events else ()
         with ThreadPoolExecutor(max_workers=1) as pool:
-            future = pool.submit(request, index)
+            future = pool.submit(request, index, events) if events else pool.submit(request, index)
             try:
                 while not future.done():
                     s = snapshot(count)
@@ -132,6 +182,10 @@ def run_window(root, exe, devices, request, available, metrics, *, cols=1024, li
                         # A zero-running scrape inside our open stream cannot confer
                         # an idle grant. Missing measurements always mean a hold.
                         fields["running"] = max(1, s.running)
+                        # One fast stream may already be decoding while the
+                        # scheduler has yet to report a second request.
+                        if any(not event.is_set() for event in events):
+                            fields["waiting"] = max(1, s.waiting)
                         decision = policy.update(now=time.monotonic(), **fields)
                         send({d: decision.permille for d in devices}, decision.reason, s)
                     else:
@@ -148,6 +202,7 @@ def run_window(root, exe, devices, request, available, metrics, *, cols=1024, li
         save()
         require(len(batch) == count and all(x.get("ok") and x["itl_est_ms"] for x in batch),
                 "stream failed")
+        require(all(event.is_set() for event in events), "missing first token event")
         drain(count)
         if policy:
             # Drain the previous request and observe a real idle interval.
@@ -240,6 +295,7 @@ def run_window(root, exe, devices, request, available, metrics, *, cols=1024, li
             p["summary"] = summarize_overlap(p, samples, devices)
         for call in report["calls"]:
             if call["controlled"]:
+                call["arrival"] = summarize_arrival(call["batch"], report["trace"], samples, devices)
                 for res in call["batch"]:
                     res["overlap"] = summarize_overlap(res, samples, devices)
         workers.clear()
@@ -252,6 +308,7 @@ def run_window(root, exe, devices, request, available, metrics, *, cols=1024, li
             for p in report["phases"] if p["name"] != "warmup")
         for call in report["calls"]:
             if call["controlled"]:
+                valid = valid and call["arrival"]["ok"]
                 for res in call["batch"]:
                     summary = res["overlap"]
                     valid = valid and summary["ok"] and all(

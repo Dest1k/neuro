@@ -27,26 +27,34 @@ class WindowTests(unittest.TestCase):
         self.enterContext(patch("socket.socket", side_effect=AssertionError("unexpected network")))
         self.enterContext(patch("subprocess.Popen", side_effect=AssertionError("unexpected subprocess")))
 
-    def simulate(self, fault="healthy"):
+    def simulate(self, fault="healthy", *, first_token_events=False):
         self.fault = fault
         self.root = self.base / fault
         self.ns, self.end, self.index = 0, 0, -1
         self.workers, self.events = [], []
-        return fleet.run_window(self.root, __file__, [0, 1], self.request, self.guard, "fixture")
+        self.releases, self.generated = [], 0
+        return fleet.run_window(self.root, __file__, [0, 1], self.request, self.guard, "fixture",
+                                first_token_events=first_token_events, limits={"itl_ms": 10})
 
     @contextmanager
     def executor(self, max_workers):
         self.assertEqual(max_workers, 1)
         try:
-            yield SimpleNamespace(submit=lambda request, i: request(i))
+            yield SimpleNamespace(submit=lambda request, *args: request(*args))
         finally:
             self.events.append(("http-exit", self.index, (self.root / "stop").exists()))
 
-    def request(self, i):
+    def request(self, i, events=()):
         self.index = i
-        self.end = self.ns + 480_000_000
-        batch = [dict(ok=True, itl_est_ms=10, ttft_ms=60, first_ns=self.ns + 60_000_000,
-                      last_ns=self.end) for _ in range(2 if i in (3, 6) else 1)]
+        self.end = self.ns + 1_200_000_000
+        starts = [240] * (2 if i in (3, 6) else 1)
+        if self.fault.startswith("stagger") and i == 6:
+            starts = [60, 600]
+        batch = [dict(ok=True, itl_est_ms=10, ttft_ms=ms, start_ns=self.ns,
+                      first_ns=self.ns + ms * 1_000_000, last_ns=self.end) for ms in starts]
+        self.releases = [(row["first_ns"], event) for row, event in zip(batch, events)]
+        if self.fault == "missing-event" and i == 6:
+            self.releases.pop()
         if self.fault == "partial-batch" and i == 6:
             batch.pop()
         return SimpleNamespace(done=lambda: self.ns >= self.end, result=lambda: batch)
@@ -62,10 +70,15 @@ class WindowTests(unittest.TestCase):
         running = 2 if self.fault == "foreign" and active else 0
         if self.fault == "no-drain" and self.index == 4:
             running = 1
+        if self.fault.startswith("stagger") and self.index == 6 and self.ns < self.end:
+            running = 1
+            self.generated += 1
         prompt = int(self.fault == "foreign-prefill" and len(self.workers) == 2)
         kv = .85 if self.fault == "pressure" and len(self.workers) == 2 else 0
         return (f"vllm:num_requests_running {running}\nvllm:num_requests_waiting 0\n"
-                f"vllm:prompt_tokens_total {prompt}\nvllm:generation_tokens_total 0\n"
+                f"vllm:prompt_tokens_total {prompt}\nvllm:generation_tokens_total {self.generated}\n"
+                f"vllm:inter_token_latency_seconds_count {self.generated}\n"
+                f"vllm:inter_token_latency_seconds_sum {self.generated * .003}\n"
                 f"vllm:kv_cache_usage_perc {kv}\n")
 
     def peer(self, work, device, cols):
@@ -113,6 +126,9 @@ class WindowTests(unittest.TestCase):
 
     def tick(self, dt):
         self.ns += round(dt * 1e9)
+        for t, signal in self.releases:
+            if t <= self.ns:
+                signal.set()
         for p in self.workers:
             if p.waited:
                 continue
@@ -141,6 +157,41 @@ class WindowTests(unittest.TestCase):
                                   "return": 2, "final": 2})
         self.assertTrue(all(p.waited and not p.killed and not p.terminated for p in self.workers))
         self.assertIn(("http-exit", 7, True), self.events)
+
+    def test_staggered_streams_hold_until_both_first_chunks(self):
+        report = self.simulate("stagger", first_token_events=True)
+        self.assertTrue(report["measurement_valid"])
+        controlled = report["calls"][6]
+        self.assertTrue(controlled["arrival"]["ok"])
+        self.assertEqual(controlled["arrival"]["nonzero_or_invalid_grants"], 0)
+        self.assertEqual(controlled["batch"][1]["overlap"]["active_devices"], 2)
+
+    def test_detect_early_probe_without_first_chunk_feedback(self):
+        report = self.simulate("stagger-legacy")
+        self.assertFalse(report["measurement_valid"])
+        arrival = report["calls"][6]["arrival"]
+        self.assertFalse(arrival["ok"])
+        self.assertGreater(arrival["nonzero_or_invalid_grants"], 0)
+
+    def test_missing_first_event_fails_closed(self):
+        with self.assertRaisesRegex(RuntimeError, "missing first token event"):
+            self.simulate("missing-event", first_token_events=True)
+        self.assert_aborted()
+
+    def test_arrival_requires_explicit_hold_and_worker_samples(self):
+        batch = [dict(ok=True, start_ns=100, first_ns=500)]
+        samples = [(t, 0, 0, 0) for t in (110, 200, 300, 490)]
+        trace = [[99, "request", [0], None]]
+        self.assertTrue(fleet.summarize_arrival(batch, trace, samples, [0])["ok"])
+        for events, rows in (([], samples), (trace, samples[:1]),
+                             (trace, samples[:-1] + [(490, 0, 1, 0)]),
+                             (trace, samples[:-1] + [(490, 0, 0, -1)]),
+                             (trace + [[100, "drain", [0], None]], samples),
+                             (trace + [[280, "request", [0], None]], samples),
+                             (trace + [[98, "arrival", [0], None]], samples),
+                             (trace + [[280, "arrival", [False], None]], samples),
+                             (trace + [[280, "decode", [1], None]], samples)):
+            self.assertFalse(fleet.summarize_arrival(batch, events, rows, [0])["ok"])
 
     def test_unexpected_demand_and_missing_metrics_stop_before_http_drain(self):
         for fault, error in (("foreign", "scheduler"), ("lost-lease", "lease"), ("missing", "incomplete")):
