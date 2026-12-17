@@ -134,6 +134,13 @@ class PolicyTests(unittest.TestCase):
                     self.assertEqual(decode(p, tick / 10).permille, 0)
                 self.assertGreater(decode(p, delay + .21).permille, 0)
 
+    def test_prefill_does_not_consume_first_token_violation(self):
+        p = Policy(itl_ms=20, ttft_ms=100)
+        self.assertEqual(decode(p, 0, ttft_ms=101, prefill=True), Decision(0, False, "ttft"))
+        for tick in range(1, 10):
+            self.assertEqual(decode(p, tick * .2).permille, 0)
+        self.assertGreater(decode(p, 2.01).permille, 0)
+
     def test_collector_delta_latency_and_token_activity(self):
         p = Policy(ttft_ms=100, itl_ms=20)
         collector = Collector()

@@ -78,6 +78,11 @@ class Policy:
         # pressure until we actually observe recovery.
         if self.pressure:
             return self._hold(now, "memory", .15, True)
+        # A first-token observation and prompt growth often arrive in the
+        # same scrape. Account for the breach before the arrival fast path.
+        if active and ttft_ms is not None and self.ttft is not None and ttft_ms > self.ttft:
+            self.next_probe = max(self.next_probe, now + 2.)
+            return self._hold(now, "ttft", .35)
         if waiting or prefill or arrival:
             return self._hold(now, "arrival", .15)
         if not active:
@@ -91,9 +96,6 @@ class Policy:
             self.duty = 1000
             return Decision(1000, False, "idle")
 
-        if (ttft_ms is not None and self.ttft is not None and ttft_ms > self.ttft):
-            self.next_probe = max(self.next_probe, now + 2.)
-            return self._hold(now, "ttft", .35)
         if not running or not decoding or self.itl is None or itl_ms is None or itl_ms <= 0:
             return self._hold(now, "no-headroom-sample")
         load = itl_ms / self.itl

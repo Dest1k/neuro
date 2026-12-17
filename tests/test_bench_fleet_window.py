@@ -78,8 +78,15 @@ class WindowTests(unittest.TestCase):
             if action.reason == "abort":
                 self.events.append(("abort", action.permille))
 
+        @contextmanager
+        def owned():
+            try:
+                yield writer
+            finally:
+                writer.send = lambda _: self.fail("control write after release")
+
         writer = SimpleNamespace(path=path, send=send)
-        writer.owned = lambda: nullcontext(writer)
+        writer.owned = owned
         return writer
 
     def spawn(self, cmd, *, cwd, stdout, **kwargs):

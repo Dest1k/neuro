@@ -43,7 +43,7 @@ def samples_from(path, device):
     return rows
 
 
-def run_window(root, exe, devices, request, available, metrics, *, cols=1024, limits=None):
+def run_window(root, exe, devices, request, available, metrics, *, cols=1024, limits=None, settle_seconds=0):
     """Call request(i) for a pre-agreed sequence of synthetic streams.
 
     request returns a list of simultaneous run_once reports for one batch.
@@ -53,10 +53,11 @@ def run_window(root, exe, devices, request, available, metrics, *, cols=1024, li
     require(sys.platform == "linux" and os.geteuid() != 0, "use a non-root Linux worker")
     require(1 <= len(devices) <= 8 and all(type(d) is int and d >= 0 for d in devices)
             and len(set(devices)) == len(devices), "invalid GPU list")
+    require(type(settle_seconds) is int and 0 <= settle_seconds <= 15, "invalid baseline settling time")
     root, exe = Path(root).resolve(), Path(exe).resolve(strict=True)
     root.mkdir(mode=0o700)
     deadline = time.monotonic() + 94
-    report = {"devices": devices, "cols": cols, "calls": [], "phases": [], "trace": [],
+    report = {"settle_seconds": settle_seconds, "devices": devices, "cols": cols, "calls": [], "phases": [], "trace": [],
               "workers": {}, "finished": False, "pool_acceptance_checked": False}
     workers, peers, writers = {}, {}, {}
     collector = Collector()
@@ -157,11 +158,19 @@ def run_window(root, exe, devices, request, available, metrics, *, cols=1024, li
                 send({d: dec.permille for d in devices}, dec.reason, s)
                 time.sleep(.06)
         else:
-            time.sleep(.25)
+            # Match the inter-batch gap even while no worker is running.
+            time.sleep(1.)
         return batch
 
     try:
         stream(0, 1)
+        # Match the otherwise asymmetric warm-up and pause exercises that
+        # occur between the baseline batch and the first controlled stream.
+        until = time.monotonic() + settle_seconds
+        while time.monotonic() < until:
+            s = snapshot()
+            require(not (s.prefill or s.decoding), "foreign work")
+            time.sleep(.06)
         pos = len(report["trace"])
         stream(1, 1)
         stream(2, 1)
@@ -234,6 +243,7 @@ def run_window(root, exe, devices, request, available, metrics, *, cols=1024, li
                 for res in call["batch"]:
                     res["overlap"] = summarize_overlap(res, samples, devices)
         workers.clear()
+        writers.clear()  # The post-check runs after every Writer.owned() has exited.
         policy = None
         stream(7, 1)
         valid = all(p["summary"]["ok"] and all(

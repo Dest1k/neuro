@@ -125,3 +125,17 @@ SRBMiner proofs captured using a finite target of 2^210 were accepted
 independently by the official verifier with compact 0x1b040000.
 The vendor's submitted dimensions differed substantially from NEURO's.
 A one-minute displayed rate is insufficient to infer long-run pool payout.
+
+## Release check
+
+Windows v0.4.0-test.1-d578fad, executable SHA-256
+876107a038d95f33ba153c5f2dbdd4dfcbf4257f7ca8d626c5b46ea2d8595f27,
+passed ten Windows host tests and all ten captured proofs. Two separate
+62 s jobs with --wide completed 93987 and 93880 attempts. The configured
+rates were 52.087 and 52.027 TH/s. Wall rates including process overhead
+were 49.889 and 51.867 TH/s. Relative to the two earlier SRBMiner
+one-minute displays, the configured rate is about 49%. Parity is open.
+The packaged start-wide.bat also submitted a real share over TLS which
+the EU pool accepted. The successful session processed 173016 attempts
+across two jobs with no rejects, stale shares or unanswered submissions.
+Three previous short package runs had no finds.

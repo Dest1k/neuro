@@ -67,3 +67,64 @@ across devices. Inspect verified and with_progress for each controlled
 stream. A receipt timestamp marks arrival at the local peer. It cannot
 establish precisely when a single kernel started. These receipts are
 separate from any public pool acceptance evidence.
+
+## Real four-GPU evidence, 17 December 2026
+
+Three complete runs used a Linux x86-64 VM, four physical RTX PRO 6000
+Blackwell Workstation Edition cards with 96 GB each, a resident DeepSeek
+V4.1 Flash 1017 model on vLLM MoET r21 TP4 and four CUDA 13.0 SM120
+NEURO workers. The server worker binary was built from the 3ce5b31
+kernel with default 1024² panels. Its SHA-256 was
+eef8b8fae06c59b8f4fe503bbf95ba0571acd867c25dc960f2578d73881f74ea.
+The separate 8192 Windows tests use another kernel. No model changes
+or restarts occurred. The incumbent miner ran again after each test.
+Each worker retained its CUDA context across holds and occupied about
+568 MiB including the driver context.
+
+Use [the per-request results](paired-fleet-results.json) to inspect raw
+counts, overlap, server thresholds and client-side estimates. The three
+completed runs are numbered after earlier aborted checks. A preliminary
+run failed while recording a post-check after closing the state writers.
+That run is excluded. The harness now clears the closed writers, and its
+mock detects use outside the ownership lifetime.
+
+| Run | Streams | Max tokens each | TTFT ms, off → on | Estimated ITL ms, off → on | Aggregate tok/s, off → on |
+|---|---:|---:|---:|---:|---:|
+| 8 | 1 | 512 | 199.6 → 439.1 | 4.83 → 5.64 | 192.0 → 154.2 |
+| 8 | 2 | 384 | 236.6 → 282.7 | 4.60 → 4.66 | 374.4 → 368.4 |
+| 9 | 1 | 768 | 185.7 → 434.0 | 3.15 → 5.64 | 295.5 → 161.3 |
+| 9 | 2 | 512 | 266.5 → 653.4 | 4.52 → 5.18 | 388.9 → 309.0 |
+| 10 | 1 | 768 | 352.1 → 421.6 | 4.99 → 4.83 | 183.6 → 186.3 |
+| 10 | 2 | 512 | 664.9 → 645.3 | 5.20 → 5.40 | 305.0 → 293.1 |
+
+Each row uses medians of two observations for TTFT and ITL, plus the
+sum of tokens divided by total batch wall time. All 30 streams including
+warm-ups and post-checks completed successfully. These samples are too
+small for a latency guarantee. For runs 9 and 10 the controlled prompts
+repeated baseline IDs exactly, with one-second gaps. Run 10 waited an
+additional nine seconds before baseline, matching the intervening GPU
+exercises. The second single-stream baseline in run 10 already took
+448 ms to first token before starting NEURO. Post-checks after terminating
+all workers took 414–476 ms. Attribution remains uncertain.
+
+| Run | All TH/s | Even only | Odd only | Global hold | Resume | Last | Verified |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 8 | 50.80 | 30.68 | 30.75 | 0 | 55.78 | 60.57 | 114 |
+| 9 | 56.27 | 29.03 | 23.72 | 0 | 47.92 | 52.12 | 115 |
+| 10 | 45.01 | 31.35 | 26.81 | 0 | 58.01 | 56.90 | 112 |
+
+Every requested GPU advanced, every held GPU stopped advancing and the
+same processes resumed. All 341 local proofs verified with no repeated A
+roots within each run. Run 8 included one verified receipt during a
+single stream. Its exact 50 ms interval had no counter increment, so it
+cannot independently locate the kernel. Counters advanced elsewhere in
+that stream. No public shares were submitted by this test.
+
+Since run 9 a TTFT breach reported on the prefill scrape also suppresses
+early decode probes. Run 9 ceded all four GPUs during all four controlled
+streams. In run 10 the controller adjusted grants between 0 and 118
+permille. Completed work in the two single-stream windows was 0.525
+and 0.361 TH/s across the four GPUs. Under concurrent demand it fell
+to 0.014 and 0.026 TH/s in overlapping windows. Sustained residual
+throughput is small. This is a feasibility demonstration with material
+latency risk. Production co-location remains unqualified.
