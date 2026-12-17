@@ -12,6 +12,12 @@ namespace neuro::wire {
 
 inline constexpr std::size_t max_message_bytes = 65535;
 
+// Inbound pool text stays at max_message_bytes. One outbound share carries
+// one base64 proof, plain or gzip, plus a short JSON wrapper. The proof
+// text itself is already bounded by proof::max_proof_b64_bytes.
+inline constexpr std::size_t max_outbound_share_bytes =
+    ::neuro::proof::max_proof_b64_bytes + 4096;
+
 enum class MessageKind { notify, difficulty, response, unknown };
 
 struct Response {
@@ -37,6 +43,10 @@ struct Message {
 // This profile uses ASCII strings and ordinary JSON escapes, without \u escapes.
 Message parse_message(std::string_view text,
                        std::optional<double> confirmed_difficulty = std::nullopt);
+
+// The plain proof is base64. After a top-level authorize type:"v2", gzip it
+// once. A second call on the result must not be used as the wire value.
+std::string proof_wire_payload(std::string_view plain_b64, bool gzip);
 
 enum class ReceiveStatus { message, timeout, lost };
 struct Received {

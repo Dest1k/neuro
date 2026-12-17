@@ -294,20 +294,27 @@ struct PoolSession::Impl {
     }
 
     void encrypt_send(std::string_view payload) {
-        if (!sizes_ready) failed("pool connection lost");
-        const std::size_t total = static_cast<std::size_t>(sizes.cbHeader) + payload.size() + sizes.cbTrailer;
-        std::vector<char> message(total);
-        std::memcpy(message.data() + sizes.cbHeader, payload.data(), payload.size());
-        SecBuffer buffers[4]{};
-        buffers[0] = {sizes.cbHeader, SECBUFFER_STREAM_HEADER, message.data()};
-        buffers[1] = {static_cast<unsigned>(payload.size()), SECBUFFER_DATA, message.data() + sizes.cbHeader};
-        buffers[2] = {sizes.cbTrailer, SECBUFFER_STREAM_TRAILER,
-                      message.data() + sizes.cbHeader + payload.size()};
-        buffers[3] = {0, SECBUFFER_EMPTY, nullptr};
-        SecBufferDesc desc{SECBUFFER_VERSION, 4, buffers};
-        if (EncryptMessage(&ctx, 0, &desc, 0) != SEC_E_OK) failed("tls send failed");
-        const std::size_t used = buffers[0].cbBuffer + buffers[1].cbBuffer + buffers[2].cbBuffer;
-        send_all(sock, message.data(), used);
+        if (!sizes_ready || sizes.cbMaximumMessage == 0 || sizes.cbMaximumMessage > 1024u * 1024u)
+            failed("tls stream sizes are unavailable");
+        const auto pieces = tls_record_pieces(payload.size(), sizes.cbMaximumMessage);
+        std::size_t offset = 0;
+        for (const auto piece : pieces) {
+            const std::size_t total = static_cast<std::size_t>(sizes.cbHeader) + piece + sizes.cbTrailer;
+            std::vector<char> message(total);
+            std::memcpy(message.data() + sizes.cbHeader, payload.data() + offset, piece);
+            SecBuffer buffers[4]{};
+            buffers[0] = {sizes.cbHeader, SECBUFFER_STREAM_HEADER, message.data()};
+            buffers[1] = {static_cast<unsigned>(piece), SECBUFFER_DATA, message.data() + sizes.cbHeader};
+            buffers[2] = {sizes.cbTrailer, SECBUFFER_STREAM_TRAILER,
+                          message.data() + sizes.cbHeader + piece};
+            buffers[3] = {0, SECBUFFER_EMPTY, nullptr};
+            SecBufferDesc desc{SECBUFFER_VERSION, 4, buffers};
+            if (EncryptMessage(&ctx, 0, &desc, 0) != SEC_E_OK) failed("tls send failed");
+            const std::size_t used = buffers[0].cbBuffer + buffers[1].cbBuffer + buffers[2].cbBuffer;
+            if (used == 0 || used > total) failed("tls send failed");
+            send_all(sock, message.data(), used);
+            offset += piece;
+        }
     }
 
     bool decrypt_available() {
@@ -381,7 +388,8 @@ struct PoolSession::Impl {
 #endif
         std::string payload(line);
         if (payload.empty() || payload.back() != '\n') payload.push_back('\n');
-        if (payload.size() > max_message_bytes + 1) failed("pool message exceeds 65535 bytes");
+        // Authorize is small. A share may carry one proof above the inbound cap.
+        if (payload.size() > max_outbound_share_bytes) failed("outbound share exceeds the proof bound");
 #ifdef _WIN32
         if (tls) encrypt_send(payload);
         else send_all(sock, payload.data(), payload.size());

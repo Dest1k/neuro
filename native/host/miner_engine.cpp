@@ -13,6 +13,35 @@
 #include <vector>
 
 namespace neuro::host {
+
+namespace {
+bool ends_with_text(std::string_view value, std::string_view suffix) {
+    return value.size() >= suffix.size() &&
+           value.compare(value.size() - suffix.size(), suffix.size(), suffix) == 0;
+}
+} // namespace
+
+std::string kryptex_authorize_wallet(std::string_view host, std::string_view wallet,
+                                     std::string_view worker) {
+    std::string lowered(host);
+    for (char& c : lowered)
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    std::string out(wallet);
+    if (worker.empty() || lowered.find("kryptex") == std::string::npos) return out;
+    const std::string suffix = std::string(".") + std::string(worker);
+    if (!ends_with_text(out, suffix)) out += suffix;
+    return out;
+}
+
+std::string submit_message(int id, std::string_view job_id, std::string_view plain_proof_b64,
+                           bool gzip) {
+    const auto proof = wire::proof_wire_payload(plain_proof_b64, gzip);
+    return "{\"jsonrpc\":\"2.0\",\"id\":" + std::to_string(id) +
+           ",\"method\":\"mining.submit\",\"params\":{\"job_id\":\"" +
+           cp_json_escape(std::string(job_id).c_str()) + "\",\"plain_proof\":\"" +
+           cp_json_escape(proof.c_str()) + "\",\"hs\":0}}";
+}
+
 namespace {
 struct Item {
     Result result;
@@ -55,13 +84,7 @@ void sleep_ms(int ms, const std::atomic<bool>& stop) {
 }
 
 std::string authorize_wallet(const EngineOptions& options) {
-    std::string host = options.pool_host;
-    for (char& c : host) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    std::string wallet = options.wallet;
-    if (!options.worker.empty() && wallet.find('.') == std::string::npos &&
-        host.find("kryptex") != std::string::npos)
-        wallet += "." + options.worker;
-    return wallet;
+    return kryptex_authorize_wallet(options.pool_host, options.wallet, options.worker);
 }
 std::string authorize_line(int id, const EngineOptions& options) {
     return "{\"jsonrpc\":\"2.0\",\"id\":" + std::to_string(id) +
@@ -71,11 +94,9 @@ std::string authorize_line(int id, const EngineOptions& options) {
            cp_json_escape(options.agent.c_str()) + "\",\"password\":\"" +
            cp_json_escape(options.password.c_str()) + "\",\"type\":\"v2\"}}";
 }
-std::string submit_line(int id, const Share& share) {
-    return "{\"jsonrpc\":\"2.0\",\"id\":" + std::to_string(id) +
-           ",\"method\":\"mining.submit\",\"params\":{\"job_id\":\"" +
-           cp_json_escape(share.ticket.job->job_id.c_str()) + "\",\"plain_proof\":\"" +
-           cp_json_escape(share.proof_b64.c_str()) + "\",\"hs\":0}}";
+std::string submit_line(int id, const Share& share, bool gzip) {
+    if (!share.ticket.job) throw std::logic_error("submit missing job");
+    return submit_message(id, share.ticket.job->job_id, share.proof_b64, gzip);
 }
 
 AttemptOutcome outcome_of(Status status) {
@@ -293,7 +314,7 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
                             if (!share.ticket.job || share.ticket.job->connection != epoch) return false;
                             ledger.intent(item.series, item.index, epoch, request);
                             wrote = true;
-                            pool.send_line(submit_line(request, share));
+                            pool.send_line(submit_line(request, share, gzip));
                             sent = true;
                             return true;
                         });

@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <mutex>
 #include <string>
+#include <string_view>
 
 namespace neuro::host {
 
@@ -53,5 +54,17 @@ struct EngineStats {
 void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTransport& pool,
                const Compute& compute, const EngineOptions& options,
                std::atomic<bool>& stop, EngineStats& stats);
+
+// Kryptex reads the worker from the wallet string as ACCOUNT.WORKER.
+// A dot inside the account is not a worker. Append the worker once when the
+// host contains "kryptex" and the wallet does not already end in "." + worker.
+// Any other host is unchanged. The separate worker field is still sent.
+std::string kryptex_authorize_wallet(std::string_view host, std::string_view wallet,
+                                     std::string_view worker);
+
+// Donor mining.submit. plain_proof_b64 is the raw proof. gzip true applies
+// proof_wire_payload once. hs is the unmeasured value 0.
+std::string submit_message(int id, std::string_view job_id, std::string_view plain_proof_b64,
+                           bool gzip);
 
 } // namespace neuro::host

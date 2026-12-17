@@ -1,12 +1,29 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include <algorithm>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace neuro::wire {
+
+// Pieces of one TLS plaintext. Every piece is at most `maximum`, which the
+// caller sets from Schannel cbMaximumMessage. An empty payload has no pieces.
+inline std::vector<std::size_t> tls_record_pieces(std::size_t payload, std::size_t maximum) {
+    if (maximum == 0) throw std::invalid_argument("tls record limit is zero");
+    std::vector<std::size_t> pieces;
+    std::size_t offset = 0;
+    while (offset < payload) {
+        const auto piece = std::min(maximum, payload - offset);
+        pieces.push_back(piece);
+        offset += piece;
+    }
+    return pieces;
+}
 
 struct SessionConfig {
     std::string host;

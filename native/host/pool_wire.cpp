@@ -540,23 +540,28 @@ Received LoopbackPool::receive(int timeout_ms) {
     return {ReceiveStatus::lost, {}};
 }
 
+std::string proof_wire_payload(std::string_view plain_b64, bool gzip) {
+    proof_text(plain_b64);
+    const std::string plain(plain_b64);
+    if (!gzip) return plain;
+    std::vector<char> encoded(proof::max_proof_b64_bytes + 1, '\0');
+    std::array<char, 4096> error{};
+    if (cp_proof_gzip_b64(plain.c_str(), encoded.data(), encoded.size(), error.data(), error.size()) != 0)
+        throw std::runtime_error("real proof gzip failed");
+    const auto end = std::find(encoded.begin(), encoded.end(), '\0');
+    if (end == encoded.end() || end == encoded.begin())
+        throw std::runtime_error("gzip encoder returned no terminated payload");
+    std::string payload(encoded.begin(), end);
+    proof_text(payload);
+    return payload;
+}
+
 void LoopbackPool::submit(int id, std::string_view job_id, std::string_view plain_proof_b64) {
     if (!connected_ || !authorized_) throw std::logic_error("submit requires a confirmed authorized session");
     if (id <= 0) throw std::invalid_argument("submit id must be positive");
     ascii_argument(job_id, 127);
-    proof_text(plain_proof_b64);
-    const std::string job(job_id), plain(plain_proof_b64);
-    std::string payload = plain;
-    if (gzip_) {
-        std::vector<char> encoded(proof::max_proof_b64_bytes + 1, '\0');
-        std::array<char, 4096> error{};
-        if (cp_proof_gzip_b64(plain.c_str(), encoded.data(), encoded.size(), error.data(), error.size()) != 0)
-            throw std::runtime_error(std::string("real proof gzip failed: ") + error.data());
-        const auto end = std::find(encoded.begin(), encoded.end(), '\0');
-        if (end == encoded.end() || end == encoded.begin()) throw std::runtime_error("gzip encoder returned no terminated payload");
-        payload.assign(encoded.begin(), end);
-        proof_text(payload);
-    }
+    const std::string job(job_id);
+    const std::string payload = proof_wire_payload(plain_proof_b64, gzip_);
     if (!cp_pool_send_plain_proof_submit(cp_pool_socket(), id, job.c_str(), payload.c_str(), 0.0)) {
         close(); throw std::runtime_error("loopback proof submit send failed");
     }

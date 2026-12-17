@@ -145,6 +145,20 @@ public:
                 return true;
         return false;
     }
+    int submit_proof_length() {
+        std::lock_guard<std::mutex> lock(mu_);
+        const std::string marker = "\"plain_proof\":\"";
+        for (const auto& line : sent_) {
+            if (line.find("\"method\":\"mining.submit\"") == std::string::npos) continue;
+            const auto at = line.find(marker);
+            if (at == std::string::npos) return -1;
+            const auto begin = at + marker.size();
+            const auto end = line.find('"', begin);
+            if (end == std::string::npos) return -1;
+            return static_cast<int>(end - begin);
+        }
+        return -1;
+    }
 
 private:
     std::mutex mu_;
@@ -406,6 +420,8 @@ void lost_ack_is_not_resent(const fs::path& path) {
                 "lost response did not drop the connection");
         require(pool.count_method("mining.submit") == 1, "lost response was not resent in-process");
         require(pool.submit_has("\"hs\":0"), "submit hashrate stays zero");
+        const int zipped = pool.submit_proof_length();
+        require(zipped > 1000 && zipped < 30000, "v2 submit must carry one gzip proof, not the raw proof");
         stop.store(true);
         join.worker.join();
     }
@@ -545,6 +561,27 @@ void tcp_framing(const fs::path& path) {
     require(stats.submits.load() == 0, "tcp misses are not submits");
 }
 
+void kryptex_accounts() {
+    require(kryptex_authorize_wallet("example.kryptex.network", "testwallet", "rig") == "testwallet.rig",
+            "plain kryptex wallet");
+    require(kryptex_authorize_wallet("EXAMPLE.KRYPTEX.NETWORK", "login.name", "rig") == "login.name.rig",
+            "dotted kryptex login");
+    require(kryptex_authorize_wallet("example.kryptex.network", "login.name.rig", "rig") == "login.name.rig",
+            "worker already appended");
+    require(kryptex_authorize_wallet("example.kryptex.network", "login.name.rigextra", "rig") == "login.name.rigextra.rig",
+            "a different dotted suffix is not the worker");
+    require(kryptex_authorize_wallet("example.kryptex.network", "login.name", "") == "login.name",
+            "empty worker stays unchanged");
+    require(kryptex_authorize_wallet("example.kryptex.network", "solo:login.name", "rig") == "solo:login.name.rig",
+            "solo prefix stays in front");
+    require(kryptex_authorize_wallet("example.kryptex.network", "solo:login.name.rig", "rig") == "solo:login.name.rig",
+            "solo worker is not duplicated");
+    require(kryptex_authorize_wallet("pool.example", "login.name", "rig") == "login.name",
+            "another pool does not append");
+    require(kryptex_authorize_wallet("pool.example", "testwallet", "rig") == "testwallet",
+            "another pool keeps a plain wallet");
+}
+
 void tls_is_refused() {
 #ifndef _WIN32
     require(!PoolSession::tls_linked(), "this Linux build must not claim a TLS stack");
@@ -576,6 +613,7 @@ int main() {
         job_change_and_return(dir.root / "jobs.ledger");
         drop_before_submit(dir.root / "drop.ledger");
         restart_continues(dir.root / "restart.ledger");
+        kryptex_accounts();
         lost_ack_is_not_resent(dir.root / "proof.ledger");
         tcp_framing(dir.root / "tcp.ledger");
         tls_is_refused();

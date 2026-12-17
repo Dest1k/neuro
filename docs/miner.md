@@ -12,8 +12,14 @@ holds at most two shares. Intent is durable before the first submit byte.
 A dropped connection marks an unanswered intent uncertain and does not resend
 it. `hs` on submit is 0. The authorize and submit lines follow the donor
 dialect: `mining.authorize`, `mining.notify`, `mining.submit`, and optional
-top-level `type:"v2"`. A Kryptex host appends `.worker` only when the wallet
-has no dot. Matrix shape is local configuration, not a notify field.
+top-level `type:"v2"`. On a Kryptex host the wallet string is the account
+plus `.worker` when a worker is set and that exact suffix is not already
+present. A dot inside the account is not a worker. Other pools do not
+append. The separate worker field is still sent. After a v2 response a
+submit gzips the plain proof once. Inbound pool lines stay within 65535
+bytes. One outbound share may be larger: one bounded proof plus a short
+JSON wrapper. Schannel encrypts that share in pieces no larger than
+`cbMaximumMessage`. Matrix shape is local configuration, not a notify field.
 
 `configs/miner.example.json` sets 1024×1024 and contains no pool, wallet or
 worker. Observed proof fixtures are 128×128 and 128×256. A live 1024 pool
@@ -26,5 +32,8 @@ TCP resolves only the configured host. Loopback replay remains no-DNS.
 The console prints checked attempts per second and tiles per second. Those
 rates are control measurements, not pool hashrate. Root `README.md` stays
 empty. The Windows instruction is `packaging/windows/ИНСТРУКЦИЯ.txt`.
-Private `miner.local.json` is gitignored. The package does not register
-autostart and does not replace another miner.
+On Windows, a launch without `--config` reads
+`%LOCALAPPDATA%\neuro-miner\miner.local.json`. That file is not in the
+archive. A relative journal path is stored beside the config, not in the
+version folder. Private `miner.local.json` is gitignored. The package does
+not register autostart and does not replace another miner.

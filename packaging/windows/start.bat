@@ -1,4 +1,4 @@
 @echo off
 cd /d "%~dp0"
-neuro-miner.exe --config "%~dp0miner.local.json"
+neuro-miner.exe
 if errorlevel 1 pause

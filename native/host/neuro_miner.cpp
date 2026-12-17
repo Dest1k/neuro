@@ -180,12 +180,61 @@ std::string env_or_empty(const std::string& name) {
     return value ? std::string(value) : std::string();
 }
 
+bool file_readable(const std::string& path) {
+    std::ifstream input(path, std::ios::binary);
+    return static_cast<bool>(input);
+}
+
+std::string user_config_path() {
+#ifdef _WIN32
+    const char* local = std::getenv("LOCALAPPDATA");
+    if (!local || !*local) return {};
+    std::string path = local;
+    const char sep = path.find('/') != std::string::npos && path.find('\\') == std::string::npos ? '/' : '\\';
+    if (path.back() != '\\' && path.back() != '/') path.push_back(sep);
+    path += "neuro-miner";
+    path.push_back(sep);
+    path += "miner.local.json";
+    return path;
+#else
+    return {};
+#endif
+}
+
+bool absolute_path(const std::string& path) {
+    if (path.size() >= 2 && ((path[0] >= 'A' && path[0] <= 'Z') || (path[0] >= 'a' && path[0] <= 'z')) &&
+        path[1] == ':')
+        return true;
+    return !path.empty() && (path[0] == '/' || path[0] == '\\');
+}
+
+std::string parent_dir(const std::string& path) {
+    const auto pos = path.find_last_of("\\/");
+    if (pos == std::string::npos) return {};
+    return path.substr(0, pos);
+}
+
+std::string join_path(const std::string& dir, const std::string& name) {
+    if (dir.empty()) return name;
+    const char sep = dir.find('\\') != std::string::npos ? '\\' : '/';
+    if (dir.back() == '\\' || dir.back() == '/') return dir + name;
+    return dir + sep + name;
+}
+
+int bounded_env(const char* name, int upper) {
+    const char* value = std::getenv(name);
+    if (!value || !*value) return 0;
+    const int parsed = std::atoi(value);
+    if (parsed < 1 || parsed > upper) return 0;
+    return parsed;
+}
+
 void print_usage() {
     std::cerr
-        << "Нужен параметр --config путь к miner.local.json.\n"
-        << "Скопируйте miner.example.json в miner.local.json рядом с программой.\n"
-        << "Впишите адрес пула, порт и воркер. Кошелёк положите в переменную среды NEURO_WALLET.\n"
-        << "Образец не содержит кошелька и не подключается к чужому пулу.\n"
+        << "На Windows без --config программа читает %LOCALAPPDATA%\\neuro-miner\\miner.local.json.\n"
+        << "Этот файл не входит в общий архив. Журнал пишется рядом с ним, не в папку версии.\n"
+        << "Ручной запуск: --config путь к своему miner.local.json.\n"
+        << "Образец miner.example.json не содержит пула и кошелька.\n"
         << "Дополнительно: --device N выбирает GPU, --cpu считает на процессоре.\n";
 }
 
@@ -219,10 +268,17 @@ int main(int argc, char** argv) {
         }
     }
     if (config_path.empty()) {
-        print_usage();
-        return 2;
+        config_path = user_config_path();
+        if (config_path.empty() || !file_readable(config_path)) {
+            print_usage();
+            return 2;
+        }
     }
     Config config = load_config(config_path);
+    if (!absolute_path(config.journal)) {
+        const auto dir = parent_dir(config_path);
+        if (!dir.empty()) config.journal = join_path(dir, config.journal);
+    }
     if (device_override >= 0) config.device = device_override;
     if (force_cpu) config.backend = "cpu";
     if (config.pool_host.empty()) fail("Не задан адрес пула.");
@@ -274,6 +330,8 @@ int main(int argc, char** argv) {
     options.password = password;
     options.defer_a_noise = use_cuda;
     options.agent = "neuro-miner";
+    if (options.max_attempts == 0) options.max_attempts = bounded_env("NEURO_MAX_ATTEMPTS", 100000);
+    const int max_seconds = bounded_env("NEURO_MAX_SECONDS", 120);
     neuro::wire::SessionConfig session;
     session.host = config.pool_host;
     session.port = config.pool_port;
@@ -312,10 +370,18 @@ int main(int argc, char** argv) {
         neuro::host::run_miner(coordinator, ledger, pool, compute, options, stop, stats);
     });
     auto last = std::chrono::steady_clock::now();
+    const auto started = last;
     auto last_attempts = stats.attempts.load();
     auto last_tiles = stats.tiles.load();
     while (!stop.load()) {
         std::this_thread::sleep_for(std::chrono::milliseconds(1000));
+        if (max_seconds > 0 &&
+            std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - started).count() >=
+                max_seconds)
+            stop.store(true);
+        if (options.max_attempts > 0 &&
+            stats.attempts.load() >= static_cast<std::uint64_t>(options.max_attempts))
+            stop.store(true);
         if (stop.load()) break;
         const auto now = std::chrono::steady_clock::now();
         const auto attempts = stats.attempts.load();
