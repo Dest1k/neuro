@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Verify one synthetic SRBMiner/NEURO series offline on Linux. No pool credit."""
+"""Verify synthetic SRBMiner/NEURO captures offline on Linux. No pool credit.
+
+Repeat --verify-dir to check the union. Any overlap fails the series. Only
+unique_verified_solutions counts independently verified work across runs.
+Legacy rounded captures can be checked but cannot prove exact window edges.
+"""
 
 import argparse
 import base64
@@ -19,6 +24,7 @@ else:
     from test_miner_loopback import HEADER, REFERENCE, remaining, require
 
 
+TARGET = f"{1 << 210:064x}"
 NBITS = "0x1b040000"  # 0x040000 << (8 * (0x1b - 3)) == 2**210
 CHECKER_SHA256 = "bc0fa4bdfbc5b0d811831c011547db01a90dc3426b4c03604dc8158af91e8452"
 SHAPES = {"s": (17922, 62976, 65536, 128), "n": (1024, 8192, 4096, 128),
@@ -78,11 +84,44 @@ def solution_for_layout(raw, shape, tile):
     return tuple(result)
 
 
-def _official(raw, checker, deadline):
+def _timing(root, seconds, records):
+    path = root / "receipt_ns.json"
+    if not path.exists() and not path.is_symlink():
+        # Legacy manifests have a fixed job and may include the right endpoint.
+        return HEADER, None
+    data = json.loads(_read(path, 64 * 1024))
+    require(isinstance(data, dict) and data.get("schema") == "pearl-panel-v2"
+            and data.get("target") == TARGET and data.get("cert_version") == 3,
+            "unsupported timing format, target or certificate")
+    header, window, stamps = data.get("header"), data.get("window_ns"), data.get("receipt_ns")
+    require(isinstance(header, str) and len(header) == 152 and len(bytes.fromhex(header)) == 76,
+            "invalid job header")
+    require(type(window) is int and window == int(seconds * 1_000_000_000)
+            and type(stamps) is list and len(stamps) == len(records)
+            and data.get("raw_sha256") == [row[1] for row in records], "timing manifest mismatch")
+    previous = 0
+    for stamp, record in zip(stamps, records):
+        require(type(stamp) is int and previous <= stamp < window
+                and round(stamp / 1_000_000_000, 4) == record[0], "invalid nanosecond receipt")
+        previous = stamp
+    return header.lower(), stamps
+
+
+def _solution_key(header, solution):
+    # A and B have fixed-size roots. Length-prefix both exact selections so the
+    # identity is independent of proof encoding, process, engine and run order.
+    result = hashlib.sha256(b"pearl-panel-v3\0" + bytes.fromhex(header))
+    for root, rows in solution:
+        result.update(root)
+        result.update(struct.pack(f"<Q{len(rows)}Q", len(rows), *rows))
+    return result.hexdigest()
+
+
+def _official(raw, checker, deadline, *, header=HEADER):
     # The Linux checker opens the supplied path. A pipe keeps proof data off
     # the command line and leaves the original capture directory untouched.
     child = subprocess.run(
-        [checker, "--header-hex", HEADER, "--proof-base64-file", "/dev/stdin",
+        [checker, "--header-hex", header, "--proof-base64-file", "/dev/stdin",
          "--cert-version", "3", "--nbits", NBITS],
         input=base64.b64encode(raw), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
         env={"RAYON_NUM_THREADS": "2"}, timeout=min(15, remaining(deadline)))
@@ -99,7 +138,7 @@ def _official(raw, checker, deadline):
             and report.get("proof_bytes") == len(raw))
 
 
-def verify_panel(verify_dir, reference, *, compact=False):
+def _verify_panel(verify_dir, reference, *, compact, combined):
     root, checker = Path(verify_dir), Path(reference).resolve(strict=True)
     require(checker.is_file() and hashlib.sha256(checker.read_bytes()).hexdigest() == CHECKER_SHA256,
             "unexpected reference binary")
@@ -108,19 +147,23 @@ def verify_panel(verify_dir, reference, *, compact=False):
     mode, seconds, records = manifest
     require(mode in ("s", "n") and type(seconds) in (float, int) and 20 <= seconds <= 120
             and type(records) is list and 1 <= len(records) <= 384, "invalid series")
-    require(not compact or mode == "n", "--compact only verifies NEURO captures")
-    geometry = "compact" if compact else mode
+    require(not compact or mode == "n" or combined, "--compact only verifies NEURO captures")
+    geometry = "compact" if compact and mode == "n" else mode
     files = [root / f"p{i:03d}.gz" for i in range(len(records))]
     require(set(root.glob("p*.gz")) == set(files), "unexpected proof file set")
-    deadline = time.monotonic() + 300
-    solutions, roots, digests = set(), set(), set()
-    previous = verified = total_bytes = 0
-    for file, record in zip(files, records):
+    previous = 0
+    for record in records:
         require(type(record) is list and len(record) == 3, "invalid receipt")
         stamp, digest, length = record
         require(type(stamp) in (int, float) and previous <= stamp <= seconds
                 and type(length) is int and 0 < length <= MAX_RAW, "invalid receipt time or size")
         previous = stamp
+    header, stamps = _timing(root, seconds, records)
+    deadline = time.monotonic() + 300
+    solutions, roots, digests = set(), set(), set()
+    keys = []
+    total_bytes = 0
+    for file, (_, digest, length) in zip(files, records):
         decoder = zlib.decompressobj(16 + zlib.MAX_WBITS)
         raw = decoder.decompress(_read(file, MAX_RAW + 65536), length + 1)
         require(len(raw) == length and decoder.eof and not decoder.unused_data
@@ -130,25 +173,55 @@ def verify_panel(verify_dir, reference, *, compact=False):
         roots.add(solution[0][0])
         digests.add(digest)
         total_bytes += len(raw)
-        verified += int(_official(raw, checker, deadline))
+        valid = _official(raw, checker, deadline, header=header)
+        keys.append(_solution_key(header, solution) if valid else None)
 
+    verified = len(keys) - keys.count(None)
     count = len(records)
     passed = (verified == len(solutions) == len(digests) == count
               and (mode == "s" or len(roots) == count))
     return dict(passed=passed, mode=mode, seconds=seconds, shape=SHAPES[geometry], receipts=count,
                 verified=verified, unique_solutions=len(solutions), unique_a_roots=len(roots),
                 unique_raw_proofs=len(digests), raw_bytes=total_bytes, nbits=NBITS, cert_version=3,
-                upstream_commit=REFERENCE, reference_sha256=CHECKER_SHA256, pool_acceptance_checked=False)
+                upstream_commit=REFERENCE, reference_sha256=CHECKER_SHA256, pool_acceptance_checked=False,
+                timing="legacy_rounded_s" if stamps is None else "recv_ns_[0,T)",
+                job_sha256=hashlib.sha256(bytes.fromhex(header)).hexdigest(),
+                receipt_ns=stamps, solution_keys=keys, unique_verified_solutions=len(set(keys) - {None}))
+
+
+def verify_panel(verify_dir, reference, *, compact=False):
+    return _verify_panel(verify_dir, reference, compact=compact, combined=False)
+
+
+def verify_panels(verify_dirs, reference, *, compact=False):
+    """Check all proofs again, credit each valid solution at most once."""
+    captures = []
+    seen = set()
+    duplicates = 0
+    for root in verify_dirs:
+        capture = _verify_panel(root, reference, compact=compact, combined=True)
+        keys = set(capture["solution_keys"]) - {None}
+        duplicates += len(seen & keys)
+        seen.update(keys)
+        captures.append(capture)
+    require(captures, "empty panel series")
+    return dict(passed=not duplicates and all(c["passed"] for c in captures), captures=captures,
+                unique_verified_solutions=len(seen), duplicates_between_captures=duplicates,
+                exact_timing=all(c["receipt_ns"] is not None for c in captures),
+                cert_version=3, nbits=NBITS, pool_acceptance_checked=False)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--verify-dir", required=True, type=Path)
+    parser.add_argument("--verify-dir", required=True, type=Path, action="append")
     parser.add_argument("--reference", required=True, type=Path)
     parser.add_argument("--compact", action="store_true", help="require NEURO 1536x5120 proofs")
     args = parser.parse_args()
     try:
-        result = verify_panel(args.verify_dir, args.reference, compact=args.compact)
+        if len(args.verify_dir) == 1:
+            result = verify_panel(args.verify_dir[0], args.reference, compact=args.compact)
+        else:
+            result = verify_panels(args.verify_dir, args.reference, compact=args.compact)
     except (OSError, ValueError, RecursionError, zlib.error, subprocess.TimeoutExpired):
         result = dict(passed=False, error="invalid_capture_or_verifier_failure")
     print(json.dumps(result, allow_nan=False))

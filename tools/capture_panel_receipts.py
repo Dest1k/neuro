@@ -2,7 +2,8 @@
 """Capture one single-GPU Pearl loopback trial under the owner's GPU lease.
 
 No public shares or personal profiles. Use a fresh directory per sample.
-A local receipt counts only after verification by verify_panel_receipts.py.
+Keep receipt_ns.json alongside manifest.json. The latter remains readable by
+older tools. A local receipt counts only after independent verification.
 """
 import argparse
 import base64
@@ -47,7 +48,15 @@ def decode(token, *, compact=False):
     return payload, len(raw), hashlib.sha256(raw).hexdigest()
 
 
-def capture(sock, seconds, folder, *, drain=False, compact=False):
+def _header(value):
+    require(isinstance(value, str) and len(value) == 152 and len(bytes.fromhex(value)) == 76,
+            "expected a 76-byte header")
+    return value.lower()
+
+
+def capture(sock, seconds, folder, *, drain=False, compact=False, header=HEADER):
+    job = dict(JOB, header=_header(header))
+
     def send(**fields):
         sock.sendall((json.dumps(dict(jsonrpc="2.0", **fields)) + "\n").encode())
 
@@ -57,39 +66,50 @@ def capture(sock, seconds, folder, *, drain=False, compact=False):
         require(first["method"] == "mining.authorize" and first["params"]["wallet"].startswith(WALLET),
                 "unexpected local miner")
     send(id=first["id"], result=True, type="v2", error=None)
-    send(method="mining.notify", params=JOB)
-    start = time.perf_counter()
+    send(method="mining.notify", params=job)
+    start_ns = time.perf_counter_ns()
+    window_ns = int(seconds * 1_000_000_000)
+    end_ns = start_ns + window_ns + (7_000_000_000 if drain else 0)
+    receipt_ns = []
     pending = bytearray()
     ids, digests, rows = set(), set(), []
     sock.settimeout(.18)
-    while time.perf_counter() - start < seconds + (7 if drain else 0):
+    while time.perf_counter_ns() < end_ns:
         try:
             chunk = sock.recv(65536)
         except socket.timeout:
             continue
-        if not chunk and time.perf_counter() - start >= seconds:
+        # A complete line arrives with the recv containing its newline. Frames
+        # in one read share this timestamp even if writing the first is slow.
+        elapsed_ns = time.perf_counter_ns() - start_ns
+        if not chunk and elapsed_ns >= window_ns:
             break
         require(chunk, "miner disconnected early")
         pending.extend(chunk)
         require(len(pending) <= MAX_FRAME, "oversize frame")
         while b"\n" in pending:
             line, _, pending = pending.partition(b"\n")
-            elapsed = time.perf_counter() - start
             frame = json.loads(line)
             request = frame["id"]
             require(frame.get("method") == "mining.submit" and request not in ids and
                     frame["params"]["job_id"] == JOB["job_id"], "invalid submission")
             require(len(ids) < 512, "frame limit reached")
             ids.add(request)
-            if elapsed <= seconds:
+            if 0 <= elapsed_ns < window_ns:
                 require(len(rows) < 384, "receipt limit reached")
                 payload, length, digest = decode(frame["params"]["plain_proof"], compact=compact)
                 require(digest not in digests, "repeated proof")
                 digests.add(digest)
                 with (folder / f"p{len(rows):03d}.gz").open("xb") as out:
                     out.write(payload)
-                rows.append([round(elapsed, 4), digest, length])
+                receipt_ns.append(elapsed_ns)
+                rows.append([round(elapsed_ns / 1_000_000_000, 4), digest, length])
             send(id=request, result=True, error=None)
+    timing = dict(schema="pearl-panel-v2", window_ns=window_ns, receipt_ns=receipt_ns,
+                  raw_sha256=[row[1] for row in rows], header=job["header"],
+                  cert_version=job["cert_version"], target=job["target"])
+    with (folder / "receipt_ns.json").open("x", encoding="ascii") as out:
+        json.dump(timing, out)
     return rows
 
 
@@ -112,7 +132,8 @@ def command(mode, exe, port, work, batch=False, compact=False):
     return [exe, "--config", "profile.json", "--compact" if compact else "--wide"] + (["--batch"] if batch else [])
 
 
-def trial(mode, exe, seconds, folder, batch=False, compact=False):
+def trial(mode, exe, seconds, folder, batch=False, compact=False, *, header=HEADER):
+    header = _header(header)
     validate_mode(mode, batch, compact)
     # NEURO counts startup and shutdown against its 120 s process timer.
     require(20 <= seconds <= 120 and (mode != "n" or seconds <= 117),
@@ -132,7 +153,8 @@ def trial(mode, exe, seconds, folder, batch=False, compact=False):
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as proc:
             try:
                 with listener.accept()[0] as link:
-                    rows = capture(link, seconds, folder, drain=mode == "n", compact=compact)
+                    rows = capture(link, seconds, folder, drain=mode == "n",
+                                   compact=compact, header=header)
                     if mode == "n":
                         # No receipt after the cutoff participates in the sample.
                         require(proc.wait(timeout=2) == 0, "miner did not exit cleanly")
@@ -160,6 +182,7 @@ def main():
     parser.add_argument("--sha256", required=True)
     parser.add_argument("--engine", choices=("neuro", "srb"), required=True)
     parser.add_argument("--seconds", type=int, default=62)
+    parser.add_argument("--header-hex", default=HEADER, type=_header, help="76-byte synthetic job header")
     parser.add_argument("--batch", action="store_true")
     parser.add_argument("--compact", action="store_true", help="use NEURO 1536x5120 with --batch")
     parser.add_argument("--capture-dir", required=True, type=Path)
@@ -171,7 +194,8 @@ def main():
         sha = hashlib.file_digest(src, "sha256").hexdigest()
     require(args.sha256.lower() == sha, "unexpected miner executable")
     mode = "n" if args.engine == "neuro" else "s"
-    count = trial(mode, exe, args.seconds, args.capture_dir, batch=args.batch, compact=args.compact)
+    count = trial(mode, exe, args.seconds, args.capture_dir, batch=args.batch,
+                  compact=args.compact, header=args.header_hex)
     print(json.dumps(dict(engine=args.engine, batch=args.batch, receipts=count, seconds=args.seconds,
                           executable_sha256=sha, verified=False, pool_acceptance_checked=False,
                           **({"compact": True} if args.compact else {}))))

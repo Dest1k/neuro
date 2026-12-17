@@ -47,13 +47,42 @@ class CaptureTests(unittest.TestCase):
         first = share(2, bytes(100))
         second = share(3, gzip.compress(bytes([9]) * 100))
         sock = Socket([first[:3], first[3:], second, b""])
-        with patch.object(trial.time, "perf_counter",
-                          side_effect=[0, 0, .1, 1, 1, 20.1, 20.2, 20.2]):
+        with patch.object(trial.time, "perf_counter_ns", side_effect=[
+                0, 0, 100, 100, 1_000_000_001, 1_000_000_001, 20_100_000_000,
+                20_200_000_000, 20_200_000_000]):
             rows = trial.capture(sock, 20, self.work, drain=True)
         self.assertEqual(len(rows), 1)
         self.assertEqual([r.get("id") for r in sock.replies], [1, None, 2, 3])
         self.assertEqual(gzip.decompress((self.work / "p000.gz").read_bytes()), bytes(100))
         self.assertFalse((self.work / "p001.gz").exists())
+        sidecar = json.loads((self.work / "receipt_ns.json").read_bytes())
+        self.assertEqual(sidecar["receipt_ns"], [1_000_000_001])
+        self.assertEqual(sidecar["raw_sha256"], [rows[0][1]])
+
+    def test_receive_boundary_coalesced_frames_and_rotated_header(self):
+        stop = 20_000_000_000
+        payloads = [share(i + 2, bytes([i]) * 100) for i in range(4)]
+        sock = Socket([payloads[0], payloads[1] + payloads[2], payloads[3]])
+        # An absolute clock above 2**53 ns must not round the last admitted ns.
+        start = 1 << 56
+        ticks = [0, 0, 0, 1, stop - 1, stop - 1, stop, stop]
+        with patch.object(trial.time, "perf_counter_ns", side_effect=[start + t for t in ticks]):
+            rows = trial.capture(sock, 20, self.work, header="AB" * 76)
+        sidecar = json.loads((self.work / "receipt_ns.json").read_bytes())
+        self.assertEqual([row[0] for row in rows], [0, 20, 20])
+        self.assertEqual(sidecar["window_ns"], stop)
+        self.assertEqual(sidecar["receipt_ns"], [0, stop - 1, stop - 1])
+        self.assertEqual(sidecar["header"], "ab" * 76)
+        self.assertEqual(sidecar["target"], trial.JOB["target"])
+        self.assertEqual(sock.replies[1]["params"]["header"], sidecar["header"])
+        self.assertEqual([r.get("id") for r in sock.replies], [1, None, 2, 3, 4, 5])
+        self.assertFalse((self.work / "p003.gz").exists())
+
+    def test_malformed_header_before_launch(self):
+        for bad in ("aa" * 75, "ff" * 75 + "  ", "ZZ" * 76):
+            with self.assertRaises(ValueError):
+                trial.trial("n", "miner", 20, self.work / "unused", header=bad)
+        self.assertFalse((self.work / "unused").exists())
 
     def test_repeated_raw_proof_under_different_compression(self):
         sock = Socket([share(2, bytes(100)) + share(3, gzip.compress(bytes(100)))])

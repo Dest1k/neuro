@@ -5,6 +5,7 @@ import hashlib
 import json
 from pathlib import Path
 import struct
+import tempfile
 import sys
 from types import SimpleNamespace
 import unittest
@@ -38,7 +39,8 @@ class PanelReceiptTests(unittest.TestCase):
 
     def check(self, cmd, **kwargs):
         args = dict(zip(cmd[1::2], cmd[2::2]))
-        self.assertEqual(args["--header-hex"], bytes((11 + 7*i) % 256 for i in range(76)).hex())
+        expected = getattr(self, "headers", {}).get(self.checker.call_count, panel.HEADER)
+        self.assertEqual(args["--header-hex"], expected)
         self.assertEqual(args["--cert-version"], "3")
         self.assertEqual(args["--nbits"], "0x1b040000")
         self.assertEqual(args["--proof-base64-file"], "/dev/stdin")
@@ -57,6 +59,81 @@ class PanelReceiptTests(unittest.TestCase):
         with (patch.object(panel, "_read", side_effect=lambda path, limit: files[path]),
               patch.object(Path, "glob", return_value=[p for p in files if p.suffix == ".gz"])):
             return panel.verify_panel(root, self.ref, compact=compact)
+
+    def sample(self, mode, raw, *, legacy=False, **timing):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        digest = hashlib.sha256(raw).hexdigest()
+        manifest = [mode, 20, [[20.0, digest, len(raw)]]]
+        (root / "manifest.json").write_text(json.dumps(manifest), encoding="ascii")
+        (root / "p000.gz").write_bytes(gzip.compress(raw, 1))
+        if not legacy:
+            data = dict(schema="pearl-panel-v2", window_ns=20_000_000_000, receipt_ns=[19_999_999_999],
+                        raw_sha256=[digest], header=panel.HEADER, cert_version=3, target=panel.TARGET)
+            data.update(timing)
+            (root / "receipt_ns.json").write_text(json.dumps(data), encoding="ascii")
+        return root
+
+    def test_same_root_distinct_tiles_survive_union_but_reencoded_replay_fails(self):
+        raw = proof("s", 0)
+        first = self.sample("s", raw)
+        second = self.sample("s", proof("s", 12))
+        replay = self.sample("s", raw + bytes(1))
+        pair = panel.verify_panels([first, second], self.ref)
+        self.assertTrue(pair["passed"] and pair["exact_timing"])
+        self.assertEqual(pair["unique_verified_solutions"], 2)
+        result = panel.verify_panels([first, second, replay], self.ref)
+        self.assertFalse(result["passed"])
+        self.assertEqual(result["unique_verified_solutions"], 2)
+        self.assertEqual(result["duplicates_between_captures"], 1)
+        self.assertEqual(result["captures"][0]["solution_keys"], result["captures"][2]["solution_keys"])
+        self.assertEqual(self.checker.call_count, 5)
+
+    def test_legacy_rechecked_but_not_credited_twice(self):
+        raw = proof("n", 0)
+        old, fresh = self.sample("n", raw, legacy=True), self.sample("n", raw)
+        result = panel.verify_panels([old, fresh], self.ref)
+        self.assertFalse(result["passed"] or result["exact_timing"])
+        self.assertEqual(result["unique_verified_solutions"], 1)
+        self.assertEqual(result["captures"][0]["timing"], "legacy_rounded_s")
+        self.assertIsNone(result["captures"][0]["receipt_ns"])
+        self.assertEqual(result["captures"][1]["receipt_ns"], [19_999_999_999])
+
+    def test_key_uses_both_roots_and_exact_rows_not_just_first_coordinates(self):
+        key = panel._solution_key
+        a, b = bytes(32), bytes([1]) * 32
+        keys = {key(panel.HEADER, ((aa, (0, i)), (bb, (0, j))))
+                for aa in (a, b) for bb in (a, b) for i in (1, 2) for j in (3, 4)}
+        self.assertEqual(len(keys), 16)
+
+    def test_rotated_job_reaches_checker_and_solution_identity(self):
+        self.headers = {2: "aa" * 76}
+        raw = proof("n", 0)
+        result = panel.verify_panels([self.sample("n", raw),
+                                      self.sample("n", raw, header=self.headers[2])], self.ref)
+        self.assertTrue(result["passed"])
+        self.assertEqual(result["unique_verified_solutions"], 2)
+
+    def test_mixed_srb_compact_and_invalid_proof_not_credited(self):
+        first, second = self.sample("s", proof("s", 0)), self.sample("n", proof("compact", 0))
+        result = panel.verify_panels([first, second], self.ref, compact=True)
+        self.assertTrue(result["passed"])
+        self.assertEqual(result["unique_verified_solutions"], 2)
+        self.checker.side_effect = lambda *a, **k: SimpleNamespace(returncode=1)
+        failed = panel.verify_panels([first, second], self.ref, compact=True)
+        self.assertFalse(failed["passed"])
+        self.assertEqual(failed["unique_verified_solutions"], 0)
+
+    def test_reject_unsupported_job_or_stale_ns_sidecar(self):
+        raw = proof("n", 0)
+        for override in (dict(target=f"{1 << 211:064x}"), dict(cert_version=2),
+                         dict(window_ns=20_000_000_001), dict(receipt_ns=[20_000_000_000]),
+                         dict(receipt_ns=[19_999_999_999.0]), dict(receipt_ns=[-1]),
+                         dict(receipt_ns=[]), dict(receipt_ns=[10]), dict(header="ff" * 75),
+                         dict(raw_sha256=["00" * 32]), dict(schema="unknown")):
+            root = self.sample("n", raw, **override)
+            with self.subTest(override=override), self.assertRaises(ValueError):
+                panel.verify_panel(root, self.ref)
+        self.checker.assert_not_called()
 
     def test_srb_multiple_tiles_same_root(self):
         result = self.replay("s", [proof("s", 0), proof("s", 12)])
