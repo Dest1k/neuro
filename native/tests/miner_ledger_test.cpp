@@ -667,11 +667,124 @@ void failures(const fs::path& dir) {
     rejects([&] { MinerLedger ledger(scoped, "two"); }, "scope mismatch");
 }
 
+// An ordinary write erases speculative group coverage, but still includes
+// every real reservation in the current group. Exercise the durable image
+// before and after each network boundary, including interruption mid-tail.
+void grouped_hit_tail(const fs::path& path) {
+    MinerLedger ledger(path, "miner-test");
+    const auto epoch = ledger.next_connection();
+    const auto plan = ledger.claim(job(), true, true);
+    const auto id = plan.series;
+    const auto image_path = fs::path(path.string() + ".image");
+    const auto restart = [&](unsigned uncertain) {
+        fs::copy_file(path, image_path, fs::copy_options::overwrite_existing);
+        MinerLedger image(image_path, "miner-test");
+        require(same_plan(image.claim(job()), plan, 32), "group tail changed durable prefix");
+        require(image.report_json().find("\"uncertain\":" + std::to_string(uncertain)) != std::string::npos,
+                "group tail changed durable send state");
+        rejects([&] { image.reserve_attempt(id, 31, true); }, "replay of interrupted group tail");
+    };
+    for (unsigned i = 0; i < 32; ++i) ledger.reserve_attempt(id, i, true);
+    ledger.finish(id, 0, AttemptOutcome::found);
+    const auto hit = checkpoint(path);
+    restart(0);
+    ledger.finish(id, 1, AttemptOutcome::miss);
+    require(checkpoint(path) == hit, "miss rewrote the hit snapshot");
+    ledger.intent(id, 0, epoch, 7);
+    const auto intent = checkpoint(path);
+    require(intent != hit, "intent was deferred");
+    ledger.finish(id, 2, AttemptOutcome::miss);
+    require(checkpoint(path) == intent, "miss rewrote the intent snapshot");
+    restart(1);
+    ledger.response(id, 0, epoch, 7, true);
+    const auto ack = checkpoint(path);
+    require(ack != intent, "ACK was deferred");
+    for (unsigned i = 3; i < 31; ++i) ledger.finish(id, i, AttemptOutcome::miss);
+    require(checkpoint(path) == ack, "intermediate misses rewrote the ACK snapshot");
+    restart(0);
+    ledger.finish(id, 31, AttemptOutcome::miss);
+    require(checkpoint(path) != ack, "last miss did not settle the tail");
+    restart(0);
+    ledger.reserve_attempt(id, 32, true);
+    fs::copy_file(path, image_path, fs::copy_options::overwrite_existing);
+    MinerLedger image(image_path, "miner-test");
+    require(image.claim(job()).series == id + 1, "next group lost or extended coverage");
+}
+
+void mixed_hit_tail(const fs::path& path) {
+    MinerLedger ledger(path, "miner-test");
+    const auto epoch = ledger.next_connection();
+    const auto id = ledger.claim(job(), true, true).series;
+    for (unsigned i = 0; i < 7; ++i) ledger.reserve_attempt(id, i, i != 2);
+    ledger.finish(id, 0, AttemptOutcome::found);
+    const auto hit = checkpoint(path);
+    ledger.finish(id, 6, AttemptOutcome::miss);
+    require(checkpoint(path) == hit, "out-of-order grouped miss rewrote snapshot");
+    ledger.lose_connection(epoch);
+    const auto flushed = checkpoint(path);
+    require(flushed != hit, "clean disconnect did not flush pending misses");
+    const auto next_epoch = ledger.next_connection();
+    const auto connected = checkpoint(path);
+    ledger.finish(id, 2, AttemptOutcome::miss);
+    const auto plain = checkpoint(path);
+    require(plain != connected, "ordinary miss was deferred");
+    ledger.finish(id, 3, AttemptOutcome::cancelled);
+    const auto cancelled = checkpoint(path);
+    require(cancelled != plain, "cancellation was deferred");
+    ledger.finish(id, 4, AttemptOutcome::error);
+    const auto error = checkpoint(path);
+    require(error != cancelled, "error was deferred");
+    ledger.finish(id, 1, AttemptOutcome::found);
+    require(checkpoint(path) != error, "second hit was deferred");
+    ledger.intent(id, 1, next_epoch, 8);
+    ledger.lose_connection(next_epoch);
+    const auto disconnected = checkpoint(path);
+    ledger.finish(id, 5, AttemptOutcome::miss);
+    require(checkpoint(path) != disconnected, "out-of-order final miss did not settle");
+    const auto image_path = fs::path(path.string() + ".image");
+    fs::copy_file(path, image_path);
+    MinerLedger image(image_path, "miner-test");
+    require(image.claim(job()).index == 7, "lost mixed group prefix");
+    require(image.report_json().find("\"uncertain\":1") != std::string::npos, "lost interrupted intent");
+}
+
+// Optional CPU-only timing. Publish a hit and its ACK before settling
+// the remaining reserved misses. Exclude setup and all protocol writes.
+void time_hit_tail(const fs::path& dir) {
+    using Clock = std::chrono::steady_clock;
+    for (const unsigned hit : {0u, 15u, 30u}) {
+        std::array<double, 9> samples{};
+        for (std::size_t n = 0; n < samples.size(); ++n) {
+            const auto path = dir / ("timed-" + std::to_string(hit) + "-" + std::to_string(n));
+            MinerLedger ledger(path, "miner-test");
+            const auto epoch = ledger.next_connection();
+            const auto plan = ledger.claim(job(), true, true);
+            for (unsigned i = 0; i < 32; ++i) ledger.reserve_attempt(plan.series, i, true);
+            for (unsigned i = 0; i < hit; ++i) ledger.finish(plan.series, i, AttemptOutcome::miss);
+            ledger.finish(plan.series, hit, AttemptOutcome::found);
+            ledger.intent(plan.series, hit, epoch, 1);
+            ledger.response(plan.series, hit, epoch, 1, true);
+            const auto start = Clock::now();
+            for (unsigned i = hit + 1; i < 32; ++i) ledger.finish(plan.series, i, AttemptOutcome::miss);
+            samples[n] = std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+            require(same_plan(ledger.claim(job()), plan, 32), "timed tail changed progress");
+        }
+        std::cout << "hit " << hit << " tail_ms";
+        for (auto ms : samples) std::cout << " " << ms;
+        std::cout << "\n";
+    }
+}
+
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
     try {
         TemporaryDirectory dir;
+        if (argc == 2 && std::string(argv[1]) == "--time-hit-tail") {
+            time_hit_tail(dir.root);
+            return 0;
+        }
+        if (argc != 1) throw std::invalid_argument("expected no arguments or --time-hit-tail");
         continuation(dir.root / "continue.ledger");
         panel_identity(dir.root / "panel.ledger", {1024, 2048}, {1024, 4096});
         panel_identity(dir.root / "xwide.ledger", {1024, 8192}, {1024, 16384});
@@ -681,6 +794,8 @@ int main() {
         uncertain_is_not_resubmitted(dir.root / "uncertain.ledger");
         failures(dir.root);
         long_run_stays_bounded(dir.root / "long.ledger");
+        grouped_hit_tail(dir.root / "group-hit.ledger");
+        mixed_hit_tail(dir.root / "mixed-hit.ledger");
         grouped_writes(dir.root / "plain-writes.ledger", false);
         grouped_writes(dir.root / "group-writes.ledger", true);
         grouped_writes(dir.root / "combined-writes.ledger", true, true);

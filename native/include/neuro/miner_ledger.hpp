@@ -57,6 +57,9 @@ public:
     // the order of reserve/finish/intent are unchanged. A superseding
     // write (including a late ACK) makes this a no-op.
     bool extend_window(std::uint64_t series);
+    // After group coverage is superseded, already reserved grouped misses
+    // may share a checkpoint until the last in-flight sibling completes.
+    // Found, send intent and terminal network transitions always persist.
     void finish(std::uint64_t series, std::uint32_t index, AttemptOutcome outcome);
     void intent(std::uint64_t series, std::uint32_t index, std::uint64_t connection, int request_id);
     void response(std::uint64_t series, std::uint32_t index, std::uint64_t connection,

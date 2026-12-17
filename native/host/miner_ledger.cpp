@@ -55,6 +55,7 @@ struct AttemptRec {
     bool uncertain = false;
     bool responded = false;
     bool accepted = false;
+    bool grouped = false;  // Live reservation policy only. Never serialized.
     std::uint64_t connection = 0;
     int request_id = 0;
 };
@@ -581,6 +582,7 @@ struct MinerLedger::Impl {
     // Zero is not a series id. These fields never go into the journal.
     std::uint64_t covered_series = 0;
     std::uint32_t covered_from = 0;
+    bool pending_misses = false;
     struct SeriesWindow {
         Hash fingerprint{};
         std::uint64_t next_id = 0;
@@ -789,6 +791,7 @@ struct MinerLedger::Impl {
         frames = 1;
         bytes = record.size();
         covered_series = group;
+        pending_misses = false;
         covered_from = from;
         window = published;
     }
@@ -899,6 +902,7 @@ void MinerLedger::reserve_attempt(std::uint64_t series_id, std::uint32_t index, 
     auto& attempt = attempt_at(series, index);
     attempt.reserved = true;
     attempt.outcome = AttemptOutcome::running;
+    attempt.grouped = reserve_group;
     if (!reserve_group) impl_->durable();
     else if (impl_->covered_series != series_id) impl_->rewrite(series_id, index);
 }
@@ -945,6 +949,18 @@ void MinerLedger::finish(std::uint64_t series_id, std::uint32_t index, AttemptOu
             drop_settled(impl_->state);
             impl_->window.previous_missed = all_missed;
         }
+        return;
+    }
+    // A hit, intent or ACK invalidates speculative coverage. Its checkpoint
+    // still records every already reserved slot as consumed. Coalesce only
+    // grouped misses while a sibling is running. Recovery treats those slots
+    // as interrupted. The last completion writes the exact prefix, and the
+    // next reservation still has to re-establish coverage for unseen slots.
+    if (outcome == AttemptOutcome::miss && attempt.grouped &&
+        std::any_of(series.attempts.begin(), series.attempts.end(), [](const AttemptRec& a) {
+            return a.reserved && a.grouped && a.outcome == AttemptOutcome::running;
+        })) {
+        impl_->pending_misses = true;
         return;
     }
     impl_->durable();
@@ -1006,7 +1022,7 @@ void MinerLedger::lose_connection(std::uint64_t connection) {
             }
         }
     }
-    if (changed || impl_->covered_series) impl_->durable();
+    if (changed || impl_->covered_series || impl_->pending_misses) impl_->durable();
 }
 
 bool MinerLedger::healthy() const noexcept {
