@@ -1,5 +1,9 @@
 # Paired vLLM and Pearl measurements
 
+См. [программу сравнения маршрутов и стеков](night-comparison-20261217.md)
+и [локальные результаты подготовки NEURO](neuro-preparation-20261217.md)
+от 17 декабря 2026 года.
+
 The Linux harness tools/bench_fleet_window.py runs in an exclusive test
 window under an unprivileged user. It never changes an inference service.
 The caller owns the GPU lease, the existing miner restoration path, and the
