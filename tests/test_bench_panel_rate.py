@@ -122,7 +122,7 @@ class PanelTests(unittest.TestCase):
             rate.measure(__file__, 5, 0, 5120, rows=1536, compact=True, batch=True)
 
     def test_batch_rollover_and_unmodified_checker_contract(self):
-        def replay(conn, wallet, deadline, state, cols, rows, *, count):
+        def replay(conn, wallet, deadline, state, cols, rows, *, count, receipt_ms):
             self.assertEqual(count, 66)
             self.assertIsNone(state)
             frames = [dict(method="mining.authorize", params=dict(wallet=wallet, type="v2"))]
@@ -131,7 +131,10 @@ class PanelTests(unittest.TestCase):
                 frames.append(dict(method="mining.submit", params=params))
             conn.recv.side_effect = [(json.dumps(dict(frame, jsonrpc="2.0", id=i)) + "\n").encode()
                                      for i, frame in enumerate(frames, 1)]
-            proofs = self.serve_frames(conn, wallet, deadline, state, cols, rows, count=count)
+            times = [10_000_000_000 + i * 1_250_000 for i in range(count + 1)]
+            with patch.object(loop.time, "perf_counter_ns", side_effect=times):
+                proofs = self.serve_frames(conn, wallet, deadline, state, cols, rows,
+                                           count=count, receipt_ms=receipt_ms)
             self.assertEqual(conn.sendall.call_count, count + 2)
             return proofs
 
@@ -167,6 +170,7 @@ class PanelTests(unittest.TestCase):
                 self.assertNotIn("--release-context", command)
                 self.assertTrue(result["batch"])
                 self.assertEqual(result["loopback_acks"], 66)
+                self.assertEqual(result["receipt_ms"], [1.25 * i for i in range(1, 67)])
                 self.assertEqual(result["tiles"], 66 * height * width // 128)
                 self.assertFalse(result["verified"])
                 verify.assert_not_called()
@@ -174,6 +178,7 @@ class PanelTests(unittest.TestCase):
                                        "--rows", height, "--cols", width, "--rollover")
                 self.assertTrue(checked["passed"])
                 self.assertEqual(checked["proofs"], result["proofs"])
+                self.assertNotIn("receipt_ms", checked)
                 self.assertEqual(verify.call_count, 66)
 
     def test_invalid_compact_combinations_before_launch(self):

@@ -128,9 +128,13 @@ public:
 
     // A single, pre-reserved prefix of a series. Misses require no further
     // work. Rebuild and independently check every reported hit before commit.
+    // If supplied, ready receives a completed prefix in order, outside
+    // the coordinator mutex. Exceptions from this sink propagate. Never
+    // re-publish that prefix when draining the remaining returned entries.
     std::vector<Result> run_batch(const Ticket& ticket, const Seed& seed, std::uint32_t first,
                                   std::uint32_t count, const ScanBatch& scan, const Compute& compute,
-                                  const std::function<bool()>& allow_launch);
+                                  const std::function<bool()>& allow_launch,
+                                  const std::function<void(const Result&)>& ready = {});
 
     // A local handoff, not a pool acknowledgement. The bounded sink executes
     // under the publication mutex and must not reenter this Coordinator.

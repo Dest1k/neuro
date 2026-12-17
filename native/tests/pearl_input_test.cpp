@@ -199,6 +199,103 @@ void check_replays(pearl::Request request) {
     check(63, Upload::replay);
 }
 
+void check_proof_panels(pearl::Request request) {
+    request.header[0] ^= 0x37;
+    request.defer_a_noise = true;
+    request.narrow_deferred = true;
+    for (const auto shape : std::array<fullk::Shape, 3>{{{128, 128}, {1536, 5120}, {1024, 8192}}}) {
+        request.shape = shape;
+        request.cert_version = shape.rows == 128 ? 2 : 3;
+        request.attempt_index = 0;
+        auto narrow = pearl::prepare_zero_b(request);
+        require(narrow.signal_a.size() == fullk::inner, "expected a single-row proof input");
+        auto dense_request = request;
+        dense_request.defer_a_noise = false;
+        dense_request.narrow_deferred = false;
+        const auto dense = pearl::prepare_zero_b(dense_request);
+        const auto check = [&](int row, int col) {
+            contaminate_global_config();
+            const auto panel = pearl::materialize_proof_panel(narrow, row, col);
+            require(panel.shape.rows == 16 && panel.shape.cols == 16 &&
+                        panel.bt_resident_stamp == 0 && !panel.device_fuse_a,
+                    "expected an independent 16x16 CPU panel");
+            compare_words(panel.a, dense.noisy.a.data() + (row / 16 * 16) * fullk::inner,
+                          16 * fullk::inner, "proof panel A");
+            compare_words(panel.bt, dense.noisy.bt.data() + col * fullk::inner,
+                          16 * fullk::inner, "proof panel Bt");
+            require(narrow.signal_a == dense.signal_a && narrow.signal_bt.empty() &&
+                        narrow.noisy.a.empty() && narrow.noisy.bt.empty() &&
+                        narrow.noisy.shape.rows == shape.rows && narrow.noisy.shape.cols == shape.cols,
+                    "proof panel changed the original shape or materialized excess data");
+        };
+        check(narrow.changed_row / 8 * 8, 16);
+        check(0, 0);
+        narrow = pearl::prepare_zero_b(request);
+        require(narrow.signal_a.empty(), "duplicate proof input should be empty");
+        check(shape.rows - 8, shape.cols - 16);
+    }
+
+    request.shape = {128, 128};
+    auto one = pearl::prepare_zero_b(request);
+    const auto reject = [](pearl::PreparedInput input, int row, int col, const char* label) {
+        try {
+            (void)pearl::materialize_proof_panel(input, row, col);
+        } catch (const std::invalid_argument&) {
+            return;
+        }
+        throw std::runtime_error(std::string("proof panel accepted ") + label);
+    };
+    reject(one, -8, 0, "negative row");
+    reject(one, 0, -16, "negative column");
+    reject(one, 4, 0, "misaligned row");
+    reject(one, 0, 8, "misaligned column");
+    reject(one, 128, 0, "row beyond shape");
+    reject(one, 0, std::numeric_limits<int>::max(), "column beyond shape");
+    const auto invalid = [&](auto mutate, const char* label) {
+        auto input = one;
+        mutate(input);
+        reject(input, 0, 0, label);
+    };
+    require(one.signal_a.size() == fullk::inner, "expected a fresh signal row");
+    invalid([](auto& p) { p.signal_a.front() ^= 1; }, "corrupt single row");
+    invalid([](auto& p) { p.signal_a.pop_back(); }, "partial single row");
+    invalid([](auto& p) { p.signal_bt.push_back(0); }, "explicit Bt signal");
+    invalid([](auto& p) { p.noisy.a.push_back(0); }, "preexisting noisy A");
+    invalid([](auto& p) { p.noisy.bt.push_back(0); }, "preexisting noisy Bt");
+    invalid([](auto& p) { p.noisy.shape.rows = 256; }, "different row count");
+    invalid([](auto& p) { p.noisy.shape.cols = 256; }, "different column count");
+    invalid([](auto& p) { p.signal_stamp = 0; }, "missing signal stamp");
+    invalid([](auto& p) { p.noisy.bt_resident_stamp = 0; }, "missing Bt stamp");
+    invalid([](auto& p) { ++p.signal_attempt; }, "wrong attempt");
+    invalid([](auto& p) { p.changed_row = -1; }, "wrong changed row");
+    invalid([](auto& p) { p.mutation_rows.clear(); }, "wrong mutation history");
+    invalid([](auto& p) { p.job_key[0] ^= 1; }, "wrong job key");
+    invalid([](auto& p) { p.row_seed[0] ^= 1; }, "wrong row seed");
+    invalid([](auto& p) { p.a_noise_seed[0] ^= 1; }, "wrong A noise seed");
+    invalid([](auto& p) { p.b_noise_seed[0] ^= 1; }, "wrong B noise seed");
+    invalid([](auto& p) { p.commitment_a[0] ^= 1; }, "wrong A commitment");
+    invalid([](auto& p) { p.commitment_b[0] ^= 1; }, "wrong B commitment");
+
+    request.attempt_index = 7;
+    auto replay = pearl::prepare_zero_b(request);
+    require(replay.signal_stamp == one.signal_stamp && replay.signal_a.size() == 128 * fullk::inner,
+            "expected a full upload under the same stamp");
+    reject(one, 0, 0, "earlier attempt under the same stamp");
+    replay.signal_a.back() ^= 1;
+    reject(replay, 0, 0, "corrupt full signal outside selected panel");
+    replay.signal_a.back() ^= 1;
+    (void)pearl::materialize_proof_panel(replay, 8, 0);
+    request.cert_version = 2;
+    auto rebound = pearl::prepare_zero_b(request);
+    require(rebound.signal_stamp == replay.signal_stamp &&
+                rebound.noisy.bt_resident_stamp != replay.noisy.bt_resident_stamp,
+            "expected only Bt binding to change");
+    reject(replay, 0, 0, "stale Bt after certificate change");
+    request.seed[0] ^= 1;
+    (void)pearl::prepare_zero_b(request);
+    reject(rebound, 0, 0, "stale A after seed change");
+}
+
 std::size_t check_invalid_requests(const pearl::Request& valid) {
     using Mutation = std::function<void(pearl::Request&)>;
     std::vector<Mutation> mutations;
@@ -341,6 +438,7 @@ int main() {
         require(other.noisy.bt_resident_stamp != restored.noisy.bt_resident_stamp,
                 "a different header reused the Bt stamp");
         check_replays(valid);
+        check_proof_panels(valid);
 
         std::cout << "{\"schema\":\"neuro.pearl_input_test.v1\",\"status\":\"PASS\","
                      "\"kind\":\"cpu_pearl_input_and_arithmetic\","

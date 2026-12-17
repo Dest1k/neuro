@@ -85,6 +85,14 @@ PreparedInput prepare_zero_b(const Request& request);
 // fuse, including the rare proof hit after a GPU miss path.
 void fuse_noisy_a(PreparedInput& prepared);
 
+// For a narrow deferred hit, restore only the full signal_a and return the
+// noisy 16x16 CPU panel containing the original 8x16 tile. Its first row is
+// tile_row rounded down to 16, and its first column is tile_col. The prepared
+// shape is unchanged and signal_bt, noisy.a and noisy.bt remain empty.
+// Throws std::invalid_argument on a stale cache, mismatched signal or seeds,
+// non-narrow input, or an invalid tile anchor.
+fullk::Input materialize_proof_panel(PreparedInput& prepared, int tile_row, int tile_col);
+
 // Copies the process-cached full signal for this stamp and attempt. The cache
 // attempt must still be that attempt; a later resume is not an earlier matrix.
 // The CUDA callback uses this when the device lost a narrowed signal.

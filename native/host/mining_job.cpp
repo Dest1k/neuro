@@ -41,22 +41,24 @@ void validate(const Job& job) {
     (void)proof::scaled_target(job.target);
 }
 
-void check_selected_tile(const fullk::Input& input, const fullk::Result& candidate,
-                         proof::Tile tile) {
-    // The proof is reconstructed from signals, not from candidate transcripts.
-    // A broken backend could therefore pick a coincidentally genuine winner
-    // while reporting an incorrect hash. Check all 32 words for this one tile
-    // using the already independent scalar oracle, on a 16x16 extracted panel.
+fullk::Input extract_panel(const fullk::Input& input, proof::Tile tile) {
     const int first_row = tile.row / 16 * 16;
     const auto a_first = input.a.begin() + static_cast<std::size_t>(first_row) * fullk::inner;
     const auto b_first = input.bt.begin() + static_cast<std::size_t>(tile.col) * fullk::inner;
     const auto panel_bytes = static_cast<std::size_t>(16) * fullk::inner;
-    const fullk::Input panel{{16, 16}, {a_first, a_first + panel_bytes},
+    return fullk::Input{{16, 16}, {a_first, a_first + panel_bytes},
                              {b_first, b_first + panel_bytes}};
+}
+
+// The oracle only needs 16x16, but the transcript still uses the original
+// grid and the lower or upper half of the 16-row reference panel.
+void check_selected_tile(const fullk::Input& panel, fullk::Shape shape,
+                         const fullk::Result& candidate, proof::Tile tile) {
+    const int first_row = tile.row / 16 * 16;
     const auto expected = fullk::reference(panel);
-    const auto tiles = fullk::tile_count(input.shape);
+    const auto tiles = fullk::tile_count(shape);
     const auto spatial = static_cast<std::size_t>(tile.row / fullk::hash_rows) *
-                         (input.shape.cols / fullk::hash_cols) + tile.col / fullk::hash_cols;
+                         (shape.cols / fullk::hash_cols) + tile.col / fullk::hash_cols;
     const auto local = static_cast<std::size_t>((tile.row - first_row) / fullk::hash_rows);
     for (int milestone = 0; milestone < fullk::milestones; ++milestone) {
         if (candidate.transcript[static_cast<std::size_t>(milestone) * tiles + spatial] !=
@@ -246,10 +248,10 @@ fullk::Input panel_for(const Ticket& ticket, pearl::PreparedInput& prepared) {
 
 std::vector<Result> Coordinator::run_batch(const Ticket& ticket, const Seed& seed, std::uint32_t first,
                                            std::uint32_t count, const ScanBatch& scan, const Compute& compute,
-                                           const std::function<bool()>& allow_launch) {
+                                           const std::function<bool()>& allow_launch,
+                                           const std::function<void(const Result&)>& ready) {
     if (!count || count > batch_limit) throw std::invalid_argument("invalid scan batch size");
     std::vector<Result> results(count);
-    std::size_t active = 0;
     for (auto& result : results) {
         result.ticket = ticket;
         result.status = Status::cancelled;
@@ -261,6 +263,9 @@ std::vector<Result> Coordinator::run_batch(const Ticket& ticket, const Seed& see
             if (current_locked(ticket)) running_ = false;
         }
     }};
+    std::vector<fullk::Input> panels;
+    std::vector<int> hits;
+    int tiles = 0;
     try {
         {
             std::lock_guard<std::mutex> lock(mutex_);
@@ -271,9 +276,7 @@ std::vector<Result> Coordinator::run_batch(const Ticket& ticket, const Seed& see
         for (std::uint32_t i = 0; i < count; ++i)
             results[i].ticket.attempt = std::make_shared<const AttemptIdentity>(AttemptIdentity{seed, first + i});
 
-        std::vector<fullk::Input> panels;
         panels.reserve(count);
-        std::vector<int> hits;
         {
             ComputeLease admission(true);
             if (!admission || !allow_launch() || !current(ticket)) return results;
@@ -297,18 +300,25 @@ std::vector<Result> Coordinator::run_batch(const Ticket& ticket, const Seed& see
                 throw std::runtime_error("incomplete batch result");
         }
 
-        const auto shape = ticket.job->shape;
-        const int tiles = static_cast<int>(fullk::tile_count(shape));
+        tiles = static_cast<int>(fullk::tile_count(ticket.job->shape));
         for (const int hit : hits)
             if (hit < -1 || hit >= tiles) throw std::runtime_error("batch tile outside grid");
-        for (std::size_t i = 0; i < hits.size() && current(ticket); ++i) {
-            active = i;
-            auto& result = results[i];
-            if (hits[i] < 0) {
-                result.status = Status::miss;
-                result.tiles_scanned = tiles;
-                continue;
-            }
+    } catch (const std::exception& error) {
+        // Device errors remain fatal even if a newer generation arrived.
+        results[0].status = Status::error;
+        results[0].error = error.what();
+        return results;
+    } catch (...) {
+        results[0].status = Status::error;
+        results[0].error = "unknown batch exception";
+        return results;
+    }
+    for (std::size_t i = 0; i < hits.size() && current(ticket); ++i) {
+        auto& result = results[i];
+        if (hits[i] < 0) {
+            result.status = Status::miss;
+            result.tiles_scanned = tiles;
+        } else {
             // Only replay winners. prepare_zero_b reconstructs the exact
             // prefix on a rewind. Check both the reconstructed identity
             // and the winning tile against the scan before verifying it.
@@ -320,7 +330,7 @@ std::vector<Result> Coordinator::run_batch(const Ticket& ticket, const Seed& see
                     input.jackpot_bound != panels[i].jackpot_bound)
                     throw std::runtime_error("batch panel changed during replay");
                 auto arithmetic = compute(input);
-                const int columns = shape.cols / fullk::hash_cols;
+                const int columns = ticket.job->shape.cols / fullk::hash_cols;
                 if (!arithmetic.jackpot_evaluated || !arithmetic.jackpot_hit ||
                     arithmetic.jackpot_row != (hits[i] / columns) * fullk::hash_rows ||
                     arithmetic.jackpot_col != (hits[i] % columns) * fullk::hash_cols)
@@ -330,13 +340,9 @@ std::vector<Result> Coordinator::run_batch(const Ticket& ticket, const Seed& see
             result = evaluate_claimed(result.ticket, replay, {}, true, allow_launch);
             if (result.status == Status::error) break;
         }
-    } catch (const std::exception& error) {
-        // Device errors remain fatal even if a newer generation arrived.
-        results[active].status = Status::error;
-        results[active].error = error.what();
-    } catch (...) {
-        results[active].status = Status::error;
-        results[active].error = "unknown batch exception";
+        // The entire scan was validated before the first publication.
+        // Sink exceptions must not turn a published slot into a scan error.
+        if (ready) ready(result);
     }
     return results;
 }
@@ -433,11 +439,14 @@ Result Coordinator::evaluate_claimed(const Ticket& ticket, const Compute& comput
             if (!stale()) result.status = Status::miss;
             return result;
         }
-        if (defer_a_noise) pearl::fuse_noisy_a(prepared);
+        const auto panel = defer_a_noise
+            ? pearl::materialize_proof_panel(prepared, tile.row, tile.col)
+            : extract_panel(prepared.noisy, tile);
         if (!step(Stage::before_proof)) return result;
-        check_selected_tile(prepared.noisy, arithmetic, tile);
+        check_selected_tile(panel, request.shape, arithmetic, tile);
         if (stale()) return result;
-        auto raw_proof = proof::build_plain(request, prepared, tile);
+        auto raw_proof = defer_a_noise ? proof::build_deferred_plain(request, prepared, tile)
+                                      : proof::build_plain(request, prepared, tile);
         if (!step(Stage::after_proof)) return result;
         const auto verification = proof::verify_plain(request.header, raw_proof,
                                                       ticket.job->target, request.cert_version);

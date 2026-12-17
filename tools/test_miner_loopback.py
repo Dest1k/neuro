@@ -82,7 +82,7 @@ def verify(raw, reference, work, deadline):
             "unexpected official verifier report")
 
 
-def serve(conn, wallet, deadline, state=None, cols=1024, rows=1024, *, count=2):
+def serve(conn, wallet, deadline, state=None, cols=1024, rows=1024, *, count=2, receipt_ms=None):
     pending = bytearray()
     ids = set()
 
@@ -110,6 +110,9 @@ def serve(conn, wallet, deadline, state=None, cols=1024, rows=1024, *, count=2):
     request, auth = receive("mining.authorize")
     require(auth["wallet"] == wallet and auth["type"] == "v2", "wrong profile or no v2 offer")
     send(id=request, result=True, type="v2", error=None)
+    # Local elapsed times start at notify and stop at receipt of a parsed
+    # submission, before decompression, verification or acknowledgement.
+    started = time.perf_counter_ns()
     send(method="mining.notify", params=JOB)
     proofs = []
     def grant(seq, duty, release):
@@ -126,6 +129,8 @@ def serve(conn, wallet, deadline, state=None, cols=1024, rows=1024, *, count=2):
         request, params = receive("mining.submit")
         require(params["job_id"] == JOB["job_id"], "wrong job_id")
         encoded = params["plain_proof"].encode("ascii")
+        if receipt_ms is not None:
+            receipt_ms.append(round((time.perf_counter_ns() - started) / 1e6, 3))
         raw, proof = decode(encoded, cols, rows)
         require(proof["root_a"] not in roots, "share repeats the A commitment")
         roots.add(proof["root_a"])
@@ -197,7 +202,9 @@ def run(args, work, deadline):
                     continue
             with conn:
                 listener.close()
-                proofs = serve(conn, wallet, deadline, state, args.cols, args.rows, count=count)
+                receipt_ms = []
+                proofs = serve(conn, wallet, deadline, state, args.cols, args.rows,
+                               count=count, receipt_ms=receipt_ms)
                 output, _ = miner.communicate(timeout=remaining(deadline))
             require(miner.returncode == 0, "miner did not exit successfully")
         finally:
@@ -218,7 +225,8 @@ def run(args, work, deadline):
     max_tiles = count * args.rows * args.cols // 128
     require(counters[2] == max_tiles if args.backend == "cuda" else count <= counters[2] <= max_tiles,
             "unexpected scanned tile count")
-    return proofs, dict(backend=args.backend, batch=batch, tiles=counters[2], loopback_acks=count)
+    return proofs, dict(backend=args.backend, batch=batch, tiles=counters[2], loopback_acks=count,
+                        receipt_ms=receipt_ms)
 
 
 def main():

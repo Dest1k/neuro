@@ -129,6 +129,30 @@ pearl::Digest digest(const std::int8_t* bytes, std::size_t length, const pearl::
     return result;
 }
 
+// Compute independently of the donor's cache. The byte string is fully
+// determined by its length. Neither an unverified root nor a signal buffer
+// supplied by a caller can populate this cache.
+pearl::Digest zero_digest(std::size_t length, const pearl::Digest& key) {
+    struct Entry {
+        pearl::Digest key{}, root{};
+        std::size_t length = 0;
+    };
+    thread_local Entry last;
+    if (last.length == length && last.key == key) return last.root;
+    static constexpr std::array<std::uint8_t, 64 * 1024> zeros{};
+    blake3_hasher hasher;
+    blake3_hasher_init_keyed(&hasher, key.data());
+    for (std::size_t left = length; left;) {
+        const auto count = std::min(left, zeros.size());
+        blake3_hasher_update(&hasher, zeros.data(), count);
+        left -= count;
+    }
+    pearl::Digest root{};
+    blake3_hasher_finalize(&hasher, root.data(), root.size());
+    last = {key, root, length};
+    return root;
+}
+
 bool hash_at_most(const pearl::Digest& hash_le, const Target& bound_be) {
     for (std::size_t i = 0; i < hash_le.size(); ++i) {
         const auto h = hash_le[hash_le.size() - 1 - i];
@@ -167,11 +191,18 @@ void validate_tile(fullk::Shape shape, Tile tile) {
     }
 }
 
-void validate_prepared(const pearl::Request& request, const pearl::PreparedInput& input) {
+static void validate_signals(const pearl::Request& request, const pearl::PreparedInput& input,
+                             bool deferred) {
     validate_request(request);
+    const auto bt_bytes = std::size_t(request.shape.cols) * fullk::inner;
+    if (deferred && (!request.defer_a_noise || !request.narrow_deferred ||
+                     !input.signal_stamp || !input.noisy.bt_resident_stamp ||
+                     input.signal_attempt != request.attempt_index ||
+                     !input.noisy.a.empty() || !input.noisy.bt.empty()))
+        throw std::invalid_argument("expected a narrow deferred proof input");
     if (input.noisy.shape.rows != request.shape.rows || input.noisy.shape.cols != request.shape.cols ||
         input.signal_a.size() != std::size_t(request.shape.rows) * fullk::inner ||
-        input.signal_bt.size() != std::size_t(request.shape.cols) * fullk::inner) {
+        input.signal_bt.size() != (deferred ? 0 : bt_bytes)) {
         throw std::invalid_argument("prepared signal dimensions differ from proof request");
     }
     if (!std::all_of(input.signal_bt.begin(), input.signal_bt.end(), [](std::int8_t x) { return x == 0; })) {
@@ -187,7 +218,8 @@ void validate_prepared(const pearl::Request& request, const pearl::PreparedInput
     blake3_hasher_update(&hasher, PEARL_CONTIGUOUS_CONFIG, 52);
     blake3_hasher_finalize(&hasher, key.data(), key.size());
     if (key != input.job_key || digest(input.signal_a.data(), input.signal_a.size(), key) != input.commitment_a ||
-        digest(input.signal_bt.data(), input.signal_bt.size(), key) != input.commitment_b) {
+        (deferred ? zero_digest(bt_bytes, key) : digest(input.signal_bt.data(), bt_bytes, key))
+            != input.commitment_b) {
         throw std::invalid_argument("prepared signal commitments do not match the proof job");
     }
     pearl::Digest b_seed{}, a_seed{};
@@ -198,6 +230,10 @@ void validate_prepared(const pearl::Request& request, const pearl::PreparedInput
     if (a_seed != input.a_noise_seed || b_seed != input.b_noise_seed) {
         throw std::invalid_argument("prepared noise seeds do not match certificate version");
     }
+}
+
+void validate_prepared(const pearl::Request& request, const pearl::PreparedInput& input) {
+    validate_signals(request, input, false);
 }
 
 void preflight(std::string_view proof_b64) {
@@ -269,8 +305,9 @@ Jackpot evaluate_tile(const pearl::PreparedInput& input, const fullk::Result& ar
     return result;
 }
 
-std::string build_plain(const pearl::Request& request, const pearl::PreparedInput& input, Tile tile) {
-    detail::validate_prepared(request, input);
+static std::string build_checked(const pearl::Request& request, const pearl::PreparedInput& input,
+                                 Tile tile, bool deferred) {
+    detail::validate_signals(request, input, deferred);
     detail::validate_tile(request.shape, tile);
     std::vector<char> output(max_proof_b64_bytes + 1, '\0');
     std::array<char, detail::error_capacity> error{};
@@ -281,6 +318,14 @@ std::string build_plain(const pearl::Request& request, const pearl::PreparedInpu
                                      output.data(), output.size(), error.data(), error.size());
     if (status != 0) throw std::runtime_error(std::string("real plain-proof builder: ") + error.data());
     return detail::output_string(output);
+}
+
+std::string build_plain(const pearl::Request& request, const pearl::PreparedInput& input, Tile tile) {
+    return build_checked(request, input, tile, false);
+}
+
+std::string build_deferred_plain(const pearl::Request& request, const pearl::PreparedInput& input, Tile tile) {
+    return build_checked(request, input, tile, true);
 }
 
 Verification verify_plain(const std::vector<std::uint8_t>& header, std::string_view proof_b64,

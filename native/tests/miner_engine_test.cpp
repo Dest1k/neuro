@@ -681,6 +681,117 @@ void batch_hits(const fs::path& path, bool fail_last) {
             "verified finds must drain once each on stop or a later replay error");
 }
 
+void batch_early_submit(const fs::path& path, bool fail_later) {
+    ScriptPool pool;
+    pool.push(notify("early", easy_target()));
+    pool.hold_idle(true);
+    Coordinator coordinator;
+    MinerLedger ledger(path, "early");
+    auto opt = options();
+    opt.defer_a_noise = opt.reserve_group = true;
+    opt.max_attempts = opt.result_queue_cap = fail_later ? 4 : 2;
+    std::atomic<bool> stop{false};
+    EngineStats stats;
+    Gate second;
+    opt.scan_batch = [&](std::uint32_t count, const NextPanel& next) {
+        if (count != static_cast<std::uint32_t>(opt.max_attempts))
+            throw std::runtime_error("expected a single all-hit batch");
+        for (std::uint32_t i = 0; i < count; ++i)
+            if (!next()) throw std::runtime_error("missing early-submit panel");
+        return std::vector<int>(count, 0);
+    };
+    const auto compute = [&](const neuro::fullk::Input& input) {
+        if (input.signal_attempt == 1) {
+            second.mark();
+            second.pass(); // StopJoin also releases this gate on any failed assertion.
+        }
+        if (fail_later && input.signal_attempt == 2) throw std::runtime_error("late replay fault");
+        return deferred_hit(input);
+    };
+    std::thread worker([&] { run_miner(coordinator, ledger, pool, compute, opt, stop, stats); });
+    StopJoin join{stop, worker, &second};
+    const bool waiting = second.wait_finished(1, 15000);
+    pool.hold_idle(false);
+    require(waiting, "second replay did not reach the gate");
+    const auto check_checkpoint = [&](int uncertain) {
+        const auto copy = fs::path(path.string() + ".image");
+        fs::copy_file(path, copy, fs::copy_options::overwrite_existing);
+        MinerLedger image(copy, "early");
+        const auto report = image.report_json();
+        require(report_field(report, "early", "next") == opt.max_attempts &&
+                    report_field(report, "early", "uncertain") == uncertain,
+                "early publication lost the reserved prefix or durable share state");
+    };
+    require(wait_until([&] { return stats.submits == 1 || stop.load(); }, 5000) &&
+                !stop.load() && pool.count_method("mining.submit") == 1 && pool.submit_has("\"id\":2,"),
+            "first submit waited for the second replay");
+    check_checkpoint(1);
+    pool.push("{\"id\":2,\"result\":true}");
+    require(wait_until([&] { return stats.accepted == 1 || stop.load(); }, 5000) &&
+                !stop.load() && stats.accepted == 1 && stats.found == 1,
+            "first ACK waited for the second replay");
+    check_checkpoint(0);
+    second.release_all();
+
+    // In the failure case hold the second ACK until the third replay fails.
+    // The verified prefix must still drain and the fourth slot must be closed.
+    require(wait_until([&] { return stats.fatal || (stats.submits == 2 && (!fail_later || stop.load())); }, 15000)
+                && !stats.fatal && pool.submit_has("\"id\":3,"),
+            "second submit did not reach the drain");
+    pool.push("{\"id\":3,\"result\":true}");
+    require(wait_until([&] { return stats.accepted == 2 || stats.fatal; }, 5000) && stats.accepted == 2,
+            "second ACK was lost during the drain");
+    stop.store(true);
+    worker.join();
+    require(stats.fatal == fail_later && stats.errors == (fail_later ? 1u : 0u) &&
+                (!fail_later || stats.last_error.find("late replay fault") != std::string::npos) &&
+                stats.attempts == 2 && stats.found == 2 && stats.submits == 2 && stats.accepted == 2 &&
+                stats.tiles == 2 * neuro::fullk::tile_count(opt.shape) && !stats.unknown && !stats.stale &&
+                !stats.unmatched_responses && pool.count_method("mining.submit") == 2,
+            "early publication duplicated a result or hid a later failure");
+    check_checkpoint(0);
+    if (fail_later) {
+        const int series = report_field(ledger.report_json(), "early", "series");
+        require(series > 0, "missing failed batch series");
+        for (std::uint32_t index : {2u, 3u}) {
+            bool closed = false;
+            try { ledger.finish(series, index, AttemptOutcome::miss); }
+            catch (const std::runtime_error&) { closed = true; }
+            require(closed, "late failure left a reserved attempt running");
+        }
+    }
+}
+
+void batch_invalid_tail(const fs::path& path) {
+    ScriptPool pool;
+    pool.push(notify("bad-tail", easy_target()));
+    Coordinator coordinator;
+    MinerLedger ledger(path, "bad-tail");
+    auto opt = options();
+    opt.defer_a_noise = opt.reserve_group = true;
+    opt.max_attempts = opt.result_queue_cap = 3;
+    std::atomic<bool> stop{false};
+    EngineStats stats;
+    int replays = 0;
+    opt.scan_batch = [&](std::uint32_t count, const NextPanel& next) {
+        if (count != 3 || !next() || !next() || !next())
+            throw std::runtime_error("missing invalid-tail panel");
+        return std::vector<int>{0, 0, static_cast<int>(neuro::fullk::tile_count(opt.shape))};
+    };
+    const auto compute = [&](const neuro::fullk::Input& input) {
+        ++replays;
+        return deferred_hit(input);
+    };
+    std::thread worker([&] { run_miner(coordinator, ledger, pool, compute, opt, stop, stats); });
+    StopJoin join{stop, worker};
+    require(wait_until([&] { return stop.load(); }, 5000), "invalid last winner did not stop the batch");
+    worker.join();
+    require(stats.fatal && stats.errors == 1 && stats.last_error.find("outside grid") != std::string::npos &&
+                replays == 0 && !stats.attempts && !stats.tiles && !stats.found && !stats.submits &&
+                !pool.count_method("mining.submit") && report_field(ledger.report_json(), "bad-tail", "next") == 3,
+            "invalid last winner admitted a prefix or lost the reserved batch");
+}
+
 void batch_failure(const fs::path& path, bool cancel) {
     ScriptPool pool;
     pool.push(notify("interrupted", miss_target()));
@@ -1002,6 +1113,9 @@ int main() {
         batch_prefix(dir.root / "batch-prefix.ledger");
         batch_hits(dir.root / "batch-hits.ledger", false);
         batch_hits(dir.root / "batch-hit-error.ledger", true);
+        batch_early_submit(dir.root / "batch-early.ledger", false);
+        batch_early_submit(dir.root / "batch-early-error.ledger", true);
+        batch_invalid_tail(dir.root / "batch-invalid-tail.ledger");
         batch_failure(dir.root / "batch-cancel.ledger", true);
         batch_failure(dir.root / "batch-error.ledger", false);
         first_job_timeout(dir.root / "first-job.ledger");

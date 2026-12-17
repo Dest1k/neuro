@@ -350,16 +350,17 @@ Digest derive_row_seed(const std::vector<std::uint8_t>& root_seed, std::uint32_t
     return result;
 }
 
-static void fuse_noisy_a_locked(PreparedInput& result) {
+static void fuse_noisy_a_locked(const PreparedInput& result, fullk::Input& output, int first_row) {
     std::vector<std::uint32_t> pairs_a(static_cast<std::size_t>(fullk::inner) * 2);
     pearl_build_perm_pairs_a(result.a_noise_seed.data(), fullk::inner, fullk::rank, pairs_a.data());
     std::array<std::int8_t, fullk::rank> uniform_row{};
     std::array<std::int8_t, fullk::inner> noise_row{};
-    for (int row = 0; row < result.noisy.shape.rows; ++row) {
-        const std::size_t offset = static_cast<std::size_t>(row) * fullk::inner;
+    for (int local = 0; local < output.shape.rows; ++local) {
+        const int row = first_row + local;
         pearl_fuse_noise_row_a_buf(
             row, fullk::inner, fullk::rank, result.a_noise_seed.data(), pairs_a.data(),
-            result.signal_a.data() + offset, result.noisy.a.data() + offset,
+            result.signal_a.data() + static_cast<std::size_t>(row) * fullk::inner,
+            output.a.data() + static_cast<std::size_t>(local) * fullk::inner,
             uniform_row.data(), noise_row.data());
     }
 }
@@ -456,7 +457,7 @@ PreparedInput prepare_zero_b(const Request& request) {
 
     result.signal_stamp = signal_cache.stamp;
     result.signal_attempt = request.attempt_index;
-    if (!request.defer_a_noise) fuse_noisy_a_locked(result);
+    if (!request.defer_a_noise) fuse_noisy_a_locked(result, result.noisy, 0);
 
     auto& noise_b = process_cache().noise_b;
     auto& next_bt_stamp = process_cache().next_bt_stamp;
@@ -536,7 +537,65 @@ void fuse_noisy_a(PreparedInput& prepared) {
     pearl_set_cutlass_fused(0);
     pearl_set_contiguous_tiles(1);
     pearl_set_contiguous_tile_shape(fullk::hash_rows, fullk::hash_cols);
-    fuse_noisy_a_locked(prepared);
+    fuse_noisy_a_locked(prepared, prepared.noisy, 0);
+}
+
+fullk::Input materialize_proof_panel(PreparedInput& prepared, int tile_row, int tile_col) {
+    std::lock_guard<std::mutex> lock(donor_config_mutex);
+    const auto shape = prepared.noisy.shape;
+    if (!fullk::valid_panel(shape) || tile_row < 0 || tile_row >= shape.rows ||
+        tile_col < 0 || tile_col >= shape.cols || tile_row % fullk::hash_rows != 0 ||
+        tile_col % fullk::hash_cols != 0)
+        throw std::invalid_argument("invalid proof panel shape or tile anchor");
+    if (!prepared.signal_bt.empty() || !prepared.noisy.a.empty() || !prepared.noisy.bt.empty() ||
+        !prepared.noisy.signal_a.empty())
+        throw std::invalid_argument("proof panel requires a narrow deferred input");
+
+    const auto& cache = process_cache();
+    const auto& a = cache.signal;
+    const auto& b = cache.zero_b;
+    const auto& bt = cache.noise_b;
+    const auto a_size = static_cast<std::size_t>(shape.rows) * fullk::inner;
+    const auto bt_size = static_cast<std::size_t>(shape.cols) * fullk::inner;
+    // Even a full replay upload is only valid for the current attempt.
+    if (!a.ready || !prepared.signal_stamp || a.stamp != prepared.signal_stamp ||
+        a.attempt != prepared.signal_attempt || a.rows != shape.rows || a.signal.size() != a_size ||
+        a.job_key != prepared.job_key || a.commitment != prepared.commitment_a ||
+        a.row_seed != prepared.row_seed || a.mutation_rows != prepared.mutation_rows ||
+        a.changed_row != prepared.changed_row || a.changed_row < 0 || a.changed_row >= shape.rows)
+        throw std::invalid_argument("proof panel signal differs from the current attempt");
+    if (!b.ready || b.job_key != prepared.job_key || b.bytes != bt_size ||
+        b.commitment != prepared.commitment_b || !bt.ready || !prepared.noisy.bt_resident_stamp ||
+        bt.stamp != prepared.noisy.bt_resident_stamp || bt.job_key != prepared.job_key ||
+        bt.cols != shape.cols || bt.noisy_bt.size() != bt_size || bt.b_noise_seed != prepared.b_noise_seed)
+        throw std::invalid_argument("proof panel Bt differs from the current job");
+
+    if (!prepared.signal_a.empty()) {
+        const bool single_row = prepared.signal_a.size() == fullk::inner;
+        const auto offset = single_row ? static_cast<std::size_t>(a.changed_row) * fullk::inner : 0;
+        if ((!single_row && prepared.signal_a.size() != a_size) ||
+            !std::equal(prepared.signal_a.begin(), prepared.signal_a.end(), a.signal.data() + offset))
+            throw std::invalid_argument("proof panel A bytes differ from the current attempt");
+    }
+
+    Digest b_seed{}, a_seed{};
+    pearl_derive_noise_seeds(a.job_key.data(), a.commitment.data(), b.commitment.data(),
+                             static_cast<std::uint32_t>(shape.rows), static_cast<std::uint32_t>(shape.cols),
+                             bt.salted, b_seed.data(), a_seed.data());
+    if (a_seed != prepared.a_noise_seed || b_seed != prepared.b_noise_seed)
+        throw std::invalid_argument("proof panel noise seeds differ from the current job");
+
+    fullk::Input panel{};
+    panel.shape = {16, 16};
+    panel.a.resize(static_cast<std::size_t>(panel.shape.rows) * fullk::inner);
+    const auto* start = bt.noisy_bt.data() + static_cast<std::size_t>(tile_col) * fullk::inner;
+    panel.bt.assign(start, start + static_cast<std::size_t>(panel.shape.cols) * fullk::inner);
+    if (prepared.signal_a.size() != a_size) prepared.signal_a = a.signal;
+    pearl_set_cutlass_fused(0);
+    pearl_set_contiguous_tiles(1);
+    pearl_set_contiguous_tile_shape(fullk::hash_rows, fullk::hash_cols);
+    fuse_noisy_a_locked(prepared, panel, tile_row / 16 * 16);
+    return panel;
 }
 
 void copy_cached_signal(std::uint64_t stamp, std::uint32_t attempt, std::vector<std::int8_t>& dest) {

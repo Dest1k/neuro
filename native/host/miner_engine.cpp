@@ -295,23 +295,37 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
                         throw std::runtime_error(result.error.empty() ? "attempt failed" : result.error);
                     continue;
                 }
+                // All slots are reserved. Publish each verified find before
+                // replaying the next one so the network can submit in parallel.
+                // A failed finish may have committed to disk. Propagate it
+                // directly to fail() and never attempt a second transition.
+                std::uint32_t delivered = 0;
+                bool publishing = false;
+                const auto ready = [&](const Result& result) {
+                    publishing = true;
+                    finish(plan.index + delivered, result);
+                    ++delivered;
+                    publishing = false;
+                };
                 std::vector<Result> results;
                 try {
                     results = coordinator.run_batch(ticket, plan.seed, plan.index, count,
-                                                    options.scan_batch, compute, allow_launch);
+                                                    options.scan_batch, compute, allow_launch, ready);
                     if (results.size() != count) batch_error = "invalid batch result count";
                 } catch (const std::exception& error) {
+                    if (publishing) throw;
                     batch_error = std::string("batch execution failed: ") + error.what();
                 } catch (...) {
+                    if (publishing) throw;
                     batch_error = "unknown batch execution failure";
                 }
                 if (!batch_error.empty()) {
-                    for (std::uint32_t i = 0; i < count; ++i)
+                    for (std::uint32_t i = delivered; i < count; ++i)
                         ledger.finish(plan.series, plan.index + i, AttemptOutcome::error);
                     stop.store(true);
                     break;
                 }
-                for (std::uint32_t i = 0; i < count; ++i) {
+                for (std::uint32_t i = delivered; i < count; ++i) {
                     const auto& result = results[i];
                     finish(plan.index + i, result);
                     if (result.status == Status::error && batch_error.empty())

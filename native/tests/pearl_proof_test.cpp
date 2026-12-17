@@ -258,6 +258,85 @@ void malformed_boundaries(const neuro::pearl::Request& request,
             "extreme anchor must fail its bounded subtraction check before Rust FFI");
 }
 
+void check_deferred_proof(neuro::pearl::Request request, Tile tile,
+                          const std::string& dense_proof, bool check_rejections) {
+    namespace fullk = neuro::fullk;
+    request.defer_a_noise = request.narrow_deferred = true;
+    auto input = neuro::pearl::prepare_zero_b(request);
+    neuro::pearl::copy_cached_signal(input.signal_stamp, input.signal_attempt, input.signal_a);
+    require(input.signal_stamp && input.noisy.bt_resident_stamp &&
+            input.signal_attempt == request.attempt_index &&
+            input.signal_a.size() == std::size_t(request.shape.rows) * fullk::inner &&
+            input.signal_bt.empty() && input.noisy.a.empty() && input.noisy.bt.empty(),
+            "deferred proof fixture does not match the narrow hit layout");
+    require(neuro::proof::build_deferred_plain(request, input, tile) == dense_proof,
+            "implicit zero-B proof differs byte-for-byte from dense proof");
+    expect_invalid([&] { (void)neuro::proof::build_plain(request, input, tile); },
+                   "dense proof with implicit Bt");
+    if (!check_rejections) return;
+
+    const auto reject = [&](const char* label, auto change) {
+        auto bad_request = request;
+        auto bad = input;
+        change(bad_request, bad);
+        expect_invalid([&] { (void)neuro::proof::build_deferred_plain(bad_request, bad, tile); },
+                       label);
+    };
+    // Keep noise seeds consistent with the altered roots/dimensions. Checking
+    // the seeds alone must not authenticate either signal commitment.
+    const auto reseed = [](const auto& req, auto& bad) {
+        pearl_derive_noise_seeds(bad.job_key.data(), bad.commitment_a.data(), bad.commitment_b.data(),
+                                 req.shape.rows, req.shape.cols, req.cert_version == 3,
+                                 bad.b_noise_seed.data(), bad.a_noise_seed.data());
+    };
+    reject("changed A outside selected strip", [&](auto&, auto& bad) {
+        auto& byte = tile.row == 0 ? bad.signal_a.back() : bad.signal_a.front();
+        byte = byte == 0 ? 1 : 0;
+    });
+    reject("only one A row", [](auto&, auto& bad) { bad.signal_a.resize(fullk::inner); });
+    reject("forged A commitment", [&](auto& req, auto& bad) {
+        bad.commitment_a[0] ^= 1;
+        reseed(req, bad);
+    });
+    reject("forged implicit Bt commitment", [&](auto& req, auto& bad) {
+        bad.commitment_b[0] ^= 1;
+        reseed(req, bad);
+    });
+    reject("changed A seed", [](auto&, auto& bad) { bad.a_noise_seed[0] ^= 1; });
+    reject("changed B seed", [](auto&, auto& bad) { bad.b_noise_seed[0] ^= 1; });
+    reject("explicit zero Bt", [](auto& req, auto& bad) {
+        bad.signal_bt.assign(std::size_t(req.shape.cols) * fullk::inner, 0);
+    });
+    reject("partial nonzero Bt", [](auto&, auto& bad) { bad.signal_bt.push_back(1); });
+    reject("unexpected noisy A", [](auto&, auto& bad) { bad.noisy.a.push_back(0); });
+    reject("unexpected noisy Bt", [](auto&, auto& bad) { bad.noisy.bt.push_back(0); });
+    reject("missing signal stamp", [](auto&, auto& bad) { bad.signal_stamp = 0; });
+    reject("missing Bt stamp", [](auto&, auto& bad) { bad.noisy.bt_resident_stamp = 0; });
+    reject("different attempt", [](auto&, auto& bad) { ++bad.signal_attempt; });
+    reject("noise not deferred", [](auto& req, auto&) { req.defer_a_noise = false; });
+    reject("not a narrow request", [](auto& req, auto&) { req.narrow_deferred = false; });
+    reject("wrong job key", [](auto&, auto& bad) { bad.job_key[0] ^= 1; });
+    reject("different job", [](auto& req, auto&) { req.header[0] ^= 1; });
+    reject("mismatched field shape", [](auto&, auto& bad) { bad.noisy.shape.cols += 128; });
+    reject("implicit Bt of another width", [&](auto& req, auto& bad) {
+        req.shape.cols += 128;
+        bad.noisy.shape = req.shape;
+        reseed(req, bad);
+    });
+    expect_invalid([&] { (void)neuro::proof::build_deferred_plain(request, input, {tile.row, 1}); },
+                   "unaligned deferred tile");
+}
+
+void check_compact_deferred_proof() {
+    auto request = request_for(neuro::pearl_golden::fixtures.back());
+    request.shape = {1536, 5120};
+    request.attempt_index = neuro::pearl::max_attempts - 1;
+    const Tile tile{request.shape.rows - neuro::fullk::hash_rows,
+                    request.shape.cols - neuro::fullk::hash_cols};
+    const auto dense = neuro::proof::build_plain(request, neuro::pearl::prepare_zero_b(request), tile);
+    check_deferred_proof(request, tile, dense, false);
+}
+
 void check_wide_fields() {
     namespace fullk = neuro::fullk;
     auto request = request_for(neuro::pearl_golden::fixtures.front());
@@ -364,6 +443,7 @@ int main() {
         expected_bound[0] = 0x40;
         require(bound == expected_bound, "fixed target must scale exactly to 2^254");
         check_wide_fields();
+        check_compact_deferred_proof();
 
         for (std::size_t i = 0; i < neuro::proof_golden::fixtures.size(); ++i) {
             const auto& input_gold = neuro::pearl_golden::fixtures[i];
@@ -407,6 +487,7 @@ int main() {
             }
 
             const Tile tile{proof_gold.winner.row, proof_gold.winner.col};
+            check_deferred_proof(request, tile, winner_proof, i == 1);
             auto witness = neuro::proof::make_witness(request, input, tile);
             const auto witness_proof = neuro::proof::build_witness(request, tile, witness);
             require(witness_proof == winner_proof, "real witness and full-matrix proof differ byte-for-byte");

@@ -46,6 +46,12 @@ Jackpot evaluate_tile(const pearl::PreparedInput& input,
 std::string build_plain(const pearl::Request& request,
                         const pearl::PreparedInput& input, Tile tile);
 
+// Narrow GPU path. signal_a must be complete, Bt is implicitly all zero,
+// and both full noisy matrices must be absent. The independent job-key,
+// commitment, signal-range and seed checks still precede the same FFI call.
+std::string build_deferred_plain(const pearl::Request& request,
+                                 const pearl::PreparedInput& input, Tile tile);
+
 struct MatrixWitness {
     std::vector<pearl::Digest> subroots;
     std::vector<std::uint8_t> blocks;
