@@ -3,7 +3,8 @@
 
 Receipt time is when the local peer received the frame. A positive same-GPU
 counter interval containing that time does not locate the start of the attempt.
-Overlapping batch members can count the same receipt. Never sum their counts.
+Per-request counts are descriptive and may overlap. The decode verdict uses
+disjoint progress intervals and independently replayed worker transitions.
 """
 import argparse
 import base64
@@ -62,7 +63,7 @@ def _verify(raw, reference, work, deadline):
             and report.get("proof_bytes") == len(raw))
 
 
-def _progress(path):
+def _progress(path, resumes):
     if not path.exists():
         return []
     rows = []
@@ -72,7 +73,14 @@ def _progress(path):
             require(stamp >= 0 and tiles >= 0 and -2 <= duty <= 1000, "invalid progress")
             require(not rows or (stamp > rows[-1][0] and tiles >= rows[-1][1]),
                     "non-monotonic progress")
-            rows.append((stamp, tiles))
+            rows.append((stamp, tiles, duty))
+        elif line.startswith(b"NRESUME1 "):
+            # Only read_drains can validate these against the publication
+            # history. An invalid resume must not erase the proof verdict.
+            fields = line.split()[1:]
+            if len(fields) == 4 and all(v.isdigit() and len(v) <= 19 for v in fields):
+                seq, done, admitted, _ = map(int, fields)
+                resumes[seq] = (admitted, done)
     return rows
 
 
@@ -82,7 +90,7 @@ def _counts(receipts, progress, first=0, last=2**63 - 1):
     for gpu, events in receipts.items():
         selected = [(t, valid) for t, valid in events if first <= t <= last]
         stamps = [t for t, valid in selected if valid]
-        rows = [(t, n) for t, n in progress[gpu] if first <= t <= last]
+        rows = [(t, n) for t, n, _ in progress[gpu] if first <= t <= last]
         intervals = [(a, b) for a, b in zip(rows, rows[1:]) if b[0] - a[0] <= 200_000_000]
         increasing = [(a[0], b[0]) for a, b in intervals if b[1] > a[1]]
         # Include both endpoints but count a receipt at a shared boundary once.
@@ -137,7 +145,7 @@ def verify_window(root, reference, timeout=300, *, limits=None):
     require(set(root.glob("*/proof-*.b64")) == expected, "proof set differs from receipt manifest")
 
     roots = set()
-    receipts, progress = {}, {}
+    receipts, progress, resumes = {}, {}, {}
     duplicates = 0
     with tempfile.TemporaryDirectory(prefix="neuro-fleet-verify-") as work:
         for key, records in manifest.items():
@@ -154,7 +162,8 @@ def verify_window(root, reference, timeout=300, *, limits=None):
                 duplicates += int(meta["root_a"] in roots)
                 roots.add(meta["root_a"])
                 events.append((stamp, valid))
-            progress[key] = _progress(root / key / "output")
+            resumes[key] = {}
+            progress[key] = _progress(root / key / "output", resumes[key])
 
     result = _counts(receipts, progress)
     result.update(asdict(geometry))
@@ -182,7 +191,9 @@ def verify_window(root, reference, timeout=300, *, limits=None):
             data["drains"] = []
     else:
         data["drains"] = []
-    result.update(qualify_window(data, result, limits=limits))
+    # Pass raw observations privately. Never trust a saved overlap summary.
+    evidence = {k: (receipts[k], progress[k], resumes[k]) for k in manifest}
+    result.update(qualify_window(data, result, limits=limits, worker_evidence=evidence))
     return result
 
 

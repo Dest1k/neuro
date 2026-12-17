@@ -24,7 +24,8 @@ class QualificationTests(unittest.TestCase):
         self.limits = Limits(min_requests=4, min_intervals=8, min_drains=3,
                              max_drain_p99_ms=5, max_p95_ratio=1.05, max_p99_ratio=1.07,
                              min_tok_s_ratio=.97, latency="server_itl_ms")
-        self.window = dict(finished=True, measurement_valid=True, drain_events=True, calls=[], drains=[],
+        self.window = dict(finished=True, measurement_valid=True, drain_events=True, decode=False,
+                           calls=[], drains=[],
                            inference_errors=dict(errors=0, oom=0, preemptions=0),
                            devices=[1, 3, 5, 7], workers={})
         for d in self.window["devices"]:
@@ -58,6 +59,7 @@ class QualificationTests(unittest.TestCase):
     def test_tp4_uses_last_ack_and_actual_entry(self):
         result = self.evaluate()
         self.assertTrue(result["qualified"])
+        self.assertIsNone(result["decode_overlap_ok"])
         self.assertEqual(result["drain_ms"]["p99"], 4)
         self.assertEqual(result["drain_ms"]["n"], 3)
         self.assertEqual(result["controlled"]["ttft_ms"]["p95"], 10)
@@ -65,6 +67,24 @@ class QualificationTests(unittest.TestCase):
         self.assertEqual(result["controlled"]["sse_gap_ms"]["p99"], 15)
         self.assertEqual(result["controlled"]["completion_tokens"], 20)
         self.assertAlmostEqual(result["controlled"]["tok_s"], 20 / .120)
+
+    def test_idle_proofs_and_late_recovery_cannot_qualify_decode(self):
+        self.window.update(decode=True, first_token_events=True)
+        for call in self.window["calls"]:
+            for row in call["batch"]:
+                row["overlap"] = dict(ok=True, active_devices=0, th_s=0.0)
+        self.verified["decode_overlap_ok"] = True  # Never trust a previous summary.
+        self.window["decode_overlap"] = dict(verified_with_progress=8)
+        result = self.evaluate()
+        self.assertTrue(all(result[k] for k in ("proof_ok", "measurement_valid", "drain_ok",
+                                               "inference_slo_ok", "sample_sufficient")))
+        self.assertFalse(result["qualified"] or result["decode_overlap_ok"])
+        self.assertIsNone(result["decode_overlap"])
+        for value in (None, 0, 1, "false"):
+            self.window["decode"] = value
+            self.assertFalse(self.evaluate()["qualified"])
+        del self.window["decode"]
+        self.assertFalse(self.evaluate()["qualified"])
 
     def test_measured_duration_is_union_even_with_nested_or_staggered_streams(self):
         stats = stream_stats([stream(90 * MS), stream(0), stream(30 * MS), stream(0)])
@@ -120,7 +140,17 @@ class QualificationTests(unittest.TestCase):
                                            limits=self.limits)["drain_ok"])
         self.window["calls"][5]["batch"][0]["server_itl_ms"] = [.1]
         self.assertFalse(self.evaluate()["sample_sufficient"])
+        self.assertFalse(self.evaluate()["inference_slo_ok"])
         self.assertFalse(self.evaluate()["qualified"])
+
+    def test_missing_itl_in_either_arm_prevents_slo_pass(self):
+        for call in self.window["calls"][1:7]:
+            stream = call["batch"][0]
+            series = stream.pop("server_itl_ms")
+            result = self.evaluate()
+            self.assertFalse(result["inference_slo_ok"] or result["sample_sufficient"])
+            stream["server_itl_ms"] = series
+        self.assertTrue(self.evaluate()["inference_slo_ok"])
 
     def test_idle_worker_still_needs_fresh_ack(self):
         ack = self.window["drains"][0]["workers"][0]

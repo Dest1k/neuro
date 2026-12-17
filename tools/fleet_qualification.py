@@ -3,7 +3,15 @@
 The proof verdict comes from verify_fleet_window. Missing observations or
 limits leave the combined verdict false. All timestamps use host monotonic ns.
 """
+from bisect import bisect_left
 from dataclasses import dataclass
+
+if __package__:
+    from .bench_vllm_residual import summarize_overlap
+    from .fleet_geometry import FleetGeometry
+else:
+    from bench_vllm_residual import summarize_overlap
+    from fleet_geometry import FleetGeometry
 
 
 @dataclass(frozen=True)
@@ -51,6 +59,14 @@ def _distribution(values):
                 p99_neighbors=[sample[max(0, tail - 1)], sample[min(n - 1, tail + 1)]])
 
 
+def _union_ns(spans):
+    active = end = 0
+    for start, done in sorted(spans):
+        active += max(0, done - max(start, end))
+        end = max(end, done)
+    return active
+
+
 def stream_stats(requests):
     """Pool tokens over the union of [entry, done), including pre-dispatch time."""
     spans, ttft, gaps, itl = [], [], [], []
@@ -79,10 +95,7 @@ def stream_stats(requests):
         itl.extend(observed)
         itl_streams += len(observed) == count - 1
     _check(spans)
-    active = end = 0
-    for start, done in sorted(spans):
-        active += max(0, done - max(start, end))
-        end = max(end, done)
+    active = _union_ns(spans)
     return dict(ttft_ms=_distribution(ttft), sse_gap_ms=_distribution(gaps),
                 server_itl_ms=_distribution(itl), server_itl_streams=itl_streams,
                 active_ns=active, completion_tokens=tokens, tok_s=tokens * 1e9 / active)
@@ -171,14 +184,101 @@ def _drains(data, controlled):
                 idle_recovery_ms=_distribution(recovery))
 
 
-def qualify_window(data, verified, *, limits=None):
-    """Keep legacy proof success separate from qualification. No implicit SLO."""
+def _decode_ranges(frames, index, key, resumes, first, last):
+    """Periods after a completed NRESUME1, clipped at hold, expiry and last payload."""
+    since = expires = None
+    for frame in frames:
+        start = frame["start_ns"]
+        if start < first:
+            continue
+        if start >= last:
+            break
+        duty = frame["duty"][index]
+        _check(_integer(duty) and (duty == 0 or duty < 1000 and frame["reason"] == "decode"))
+        if since is not None and (not duty or start >= expires):
+            yield since, min(expires, start)
+            since = None
+        if not duty:
+            continue
+        seq = frame["sequences"][key]
+        if seq in resumes:
+            admitted, done = resumes[seq]
+            _check(_integer(admitted) and _integer(done) and start <= admitted <= done and since is None)
+            since = max(done, frame["end_ns"])
+        # A missing renewal cannot make the NIF1 grant last indefinitely.
+        expires = start + 350_000_000
+    if since is not None:
+        yield since, min(expires, last)
+
+
+def _decode_overlap(data, controlled, verified, evidence):
+    """Count only independently verified arrivals bracketed by same-GPU progress.
+
+    Every interval lies inside a single partial grant and a real payload span.
+    A receipt can still describe an earlier attempt. The wire format does not
+    bind the proof to an admission, so never report an exact causal match.
+    """
+    _check(data["first_token_events"] is True and set(evidence) == set(data["workers"]))
+    size = FleetGeometry.from_manifest(data).tiles_per_attempt
+    spans = [(r["first_ns"], r["last_ns"]) for r in controlled]
+    # A co-admitted batch is held until its last first payload. From that
+    # instant until the latest last payload at least one stream is active.
+    # _arms already rejects overlap between successive batches.
+    windows = [(max(r["first_ns"] for r in c["batch"]), max(r["last_ns"] for r in c["batch"]))
+               for c in data["calls"] if c["controlled"]]
+    by_device = {}
+    observed = 0
+    for i, device in enumerate(data["devices"]):
+        key = str(device)
+        receipts, progress, resumes = evidence[key]
+        stamps = [stamp for stamp, valid in receipts if valid is True]
+        _check(len(stamps) == len(receipts) == verified["per_device"][key]["verified"]
+               and all(_integer(t) for t in stamps) and stamps == sorted(stamps))
+        observed += len(stamps)
+        worker = data["workers"][key]
+        _check(stamps == [entry[0] for entry in worker["receipts"]])
+        final = worker["counters"][2]
+        _check(_integer(final) and all(_integer(n) and n <= final and n % size == 0 for _, n, _ in progress))
+        # Replay coverage for every stream and worker, including devices
+        # which did not happen to submit a proof during the window.
+        for request in controlled:
+            stats = summarize_overlap(request, ((t, device, n, d) for t, n, d in progress), [device])
+            row = stats["per_device"][key]
+            _check(stats["ok"] and row["coverage"] >= .75
+                   and not row["duty_lost_fraction"] and not row["duty_ungated_fraction"])
+        matches = attempts = 0
+        for first, last in windows:
+            for begin, end in _decode_ranges(data["frames"], i, key, resumes, first, last):
+                points = [(t, n, d) for t, n, d in progress if begin <= t < end]
+                for (a, u, da), (b, v, db) in zip(points, points[1:]):
+                    if v > u and 0 < da < 1000 and 0 < db < 1000 and 0 < b - a <= 200_000_000:
+                        attempts += (v - u) // size
+                        # Half-open, non-overlapping brackets. A receipt at the
+                        # boundary of two growing counters can count only once.
+                        matches += bisect_left(stamps, b) - bisect_left(stamps, a)
+        by_device[key] = dict(sampled_attempts=attempts, verified_with_progress=matches)
+    total = sum(v["verified_with_progress"] for v in by_device.values())
+    _check(total <= observed == verified["verified"])
+    return dict(payload_ns=_union_ns(spans), per_device=by_device, verified_with_progress=total,
+                proof_attempt_linked=False)
+
+
+def qualify_window(data, verified, *, limits=None, worker_evidence=None):
+    """Keep proof success separate from qualification. No implicit SLO.
+
+    For decode, verify_window passes the raw per-device (receipts, progress,
+    resumes) after checking proofs and replaying drain events. Saved summaries
+    alone cannot qualify this mode. Idle-only trials need no decode overlap.
+    """
     proof = (isinstance(verified, dict) and verified.get("ok") is True
              and _integer(verified.get("receipts")) and verified["receipts"] > 0
              and _integer(verified.get("verified")) and verified["verified"] == verified["receipts"]
              and _integer(verified.get("duplicate_roots")) and verified["duplicate_roots"] == 0)
+    decode = data.get("decode") if isinstance(data, dict) else None
     verdict = dict(qualified=False, proof_ok=proof, measurement_valid=False, drain_ok=False,
-                   inference_slo_ok=False, sample_sufficient=False)
+                   inference_slo_ok=False, sample_sufficient=False,
+                   decode=decode if type(decode) is bool else None,
+                   decode_overlap_ok=None if decode is False else False, decode_overlap=None)
     invalid = (KeyError, TypeError, ValueError, IndexError, AttributeError)
     try:
         baseline, controlled = _arms(data)
@@ -196,23 +296,30 @@ def qualify_window(data, verified, *, limits=None):
         verdict.update(events, drain_ok=True)
     except invalid:
         drain = _distribution([])
+    if decode is True and proof and verdict["drain_ok"] and verdict["measurement_valid"]:
+        try:
+            overlap = _decode_overlap(data, controlled, verified, worker_evidence)
+            verdict.update(decode_overlap=overlap, decode_overlap_ok=overlap["verified_with_progress"] > 0)
+        except invalid:
+            pass
     if not isinstance(limits, Limits):
         return verdict
     latency = limits.latency
     verdict["latency"] = latency
     verdict["drain_ok"] = verdict["drain_ok"] and drain["p99"] <= limits.max_drain_p99_ms
-    verdict["sample_sufficient"] = drain["n"] >= limits.min_drains and all(
+    comparable = latency != "server_itl_ms" or all(
+        arm["server_itl_streams"] == arm["ttft_ms"]["n"] for arm in (a, b))
+    verdict["sample_sufficient"] = comparable and drain["n"] >= limits.min_drains and all(
         arm["ttft_ms"]["n"] >= limits.min_requests and arm[latency]["n"] >= limits.min_intervals
-        and (latency != "server_itl_ms" or arm["server_itl_streams"] == arm["ttft_ms"]["n"])
         for arm in (a, b))
     errors = data.get("inference_errors")
     verdict["inference_slo_ok"] = (
-        isinstance(errors, dict)
+        comparable and isinstance(errors, dict)
         and all(_integer(errors.get(k)) and errors[k] == 0 for k in ("errors", "oom", "preemptions"))
         and b["tok_s"] >= a["tok_s"] * limits.min_tok_s_ratio
         and all(a[key][p] is not None and b[key][p] is not None
                 and b[key][p] <= a[key][p] * ratio for key in ("ttft_ms", latency)
                 for p, ratio in (("p95", limits.max_p95_ratio), ("p99", limits.max_p99_ratio))))
-    verdict["qualified"] = all(verdict[k] for k in (
+    verdict["qualified"] = (decode is False or verdict["decode_overlap_ok"] is True) and all(verdict[k] for k in (
         "proof_ok", "measurement_valid", "drain_ok", "inference_slo_ok", "sample_sufficient"))
     return verdict

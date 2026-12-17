@@ -221,3 +221,22 @@ python -IB tools/bench_worker_drain.py --miner "$EXE" --device 0 --cycles 24 --o
 
 The [compact measurements](controlled-profile.md) describe the separate
 controlled rate, standalone proof comparison and rejected kernel variants.
+
+## Joint decode qualification
+
+A window with decode enabled must now show useful work during generation.
+The offline verifier replays NRESUME1 records, per-device counter samples
+and independently checked receipts. It only counts a receipt bracketed by
+increasing, partially permitted counters on its own GPU inside an active
+decode grant. The interval starts after all first payloads in the batch
+and ends by the last payload, another hold or grant expiry. Intersecting
+streams and adjacent counter brackets cannot double-count a receipt.
+Coverage is required on every device. A sparse GPU need not find a proof
+in every short batch. Per-device counts are reported separately.
+
+This is evidence of overlap. A receipt can lag its attempt, so the report
+retains `proof_attempt_linked=false`. Idle-only work cannot qualify decode.
+When exact server ITL is requested, missing intervals on any measured stream
+invalidate both the latency verdict and sample sufficiency. SSE chunk gaps
+remain a separate metric. The harness alone cannot supply server token times
+or error counters. Missing evidence leaves the respective checks unpassed.

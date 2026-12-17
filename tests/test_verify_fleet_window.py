@@ -125,6 +125,120 @@ class VerificationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             fleet.verify_window(self.root, __file__)
 
+    def decode_trial(self, fault="healthy"):
+        """One verified proof. Only the two-stream batch has decode headroom."""
+        root = self.root / fault
+        root.mkdir()
+        ms = 1_000_000
+        devices = [0, 1, 2, 3]
+        data = dict(devices=devices, workers={}, calls=[], drains=[], frames=[], cols=2048,
+                    finished=True, measurement_valid=True, drain_events=True, decode=fault != "idle-only",
+                    first_token_events=fault != "no-feedback", pool_acceptance_checked=False,
+                    inference_errors=dict(errors=0, oom=0, preemptions=0))
+        logs = [[] for _ in devices]
+        previous = [0] * 4
+        tiles = [0] * 4
+
+        def publish(reason, at, duty):
+            sequences = {str(d): 100 * d + len(data["frames"]) + 1 for d in devices}
+            data["frames"].append(dict(reason=reason, duty=[duty] * 4, sequences=sequences,
+                                       start_ns=at, end_ns=at + ms))
+            return sequences
+
+        for i in range(8):
+            t = (i + 1) * 1000 * ms
+            active = 4 <= i <= 6
+            batch = []
+            for start in ([10, 20] if i in (3, 6) else [10]):
+                first, last = t + start * ms, t + 250 * ms
+                batch.append(dict(ok=True, epoch=i, request_in_ns=t, start_ns=t + 5 * ms, first_ns=first,
+                                  last_ns=last, done_ns=t + 260 * ms, completion_tokens=5, chunks=3,
+                                  chunk_ns=[first, t + 100 * ms, last], server_itl_ms=[3, 4, 5, 6]))
+            data["calls"].append(dict(index=i, controlled=active, batch=batch))
+            if not active:
+                continue
+            grant = i == 6 and fault not in ("idle", "idle-only")
+            req = publish("request", t + ms, 0)
+            if grant:
+                probe = publish("decode", t + 30 * ms, 45)
+                hold = publish("drain", t + (130 if fault == "hold" else 261) * ms, 0)
+            idle = publish("idle", t + 650 * ms, 1000)
+            for d in devices:
+                key = str(d)
+                old = previous[d]
+                logs[d].append(f"NDRAIN1 {req[key]} {t+3*ms} {old} {old} {old} {t+4*ms}")
+                if grant:
+                    logs[d].append(f"NRESUME1 {probe[key]} {t+37*ms} {t+35*ms} {old}")
+                for tick in (10, 20, 40, 100, 160, 220, 250):
+                    if fault == "partial" and d == 3 and i == 6 and tick > 40:
+                        continue
+                    working = grant and tick >= 40 and (fault != "hold" or tick < 130)
+                    if working and not (d == 0 and fault == "other-device"):
+                        tiles[d] += 16384
+                    duty = 45 if working else 0
+                    if d == 0 and fault == "zero-duty":
+                        duty = 0
+                    extra = int(working and d == 0 and fault == "bad-tiles" and tick == 100)
+                    logs[d].append(f"NPROG1 {t+tick*ms} {tiles[d]+extra} {duty}")
+                if grant:
+                    last = t + (120 if fault == "hold" else 255) * ms
+                    ack = t + (135 if fault == "hold" else 265) * ms
+                    logs[d].append(f"NDRAIN1 {hold[key]} {ack-ms} {last} {last} {last} {ack}")
+                    old = last
+                previous[d] = t + 655 * ms
+                logs[d].append(f"NRESUME1 {idle[key]} {previous[d]} {t+652*ms} {old}")
+                tiles[d] += 16384
+            data["drains"].append(dict(epoch=i, sequences=req, workers=[], request_in_ns=t,
+                                       request_end_ns=t + 270 * ms, publish_start_ns=t + ms,
+                                       inhibit_published_ns=t + 2 * ms))
+        stamp = {"idle": 6800, "delayed": 7022, "last": 7250, "straddles": 7230,
+                 "hold": 7120}.get(fault, 7100) * ms
+        for d in devices:
+            path = root / str(d)
+            path.mkdir()
+            events = []
+            if d == 0:
+                events.append([stamp, "proof-1.b64"])
+                (path / "proof-1.b64").write_bytes(proof(1))
+            (path / "output").write_text("\n".join(logs[d]) + "\n")
+            counters = [1, tiles[d] // 16384, tiles[d]] + [len(events)] * 3 + [0] * 3
+            data["workers"][str(d)] = dict(exit=0, error=None, pid=100 + d,
+                                           counters=counters, receipts=events)
+        data["drains"] = fleet.read_drains(root, data)
+        (root / "result.json").write_text(json.dumps(data))
+        limits = fleet.Limits(4, 8, 3, 5, 1.05, 1.07, .97, "server_itl_ms")
+        return fleet.verify_window(root, __file__, limits=limits)
+
+    def test_tp4_decode_intersection_credited_only_once(self):
+        result = self.decode_trial()
+        self.assertTrue(result["qualified"] and result["decode_overlap_ok"])
+        # Reporting the same receipt to both clients cannot make two proofs.
+        self.assertEqual([x["verified"] for x in result["calls"][6]["batch"]], [1, 1])
+        overlap = result["decode_overlap"]
+        self.assertEqual(overlap["payload_ns"], 720_000_000)
+        self.assertEqual(overlap["verified_with_progress"], 1)
+        self.assertEqual(overlap["per_device"]["0"]["sampled_attempts"], 3)
+        self.assertFalse(overlap["proof_attempt_linked"])
+
+    def test_idle_only_qualification_has_no_decode_claim(self):
+        result = self.decode_trial("idle-only")
+        self.assertTrue(result["qualified"])
+        self.assertFalse(result["decode"])
+        self.assertIsNone(result["decode_overlap_ok"])
+        self.assertIsNone(result["decode_overlap"])
+
+    def test_no_credit_for_delayed_or_uncovered_receipts(self):
+        for fault in ("idle", "delayed", "last", "straddles", "other-device", "partial", "hold",
+                      "no-feedback", "bad-tiles", "zero-duty"):
+            with self.subTest(fault=fault):
+                result = self.decode_trial(fault)
+                self.assertTrue(result["proof_ok"] and result["drain_ok"] and result["inference_slo_ok"])
+                self.assertFalse(result["qualified"] or result["decode_overlap_ok"])
+                if fault in ("partial", "no-feedback", "bad-tiles"):
+                    self.assertIsNone(result["decode_overlap"])
+                else:
+                    self.assertEqual(result["decode_overlap"]["verified_with_progress"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()
