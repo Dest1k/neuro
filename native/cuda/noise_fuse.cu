@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "noise_fuse.cuh"
+#include "jackpot.cuh"
 #include "compact_layout.cuh"
 #include "neuro/noise_row.hpp"
 
@@ -7,6 +8,12 @@
 #include <type_traits>
 
 namespace {
+
+constexpr int compact_rows = 1536;
+constexpr int compact_cols = 5120;
+static_assert(neuro::fullk::compact_panel({compact_rows, compact_cols}));
+constexpr int compact_tiles = (compact_rows / neuro::fullk::hash_rows) *
+                              (compact_cols / neuro::fullk::hash_cols);
 
 struct NoiseWords {
     std::uint8_t key[32];
@@ -18,9 +25,8 @@ struct NoiseWords {
 // the SMs; a 256-thread block would leave most of them idle. The bytes match
 // uniform_row: (digest[byte] & 63) - 16, packed little-endian.
 template<bool PackedOutput>
-__global__ void fuse_uniform_kernel(NoiseWords words, int rows, int inner, std::int8_t* uniform,
-                                    std::uint32_t* pairs) {
-    const int index = static_cast<int>(blockIdx.x * blockDim.x + threadIdx.x);
+__device__ __forceinline__ void fuse_uniform_item(int index, const NoiseWords& words, int rows, int inner,
+                                                  std::int8_t* uniform, std::uint32_t* pairs) {
     // Pair groups do not depend on the uniform blocks. Covering both in this
     // grid removes a launch. A short matrix can have fewer uniform blocks than
     // groups, so the grid is sized to the larger count.
@@ -51,6 +57,24 @@ __global__ void fuse_uniform_kernel(NoiseWords words, int rows, int inner, std::
     auto* out = reinterpret_cast<std::uint32_t*>(uniform + static_cast<std::size_t>(index) * 32);
 #pragma unroll
     for (int word = 0; word < 8; ++word) out[word] = packed[word];
+}
+
+template<bool PackedOutput>
+__global__ void fuse_uniform_kernel(NoiseWords words, int rows, int inner, std::int8_t* uniform,
+                                    std::uint32_t* pairs) {
+    const int index = static_cast<int>(blockIdx.x * blockDim.x + threadIdx.x);
+    fuse_uniform_item<PackedOutput>(index, words, rows, inner, uniform, pairs);
+}
+
+// The two ranges have disjoint outputs. The next GEMM cannot overwrite
+// the previous transcript until the entire grid has finished on this stream.
+__global__ void scan_and_uniform_kernel(JackpotScan previous, NoiseWords words,
+                                         std::int8_t* uniform, std::uint32_t* pairs) {
+    const int index = static_cast<int>(blockIdx.x * blockDim.x + threadIdx.x);
+    if (index < previous.tiles)
+        scan_jackpot_tile(previous, index);
+    else
+        fuse_uniform_item<true>(index - previous.tiles, words, compact_rows, neuro::noise::kInner, uniform, pairs);
 }
 
 __global__ void fuse_apply_kernel(int rows, int inner, const std::int8_t* signal,
@@ -173,7 +197,8 @@ void fuse_apply_quad_kernel(int rows, int inner, const std::int8_t* signal,
 cudaError_t launch_fuse_noisy_a(const std::int8_t* signal, const std::uint8_t key[32],
                                 const std::uint8_t label[32], int rows, int inner, int rank,
                                 std::uint32_t* pairs, std::int8_t* uniform, std::int8_t* noisy,
-                                cudaStream_t stream, const CompactRows* packed, bool packed_output) {
+                                cudaStream_t stream, const CompactRows* packed, bool packed_output,
+                                const JackpotScan* previous) {
     if (!signal || !key || !label || !pairs || !uniform || !noisy || rows < 1 ||
         inner != neuro::noise::kInner || rank != neuro::noise::kRank)
         return cudaErrorInvalidValue;
@@ -182,8 +207,11 @@ cudaError_t launch_fuse_noisy_a(const std::int8_t* signal, const std::uint8_t ke
         reinterpret_cast<std::uintptr_t>(signal) % 4 == 0 &&
         reinterpret_cast<std::uintptr_t>(noisy) % 4 == 0;
     if (packed_output && !packed) return cudaErrorInvalidValue;
+    if (previous && (!packed_output || !previous->transcript || !previous->winner ||
+                     previous->tiles != compact_tiles))
+        return cudaErrorInvalidValue;
     if (packed) {
-        if (!vectorized || rows != 1536) return cudaErrorInvalidValue;
+        if (!vectorized || rows != compact_rows) return cudaErrorInvalidValue;
         for (const auto slot : packed->slot)
             if (slot > 64) return cudaErrorInvalidValue;
     }
@@ -195,7 +223,11 @@ cudaError_t launch_fuse_noisy_a(const std::int8_t* signal, const std::uint8_t ke
     const int groups = inner / 8;
     const int hashes = rows * 4;
     const int work = hashes > groups ? hashes : groups;
-    if (packed_output)
+    if (previous) {
+        constexpr int threads = 128;
+        const int blocks = (previous->tiles + work + threads - 1) / threads;
+        scan_and_uniform_kernel<<<blocks, threads, 0, stream>>>(*previous, words, uniform, pairs);
+    } else if (packed_output)
         fuse_uniform_kernel<true><<<(work + 63) / 64, 64, 0, stream>>>(words, rows, inner, uniform, pairs);
     else
         fuse_uniform_kernel<false><<<(work + 63) / 64, 64, 0, stream>>>(words, rows, inner, uniform, pairs);

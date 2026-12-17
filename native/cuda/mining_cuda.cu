@@ -254,7 +254,7 @@ void pack_compact_bt(Uploads& uploads, const std::int8_t* src, int rows) {
 }
 
 void enqueue_panel(Resident& resident, const fullk::Input& input, Uploads& uploads,
-                   std::int8_t* staging = nullptr) {
+                   std::int8_t* staging = nullptr, const JackpotScan* previous = nullptr) {
     auto& signal_fallback = uploads.signal_fallback;
     auto& bt_fallback = uploads.bt_fallback;
     const auto a_count = static_cast<std::size_t>(input.shape.rows) * fullk::inner;
@@ -340,7 +340,7 @@ void enqueue_panel(Resident& resident, const fullk::Input& input, Uploads& uploa
         check(launch_fuse_noisy_a(resident.signal, input.a_noise_seed.data(), input.a_noise_label.data(),
                                   input.shape.rows, fullk::inner, fullk::rank, resident.pairs,
                                   resident.uniform, resident.a, resident.stream, resident.sparse ? &map : nullptr,
-                                  resident.sparse),
+                                  resident.sparse, previous),
               "fuse noisy A");
     } else {
         check(cudaMemcpyAsync(resident.a, input.a.data(), a_count, cudaMemcpyHostToDevice, resident.stream),
@@ -412,6 +412,7 @@ std::vector<int> scan_cuda_batch(std::uint32_t count, const NextPanel& next, int
     try {
         check(cudaMemsetAsync(resident.jackpot, 0xff, count * sizeof(unsigned), resident.stream),
               "clear batch indices");
+        JackpotScan prior{};
         for (; used < count; ++used) {
             const auto* panel = used == 0 ? first : next();
             if (!panel) break;
@@ -419,11 +420,25 @@ std::vector<int> scan_cuda_batch(std::uint32_t count, const NextPanel& next, int
                 !panel->device_fuse_a || !panel->device_jackpot)
                 throw std::invalid_argument("unsupported CUDA batch panel");
             validate_panel(*panel, device);
-            enqueue_panel(resident, *panel, uploads[used], resident.staging + used * fullk::inner);
-            check(launch_jackpot_scan(resident.transcript, tiles, panel->a_noise_seed.data(),
-                                      panel->jackpot_bound.data(), resident.jackpot + used, resident.stream),
-                  "launch batch jackpot scan");
+            enqueue_panel(resident, *panel, uploads[used], resident.staging + used * fullk::inner,
+                          prior.winner ? &prior : nullptr);
+            if (resident.sparse) {
+                // Capture before the next producer call, which may reuse *panel.
+                prior.transcript = resident.transcript;
+                prior.winner = resident.jackpot + used;
+                prior.tiles = tiles;
+                std::memcpy(prior.seed, panel->a_noise_seed.data(), sizeof prior.seed);
+                std::memcpy(prior.bound, panel->jackpot_bound.data(), sizeof prior.bound);
+            } else {
+                check(launch_jackpot_scan(resident.transcript, tiles, panel->a_noise_seed.data(),
+                                          panel->jackpot_bound.data(), resident.jackpot + used, resident.stream),
+                      "launch batch jackpot scan");
+            }
         }
+        // A short producer and a one-panel group both leave one scan pending.
+        if (prior.winner)
+            check(launch_jackpot_scan(prior.transcript, prior.tiles, prior.seed, prior.bound, prior.winner,
+                                      resident.stream), "launch final compact scan");
         if (used)
             check(cudaMemcpyAsync(indices, resident.jackpot, used * sizeof(unsigned),
                                   cudaMemcpyDeviceToHost, resident.stream), "read batch indices");

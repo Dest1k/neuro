@@ -66,11 +66,11 @@ def decode(encoded, cols=1024, rows=1024):
                  "wire_bytes": len(wire), "proof_bytes": len(raw)}
 
 
-def verify(raw, reference, work, deadline):
+def verify(raw, reference, work, deadline, *, header=HEADER):
     proof = work / "share.b64"
     proof.write_bytes(base64.b64encode(raw))
     result = subprocess.run(
-        [reference, "--header-hex", HEADER, "--proof-base64-file", proof.name,
+        [reference, "--header-hex", header, "--proof-base64-file", proof.name,
          "--cert-version", "3", "--nbits", NBITS], cwd=work, stdin=subprocess.DEVNULL,
         capture_output=True, timeout=min(15, remaining(deadline)),
         env=dict(os.environ, RAYON_NUM_THREADS="2"))

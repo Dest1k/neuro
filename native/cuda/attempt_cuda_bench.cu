@@ -9,6 +9,7 @@
 #include <cp_noise.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <cstring>
@@ -211,6 +212,106 @@ void audit_compact_reload() {
               << " transcript_equal=true gpu_execution_observed=true live_pool=false\n";
 }
 
+void audit_compact_batch() {
+    constexpr neuro::fullk::Shape shape{1536, 5120};
+    constexpr std::uint32_t group = 32;
+    constexpr std::uint32_t attempts = neuro::pearl::max_attempts;
+    static_assert(attempts == 2 * group);
+    auto request = request_1024();
+    request.shape = shape;
+    request.defer_a_noise = request.narrow_deferred = true;
+    const auto panel = [&](std::uint32_t i, bool scan) {
+        request.attempt_index = i;
+        auto prepared = neuro::pearl::prepare_zero_b(request);
+        auto input = device_input(prepared, i, scan);
+        input.signal_rows = prepared.mutation_rows;
+        return input;
+    };
+
+    // Independent launch per attempt, no device jackpot. Keep only the CPU
+    // selection, not 64 copies of the 7.5 MiB milestone buffer.
+    struct Expected {
+        neuro::pearl::Digest seed{}, bound{};
+        int tile = -1;
+    };
+    std::array<Expected, attempts> expected{};
+    const auto words = neuro::fullk::transcript_words(shape);
+    int misses = 0, nonzero = 0;
+    for (std::uint32_t i = 0; i < attempts; ++i) {
+        const auto input = panel(i, false);
+        const auto result = neuro::host::compute_cuda(input, 0);
+        if (result.transcript.size() != words || result.jackpot_evaluated || result.winner)
+            throw std::runtime_error("incomplete compact batch reference");
+        auto& ref = expected[i];
+        ref.seed = input.a_noise_seed;
+        if (i && ref.seed == expected[i - 1].seed)
+            throw std::runtime_error("repeated compact batch noise seed");
+        // Alternate misses, tile zero and different nontrivial bounds.
+        if (i % 8 == 2) ref.bound.fill(0xff);
+        else if (i % 8 != 1) ref.bound[1] = static_cast<std::uint8_t>(32 + 2 * i);
+        ref.tile = neuro::jackpot::first_tile_at_most(result.transcript.data(), shape.rows,
+                                                      shape.cols, ref.seed.data(), ref.bound.data());
+        if ((i % 8 == 1) != (ref.tile == -1) || (i % 8 == 2 && ref.tile != 0))
+            throw std::runtime_error("unexpected compact batch CPU selection");
+        if (ref.tile < 0) ++misses;
+        if (ref.tile > 0) ++nonzero;
+    }
+    if (!nonzero) throw std::runtime_error("missing nonzero compact batch winners");
+
+    struct ProducerFailure {};
+    std::size_t compared = 0;
+    const auto check = [&](std::uint32_t first, std::uint32_t count,
+                           std::uint32_t supplied, bool fail = false) {
+        // The producer only promises a panel until the next call. Overwrite
+        // that very object, including on early termination.
+        neuro::fullk::Input slot;
+        std::uint32_t calls = 0, pending = 0;
+        const auto next = [&]() -> const neuro::fullk::Input* {
+            const auto offset = calls++;
+            if (offset >= count || offset > supplied)
+                throw std::runtime_error("compact batch requested an extra panel");
+            if (offset == supplied) {
+                slot = {};
+                if (fail) throw ProducerFailure{};
+                return nullptr;
+            }
+            const auto i = first + offset;
+            slot = panel(i, true);
+            if (slot.a_noise_seed != expected.at(i).seed)
+                throw std::runtime_error("compact batch seed changed on replay");
+            slot.jackpot_bound = expected[i].bound;
+            return &slot;
+        };
+        try {
+            const auto hits = neuro::host::scan_cuda_batch(count, next, 0, [&] { ++pending; });
+            if (fail || calls != supplied + (count != supplied) || hits.size() != supplied ||
+                pending != static_cast<std::uint32_t>(count == supplied))
+                throw std::runtime_error("incorrect compact batch completion");
+            for (std::uint32_t j = 0; j < supplied; ++j) {
+                if (hits[j] != expected[first + j].tile)
+                    throw std::runtime_error("compact batch winner mismatch at attempt " +
+                                             std::to_string(first + j));
+                ++compared;
+            }
+        } catch (const ProducerFailure&) {
+            if (!fail || calls != supplied + 1 || pending)
+                throw std::runtime_error("incorrect compact batch failure handling");
+        }
+    };
+    check(0, 1, 1);
+    check(1, 3, 3);
+    check(4, 7, 3);
+    check(7, 6, 1);
+    check(8, 6, 3, true);
+    check(11, 4, 4); // Continue on the same stream after the producer failed.
+    check(0, group, group);
+    check(group, group, group);
+    std::cout << "bench=compact_batch_check shape=1536x5120 reference_attempts=" << attempts
+              << " reference_misses=" << misses << " reference_nonzero=" << nonzero
+              << " compared_indices=" << compared
+              << " winners_equal=true gpu_execution_observed=true live_pool=false\n";
+}
+
 void audit_attempt0() {
     auto request = request_1024();
     request.defer_a_noise = true;
@@ -258,6 +359,11 @@ void audit_attempt0() {
 
 int main(int argc, char** argv) {
     try {
+        if (argc > 1 && std::strcmp(argv[1], "--compact-batch-check") == 0) {
+            if (argc != 2) throw std::invalid_argument("usage: neuro_attempt_cuda_bench --compact-batch-check");
+            audit_compact_batch();
+            return 0;
+        }
         if (argc > 1 && std::strcmp(argv[1], "--compact-reload") == 0) {
             if (argc != 2) throw std::invalid_argument("usage: neuro_attempt_cuda_bench --compact-reload");
             audit_compact_reload();
