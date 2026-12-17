@@ -197,11 +197,9 @@ void fullk_kernel_staged(const std::int8_t* a, const std::int8_t* bt,
                             ^ std::uint32_t(right[0]) ^ std::uint32_t(right[1]);
         std::uint32_t lower = std::uint32_t(left[2]) ^ std::uint32_t(left[3])
                             ^ std::uint32_t(right[2]) ^ std::uint32_t(right[3]);
-        #pragma unroll
-        for (int delta = 16; delta > 0; delta /= 2) {
-            upper ^= __shfl_xor_sync(0xffffffffu, upper, delta);
-            lower ^= __shfl_xor_sync(0xffffffffu, lower, delta);
-        }
+        // All 32 lanes own four words of each tile and reach both reductions.
+        upper = __reduce_xor_sync(0xffffffffu, upper);
+        lower = __reduce_xor_sync(0xffffffffu, lower);
         if (lane == 0) {
             transcript[milestone * tiles + upper_tile] = upper;
             transcript[milestone * tiles + upper_tile + tile_cols] = lower;

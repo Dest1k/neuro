@@ -191,3 +191,32 @@ compare stay outside the same CUDA-event interval. `record_gpu_baseline.py
 --panel` records three samples of the 1024x1024 panel to
 `artifacts/gpu-panel-baseline.json`. The 32x48 gold baseline stays a separate
 experiment. Neither record is a hashrate or a pool share.
+
+## SM120 warp XOR check, 2026-12-17
+
+Changed only the staged reduction of the two 8×16 transcript words per warp.
+Build A was 9c64f3f. Build B used __reduce_xor_sync on the same full mask,
+leaving the direct path unchanged. CUDA 13.2, RTX 5080 Laptop, Windows,
+Release. Runs stayed on the existing power profile. The 1024² panel probe
+checked the transcript and final C against the scalar implementation before
+and after timing 64 launches. The attempt bench also matched the host/device
+transcript digests, jackpot audit and hard miss on every run.
+
+| Run order A B B A B A | 64 launches, ms |
+| --- | --- |
+| A | 5.613504, 5.605760, 5.588032 |
+| B | 4.738496, 4.734112, 4.743552 |
+
+The median GPU interval fell by 15.5%. End-to-end windows include startup,
+local TCP authorization, preparing attempts, durable grouped reservations
+and scanning. A loopback peer sent the same synthetic v3 header and a
+target of one. Each run used a fresh temporary profile and journal.
+The process timer excludes initial runtime discovery.
+
+| Seconds per run | Order | A completed attempts | B completed attempts | Median change |
+| --- | --- | --- | --- | --- |
+| 12 | A B B A A B | 40434, 41401, 39744 | 39802, 40131, 39985 | −1.1% |
+| 30 | B A A B | 100052, 105540 | 107091, 108736 | +5.0% |
+
+Keep the exact faster reduction. Short windows overlap, so the timings do
+not establish a universal gain in sustained throughput or pool credit.
