@@ -8,7 +8,7 @@ chunk span. No text, credentials, history or provider diagnostics are returned.
 """
 
 import argparse
-from contextlib import closing
+from contextlib import closing, nullcontext
 import http.client
 import ipaddress
 import json
@@ -162,7 +162,7 @@ def _consume(response, deadline, result, stamps, max_tokens):
                         result[name + "_first_ns"] = stamp
 
 
-def _exchange(endpoint, api_key, body, deadline, result, stamps, max_tokens):
+def _exchange(endpoint, api_key, body, deadline, result, stamps, max_tokens, wait_eof):
     host, address, port, tls, authority, path = endpoint
 
     def remaining():
@@ -202,7 +202,10 @@ def _exchange(endpoint, api_key, body, deadline, result, stamps, max_tokens):
         timer.start()
         try:
             conn.request("POST", path, body=body, headers=headers)
-            with conn.getresponse() as response:
+            # A close-delimited gateway can finish its upstream only after
+            # forwarding the last chunk. Retain the socket until its own FIN.
+            guard = sock.makefile("rb", buffering=0) if wait_eof else nullcontext()
+            with guard as eof, conn.getresponse() as response:
                 result["http_status"] = response.status
                 if response.status != 200:
                     raise _Failure("http_error")
@@ -214,6 +217,16 @@ def _exchange(endpoint, api_key, body, deadline, result, stamps, max_tokens):
                         or length is not None and (transfer or not length.isdecimal() or int(length) > MAX_BYTES)):
                     raise _Failure("bad_headers")
                 _consume(response, deadline, result, stamps, max_tokens)
+                # DONE ends the sample, not the HTTP transfer. Closing at that
+                # marker can race the proxy before it reads the last chunk.
+                trailer = response.read(1025)
+                if time.perf_counter_ns() >= deadline:
+                    raise TimeoutError
+                if len(trailer) > 1024 or trailer.strip() or response.length:
+                    raise _Failure("bad_trailer")
+                if eof is not None and eof.read(1):
+                    raise _Failure("bad_trailer")
+                remaining()
         finally:
             timer.cancel()
             timer.join()
@@ -233,7 +246,7 @@ def _summary(gaps):
 
 
 def run_once(url, model, *, api_key=None, max_tokens=64, timeout=30, prompt_id=0,
-             allow_remote=False, allow_plaintext=False):
+             allow_remote=False, allow_plaintext=False, wait_eof=False):
     """Return one JSON-safe timing record. Only synthetic input is accepted.
 
     Pass a key explicitly here or use --key-env in the CLI. A remote LAN host
@@ -256,7 +269,7 @@ def run_once(url, model, *, api_key=None, max_tokens=64, timeout=30, prompt_id=0
     start = time.perf_counter_ns()
     deadline = start + int(timeout * 1e9)
     try:
-        _exchange(endpoint, api_key, body, deadline, result, stamps, max_tokens)
+        _exchange(endpoint, api_key, body, deadline, result, stamps, max_tokens, wait_eof)
         result["ok"] = True
     except _Failure as exc:
         result["error"] = str(exc)
@@ -372,6 +385,7 @@ def main(argv=None):
     parser.add_argument("--model", required=True)
     parser.add_argument("--key-env", help="name of an environment variable containing a bearer token")
     parser.add_argument("--allow-remote", action="store_true", help="allow a private LAN IP")
+    parser.add_argument("--wait-eof", action="store_true", help="wait for a closing proxy to finish the upstream stream")
     parser.add_argument("--allow-plaintext", action="store_true", help="allow bearer on cleartext HTTP over LAN")
     parser.add_argument("--max-tokens", type=int, default=64)
     parser.add_argument("--timeout", type=float, default=30, help="whole request deadline in seconds, up to 120")

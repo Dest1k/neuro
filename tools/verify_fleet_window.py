@@ -1,0 +1,183 @@
+#!/usr/bin/env python3
+"""Verify a completed bench_fleet_window capture offline with pearl-proof-check.
+
+Receipt time is when the local peer received the frame. A positive same-GPU
+counter interval containing that time does not locate the start of the attempt.
+Overlapping batch members can count the same receipt. Never sum their counts.
+"""
+import argparse
+import base64
+from bisect import bisect_left
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+import zlib
+
+if __package__:
+    from .bench_pearl_peer import HEADER, MAX_PROOFS, NBITS, decode
+    from .test_miner_loopback import LIMIT, REFERENCE, remaining, require
+else:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from bench_pearl_peer import HEADER, MAX_PROOFS, NBITS, decode
+    from test_miner_loopback import LIMIT, REFERENCE, remaining, require
+
+
+def _read(path, limit):
+    require(not path.is_symlink() and path.is_file(), "missing or unsafe capture file")
+    with path.open("rb") as stream:
+        data = stream.read(limit + 1)
+    require(len(data) <= limit, "oversized capture file")
+    return data
+
+
+def _verify(raw, reference, work, deadline):
+    proof = work / "share.b64"
+    proof.write_bytes(base64.b64encode(raw))
+    result = subprocess.run(
+        [reference, "--header-hex", HEADER, "--proof-base64-file", proof.name,
+         "--cert-version", "3", "--nbits", NBITS], cwd=work, stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=min(15, remaining(deadline)),
+        env=dict(os.environ, RAYON_NUM_THREADS="2"))
+    if result.returncode or len(result.stdout) > 65536:
+        return False
+    try:
+        report = json.loads(result.stdout)
+    except (ValueError, RecursionError):
+        return False
+    return (isinstance(report, dict) and report.get("verified") is True
+            and report.get("verifier") == "official_pearl_verify_plain_proof"
+            and report.get("stage") == "verified" and report.get("upstream_commit") == REFERENCE
+            and report.get("cert_version") == 3 and report.get("nbits") == NBITS
+            and report.get("proof_bytes") == len(raw))
+
+
+def _progress(path):
+    if not path.exists():
+        return []
+    rows = []
+    for line in _read(path, 4 * LIMIT).splitlines():
+        if line.startswith(b"NPROG1 "):
+            stamp, tiles, duty = map(int, line.split()[1:])
+            require(stamp >= 0 and tiles >= 0 and -2 <= duty <= 1000, "invalid progress")
+            require(not rows or (stamp > rows[-1][0] and tiles >= rows[-1][1]),
+                    "non-monotonic progress")
+            rows.append((stamp, tiles))
+    return rows
+
+
+def _counts(receipts, progress, first=0, last=2**63 - 1):
+    """Only credit progress brackets wholly within the requested time range."""
+    by_device = {}
+    for gpu, events in receipts.items():
+        selected = [(t, valid) for t, valid in events if first <= t <= last]
+        stamps = [t for t, valid in selected if valid]
+        rows = [(t, n) for t, n in progress[gpu] if first <= t <= last]
+        intervals = [(a, b) for a, b in zip(rows, rows[1:]) if b[0] - a[0] <= 200_000_000]
+        increasing = [(a[0], b[0]) for a, b in intervals if b[1] > a[1]]
+        # Include both endpoints but count a receipt at a shared boundary once.
+        ends = [end for _, end in increasing]
+        matches = 0
+        for stamp in stamps:
+            i = bisect_left(ends, stamp)
+            if i < len(ends) and increasing[i][0] <= stamp:
+                matches += 1
+        by_device[gpu] = dict(receipts=len(selected), verified=len(stamps),
+                              with_progress=matches if intervals else None)
+    total = {field: sum(row[field] for row in by_device.values()) for field in ("receipts", "verified")}
+    known = all(row["with_progress"] is not None for row in by_device.values())
+    total["with_progress"] = sum(row["with_progress"] for row in by_device.values()) if known else None
+    return dict(total, per_device=by_device)
+
+
+def verify_window(root, reference, timeout=300):
+    """Return a JSON-safe report. Malformed or incomplete manifests raise ValueError."""
+    root, reference = Path(root), Path(reference).resolve(strict=True)
+    require(0 < timeout <= 1800, "invalid timeout")
+    deadline = time.monotonic() + timeout
+    data = json.loads(_read(root / "result.json", 8 * LIMIT))
+    require(data["finished"] is True and data["pool_acceptance_checked"] is False,
+            "expected complete offline capture")
+    devices, cols = data["devices"], data["cols"]
+    require(1 <= len(devices) <= 8 and all(type(d) is int and d >= 0 for d in devices)
+            and len(set(devices)) == len(devices) and type(cols) is int and cols in (1024, 2048, 4096),
+            "invalid fleet shape")
+    require(set(data["workers"]) == set(map(str, devices)), "unexpected worker set")
+    manifest = {}
+    expected = set()
+    for device in devices:
+        key = str(device)
+        worker = data["workers"][key]
+        records, counters = worker["receipts"], worker["counters"]
+        require(not (root / key).is_symlink() and (root / key).is_dir(), "missing worker directory")
+        require(worker["exit"] == 0 and worker["error"] is None and len(records) <= MAX_PROOFS
+                and len(counters) == 9 and all(type(n) is int and n >= 0 for n in counters)
+                and counters[0] == 1 and counters[1] > 0 and counters[2] == counters[1] * 8 * cols
+                and counters[3] == counters[4] == counters[5] == len(records) and not any(counters[6:]),
+                "inconsistent worker result")
+        prior = 0
+        for i, (stamp, name) in enumerate(records, 1):
+            require(type(stamp) is int and prior <= stamp < 2**63 and name == f"proof-{i}.b64",
+                    "invalid receipt")
+            prior = stamp
+            expected.add(root / key / name)
+        manifest[key] = records
+    require(set(root.glob("*/proof-*.b64")) == expected, "proof set differs from receipt manifest")
+
+    roots = set()
+    receipts, progress = {}, {}
+    duplicates = 0
+    with tempfile.TemporaryDirectory(prefix="neuro-fleet-verify-") as work:
+        for key, records in manifest.items():
+            events = receipts[key] = []
+            for stamp, name in records:
+                remaining(deadline)
+                encoded = _read(root / key / name, LIMIT)
+                try:
+                    raw, meta = decode(encoded, cols)
+                except (ValueError, zlib.error):
+                    events.append((stamp, False))
+                    continue
+                valid = _verify(raw, reference, Path(work), deadline)
+                duplicates += int(meta["root_a"] in roots)
+                roots.add(meta["root_a"])
+                events.append((stamp, valid))
+            progress[key] = _progress(root / key / "output")
+
+    result = _counts(receipts, progress)
+    result.update(ok=bool(expected) and result["verified"] == len(expected) and not duplicates,
+                  unique_roots=len(roots), duplicate_roots=duplicates, nbits=NBITS,
+                  upstream_commit=REFERENCE, pool_acceptance_checked=False, calls=[])
+    for call in data["calls"]:
+        require(type(call["index"]) is int and type(call["controlled"]) is bool and call["batch"],
+                "invalid batch metadata")
+        batch = []
+        for request in call["batch"]:
+            first, last = request["first_ns"], request["last_ns"]
+            require(request["ok"] is True and type(first) is int and type(last) is int
+                    and 0 <= first < last < 2**63, "invalid request interval")
+            counts = _counts(receipts, progress, first, last)
+            batch.append(dict(counts, first_ns=first, last_ns=last))
+        result["calls"].append(dict(index=call["index"], controlled=call["controlled"], batch=batch))
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", required=True, type=Path)
+    parser.add_argument("--reference", required=True, type=Path)
+    parser.add_argument("--timeout", type=int, default=300)
+    args = parser.parse_args()
+    try:
+        result = verify_window(args.root, args.reference, args.timeout)
+    except (OSError, ValueError, TypeError, KeyError, RecursionError, subprocess.TimeoutExpired):
+        result = dict(ok=False, error="invalid_capture_or_verifier_failure")
+    print(json.dumps(result, allow_nan=False))
+    return 0 if result["ok"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

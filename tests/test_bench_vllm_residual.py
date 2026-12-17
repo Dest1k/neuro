@@ -53,7 +53,10 @@ class Wire:
     def settimeout(self, seconds):
         self.timeout = seconds
 
-    def makefile(self, mode):
+    def makefile(self, mode, buffering=None):
+        if buffering == 0:
+            self.eof_requested = True
+            return io.BytesIO(getattr(self, "extra", b""))
         class Stream(io.BytesIO):
             headers = True
 
@@ -134,6 +137,20 @@ class ProbeTests(unittest.TestCase):
         self.assertEqual(len(payload["messages"]), 1)
         self.assertEqual(payload["messages"][0]["role"], "user")
         self.assertNotIn(KEY.encode(), body)
+
+    def test_explicit_proxy_close(self):
+        self.assertTrue(bench.run_once(URL, "m", wait_eof=True)["ok"])
+        self.assertTrue(self.wire.eof_requested)
+        self.wire.extra = b"unexpected"
+        self.assertEqual(bench.run_once(URL, "m", wait_eof=True)["error"], "bad_trailer")
+
+    def test_done_does_not_hide_unfinished_http_body(self):
+        msg = delta(content=TEXT) + usage(1) + DONE
+        self.wire.payload = response(msg + b"oops")
+        self.assertEqual(bench.run_once(URL, "m")["error"], "bad_trailer")
+        chunk = (b"%x\r\n" % len(msg)) + msg + b"\r\n"
+        self.wire.payload = response(chunk, headers=b"Transfer-Encoding: chunked\r\n")
+        self.assertFalse(bench.run_once(URL, "m")["ok"])
 
     def test_chunked_single_fragment_cannot_yield_itl(self):
         body = delta(content=TEXT, reasoning=TEXT) + usage(10) + DONE
