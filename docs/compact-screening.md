@@ -118,3 +118,68 @@ chosen after capture. They provide no additional independent samples.
 The direction of the gap holds throughout. For the next sustained
 comparison, preselect 110 seconds per trial with 20 seconds of warmup
 and keep the full interval as a separate user-visible startup metric.
+
+## Compact depth on the test.15 kernel
+
+On the same RTX 5080 Laptop GPU, increasing K alone reduced arithmetic
+throughput in both directions. Keep K = 4096. The SRBMiner receipts
+use K = 65536 with a different field and tile mapping. This screen
+keeps NEURO's 1536 × 5120 field, contiguous 8 × 16 tiles and rank 128.
+It does not establish how SRBMiner schedules work. No proof, share,
+noise generation, jackpot scan or pool traffic enters this comparison.
+
+| K | Packed inputs + transcript MiB | Forward TMAC/s | Reverse TMAC/s | Mean TMAC/s | SM MHz | W | Memory activity % |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 4096 | 33.5 | 83.477 | 85.471 | 84.474 | 1463 | 84.1 | 0.0 |
+| 8192 | 67 | 77.587 | 83.161 | 80.374 | 1404 | 87.2 | 12.7 |
+| 16384 | 134 | 59.346 | 64.501 | 61.924 | 1062 | 86.2 | 45.7 |
+| 65536 | 536 | 61.479 | 63.562 | 62.521 | 1068 | 87.6 | 48.9 |
+
+The table gives the active input and output buffers for one shape.
+The probe stages several shapes for comparison. Memory activity is
+the NVML utilization sample for reads or writes. A zero reading does
+not imply zero bytes moved. Sample NVML at 125 ms intervals after
+1.5 seconds per visit, averaging the two visit means. The high-K
+shapes saw lower clocks and higher memory activity at similar board
+power. Those measurements alone cannot isolate a hardware cause.
+
+### Reproduce the depth screen
+
+Use the repository revision that introduced `tools/generate_compact_depth.py`
+and its test.15 kernel. Generate in the repository root with a fresh
+output path and compile in a CUDA-enabled developer shell.
+
+```sh
+python -IB tools/generate_compact_depth.py depth16.cu
+nvcc -arch=sm_120 -O3 -std=c++17 -Xptxas=-v -I native/include -I native/cuda depth16.cu -o depth16.exe
+```
+
+The generated source must match SHA-256
+`64382dad382d906c8b9fb0327406bb28b88dfa9b46f0e435de09c5d5f008b828`.
+The tested Windows executable had SHA-256
+`41fa440eec418c32ae59dee8d2977dce5918c4eb72c98e4de4771d976963db50`.
+Use the exclusive lease and a 70-second process-tree watchdog on a
+dedicated single-GPU host. Run the probe without arguments on device 0.
+
+The control runs the release specialization. The other depths change
+the stride and number of milestones in a private copy. Generate one
+signed input at K = 65536 with the LCG above and use row prefixes for
+shorter depths. The dense calculation is checked on the CPU for tiles
+0, 31357 and 61439 at all 512 milestones. All 45,219,840 packed words
+across the four shapes matched the corresponding dense prefixes.
+
+Each CUDA event pair covers 192 × 4096 / K launches. The result fields
+are variant index, equivalent 4096-depth launches, seconds, and TMAC/s.
+Multiply the equivalent launches by 32,212,254,720 and divide by seconds
+and 10^12. The two visits each last 5.5 seconds. Exclude event groups
+starting before 1.5 seconds and take the mean of the two rates.
+
+| K | Forward launches | Seconds | Reverse launches | Seconds |
+|---:|---:|---:|---:|---:|
+| 4096 | 10368 | 4.0008464 | 10560 | 3.9798408 |
+| 8192 | 4800 | 3.9857077 | 5184 | 4.0160094 |
+| 16384 | 1872 | 4.0643692 | 2016 | 4.0271954 |
+| 65536 | 480 | 4.0239522 | 492 | 3.9893801 |
+
+The last table counts actual launches. Multiply by K / 4096 before
+using the equivalent-launch formula.

@@ -1,0 +1,94 @@
+#include <cuda.h>
+#include <chrono>
+#include "fullk_kernel.cu"
+#include <vector>
+#include <stdio.h>
+#include <stdlib.h>
+#include <algorithm>
+
+namespace neuro::fullk{
+namespace {
+
+// @expanded-lane@
+}
+#define CK(x) do{auto e=(x);if(e!=cudaSuccess){printf("Error %d %d %s\n",__LINE__,int(e),cudaGetErrorString(e));exit(2);}}while(0)
+void test(){
+ cudaDeviceProp prop; CK(cudaGetDeviceProperties(&prop,0));
+ printf("GPU %d %d %d\n",prop.major,prop.minor,prop.multiProcessorCount);
+ unsigned *h;int8_t* a,*b;
+ constexpr int rows=1536,cols=5120;
+ constexpr size_t macs=32212254720ull;
+ Shape shape{rows,cols};
+
+ constexpr int D=65536, tiles=rows*cols/128;
+ const int depth[4]={4096,8192,16384,65536};
+ int8_t* pa[4];int8_t* pb[4];CK(cudaMalloc(&a,rows*D));CK(cudaMalloc(&b,cols*D));
+ CK(cudaMalloc(&h,rows*cols*16));
+ unsigned r=131; std::vector<int8_t> v((rows+cols)*D);
+ for(auto &x:v){r=r*1664525u+1013904223u;int y=r>>26;r=r*1664525u+1013904223u;x=y-int(r>>26);}
+ CK(cudaMemcpy(a,v.data(),rows*D,cudaMemcpyHostToDevice));CK(cudaMemcpy(b,v.data()+rows*D,cols*D,cudaMemcpyHostToDevice));
+ cudaEvent_t st,en;CK(cudaEventCreate(&st)); CK(cudaEventCreate(&en));
+ std::vector<uint32_t> reference(tiles*(D/128)),candidate(reference.size());
+ auto prepare=[&](int8_t **ptr,int count,bool isA,int K){
+  std::vector<std::int8_t> buf(count*K);
+  for(int p=0;p<count;p++){
+   int logical= isA ? ((p & ~63) | ((p & 7) << 3) | ((p >> 3) & 7)) : ((p & ~63) | ((p & 6) << 3) | ((p >> 2) & 14) | (p & 1));
+   for(int k=0;k<K;k+=64) for(int x=0;x<64;x+=16)
+     std::copy_n(&v[(logical+(isA?0:rows))*D+k+x],16,&buf[(p&~127)*K+k*128+(p&127)*64+(x^(((p>>1)&3)*16))]);
+  }
+  CK(cudaMalloc(ptr,buf.size()));CK(cudaMemcpy(*ptr,buf.data(),buf.size(),cudaMemcpyHostToDevice));
+ };
+ fullk_depth<D,128,128,2,false><<<dim3(40,12),128>>>(a,b,h,nullptr,shape);
+ CK(cudaMemcpy(reference.data(),h,reference.size()*4,cudaMemcpyDeviceToHost));
+ CK(cudaFree(a));CK(cudaFree(b));
+ for(int tile:{0,31357,tiles-1}){
+   const int y=tile/(cols/16)*8,x=tile%(cols/16)*16;
+   int32_t acc[8][16]={};
+   for(int s=0;s<D/128;s++){
+    uint32_t sum=0;
+    for(int i=0;i<8;i++)for(int j=0;j<16;j++){
+     for(int k=s*128;k<(s+1)*128;k++)acc[i][j]+=int(v[(y+i)*D+k])*int(v[(rows+x+j)*D+k]);
+     sum^=uint32_t(acc[i][j]);
+    }
+    if(sum!=reference[s*tiles+tile]){printf("bad reference %d %d\n",tile,s);exit(7);}
+   }
+ }
+ auto one=[&](int sel){
+   switch(sel){
+    case 0:fullk_kernel_lane<128,128,1,false,2,true><<<dim3(80,6),128>>>(pa[sel],pb[sel],h,nullptr,shape);break;
+    case 1:fullk_depth<8192,128,128,1,false,2,true><<<dim3(80,6),128>>>(pa[sel],pb[sel],h,nullptr,shape);break;
+    case 2:fullk_depth<16384,128,128,1,false,2,true><<<dim3(80,6),128>>>(pa[sel],pb[sel],h,nullptr,shape);break;
+    case 3:fullk_depth<65536,128,128,1,false,2,true><<<dim3(80,6),128>>>(pa[sel],pb[sel],h,nullptr,shape);break;
+   }
+ };
+ for(int i=0;i<=3;i++){
+  prepare(&pa[i],rows,true,depth[i]);prepare(&pb[i],cols,false,depth[i]);
+  size_t words=size_t(tiles)*depth[i]/128;
+  CK(cudaMemset(h,0,words*4));one(i);
+  CK(cudaMemcpy(candidate.data(),h,words*4,cudaMemcpyDeviceToHost));
+  if(!std::equal(reference.begin(),reference.begin()+words,candidate.begin())){printf("mismatch mode=%d\n",i);exit(9);}
+  printf("matched %zu transcript words K=%d\n",words,depth[i]);
+ }
+
+ for(int sel:{0,1,2,3,3,2,1,0}){
+   printf("begin %d\n",sel);fflush(stdout);
+   auto start=std::chrono::steady_clock::now();
+   size_t n=0;double secs=0;
+   for(int step=0;step<220;step++){
+    CK(cudaEventRecord(st));
+    for(int k=0;k<192/(depth[sel]/4096);k++){
+     one(sel);
+    }
+    CK(cudaGetLastError());CK(cudaEventRecord(en));CK(cudaEventSynchronize(en));
+    float ms;CK(cudaEventElapsedTime(&ms,st,en));
+    double elapsed=std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count();
+    if(elapsed-ms/1000.>=1.5){secs+=ms/1000.; n+=192;}
+    if(elapsed>5.5)break;
+   }
+   if(!n)exit(8);
+   printf("result %d %zu %.7f %.4f\n",sel,n,secs,macs*double(n)/secs/1e12);fflush(stdout);
+ }
+ for(int i=0;i<=3;i++){CK(cudaFree(pa[i]));CK(cudaFree(pb[i]));}CK(cudaFree(h));CK(cudaEventDestroy(st));CK(cudaEventDestroy(en));
+}
+}
+int main(){neuro::fullk::test();}
