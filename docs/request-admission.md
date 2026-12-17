@@ -205,6 +205,21 @@ closed interval on every device. Incomplete evidence raises `ValueError`.
 During shared inference these figures include all GPU workloads. Compare
 them with a matched baseline. This calculation does not grant qualification.
 
+For the four-card request comparison, use
+`tools.fleet_phase_energy.summarize_phase_energy(report, samples, devices, max_gap_ns=...)`.
+It measures baseline groups 1–3 and controlled groups 4–6. Each group
+starts at the shared request ingress and ends at the final DONE. Both
+HTTP streams of each pair must overlap. Their tokens add together while
+their shared time counts once. Warm-up, post-check and idle intervals
+between groups contribute no energy, time or peaks. The gap limit still
+applies to any sample segment crossing into a measured group.
+
+Each phase reports total board joules, active nanoseconds, mean watts,
+completion tokens and joules per completion token, with group and card
+details. Mean watts use the total active duration. The token denominator
+excludes prompt tokens. Compare the energy results separately from proof
+acceptance, inference latency and miner throughput.
+
 For parity, keep `receipt_ns.json` beside each manifest. Pass the
 chronological captures to `verify_panel_receipts.py` with repeated
 `--verify-dir`, then pipe the result to `paired_panel_stats.py`. Use the

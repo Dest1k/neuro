@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import bench_fleet_window as fleet
+from fleet_phase_energy import summarize_phase_energy
 from inference_control import InferencePipe
 from verify_fleet_window import Limits, verify_window
 
@@ -506,6 +507,28 @@ class WindowTests(unittest.TestCase):
                                decode=True, drain_events=True)
         self.assertTrue(report["measurement_valid"])
         self.assertIn("drain_error", report)
+
+    def test_saved_four_card_report_matches_phase_energy_windows(self):
+        devices = [5, 1, 0, 3]
+        cards = {d: f"GPU-00000000-0000-0000-0000-{d:012x}" for d in devices}
+        for mode in ("healthy", "ids-good"):
+            self.simulate(mode, devices=devices, drain_events=True, first_token_events=True, pipe=True)
+            report = json.loads((self.root / "result.json").read_text())
+            start = report["calls"][1]["batch"][0]["request_in_ns"]
+            end = max(row["done_ns"] for row in report["calls"][6]["batch"])
+            gap = 50_000_000
+            samples = [dict(device=d, uuid=u, time_ns=t, power_mw=10_000, temp_c=55,
+                            used_bytes=100, total_bytes=4096)
+                       for t in range(start, end + gap, gap) for d, u in cards.items()]
+            result = summarize_phase_energy(report, samples, cards, max_gap_ns=gap)
+            for name in ("baseline", "controlled"):
+                phase = result[name]
+                # Three 1.2 s windows on four 10 W boards. The paired group
+                # contributes twice the tokens while using the same wall time.
+                self.assertEqual(phase["duration_ns"], 3_600_000_000)
+                self.assertEqual(phase["tokens"], 16)
+                self.assertAlmostEqual(phase["energy_j"], 144)
+                self.assertAlmostEqual(phase["j_per_token"], 9)
 
     def test_request_ids_cover_all_streams_including_post_check(self):
         report = self.simulate("ids-good")
