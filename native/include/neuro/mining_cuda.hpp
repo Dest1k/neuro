@@ -3,6 +3,7 @@
 
 #include "neuro/fullk.hpp"
 
+#include <functional>
 #include <string>
 
 namespace neuro::host {
@@ -28,6 +29,11 @@ namespace neuro::host {
 // The library is built when NEURO_ENABLE_CUDA is enabled. The pool replay
 // client that links it still requires the proof library.
 fullk::Result compute_cuda(const fullk::Input& input, int device);
+// Standalone only. One stream, up to 8 ordered panels and one readback.
+// Entries are row-major tile indices, -1 for no hit. A hit is replayed with
+// compute_cuda and checked by the Coordinator before it can become a share.
+std::vector<int> scan_cuda_batch(std::uint32_t count,
+                                 const std::function<const fullk::Input*()>& next, int device);
 // Exclusive executable only, between synchronous attempts on its sole GPU
 // worker. Never use inside an application sharing this CUDA context.
 void reclaim_idle_cuda_context();

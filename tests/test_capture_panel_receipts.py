@@ -76,5 +76,10 @@ class CaptureTests(unittest.TestCase):
         self.assertIn("127.0.0.1:14444", vendor)
         miner = trial.command("n", "miner", 14444, self.work)
         self.assertIn("--wide", miner)
+        self.assertNotIn("--batch", miner)
+        self.assertIn("--batch", trial.command("n", "miner", 14444, self.work, batch=True))
+        with self.assertRaises(ValueError):
+            trial.trial("s", Path("unused"), 62, self.work / "unused", batch=True)
+        self.assertFalse((self.work / "unused").exists())
         cfg = json.loads((self.work / "profile.json").read_bytes())
         self.assertEqual((cfg["pool_host"], cfg["rows"], cfg["cols"]), ("127.0.0.1", 1024, 1024))

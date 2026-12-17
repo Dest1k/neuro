@@ -246,6 +246,7 @@ void print_usage() {
         << "Ручной запуск: --config путь к своему miner.local.json.\n"
         << "Образец miner.example.json не содержит пула и кошелька.\n"
         << "--wide                   CUDA 1024×8192 для профиля 1024×1024, отдельный журнал.\n"
+        << "--batch                  До 8 попыток за один цикл CUDA 1024×8192 без инференса.\n"
         << "--progress               Счётчики NPROG1 для локальных замеров каждые 50 мс.\n"
         << "--inference-state FILE   Динамический приоритет инференса. Без свежего сигнала пауза.\n"
         << "--release-context        Выгружать контекст CUDA при длительной паузе инференса.\n"
@@ -265,7 +266,7 @@ const char* arg_value(int argc, char** argv, int& index) {
 
 int run(int argc, char** argv) {
     std::string config_path, inference_path, stop_path;
-    bool per_device = false, release_context = false, progress = false, wide = false;
+    bool per_device = false, release_context = false, progress = false, wide = false, batch = false;
     int device_override = -1;
     bool force_cpu = false;
     for (int i = 1; i < argc; ++i) {
@@ -284,6 +285,7 @@ int run(int argc, char** argv) {
             if (stop_path.empty()) fail("Нужен путь к файлу остановки.");
         } else if (arg == "--journal-per-device") per_device = true;
         else if (arg == "--wide") wide = true;
+        else if (arg == "--batch") batch = true;
         else if (arg == "--progress") progress = true;
         else if (arg == "--release-context") release_context = true;
         else if (arg == "--cpu") force_cpu = true;
@@ -345,6 +347,9 @@ int run(int argc, char** argv) {
         if (!value.empty()) password = value;
     }
     const bool use_cuda = config.backend == "cuda";
+    if (batch && (!use_cuda || !inference_path.empty() || release_context ||
+                  config.rows != 1024 || config.cols != 8192))
+        fail("--batch требует CUDA 1024×8192 без --inference-state и --release-context.");
     if (release_context && (!use_cuda || inference_path.empty()))
         fail("--release-context требует CUDA и --inference-state.");
 #ifndef NEURO_MINER_CUDA
@@ -379,6 +384,15 @@ int run(int argc, char** argv) {
     options.password = password;
     options.defer_a_noise = use_cuda;
     options.reserve_group = use_cuda;
+#ifdef NEURO_MINER_CUDA
+    if (batch) {
+        options.result_queue_cap = neuro::host::batch_limit;
+        options.scan_batch = [device = config.device](std::uint32_t count,
+                                                      const neuro::host::NextPanel& next) {
+            return neuro::host::scan_cuda_batch(count, next, device);
+        };
+    }
+#endif
     options.agent = "neuro-miner";
     options.max_attempts = max_attempts;
     neuro::wire::SessionConfig session;

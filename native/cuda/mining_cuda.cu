@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "neuro/mining_cuda.hpp"
+#include "neuro/mining_job.hpp"
+#include <cstring>
+#include <exception>
 #include "neuro/compute_suspend.hpp"
 #include "neuro/fullk_cuda.cuh"
 #include "neuro/pearl_input.hpp"
@@ -39,6 +42,7 @@ struct Resident {
     std::uint32_t* transcript = nullptr;
     std::int32_t* final_c = nullptr;
     unsigned* jackpot = nullptr;
+    std::int8_t* staging = nullptr;
     std::uint64_t bt_stamp = 0;
     std::uint64_t signal_stamp = 0;
     std::uint32_t signal_attempt = 0;
@@ -53,6 +57,7 @@ void release(Resident& item) noexcept {
     if (item.transcript) cudaFree(item.transcript);
     if (item.final_c) cudaFree(item.final_c);
     if (item.jackpot) cudaFree(item.jackpot);
+    if (item.staging) cudaFreeHost(item.staging);
     if (item.stream) cudaStreamDestroy(item.stream);
     item = {};
 }
@@ -69,6 +74,7 @@ void release_memory(Resident& item) noexcept {
     if (item.final_c) cudaFree(item.final_c);
     if (item.pairs) cudaFree(item.pairs);
     if (item.jackpot) cudaFree(item.jackpot);
+    if (item.staging) cudaFreeHost(item.staging);
     item.a = nullptr;
     item.bt = nullptr;
     item.signal = nullptr;
@@ -77,6 +83,7 @@ void release_memory(Resident& item) noexcept {
     item.transcript = nullptr;
     item.final_c = nullptr;
     item.jackpot = nullptr;
+    item.staging = nullptr;
     item.bt_stamp = 0;
     item.signal_stamp = 0;
     item.signal_attempt = 0;
@@ -118,7 +125,7 @@ void ensure_resident(Resident& item, int device, const fullk::Shape& shape,
                       static_cast<std::size_t>(fullk::inner) * 2 * sizeof(std::uint32_t)) == cudaSuccess
         && cudaMalloc(reinterpret_cast<void**>(&item.transcript),
                       transcript_count * sizeof(std::uint32_t)) == cudaSuccess
-        && cudaMalloc(reinterpret_cast<void**>(&item.jackpot), sizeof(unsigned)) == cudaSuccess
+        && cudaMalloc(reinterpret_cast<void**>(&item.jackpot), batch_limit * sizeof(unsigned)) == cudaSuccess
         && (final_count == 0
             || cudaMalloc(reinterpret_cast<void**>(&item.final_c),
                           final_count * sizeof(std::int32_t)) == cudaSuccess);
@@ -131,14 +138,25 @@ void ensure_resident(Resident& item, int device, const fullk::Shape& shape,
     item.cols = shape.cols;
 }
 
+// Declare after every host buffer used by asynchronous transfers. An
+// exception between enqueue and the normal synchronization must not release
+// the storage or the ComputeLease while CUDA can still be accessing it.
+struct DrainOnError {
+    cudaStream_t stream;
+    ~DrainOnError() {
+        if (std::uncaught_exceptions()) cudaStreamSynchronize(stream);
+    }
+};
+
 // winner is already allocated. The caller has the CUDA mutex and has set the device.
 int read_jackpot_index(Resident& resident, int tiles, const std::uint8_t seed[32],
                        const std::uint8_t bound[32]) {
+    unsigned index = 0xffffffffu;
+    DrainOnError drain{resident.stream};
     check(cudaMemsetAsync(resident.jackpot, 0xff, sizeof(unsigned), resident.stream),
           "clear jackpot index");
     check(launch_jackpot_scan(resident.transcript, tiles, seed, bound, resident.jackpot, resident.stream),
           "launch jackpot scan");
-    unsigned index = 0xffffffffu;
     check(cudaMemcpyAsync(&index, resident.jackpot, sizeof(index), cudaMemcpyDeviceToHost, resident.stream),
           "download jackpot index");
     check(cudaStreamSynchronize(resident.stream), "complete jackpot scan");
@@ -158,9 +176,7 @@ struct RegisterSuspendHook {
 };
 RegisterSuspendHook register_suspend_hook;
 
-} // namespace
-
-fullk::Result compute_cuda(const fullk::Input& input, int device) {
+void validate_panel(const fullk::Input& input, int device) {
     fullk::validate_shape(input.shape);
     if (device < 0) throw std::invalid_argument("CUDA device index must be non-negative");
     const auto a_count = static_cast<std::size_t>(input.shape.rows) * fullk::inner;
@@ -177,9 +193,9 @@ fullk::Result compute_cuda(const fullk::Input& input, int device) {
     } else if (input.bt.size() != bt_count || input.a.size() != a_count) {
         throw std::invalid_argument("CUDA backend input lengths do not match the bounded shape");
     }
+}
 
-    ComputeLease lease;
-    std::lock_guard<std::mutex> lock(cache().mutex);
+void select_device(int device) {
     check(cudaSetDevice(device), "cudaSetDevice");
     if (cache().checked_device != device) {
 #ifdef _WIN32
@@ -196,18 +212,25 @@ fullk::Result compute_cuda(const fullk::Input& input, int device) {
             throw std::runtime_error("The recorded mining CUDA build targets SM120 with 32-thread warps");
         cache().checked_device = device;
     }
+}
 
-    fullk::Result output;
-    const auto transcript_count = fullk::transcript_words(input.shape);
-    // Jackpot selection and the selected-tile check read the transcript only.
-    // The kernel skips the final matrix store when this pointer is null.
-    // A device jackpot miss does not value-initialize or download the host copy.
-    ensure_resident(cache().resident, device, input.shape, a_count, bt_count, transcript_count, 0);
-    Resident& resident = cache().resident;
-    // Filled only when the caller omitted bytes. They stay alive until the
-    // stream synchronization below, so the async copy does not read the cache.
+struct Uploads {
     std::vector<std::int8_t> signal_fallback;
     std::vector<std::int8_t> bt_fallback;
+};
+
+void enqueue_panel(Resident& resident, const fullk::Input& input, Uploads& uploads,
+                   std::int8_t* staging = nullptr) {
+    auto& signal_fallback = uploads.signal_fallback;
+    auto& bt_fallback = uploads.bt_fallback;
+    const auto a_count = static_cast<std::size_t>(input.shape.rows) * fullk::inner;
+    const auto bt_count = static_cast<std::size_t>(input.shape.cols) * fullk::inner;
+    const auto row_bytes = static_cast<std::size_t>(fullk::inner);
+    const auto stage = [&](const std::int8_t* row) -> const std::int8_t* {
+        if (!staging) return row;
+        std::memcpy(staging, row, row_bytes);
+        return staging;
+    };
     if (input.device_fuse_a) {
         const bool have_signal = resident.signal_stamp != 0 &&
                                  resident.signal_stamp == input.signal_stamp && resident.signal;
@@ -221,7 +244,7 @@ fullk::Result compute_cuda(const fullk::Input& input, int device) {
             const auto offset = static_cast<std::size_t>(input.changed_row) * row_bytes;
             check(cudaMemsetAsync(resident.signal, 0, a_count, resident.stream),
                   "clear initial signal");
-            check(cudaMemcpyAsync(resident.signal + offset, input.signal_a.data(), row_bytes,
+            check(cudaMemcpyAsync(resident.signal + offset, stage(input.signal_a.data()), row_bytes,
                                   cudaMemcpyHostToDevice, resident.stream),
                   "upload initial signal row");
             resident.signal_stamp = input.signal_stamp;
@@ -234,7 +257,7 @@ fullk::Result compute_cuda(const fullk::Input& input, int device) {
             if (input.signal_a.size() == row_bytes) row = input.signal_a.data();
             else if (input.signal_a.size() == a_count) row = input.signal_a.data() + offset;
             if (row) {
-                check(cudaMemcpyAsync(resident.signal + offset, row, row_bytes,
+                check(cudaMemcpyAsync(resident.signal + offset, stage(row), row_bytes,
                                       cudaMemcpyHostToDevice, resident.stream),
                       "upload changed signal row");
                 resident.signal_attempt = input.signal_attempt;
@@ -293,6 +316,83 @@ fullk::Result compute_cuda(const fullk::Input& input, int device) {
     check(fullk::launch_fullk(resident.a, resident.bt, resident.transcript, nullptr,
                               input.shape, resident.stream),
           "launch full-K kernel");
+}
+
+} // namespace
+
+std::vector<int> scan_cuda_batch(std::uint32_t count, const NextPanel& next, int device) {
+    if (!count || count > batch_limit || !next || device < 0)
+        throw std::invalid_argument("invalid CUDA batch");
+    ComputeLease lease;
+    std::lock_guard<std::mutex> lock(cache().mutex);
+    select_device(device);
+    constexpr fullk::Shape shape{1024, 8192};
+    const int tiles = static_cast<int>(fullk::tile_count(shape));
+    Resident& resident = cache().resident;
+    ensure_resident(resident, device, shape, shape.rows * fullk::inner, shape.cols * fullk::inner,
+                    fullk::transcript_words(shape), 0);
+    if (!resident.staging) {
+        check(cudaMallocHost(reinterpret_cast<void**>(&resident.staging), batch_limit * fullk::inner),
+              "allocate pinned row staging");
+    }
+    // Never queue a second device matrix. Stream ordering protects the
+    // resident matrices and transcript. Only winner indices and row uploads
+    // need separate slots until the group completes.
+    Uploads uploads[batch_limit];
+    unsigned winners[batch_limit]{};
+    std::uint32_t used = 0;
+    try {
+        check(cudaMemsetAsync(resident.jackpot, 0xff, count * sizeof(unsigned), resident.stream),
+              "clear batch indices");
+        for (; used < count; ++used) {
+            const auto* panel = next();
+            if (!panel) break;
+            if (panel->shape.rows != shape.rows || panel->shape.cols != shape.cols ||
+                !panel->device_fuse_a || !panel->device_jackpot)
+                throw std::invalid_argument("unsupported CUDA batch panel");
+            validate_panel(*panel, device);
+            enqueue_panel(resident, *panel, uploads[used], resident.staging + used * fullk::inner);
+            check(launch_jackpot_scan(resident.transcript, tiles, panel->a_noise_seed.data(),
+                                      panel->jackpot_bound.data(), resident.jackpot + used, resident.stream),
+                  "launch batch jackpot scan");
+        }
+        if (used)
+            check(cudaMemcpyAsync(winners, resident.jackpot, used * sizeof(unsigned),
+                                  cudaMemcpyDeviceToHost, resident.stream), "read batch indices");
+        check(cudaStreamSynchronize(resident.stream), "complete batch");
+    } catch (...) {
+        // A producer exception can occur after earlier uploads and scans.
+        // Drain before releasing any host storage, and fail this worker.
+        cudaStreamSynchronize(resident.stream);
+        throw;
+    }
+    std::vector<int> results(used, -1);
+    for (std::uint32_t i = 0; i < used; ++i) {
+        if (winners[i] == 0xffffffffu) continue;
+        if (winners[i] >= static_cast<unsigned>(tiles))
+            throw std::runtime_error("device jackpot index is outside the tile grid");
+        results[i] = static_cast<int>(winners[i]);
+    }
+    return results;
+}
+
+fullk::Result compute_cuda(const fullk::Input& input, int device) {
+    validate_panel(input, device);
+    ComputeLease lease;
+    std::lock_guard<std::mutex> lock(cache().mutex);
+    select_device(device);
+    const auto a_count = static_cast<std::size_t>(input.shape.rows) * fullk::inner;
+    const auto bt_count = static_cast<std::size_t>(input.shape.cols) * fullk::inner;
+    fullk::Result output;
+    const auto transcript_count = fullk::transcript_words(input.shape);
+    // Jackpot selection and the selected-tile check read the transcript only.
+    // The kernel skips the final matrix store when this pointer is null.
+    // A device jackpot miss does not value-initialize or download the host copy.
+    ensure_resident(cache().resident, device, input.shape, a_count, bt_count, transcript_count, 0);
+    Resident& resident = cache().resident;
+    Uploads uploads;
+    DrainOnError drain{resident.stream};
+    enqueue_panel(resident, input, uploads);
     if (input.device_jackpot) {
         const int tiles = static_cast<int>(transcript_count / fullk::milestones);
         const int index = read_jackpot_index(resident, tiles, input.a_noise_seed.data(),
@@ -330,6 +430,7 @@ int scan_resident_jackpot(const std::uint8_t seed[32], const std::uint8_t bound[
     if (!seed || !bound) throw std::invalid_argument("jackpot scan requires a seed and a bound");
     fullk::validate_shape(shape);
     if (device < 0) throw std::invalid_argument("CUDA device index must be non-negative");
+    ComputeLease lease;
     std::lock_guard<std::mutex> lock(cache().mutex);
     check(cudaSetDevice(device), "cudaSetDevice");
     Resident& resident = cache().resident;

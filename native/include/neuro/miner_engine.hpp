@@ -32,6 +32,9 @@ struct EngineOptions {
     std::string agent = "neuro-miner";
     int first_job_timeout_ms = 30000;
     int ack_timeout_ms = 15000;
+    // Standalone CUDA only. The queue must have room for every possible
+    // find before a batch may reserve those attempts.
+    ScanBatch scan_batch;
 };
 
 struct EngineStats {

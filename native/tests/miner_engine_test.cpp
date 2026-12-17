@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "neuro/fullk.hpp"
+#include "neuro/inference_gate.hpp"
 #include "neuro/miner_engine.hpp"
 #include "neuro/pearl_input.hpp"
 #include "neuro/pool_session.hpp"
@@ -568,6 +569,157 @@ neuro::fullk::Result deferred_hit(const neuro::fullk::Input& input) {
     return result;
 }
 
+void batch_guards(const fs::path& path) {
+    ScriptPool pool;
+    Coordinator coordinator;
+    MinerLedger ledger(path, "batch-guards");
+    EngineStats stats;
+    InferenceGate gate(path, stats.inference_duty);
+    std::atomic<bool> stop{true};
+    for (int reason = 0; reason < 3; ++reason) {
+        auto opt = options();
+        opt.defer_a_noise = reason != 0;
+        opt.reserve_group = reason != 1;
+        if (reason == 2) opt.gate = &gate;
+        opt.scan_batch = [](std::uint32_t, const NextPanel&) { return std::vector<int>{}; };
+        bool rejected = false;
+        try { run_miner(coordinator, ledger, pool, miss_result, opt, stop, stats); }
+        catch (const std::invalid_argument&) { rejected = true; }
+        require(rejected && !stats.connections, "incompatible batch mode was not refused at startup");
+    }
+}
+
+void batch_prefix(const fs::path& path) {
+    // Restart from a partial series. Neither a fresh batch nor a restored one
+    // may run across index 63 or past max_attempts.
+    for (const int limit : {5, 68}) {
+        ScriptPool pool;
+        pool.push(notify("batch", miss_target()));
+        Coordinator coordinator;
+        MinerLedger ledger(path, "batch-prefix");
+        auto opt = options();
+        opt.defer_a_noise = opt.reserve_group = true;
+        opt.result_queue_cap = 16;
+        opt.max_attempts = limit;
+        std::atomic<bool> stop{false};
+        EngineStats stats;
+        std::vector<std::uint32_t> sizes;
+        std::uint32_t index = limit == 5 ? 0 : 5;
+        opt.scan_batch = [&](std::uint32_t count, const NextPanel& next) {
+            sizes.push_back(count);
+            if (report_field(ledger.report_json(), "batch", "next") != static_cast<int>(index + count))
+                throw std::runtime_error("batch started before every slot was reserved");
+            for (std::uint32_t i = 0; i < count; ++i) {
+                const auto* panel = next();
+                if (!panel || panel->signal_attempt != index++ || !panel->device_fuse_a)
+                    throw std::runtime_error("batch panel order");
+            }
+            if (index == neuro::pearl::max_attempts) index = 0;
+            return std::vector<int>(count, -1);
+        };
+        std::atomic<bool> returned{false};
+        std::thread worker([&] {
+            run_miner(coordinator, ledger, pool, miss_result, opt, stop, stats);
+            returned.store(true);
+        });
+        StopJoin join{stop, worker};
+        require(wait_until([&] { return stats.attempts == static_cast<unsigned>(limit) || stop.load(); },
+                           15000), "batch progress stalled");
+        if (limit == 5)
+            require(wait_until([&] { return returned.load(); }, 5000),
+                    "attempt cap must terminate without an external console");
+        stop.store(true);
+        worker.join();
+        const auto expected = limit == 5 ? std::vector<std::uint32_t>{5}
+                                         : std::vector<std::uint32_t>{8, 8, 8, 8, 8, 8, 8, 3, 8, 1};
+        require(!stats.fatal && sizes == expected && !stats.cancelled && !stats.submits &&
+                    stats.misses == static_cast<unsigned>(limit) &&
+                    stats.tiles == stats.misses * neuro::fullk::tile_count(opt.shape),
+                "batch lost progress, exceeded its limit or crossed the series boundary");
+        require(report_field(ledger.report_json(), "batch", "next") == (limit == 5 ? 5 : 9),
+                "clean shutdown must persist the actual reserved prefix");
+    }
+}
+
+void batch_hits(const fs::path& path, bool fail_last) {
+    ScriptPool pool;
+    pool.push(notify("all-hits", easy_target()));
+    pool.hold_idle(true);
+    Coordinator coordinator;
+    MinerLedger ledger(path, "batch-hits");
+    auto opt = options();
+    opt.defer_a_noise = opt.reserve_group = true;
+    opt.result_queue_cap = 3;
+    std::atomic<bool> stop{false};
+    EngineStats stats;
+    std::atomic<int> scans{0};
+    opt.scan_batch = [&](std::uint32_t count, const NextPanel& next) {
+        ++scans;
+        if (count != 3) throw std::runtime_error("batch exceeds available queue capacity");
+        for (std::uint32_t i = 0; i < count; ++i)
+            if (!next()) throw std::runtime_error("missing batch hit panel");
+        return std::vector<int>(count, 0);
+    };
+    const auto compute = [&](const neuro::fullk::Input& input) {
+        if (fail_last && input.signal_attempt == 2) throw std::runtime_error("last replay fault");
+        return deferred_hit(input);
+    };
+    std::thread worker([&] { run_miner(coordinator, ledger, pool, compute, opt, stop, stats); });
+    StopJoin join{stop, worker};
+    const bool ready = wait_until([&] { return stats.attempts >= 3 || stop.load(); }, 15000);
+    const bool overflow = wait_until([&] { return scans > 1; }, 80);
+    stop.store(true);
+    const unsigned found = fail_last ? 2 : 3;
+    for (unsigned id = 2; id < 2 + found; ++id)
+        pool.push("{\"id\":" + std::to_string(id) + ",\"result\":true}");
+    pool.hold_idle(false);
+    worker.join();
+    require(ready && !overflow && scans == 1 && stats.found == found && stats.attempts == found &&
+                stats.tiles == found * neuro::fullk::tile_count(opt.shape) && stats.accepted == found &&
+                stats.submits == found && !stats.unknown && !stats.stale && stats.fatal == fail_last &&
+                report_field(ledger.report_json(), "all-hits", "next") == 3,
+            "verified finds must drain once each on stop or a later replay error");
+}
+
+void batch_failure(const fs::path& path, bool cancel) {
+    ScriptPool pool;
+    pool.push(notify("interrupted", miss_target()));
+    Coordinator coordinator;
+    MinerLedger ledger(path, "batch-failure");
+    auto opt = options();
+    opt.defer_a_noise = opt.reserve_group = true;
+    opt.result_queue_cap = 8;
+    std::atomic<bool> stop{false};
+    EngineStats stats;
+    opt.scan_batch = [&](std::uint32_t, const NextPanel& next) {
+        if (!next()) throw std::runtime_error("missing initial panel");
+        if (!cancel) throw std::runtime_error("scan fault");
+        stop.store(true);
+        if (next()) throw std::runtime_error("scan ignored stop");
+        return std::vector<int>{-1};
+    };
+    std::thread worker([&] { run_miner(coordinator, ledger, pool, miss_result, opt, stop, stats); });
+    StopJoin join{stop, worker};
+    require(wait_until([&] { return stop.load(); }, 5000), "failed batch kept running");
+    worker.join();
+    require(report_field(ledger.report_json(), "interrupted", "next") == 8 && !stats.submits,
+            "batch interruption changed the reserved prefix");
+    const int series = report_field(ledger.report_json(), "interrupted", "series");
+    for (std::uint32_t index = 0; index < 8; ++index) {
+        bool closed = false;
+        try { ledger.finish(series, index, AttemptOutcome::miss); }
+        catch (const std::runtime_error&) { closed = true; }
+        require(closed, "a reserved slot remained running after interruption");
+    }
+    if (cancel)
+        require(!stats.fatal && stats.cancelled >= 7 && stats.attempts + stats.cancelled == 8,
+                "cancelled batch inflated throughput or left a slot unaccounted");
+    else
+        require(stats.fatal && stats.errors == 1 && !stats.attempts && !stats.tiles &&
+                    stats.last_error.find("scan fault") != std::string::npos,
+                "batch backend failure must stop once without reporting throughput");
+}
+
 void uncertain_submit(const fs::path& path, bool fail_send) {
     ScriptPool pool;
     pool.push(notify("uncertain", easy_target()));
@@ -846,6 +998,12 @@ int main() {
         slash_reaches_authorize(dir.root / "slash.ledger");
         lost_ack_is_not_resent(dir.root / "proof.ledger");
         delayed_share_at_rollover(dir.root / "boundary.ledger");
+        batch_guards(dir.root / "batch-guards.ledger");
+        batch_prefix(dir.root / "batch-prefix.ledger");
+        batch_hits(dir.root / "batch-hits.ledger", false);
+        batch_hits(dir.root / "batch-hit-error.ledger", true);
+        batch_failure(dir.root / "batch-cancel.ledger", true);
+        batch_failure(dir.root / "batch-error.ledger", false);
         first_job_timeout(dir.root / "first-job.ledger");
         uncertain_submit(dir.root / "timeout.ledger", false);
         uncertain_submit(dir.root / "send.ledger", true);

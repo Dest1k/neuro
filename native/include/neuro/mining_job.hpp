@@ -10,6 +10,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace neuro::host {
 
@@ -40,6 +41,14 @@ struct Ticket {
 };
 
 using Compute = std::function<fullk::Result(const fullk::Input&)>;
+// Bounded standalone CUDA scan. The callback pulls each panel in order on
+// this thread. An empty pointer ends the scan. Each supplied panel has one
+// row-major tile index (-1 on miss). Pointers live until the scan returns.
+// Finish all outstanding reads and writes even on cancellation or failure.
+inline constexpr std::uint32_t batch_limit = 8;
+using NextPanel = std::function<const fullk::Input*()>;
+using ScanBatch = std::function<std::vector<int>(std::uint32_t, const NextPanel&)>;
+
 enum class Stage { before_prepare, after_prepare, before_compute, after_compute,
                    before_proof, after_proof, after_verify };
 using Checkpoint = std::function<void(Stage, const Ticket&)>;
@@ -117,6 +126,12 @@ public:
                        bool defer_a_noise = false,
                        const std::function<bool()>& allow_launch = {});
 
+    // A single, pre-reserved prefix of a series. Misses require no further
+    // work. Rebuild and independently check every reported hit before commit.
+    std::vector<Result> run_batch(const Ticket& ticket, const Seed& seed, std::uint32_t first,
+                                  std::uint32_t count, const ScanBatch& scan, const Compute& compute,
+                                  const std::function<bool()>& allow_launch);
+
     // A local handoff, not a pool acknowledgement. The bounded sink executes
     // under the publication mutex and must not reenter this Coordinator.
     // At most one sink invocation per attempt, including a failed/throwing sink.
@@ -125,6 +140,10 @@ public:
     bool commit(const Result& result, const Sink& sink);
 
 private:
+    bool claim_locked(const Ticket& ticket, const Seed& seed, std::uint32_t index,
+                      std::uint32_t count);
+    Result evaluate_claimed(const Ticket& ticket, const Compute& compute, const Checkpoint& checkpoint,
+                            bool defer_a_noise, const std::function<bool()>& allow_launch);
     bool current_locked(const Ticket& ticket) const;
     void advance_locked();
     mutable std::mutex mutex_;

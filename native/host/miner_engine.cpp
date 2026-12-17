@@ -166,11 +166,16 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
                const Compute& compute, const EngineOptions& options, std::atomic<bool>& stop,
                EngineStats& stats) {
     if (options.result_queue_cap < 1) throw std::invalid_argument("result queue cap");
+    if (options.scan_batch && (!options.defer_a_noise || !options.reserve_group || options.gate))
+        throw std::invalid_argument("batch scanning requires standalone deferred CUDA and grouped reservations");
+    const auto queue_cap = static_cast<std::size_t>(options.result_queue_cap);
     std::mutex work_mu;
     Live live;
     std::condition_variable work_cv;
     std::deque<Item> queue;
     std::atomic<bool> compute_done{false};
+    // Written by the compute thread and reported after the network drain.
+    std::string batch_error;
     const auto fail = [&](const std::string& reason) {
         note_error(stats, options, reason, true);
         stop.store(true);
@@ -219,14 +224,27 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
                 if (!coordinator.current(ticket)) continue;
                 const auto plan = ledger.claim(*ticket.job, options.reserve_group);
                 const bool rollover = plan.index == 0 && coordinator.series_complete(ticket);
-                if (rollover) {
+                std::uint32_t count = 1;
+                if (rollover || options.scan_batch) {
                     // The consumer keeps the item queued until commit has sealed
                     // the intent. ACKs need only the ledger, not the old seed.
                     std::unique_lock<std::mutex> lock(work_mu);
                     wait_for_work(lock, [&] {
-                        return queue.empty() || !live.have || live.generation != ticket.generation;
+                        return (rollover ? queue.empty() : queue.size() < queue_cap) ||
+                               !live.have || live.generation != ticket.generation;
                     });
                     if (stop.load()) break;
+                    if (options.scan_batch) {
+                        if (!live.have || live.generation != ticket.generation) continue;
+                        // Only this thread adds to the queue. Even a stop during
+                        // the scan cannot force us to discard a verified result.
+                        count = std::min({batch_limit, pearl::max_attempts - plan.index,
+                                          static_cast<std::uint32_t>(queue_cap - queue.size())});
+                        if (options.max_attempts > 0) {
+                            const auto done = stats.attempts.load(std::memory_order_relaxed);
+                            count = std::min(count, static_cast<std::uint32_t>(options.max_attempts - done));
+                        }
+                    }
                 }
                 if (!coordinator.current(ticket) || compute_suspended() || !allow_launch()) continue;
                 try {
@@ -238,39 +256,70 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
                     if (!coordinator.current(ticket)) continue;
                     throw;
                 }
-                ledger.reserve_attempt(plan.series, plan.index, options.reserve_group);
-                const auto result = coordinator.run_attempt(ticket, plan.seed, plan.index, compute, {},
-                                                            options.defer_a_noise, allow_launch);
-                if (options.gate) options.gate->finish();
-                ledger.finish(plan.series, plan.index, outcome_of(result.status));
-                if (result.status == Status::error)
-                    throw std::runtime_error(result.error.empty() ? "attempt failed" : result.error);
-                if (result.status == Status::cancelled) {
-                    stats.cancelled.fetch_add(1, std::memory_order_relaxed);
+                const auto finish = [&](std::uint32_t index, const Result& result) {
+                    ledger.finish(plan.series, index, outcome_of(result.status));
+                    if (result.status == Status::error) return;
+                    if (result.status == Status::cancelled) {
+                        stats.cancelled.fetch_add(1, std::memory_order_relaxed);
+                        return;
+                    }
+                    // CUDA scans the entire grid using atomicMin. The scalar
+                    // scanner stops at the first qualifying tile.
+                    const auto tiles = options.defer_a_noise ? fullk::tile_count(ticket.job->shape)
+                                                             : result.tiles_scanned;
+                    if (result.status == Status::miss) {
+                        stats.misses.fetch_add(1, std::memory_order_relaxed);
+                    } else {
+                        stats.found.fetch_add(1, std::memory_order_relaxed);
+                        std::unique_lock<std::mutex> lock(work_mu);
+                        wait_for_work(lock, [&] { return queue.size() < queue_cap; });
+                        if (queue.size() < queue_cap) {
+                            queue.push_back(Item{result, plan.series, index});
+                        } else {
+                            lock.unlock();
+                            ledger.finish(plan.series, index, AttemptOutcome::discarded);
+                            ++stats.stale;
+                        }
+                    }
+                    stats.tiles.fetch_add(tiles, std::memory_order_relaxed);
+                    stats.attempts.fetch_add(1, std::memory_order_relaxed);
+                };
+                for (std::uint32_t i = 0; i < count; ++i)
+                    ledger.reserve_attempt(plan.series, plan.index + i, options.reserve_group);
+                if (!options.scan_batch) {
+                    const auto result = coordinator.run_attempt(ticket, plan.seed, plan.index, compute, {},
+                                                                options.defer_a_noise, allow_launch);
+                    if (options.gate) options.gate->finish();
+                    finish(plan.index, result);
+                    if (result.status == Status::error)
+                        throw std::runtime_error(result.error.empty() ? "attempt failed" : result.error);
                     continue;
                 }
-                // CUDA scans the entire grid using atomicMin. The scalar
-                // scanner stops at the first qualifying tile.
-                const auto tiles = options.defer_a_noise ? fullk::tile_count(ticket.job->shape)
-                                                         : result.tiles_scanned;
-                if (result.status == Status::miss) {
-                    stats.misses.fetch_add(1, std::memory_order_relaxed);
-                } else {
-                    stats.found.fetch_add(1, std::memory_order_relaxed);
-                    std::unique_lock<std::mutex> lock(work_mu);
-                    wait_for_work(lock, [&] {
-                        return queue.size() < static_cast<std::size_t>(options.result_queue_cap);
-                    });
-                    if (queue.size() < static_cast<std::size_t>(options.result_queue_cap)) {
-                        queue.push_back(Item{result, plan.series, plan.index});
-                    } else {
-                        lock.unlock();
-                        ledger.finish(plan.series, plan.index, AttemptOutcome::discarded);
-                        ++stats.stale;
-                    }
+                std::vector<Result> results;
+                try {
+                    results = coordinator.run_batch(ticket, plan.seed, plan.index, count,
+                                                    options.scan_batch, compute, allow_launch);
+                    if (results.size() != count) batch_error = "invalid batch result count";
+                } catch (const std::exception& error) {
+                    batch_error = std::string("batch execution failed: ") + error.what();
+                } catch (...) {
+                    batch_error = "unknown batch execution failure";
                 }
-                stats.tiles.fetch_add(tiles, std::memory_order_relaxed);
-                stats.attempts.fetch_add(1, std::memory_order_relaxed);
+                if (!batch_error.empty()) {
+                    for (std::uint32_t i = 0; i < count; ++i)
+                        ledger.finish(plan.series, plan.index + i, AttemptOutcome::error);
+                    stop.store(true);
+                    break;
+                }
+                for (std::uint32_t i = 0; i < count; ++i) {
+                    const auto& result = results[i];
+                    finish(plan.index + i, result);
+                    if (result.status == Status::error && batch_error.empty())
+                        batch_error = result.error.empty() ? "batch attempt failed" : result.error;
+                }
+                // Finish every reserved slot and drain any successful peers of
+                // the failed slot before publishing a fatal arithmetic error.
+                if (!batch_error.empty()) stop.store(true);
             }
         } catch (const std::exception& error) {
             fail(error.what());
@@ -363,11 +412,12 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
             pending.reserve(max_pending);
             auto drain_until = Clock::time_point::max();
             while (!stats.fatal.load()) {
-                if (stop.load() && compute_done.load(std::memory_order_acquire)) {
+                if (compute_done.load(std::memory_order_acquire)) {
                     std::lock_guard<std::mutex> lock(work_mu);
-                    if (!connected || (queue.empty() && pending.empty())) break;
-                    // A final submit can cross the stop request. Read late ACKs
-                    // briefly, then persist unanswered intents as uncertain.
+                    if (stop.load() && (!connected || (queue.empty() && pending.empty()))) break;
+                    // A capped worker can finish without a console setting stop.
+                    // Give its last submissions and late ACKs the same bounded
+                    // drain window, then persist unresolved intents as uncertain.
                     if (drain_until == Clock::time_point::max())
                         drain_until = Clock::now() + Milliseconds(1500);
                     if (Clock::now() >= drain_until) break;
@@ -520,6 +570,7 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
             fail(error.what());
         }
     }
+    if (!batch_error.empty()) fail(batch_error);
     set_phase(stats, stats.fatal.load() ? "ошибка" : "остановка");
 }
 

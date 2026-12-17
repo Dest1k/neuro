@@ -1,4 +1,5 @@
 """Invalid bounds must stop startup, even when no profile exists."""
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -19,6 +20,20 @@ def check(exe):
                     raise RuntimeError(f"incorrect startup validation for {name} with {value!r}")
         if list(Path(work).iterdir()):
             raise RuntimeError("an invalid launch created a file")
+
+        # An incompatible fast path must stop before CUDA, journal or network.
+        profile = Path(work) / "standalone.json"
+        profile.write_text(json.dumps(dict(pool_host="127.0.0.1", pool_port=1, wallet="fixture",
+                                           worker="local", backend="cuda", rows=1024, cols=1024)))
+        for args in ([], ["--cpu"], ["--wide", "--inference-state", "probe.state"],
+                     ["--wide", "--release-context"], ["--wide", "--inference-state", "probe.state",
+                                                        "--release-context"]):
+            run = subprocess.run([exe, "--config", str(profile), "--batch", *args], cwd=work,
+                                 env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=4)
+            if run.returncode != 2 or b"--batch" not in run.stderr:
+                raise RuntimeError(f"incompatible batch launch accepted {args!r}")
+            if list(Path(work).iterdir()) != [profile]:
+                raise RuntimeError("an invalid batch launch created a file")
 
 
 if __name__ == "__main__":

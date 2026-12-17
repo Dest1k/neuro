@@ -26,10 +26,10 @@ WIDTHS = (1024, 2048, 4096, 8192, 16384)
 HEIGHTS = (1024, 2048, 4096, 8192)
 
 
-def measure(exe, seconds, device, cols, wide=False, rows=1024):
+def measure(exe, seconds, device, cols, wide=False, rows=1024, batch=False):
     if (type(rows) is not int or type(cols) is not int or rows not in HEIGHTS or cols not in WIDTHS
             or not 5 <= seconds <= 120 or device < 0 or rows != 1024 and cols != 8192
-            or wide and (rows, cols) != (1024, 8192)):
+            or (wide or batch) and (rows, cols) != (1024, 8192)):
         raise ValueError("invalid device, duration or panel shape")
     with tempfile.TemporaryDirectory(prefix="neuro-rate-") as directory, \
             socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
@@ -44,6 +44,8 @@ def measure(exe, seconds, device, cols, wide=False, rows=1024):
         cmd = [Path(exe).resolve(strict=True), "--config", "profile.json"]
         if wide:
             cmd.append("--wide")
+        if batch:
+            cmd.append("--batch")
         start = time.perf_counter()
         env = dict(os.environ, NEURO_MAX_ATTEMPTS="", NEURO_MAX_SECONDS=str(seconds))
         with subprocess.Popen(cmd, cwd=root, env=env, stdin=subprocess.DEVNULL,
@@ -66,7 +68,7 @@ def measure(exe, seconds, device, cols, wide=False, rows=1024):
         sample = miner_report(output, elapsed, cols=cols, rows=rows)
         if not sample["attempts"] or elapsed < seconds * .95:
             raise RuntimeError("worker stopped early")
-        sample.update(rows=rows, cols=cols, configured_seconds=seconds,
+        sample.update(rows=rows, cols=cols, batch=batch, configured_seconds=seconds,
                       configured_th_s=sample["th_s"] * elapsed / seconds)
         return sample
 
@@ -79,16 +81,21 @@ def main():
     parser.add_argument("--device", type=int, default=0)
     parser.add_argument("--seconds", type=int, default=30)
     parser.add_argument("--wide", action="store_true", help="use --wide for the 8192-column runs")
+    parser.add_argument("--batch", action="store_true", help="batch standalone CUDA 1024x8192 attempts")
     args = parser.parse_args()
     if args.device < 0 or not 5 <= args.seconds <= 120 or len(args.cols) * args.seconds > 240:
         parser.error("use a nonnegative device and 5..120 s per run, at most 240 s total")
     if args.rows != 1024 and (args.wide or any(cols != 8192 for cols in args.cols)):
         parser.error("panels above 1024 rows require --cols 8192 without --wide")
-    results = [measure(args.miner, args.seconds, args.device, cols, args.wide and cols == 8192, rows=args.rows)
+    if args.batch and (args.rows != 1024 or any(cols != 8192 for cols in args.cols)):
+        parser.error("--batch requires 1024 rows and 8192 columns for every run")
+    results = [measure(args.miner, args.seconds, args.device, cols, args.wide and cols == 8192,
+                       rows=args.rows, batch=args.batch)
                for cols in args.cols]
     medians = {w: statistics.median(r["th_s"] for r in results if r["cols"] == w)
                for w in sorted(set(args.cols))}
     print(json.dumps(dict(samples=results, median_wall_th_s=medians, device=args.device, rows=args.rows,
+                          batch=args.batch,
                           executable_sha256=hashlib.sha256(args.miner.read_bytes()).hexdigest(),
                           pool_acceptance_checked=False), allow_nan=False))
 

@@ -84,3 +84,10 @@ from the four 62 s samples. The capture wrapper allows 20 to 117 s
 for NEURO, leaving three seconds for startup and shutdown within the
 120 s worker limit. The wrapper runs in an external bounded test job
 and is not part of ordinary mining.
+
+The packaged v0.4.0-test.5 wide launcher then ran against Kryptex EU
+with a 119 s timer. It completed 181818 attempts and 11915624448
+tiles on six jobs. One solution was submitted and accepted, with zero
+rejections, stale shares or unanswered submissions. Including startup and
+exit the supervised process lasted 121.706 s. This result is independent
+of the [subsequent standalone batch trials](batch-scan.md).

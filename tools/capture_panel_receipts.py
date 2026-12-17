@@ -89,7 +89,8 @@ def capture(sock, seconds, folder, *, drain=False):
     return rows
 
 
-def command(mode, exe, port, work):
+def command(mode, exe, port, work, batch=False):
+    require(not batch or mode == "n", "--batch is only available for NEURO")
     if mode == "s":
         return [exe, "--disable-cpu", "--algorithm", "pearl", "--gpu-intensity", "31",
                 "--pool", f"127.0.0.1:{port}", "--wallet", WALLET,
@@ -98,10 +99,11 @@ def command(mode, exe, port, work):
                   worker="fixture", backend="cuda", rows=1024, cols=1024,
                   device=0, journal="probe.ledger")
     (work / "profile.json").write_text(json.dumps(config), encoding="ascii")
-    return [exe, "--config", "profile.json", "--wide"]
+    return [exe, "--config", "profile.json", "--wide"] + (["--batch"] if batch else [])
 
 
-def trial(mode, exe, seconds, folder):
+def trial(mode, exe, seconds, folder, batch=False):
+    require(not batch or mode == "n", "--batch is only available for NEURO")
     # NEURO counts startup and shutdown against its 120 s process timer.
     require(20 <= seconds <= 120 and (mode != "n" or seconds <= 117),
             "timed NEURO captures allow 20..117 s plus 3 s for startup and shutdown")
@@ -112,7 +114,7 @@ def trial(mode, exe, seconds, folder):
         listener.bind(("127.0.0.1", 0))
         listener.listen(1)
         listener.settimeout(30)
-        args = command(mode, exe, listener.getsockname()[1], Path(root))
+        args = command(mode, exe, listener.getsockname()[1], Path(root), batch)
         with subprocess.Popen(args, cwd=root, env=env, stdin=subprocess.DEVNULL,
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as proc:
             try:
@@ -140,6 +142,7 @@ def main():
     parser.add_argument("--sha256", required=True)
     parser.add_argument("--engine", choices=("neuro", "srb"), required=True)
     parser.add_argument("--seconds", type=int, default=62)
+    parser.add_argument("--batch", action="store_true")
     parser.add_argument("--capture-dir", required=True, type=Path)
     args = parser.parse_args()
     exe = args.miner.resolve(strict=True)
@@ -147,8 +150,8 @@ def main():
         sha = hashlib.file_digest(src, "sha256").hexdigest()
     require(args.sha256.lower() == sha, "unexpected miner executable")
     mode = "n" if args.engine == "neuro" else "s"
-    count = trial(mode, exe, args.seconds, args.capture_dir)
-    print(json.dumps(dict(engine=args.engine, receipts=count, seconds=args.seconds,
+    count = trial(mode, exe, args.seconds, args.capture_dir, batch=args.batch)
+    print(json.dumps(dict(engine=args.engine, batch=args.batch, receipts=count, seconds=args.seconds,
                           executable_sha256=sha, verified=False, pool_acceptance_checked=False)))
 
 

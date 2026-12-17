@@ -29,9 +29,10 @@ class PanelTests(unittest.TestCase):
         self.socket = self.enterContext(patch("socket.socket"))
         listener = self.socket.return_value.__enter__.return_value
         listener.getsockname.return_value = ("127.0.0.1", 15001)
-        listener.accept.return_value = (MagicMock(), None)
+        listener.accept.side_effect = lambda: (MagicMock(), None)
         self.spawn = self.enterContext(patch("subprocess.Popen", side_effect=self.worker))
         self.enterContext(patch.object(rate, "notify", return_value=nullcontext()))
+        self.serve_frames = loop.serve
         self.served = self.enterContext(patch.object(loop, "serve", return_value=[]))
         self.wrong_count = self.missing_ledger = False
 
@@ -41,17 +42,18 @@ class PanelTests(unittest.TestCase):
         wide = "--wide" in command
         if not self.missing_ledger:
             (cwd / (config["journal"] + (".wide8192" if wide else ""))).write_bytes(b"fixture")
-        tiles = 2 * config["rows"] * (8192 if wide else config["cols"]) // 128
+        count = int(kwargs["env"]["NEURO_MAX_ATTEMPTS"] or 2)
+        tiles = count * config["rows"] * (8192 if wide else config["cols"]) // 128
         if self.wrong_count:
             tiles //= 2
-        tail = "2 2 2 0 0 0" if config["worker"] == "loopback" else "0 0 0 0 0 0"
+        tail = f"{count} {count} {count} 0 0 0" if config["worker"] == "loopback" else "0 0 0 0 0 0"
         child = MagicMock(returncode=0)
         child.poll.return_value = None
         child.__enter__.return_value = child
 
         def finish(timeout):
             child.poll.return_value = 0
-            return f"1 2 {tiles} {tail}\n".encode(), None
+            return f"1 {count} {tiles} {tail}\n".encode(), None
 
         child.communicate.side_effect = finish
         return child
@@ -88,6 +90,81 @@ class PanelTests(unittest.TestCase):
         self.assertEqual((self.profile["rows"], self.profile["cols"]), (1024, 1024))
         with self.assertRaises(ValueError):
             self.measure(2048, wide=True)
+
+    def test_batch_rate_explicit_and_wide(self):
+        for wide in (False, True):
+            with self.subTest(wide=wide), patch.object(rate.time, "perf_counter", side_effect=[10., 15.]):
+                result = self.run_cli(rate, "--miner", __file__, "--cols", 8192, "--seconds", 5,
+                                      "--batch", *(["--wide"] if wide else []))
+                self.assertTrue(result["batch"] and result["samples"][0]["batch"])
+                self.assertEqual(self.spawn.call_args.args[0].count("--batch"), 1)
+                self.assertEqual(self.profile["cols"], 1024 if wide else 8192)
+                self.assertEqual(self.profile["journal"], "job.ledger")
+                self.assertNotIn("batch", self.profile)
+
+    def test_batch_rollover_and_unmodified_checker_contract(self):
+        def replay(conn, wallet, deadline, state, cols, rows, *, count):
+            self.assertEqual(count, 66)
+            self.assertIsNone(state)
+            frames = [dict(method="mining.authorize", params=dict(wallet=wallet, type="v2"))]
+            for i in range(1, count + 1):
+                params = dict(job_id=loop.JOB["job_id"], plain_proof=capture(rows, cols, i).decode())
+                frames.append(dict(method="mining.submit", params=params))
+            conn.recv.side_effect = [(json.dumps(dict(frame, jsonrpc="2.0", id=i)) + "\n").encode()
+                                     for i, frame in enumerate(frames, 1)]
+            proofs = self.serve_frames(conn, wallet, deadline, state, cols, rows, count=count)
+            self.assertEqual(conn.sendall.call_count, count + 2)
+            return proofs
+
+        def checker(cmd, cwd, **kwargs):
+            options = dict(zip(cmd[1::2], cmd[2::2]))
+            self.assertEqual(options["--header-hex"], loop.HEADER)
+            self.assertEqual(options["--nbits"], "0x1e080000")
+            self.assertEqual(options["--cert-version"], "3")
+            raw = base64.b64decode((cwd / options["--proof-base64-file"]).read_bytes(), validate=True)
+            self.assertEqual(struct.unpack_from("<2Q", raw), (1024, 8192))
+            report = dict(verified=True, stage="verified", upstream_commit=loop.REFERENCE,
+                          cert_version=3, nbits=loop.NBITS, proof_bytes=len(raw))
+            return SimpleNamespace(returncode=0, stdout=json.dumps(report))
+
+        self.served.side_effect = replay
+        for wide in (False, True):
+            with self.subTest(wide=wide), patch("subprocess.run", side_effect=checker) as verify:
+                target = self.work / str(wide)
+                result = self.run_cli(loop, "--miner", __file__, "--backend", "cuda", "--cols", 8192,
+                                      "--batch", "--rollover", "--capture-dir", target,
+                                      *(["--wide"] if wide else []))
+                self.assertEqual(self.profile["journal"], "test.ledger")
+                self.assertEqual(self.profile["cols"], 1024 if wide else 8192)
+                command = self.spawn.call_args.args[0]
+                self.assertEqual(command.count("--batch"), 1)
+                self.assertNotIn("--inference-state", command)
+                self.assertNotIn("--release-context", command)
+                self.assertTrue(result["batch"])
+                self.assertEqual(result["loopback_acks"], 66)
+                self.assertEqual(result["tiles"], 66 * 1024 * 8192 // 128)
+                self.assertFalse(result["verified"])
+                verify.assert_not_called()
+                checked = self.run_cli(loop, "--verify-dir", target, "--reference", __file__,
+                                       "--cols", 8192, "--rollover")
+                self.assertTrue(checked["passed"])
+                self.assertEqual(checked["proofs"], result["proofs"])
+                self.assertEqual(verify.call_count, 66)
+
+    def test_batch_rejects_mixed_or_protected_work_before_launch(self):
+        for flags in (["--cols", 8192, 4096], ["--cols", 8192, "--rows", 2048]):
+            with self.assertRaises(SystemExit), redirect_stderr(io.StringIO()):
+                self.run_cli(rate, "--miner", __file__, "--batch", *flags)
+        for flags in (["--cols", 8192], ["--backend", "cuda", "--cols", 4096],
+                      ["--backend", "cuda", "--cols", 8192, "--reclaim"],
+                      ["--backend", "cuda", "--cols", 8192, "--rows", 4096]):
+            with self.assertRaises(SystemExit), redirect_stderr(io.StringIO()):
+                self.run_cli(loop, "--miner", __file__, "--capture-dir", self.work, "--batch", *flags)
+        with self.assertRaises(SystemExit), redirect_stderr(io.StringIO()):
+            self.run_cli(loop, "--verify-dir", self.work, "--reference", __file__, "--backend", "cuda",
+                         "--cols", 8192, "--batch")
+        self.spawn.assert_not_called()
+        self.socket.assert_not_called()
 
     def test_bad_arguments_rejected_before_launch(self):
         for module, extra in ((loop, ["--backend", "cuda", "--capture-dir", self.work]), (rate, [])):

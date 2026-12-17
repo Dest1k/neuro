@@ -166,16 +166,27 @@ Result Coordinator::run_one(const Ticket& ticket, const Seed& seed, const Comput
     return run_attempt(ticket, seed, 0, compute, checkpoint);
 }
 
+bool Coordinator::claim_locked(const Ticket& ticket, const Seed& seed, std::uint32_t index,
+                               std::uint32_t count) {
+    if (!current_locked(ticket)) return false;
+    if (ticket.attempt) throw std::invalid_argument("run_attempt requires an unbound job ticket");
+    if (index >= pearl::max_attempts || count < 1 || count > pearl::max_attempts - index)
+        throw std::invalid_argument("attempt index exceeds 63");
+    if (running_) throw std::invalid_argument("an attempt is already running for this generation");
+    if (index != next_attempt_) throw std::invalid_argument("attempt indices must be consecutive and single-use");
+    if (root_seed_ && *root_seed_ != seed)
+        throw std::invalid_argument("root seed differs from the pinned generation plan");
+    root_seed_ = seed;
+    next_attempt_ += count;
+    running_ = true;
+    return true;
+}
+
 Result Coordinator::run_attempt(const Ticket& job_ticket, const Seed& seed, std::uint32_t index,
                                 const Compute& compute, const Checkpoint& checkpoint,
                                 bool defer_a_noise, const std::function<bool()>& allow_launch) {
-    // A paused miner does not consume the next attempt index. An attempt that
-    // already passed this wait still finishes; suspend frees device buffers
-    // only after that ComputeLease ends.
     if (!allow_launch) await_compute_slot();
     Ticket ticket = job_ticket;
-    Result result;
-    result.ticket = ticket;
     bool claimed = false;
     ScopeExit release{[&] {
         if (claimed) {
@@ -183,6 +194,155 @@ Result Coordinator::run_attempt(const Ticket& job_ticket, const Seed& seed, std:
             if (current_locked(ticket)) running_ = false;
         }
     }};
+    try {
+        std::lock_guard<std::mutex> lock(mutex_);
+        claimed = claim_locked(ticket, seed, index, 1);
+    } catch (const std::exception& error) {
+        Result result;
+        result.ticket = ticket;
+        result.error = error.what();
+        return result;
+    }
+    if (!claimed) {
+        Result result;
+        result.ticket = ticket;
+        result.status = Status::cancelled;
+        return result;
+    }
+    ticket.attempt = std::make_shared<const AttemptIdentity>(AttemptIdentity{seed, index});
+    return evaluate_claimed(ticket, compute, checkpoint, defer_a_noise, allow_launch);
+}
+
+namespace {
+
+pearl::Request request_for(const Ticket& ticket, bool defer_a_noise) {
+    pearl::Request request;
+    request.shape = ticket.job->shape;
+    request.header.assign(ticket.job->header.begin(), ticket.job->header.end());
+    request.seed.assign(ticket.attempt->root_seed.begin(), ticket.attempt->root_seed.end());
+    request.cert_version = ticket.job->cert_version;
+    request.attempt_index = ticket.attempt->index;
+    request.defer_a_noise = defer_a_noise;
+    request.narrow_deferred = defer_a_noise;
+    return request;
+}
+
+fullk::Input panel_for(const Ticket& ticket, pearl::PreparedInput& prepared) {
+    fullk::Input input = prepared.noisy;
+    input.device_fuse_a = true;
+    input.device_jackpot = true;
+    input.jackpot_bound = proof::scaled_target(ticket.job->target);
+    input.signal_a.swap(prepared.signal_a);
+    input.a_noise_seed = prepared.a_noise_seed;
+    std::copy(PEARL_SEED_LABEL_A, PEARL_SEED_LABEL_A + 32, input.a_noise_label.begin());
+    input.signal_stamp = prepared.signal_stamp;
+    input.signal_attempt = ticket.attempt->index;
+    input.changed_row = prepared.changed_row;
+    return input;
+}
+
+} // namespace
+
+std::vector<Result> Coordinator::run_batch(const Ticket& ticket, const Seed& seed, std::uint32_t first,
+                                           std::uint32_t count, const ScanBatch& scan, const Compute& compute,
+                                           const std::function<bool()>& allow_launch) {
+    if (!count || count > batch_limit) throw std::invalid_argument("invalid scan batch size");
+    std::vector<Result> results(count);
+    std::size_t active = 0;
+    for (auto& result : results) {
+        result.ticket = ticket;
+        result.status = Status::cancelled;
+    }
+    bool claimed = false;
+    ScopeExit release{[&] {
+        if (claimed) {
+            std::lock_guard<std::mutex> lock(mutex_);
+            if (current_locked(ticket)) running_ = false;
+        }
+    }};
+    try {
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            claimed = claim_locked(ticket, seed, first, count);
+            if (!claimed) return results;
+        }
+        if (!scan || !compute || !allow_launch) throw std::invalid_argument("incomplete batch backend");
+        for (std::uint32_t i = 0; i < count; ++i)
+            results[i].ticket.attempt = std::make_shared<const AttemptIdentity>(AttemptIdentity{seed, first + i});
+
+        std::vector<fullk::Input> panels;
+        panels.reserve(count);
+        std::vector<int> hits;
+        {
+            ComputeLease admission(true);
+            if (!admission || !allow_launch() || !current(ticket)) return results;
+            bool interrupted = false;
+            const auto permitted = [&] {
+                return !compute_suspended() && allow_launch() && current(ticket);
+            };
+            // Submit each row (including a cold full reload) before
+            // preparing another one moves the process cache.
+            hits = scan(count, [&]() -> const fullk::Input* {
+                if (panels.size() >= count || interrupted)
+                    throw std::runtime_error("batch backend requested extra work");
+                if (!permitted()) { interrupted = true; return nullptr; }
+                const auto& bound = results[panels.size()].ticket;
+                auto prepared = pearl::prepare_zero_b(request_for(bound, true));
+                if (!permitted()) { interrupted = true; return nullptr; }
+                panels.push_back(panel_for(bound, prepared));
+                return &panels.back();
+            });
+            if (hits.size() != panels.size() || (!interrupted && hits.size() != count))
+                throw std::runtime_error("incomplete batch result");
+        }
+
+        const auto shape = ticket.job->shape;
+        const int tiles = static_cast<int>(fullk::tile_count(shape));
+        for (const int hit : hits)
+            if (hit < -1 || hit >= tiles) throw std::runtime_error("batch tile outside grid");
+        for (std::size_t i = 0; i < hits.size() && current(ticket); ++i) {
+            active = i;
+            auto& result = results[i];
+            if (hits[i] < 0) {
+                result.status = Status::miss;
+                result.tiles_scanned = tiles;
+                continue;
+            }
+            // Only replay winners. prepare_zero_b reconstructs the exact
+            // prefix on a rewind. Check both the reconstructed identity
+            // and the winning tile against the scan before verifying it.
+            const auto replay = [&](const fullk::Input& input) {
+                if (input.a_noise_seed != panels[i].a_noise_seed ||
+                    input.bt_resident_stamp != panels[i].bt_resident_stamp ||
+                    input.signal_attempt != panels[i].signal_attempt ||
+                    input.jackpot_bound != panels[i].jackpot_bound)
+                    throw std::runtime_error("batch panel changed during replay");
+                auto arithmetic = compute(input);
+                const int columns = shape.cols / fullk::hash_cols;
+                if (!arithmetic.jackpot_evaluated || !arithmetic.jackpot_hit ||
+                    arithmetic.jackpot_row != (hits[i] / columns) * fullk::hash_rows ||
+                    arithmetic.jackpot_col != (hits[i] % columns) * fullk::hash_cols)
+                    throw std::runtime_error("batch winner changed during replay");
+                return arithmetic;
+            };
+            result = evaluate_claimed(result.ticket, replay, {}, true, allow_launch);
+            if (result.status == Status::error) break;
+        }
+    } catch (const std::exception& error) {
+        // Device errors remain fatal even if a newer generation arrived.
+        results[active].status = Status::error;
+        results[active].error = error.what();
+    } catch (...) {
+        results[active].status = Status::error;
+        results[active].error = "unknown batch exception";
+    }
+    return results;
+}
+
+Result Coordinator::evaluate_claimed(const Ticket& ticket, const Compute& compute, const Checkpoint& checkpoint,
+                                     bool defer_a_noise, const std::function<bool()>& allow_launch) {
+    Result result;
+    result.ticket = ticket;
     const auto stale = [&] {
         if (current(ticket)) return false;
         result.status = Status::cancelled;
@@ -195,44 +355,12 @@ Result Coordinator::run_attempt(const Ticket& job_ticket, const Seed& seed, std:
         return !stale();
     };
     try {
-        {
-            std::lock_guard<std::mutex> lock(mutex_);
-            if (!current_locked(ticket)) { result.status = Status::cancelled; return result; }
-            if (ticket.attempt) throw std::invalid_argument("run_attempt requires an unbound job ticket");
-            if (index >= pearl::max_attempts) throw std::invalid_argument("attempt index exceeds 63");
-            if (running_) throw std::invalid_argument("an attempt is already running for this generation");
-            if (index != next_attempt_) throw std::invalid_argument("attempt indices must be consecutive and single-use");
-            if (root_seed_ && *root_seed_ != seed) throw std::invalid_argument("root seed differs from the pinned generation plan");
-            ticket.attempt = std::make_shared<const AttemptIdentity>(AttemptIdentity{seed, index});
-            result.ticket = ticket;
-            root_seed_ = seed;
-            ++next_attempt_;
-            running_ = claimed = true;
-        }
         if (!step(Stage::before_prepare)) return result;
         if (!compute) throw std::invalid_argument("missing arithmetic backend");
-        pearl::Request request;
-        request.shape = ticket.job->shape;
-        request.header.assign(ticket.job->header.begin(), ticket.job->header.end());
-        request.seed.assign(ticket.attempt->root_seed.begin(), ticket.attempt->root_seed.end());
-        request.cert_version = ticket.job->cert_version;
-        request.attempt_index = index;
-        request.defer_a_noise = defer_a_noise;
-        request.narrow_deferred = defer_a_noise;
+        const auto request = request_for(ticket, defer_a_noise);
         auto prepared = pearl::prepare_zero_b(request);
         if (!step(Stage::after_prepare) || !step(Stage::before_compute)) return result;
-        fullk::Input arithmetic_input = prepared.noisy;
-        if (defer_a_noise) {
-            arithmetic_input.device_fuse_a = true;
-            arithmetic_input.device_jackpot = true;
-            arithmetic_input.jackpot_bound = proof::scaled_target(ticket.job->target);
-            arithmetic_input.signal_a.swap(prepared.signal_a);
-            arithmetic_input.a_noise_seed = prepared.a_noise_seed;
-            std::copy(PEARL_SEED_LABEL_A, PEARL_SEED_LABEL_A + 32, arithmetic_input.a_noise_label.begin());
-            arithmetic_input.signal_stamp = prepared.signal_stamp;
-            arithmetic_input.signal_attempt = index;
-            arithmetic_input.changed_row = prepared.changed_row;
-        }
+        fullk::Input arithmetic_input = defer_a_noise ? panel_for(ticket, prepared) : prepared.noisy;
         // CPU preparation can span a change in the inference budget. Cancel
         // the reserved index without submitting work on a newly busy GPU.
         std::optional<ComputeLease> admission;

@@ -134,7 +134,14 @@ def serve(conn, wallet, deadline, state=None, cols=1024, rows=1024, *, count=2):
     return proofs
 
 
+def batch_supported(args):
+    return (args.miner and args.backend == "cuda" and not args.reclaim
+            and (args.rows, args.cols) == (1024, 8192))
+
+
 def run(args, work, deadline):
+    batch = getattr(args, "batch", False)
+    require(not batch or batch_supported(args), "invalid batch profile")
     wallet = "fixture-" + secrets.token_hex(8)
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
         listener.bind(("127.0.0.1", 0))
@@ -148,6 +155,8 @@ def run(args, work, deadline):
         command = [args.miner, "--config", "test.json"]
         if args.wide:
             command.append("--wide")
+        if batch:
+            command.append("--batch")
         state = work / "test.state" if args.reclaim else None
         if state:
             command.extend(["--inference-state", state, "--release-context"])
@@ -185,7 +194,7 @@ def run(args, work, deadline):
     max_tiles = count * args.rows * args.cols // 128
     require(counters[2] == max_tiles if args.backend == "cuda" else count <= counters[2] <= max_tiles,
             "unexpected scanned tile count")
-    return proofs, dict(backend=args.backend, tiles=counters[2], loopback_acks=count)
+    return proofs, dict(backend=args.backend, batch=batch, tiles=counters[2], loopback_acks=count)
 
 
 def main():
@@ -198,6 +207,7 @@ def main():
     mode.add_argument("--capture-dir", type=Path)
     parser.add_argument("--backend", choices=("cpu", "cuda"), default="cpu")
     parser.add_argument("--wide", action="store_true", help="test --wide on a 1024 square profile")
+    parser.add_argument("--batch", action="store_true", help="batch standalone CUDA 1024x8192 attempts")
     parser.add_argument("--rows", type=int, choices=HEIGHTS, default=1024)
     parser.add_argument("--cols", type=int, choices=WIDTHS, default=1024)
     parser.add_argument("--device", type=int, default=0)
@@ -210,6 +220,8 @@ def main():
         parser.error("timeout must be 1..120 seconds and device must be nonnegative")
     if args.rows != 1024 and args.cols != 8192:
         parser.error("panels above 1024 rows require --cols 8192")
+    if args.batch and not batch_supported(args):
+        parser.error("--batch requires --miner --backend cuda --rows 1024 --cols 8192 without --reclaim")
     if args.wide and (not args.miner or args.backend != "cuda" or (args.rows, args.cols) != (1024, 8192)):
         parser.error("--wide requires --miner --backend cuda --rows 1024 --cols 8192")
     if args.miner and args.backend == "cpu" and (args.rows, args.cols) != (1024, 1024):
@@ -236,6 +248,7 @@ def main():
                     encoded = source_file.read(LIMIT + 1)
                 proofs.append((encoded, *decode(encoded, args.cols, args.rows)))
             require(len({p[2]["root_a"] for p in proofs}) == len(names), "duplicate A commitment")
+        require(len(proofs) == len(names), "incomplete loopback proof set")
         if args.capture_dir:
             args.capture_dir.mkdir(parents=True, exist_ok=True)
             for name, (encoded, _, _) in zip(names, proofs):

@@ -339,6 +339,57 @@ void controlled_concurrency(const Job& job, const Compute& compute) {
     }
 }
 
+void batch_contract(const Job& job) {
+    const auto allow = [] { return true; };
+    const auto seed = pearl_golden::fixed_seed;
+    const auto no_replay = [](const fullk::Input&) -> fullk::Result {
+        throw std::runtime_error("unexpected replay");
+    };
+    for (int fault = 0; fault < 6; ++fault) {
+        Coordinator coordinator;
+        const auto ticket = coordinator.publish(job);
+        const auto result = coordinator.run_batch(ticket, seed, 0, 2,
+            [&](std::uint32_t count, const NextPanel& next) {
+                require(count == 2 && next(), "batch initial panel");
+                if (fault == 4 || fault == 5) coordinator.invalidate();
+                if (fault == 5) throw std::runtime_error("in-flight failure");
+                if (fault == 4) {
+                    require(!next(), "batch launched after cancellation");
+                    return std::vector<int>{-1};
+                }
+                if (fault == 0) return std::vector<int>{-1};
+                require(next() != nullptr, "batch second panel missing");
+                if (fault == 1) return std::vector<int>{-1};
+                if (fault == 2) return std::vector<int>{-1, -2};
+                return std::vector<int>{-1, static_cast<int>(fullk::tile_count(job.shape))};
+            }, no_replay, allow);
+        require(result.size() == 2 && result[1].status == Status::cancelled &&
+                result[0].status == (fault == 4 ? Status::cancelled : Status::error),
+                "batch result count, bounds or cancellation contract failed");
+        if (fault == 5)
+            require(result[0].error == "in-flight failure", "completion error hidden by cancellation");
+        if (fault < 4)
+            require(coordinator.run_attempt(ticket, seed, 1, no_replay).error.find("consecutive") !=
+                        std::string::npos, "partial batch reused a consumed index");
+    }
+
+    Coordinator coordinator;
+    const auto ticket = coordinator.publish(job);
+    auto outcomes = coordinator.run_batch(ticket, seed, 0, 2,
+        [](std::uint32_t, const NextPanel& next) {
+            require(next() && next(), "two-panel batch missing an input");
+            return std::vector<int>{-1, 0};
+        }, [](const fullk::Input&) {
+            fullk::Result result;
+            result.jackpot_evaluated = true;
+            return result;
+        }, allow);
+    require(outcomes[0].status == Status::miss && outcomes[1].status == Status::error &&
+            outcomes[1].error.find("winner changed") != std::string::npos &&
+            !coordinator.commit(outcomes[1], [](const Share&) { return true; }),
+            "changed winner admitted or preceding miss lost");
+}
+
 } // namespace
 
 int main() {
@@ -365,6 +416,7 @@ int main() {
             output.final_c.clear(); // A real CUDA backend may request transcript only.
             return output;
         };
+        batch_contract(job);
         identity_and_validation(job);
         cancellations(job, fixture_backend);
         backend_failures(job, fixture_backend, arithmetic, genuine);
