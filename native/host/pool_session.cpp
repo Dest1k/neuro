@@ -11,6 +11,9 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#ifndef SECURITY_WIN32
+#define SECURITY_WIN32
+#endif
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <windows.h>
