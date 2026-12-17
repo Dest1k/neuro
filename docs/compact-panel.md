@@ -20,6 +20,11 @@ contexts, Windows display memory and driver reservations are outside
 this table. Both profiles reuse one panel in a [batch](batch-scan.md).
 Host staging remains 32 KiB.
 
+The table above describes the initial dense profile. Test.8 added
+[packed signals](#packed-signal-in-test8). With 32 attempts in
+[test.11](early-submit.md) the compact allocation is 33.96875 MiB plus
+128 bytes of device indices. Pinned host staging is 128 KiB.
+
 ## Screening
 
 One GPU, ordered 14 s samples with target one. Each column gives

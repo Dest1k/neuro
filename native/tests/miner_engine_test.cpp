@@ -589,7 +589,7 @@ void batch_guards(const fs::path& path) {
     }
 }
 
-void batch_prefix(const fs::path& path) {
+void batch_prefix(const fs::path& path, int capacity, const std::vector<std::uint32_t>& after_restart) {
     // Restart from a partial series. Neither a fresh batch nor a restored one
     // may run across index 63 or past max_attempts.
     for (const int limit : {5, 68}) {
@@ -599,7 +599,7 @@ void batch_prefix(const fs::path& path) {
         MinerLedger ledger(path, "batch-prefix");
         auto opt = options();
         opt.defer_a_noise = opt.reserve_group = true;
-        opt.result_queue_cap = 16;
+        opt.result_queue_cap = capacity;
         opt.max_attempts = limit;
         std::atomic<bool> stop{false};
         EngineStats stats;
@@ -631,7 +631,7 @@ void batch_prefix(const fs::path& path) {
         stop.store(true);
         worker.join();
         const auto expected = limit == 5 ? std::vector<std::uint32_t>{5}
-                                         : std::vector<std::uint32_t>{8, 8, 8, 8, 8, 8, 8, 3, 8, 1};
+                                         : after_restart;
         require(!stats.fatal && sizes == expected && !stats.cancelled && !stats.submits &&
                     stats.misses == static_cast<unsigned>(limit) &&
                     stats.tiles == stats.misses * neuro::fullk::tile_count(opt.shape),
@@ -1110,7 +1110,10 @@ int main() {
         lost_ack_is_not_resent(dir.root / "proof.ledger");
         delayed_share_at_rollover(dir.root / "boundary.ledger");
         batch_guards(dir.root / "batch-guards.ledger");
-        batch_prefix(dir.root / "batch-prefix.ledger");
+        static_assert(batch_capacity({1024, 8192}) == 8 && batch_capacity({1536, 5120}) == 32);
+        batch_prefix(dir.root / "batch-prefix.ledger", 8, {8, 8, 8, 8, 8, 8, 8, 3, 8, 1});
+        batch_prefix(dir.root / "batch-16.ledger", 16, {16, 16, 16, 11, 9});
+        batch_prefix(dir.root / "batch-32.ledger", 48, {32, 27, 9});
         batch_hits(dir.root / "batch-hits.ledger", false);
         batch_hits(dir.root / "batch-hit-error.ledger", true);
         batch_early_submit(dir.root / "batch-early.ledger", false);

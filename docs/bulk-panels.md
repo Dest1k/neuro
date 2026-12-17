@@ -150,7 +150,10 @@ Aggregate work was 69.259 TH/s over the configured 236 s and
 interoperation with the pool. It is insufficient to estimate pool income
 or a long-term rejection rate.
 
-## Why the group still contains eight attempts
+## Why test.10 kept eight attempts
+
+[Test.11](early-submit.md) changes the delivery order and retests the
+larger group. The observations below apply to the original implementation.
 
 A separate experimental Windows build of e6d4185 raised only
 `batch_limit` in `native/include/neuro/mining_job.hpp` from 8 to 32.

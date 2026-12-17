@@ -9,12 +9,15 @@ the same search. CPU, inference control and context reclamation reject
 the batch option before opening a CUDA context, network or journal.
 
 The worker makes a reservation for each index before any launch. Groups
-have at most eight entries and fit within one series, the remaining attempt
+have at most eight entries for wide or 32 for compact and fit within
+one series, the remaining attempt
 bound and free result queue slots. No second host worker is involved.
 One stream updates each changed row, prepares A, multiplies and scans the
-entire panel before overwriting it. Eight separate winner indices occupy
-32 bytes on the device. Host row staging uses 32 KiB of pinned memory.
-The matrices and transcript are reused across the entire group.
+entire panel before overwriting it. The device index array uses 32 bytes
+for wide and 128 bytes for compact. Host row staging uses 32 or 128 KiB
+respectively. The matrices and transcript are reused across the entire group.
+Since [test.11](early-submit.md) verified results can be sent while the
+rest of the same group is undergoing proof verification.
 
 Only a hit needs its full transcript. Rebuild the exact attempt from
 its seed and prefix, check both noise identities and the bound, then

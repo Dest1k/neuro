@@ -131,7 +131,7 @@ void ensure_resident(Resident& item, int device, const fullk::Shape& shape,
                       static_cast<std::size_t>(fullk::inner) * 2 * sizeof(std::uint32_t)) == cudaSuccess
         && cudaMalloc(reinterpret_cast<void**>(&item.transcript),
                       transcript_count * sizeof(std::uint32_t)) == cudaSuccess
-        && cudaMalloc(reinterpret_cast<void**>(&item.jackpot), batch_limit * sizeof(unsigned)) == cudaSuccess
+        && cudaMalloc(reinterpret_cast<void**>(&item.jackpot), batch_capacity(shape) * sizeof(unsigned)) == cudaSuccess
         && (final_count == 0
             || cudaMalloc(reinterpret_cast<void**>(&item.final_c),
                           final_count * sizeof(std::int32_t)) == cudaSuccess);
@@ -389,14 +389,14 @@ std::vector<int> scan_cuda_batch(std::uint32_t count, const NextPanel& next, int
     const auto* first = next();
     if (!first) return {};
     const auto shape = first->shape;
-    if (!fullk::batch_panel(shape))
+    if (!fullk::batch_panel(shape) || count > batch_capacity(shape))
         throw std::invalid_argument("unsupported CUDA batch dimensions");
     const int tiles = static_cast<int>(fullk::tile_count(shape));
     Resident& resident = cache().resident;
     ensure_resident(resident, device, shape, shape.rows * fullk::inner, shape.cols * fullk::inner,
                     fullk::transcript_words(shape), 0, !first->signal_rows.empty());
     if (!resident.staging) {
-        check(cudaMallocHost(reinterpret_cast<void**>(&resident.staging), batch_limit * fullk::inner),
+        check(cudaMallocHost(reinterpret_cast<void**>(&resident.staging), batch_capacity(shape) * fullk::inner),
               "allocate pinned row staging");
     }
     // Never queue a second device matrix. Stream ordering protects the

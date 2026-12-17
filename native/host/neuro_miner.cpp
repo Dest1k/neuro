@@ -246,7 +246,7 @@ void print_usage() {
         << "Ручной запуск: --config путь к своему miner.local.json.\n"
         << "Образец miner.example.json не содержит пула и кошелька.\n"
         << "--wide                   CUDA 1024×8192 для профиля 1024×1024, отдельный журнал.\n"
-        << "--batch                  До 8 попыток CUDA, 1024×8192 или 1536×5120 без инференса.\n"
+        << "--batch                  Без инференса. До 8 попыток при 1024×8192, до 32 при 1536×5120.\n"
         << "--compact --batch        CUDA 1536×5120 для профиля 1024×1024, отдельный журнал.\n"
         << "--progress               Счётчики NPROG1 для локальных замеров каждые 50 мс.\n"
         << "--inference-state FILE   Динамический приоритет инференса. Без свежего сигнала пауза.\n"
@@ -400,7 +400,7 @@ int run(int argc, char** argv) {
     options.reserve_group = use_cuda;
 #ifdef NEURO_MINER_CUDA
     if (batch) {
-        options.result_queue_cap = neuro::host::batch_limit;
+        options.result_queue_cap = neuro::host::batch_capacity(panel);
         options.scan_batch = [device = config.device](std::uint32_t count,
                                                       const neuro::host::NextPanel& next) {
             return neuro::host::scan_cuda_batch(count, next, device);

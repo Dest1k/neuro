@@ -45,7 +45,10 @@ using Compute = std::function<fullk::Result(const fullk::Input&)>;
 // this thread. An empty pointer ends the scan. Each supplied panel has one
 // row-major tile index (-1 on miss). Pointers live until the scan returns.
 // Finish all outstanding reads and writes even on cancellation or failure.
-inline constexpr std::uint32_t batch_limit = 8;
+inline constexpr std::uint32_t batch_limit = 32;
+inline constexpr std::uint32_t batch_capacity(fullk::Shape shape) noexcept {
+    return fullk::compact_panel(shape) ? batch_limit : 8u;
+}
 using NextPanel = std::function<const fullk::Input*()>;
 using ScanBatch = std::function<std::vector<int>(std::uint32_t, const NextPanel&)>;
 

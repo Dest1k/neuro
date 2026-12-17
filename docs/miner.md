@@ -5,8 +5,9 @@ On a dedicated Windows GPU with the standard 1024² CUDA profile, run
 [Test.10 measurements and limits](bulk-panels.md) include a comparison
 against the previous executable and independently verified SRBMiner work.
 The [wide batch](batch-scan.md) launcher is `start-batch.bat`.
-Both use groups of up to eight panels and retain their own search
-state in the profile directory. A crash can skip up to 512 reserved
+In [test.11](early-submit.md) the two launchers use up to 32 and 8
+attempts respectively. Each retains its own search state in the
+profile directory. A crash can skip up to 512 reserved
 attempts. Use Q to save the exact position. When sharing a GPU with
 a model, use [Inference First](#inference-first) instead.
 
