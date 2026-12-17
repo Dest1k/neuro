@@ -1,0 +1,160 @@
+{
+  "source_commit": "926ee9fcd2096da067408e92be1b6a719fcf4ca3",
+  "release_commit": "5b6a54551a315f3c85c80cf4cc6031d2a833bbad",
+  "release": "v0.4.0-test.21-5b6a545",
+  "release_exe_sha256": "6350d92a99af25b1af9460c553ed3e2df3cade32c16b6350194f528031eeebd5",
+  "platform": "Windows x64",
+  "gpu": "NVIDIA GeForce RTX 5080 Laptop GPU",
+  "nvcc": "V13.2.78",
+  "nvcc_args": [
+    "-arch=sm_120",
+    "-O3",
+    "-std=c++17",
+    "-Xptxas=-v",
+    "-I",
+    "native/include",
+    "-I",
+    "native/cuda"
+  ],
+  "runs": [
+    {
+      "source": "time22.cu",
+      "source_sha256": "e20c9b1089e2071617c2971f6f0b627f0b6fe7a7221ce58c16dcf13eed063a65",
+      "exe_sha256": "fed70655e073ec39bcd734a2ca041b14451a08a5e3497edb48145bcfe6562eb1",
+      "exit_code": 0,
+      "duration_ms": 26752,
+      "lease_restored": true,
+      "output": [
+        "GPU 12 0 60",
+        "misses 35",
+        "matched 1966080 words and 192 winners",
+        "q0 panel_us 400.326 sampled_us 400.929",
+        " med 6.432 avg 9.043 p95 22.976",
+        " med 19.040 avg 19.364 p95 27.168",
+        " med 15.328 avg 16.628 p95 25.472",
+        " med 365.280 avg 367.930 p95 388.128",
+        "q1 panel_us 404.108 sampled_us 404.508",
+        " med 6.432 avg 9.213 p95 23.104",
+        " med 19.328 avg 19.932 p95 27.584",
+        " med 15.360 avg 16.461 p95 25.280",
+        " med 372.608 avg 370.720 p95 386.048",
+        "q2 panel_us 409.113 sampled_us 409.822",
+        " med 6.432 avg 9.153 p95 23.168",
+        " med 19.392 avg 20.463 p95 27.488",
+        " med 15.360 avg 17.071 p95 25.248",
+        " med 378.720 avg 375.495 p95 387.712",
+        "q3 panel_us 396.992 sampled_us 397.878",
+        " med 6.400 avg 8.638 p95 22.944",
+        " med 17.536 avg 19.653 p95 27.552",
+        " med 15.360 avg 16.450 p95 24.960",
+        " med 364.544 avg 364.902 p95 379.424"
+      ]
+    },
+    {
+      "source": "prime22.cu",
+      "source_sha256": "a8849d032c37de8909f75accf9b4b673bbb0ea905c21f4042c8d58612dff4119",
+      "exe_sha256": "cfc69f5d5db066f9d414aa84f2944ba09cb69544aac5b519772d95e97f0350c6",
+      "exit_code": 9,
+      "duration_ms": 1270,
+      "lease_restored": true,
+      "output": [
+        "GPU 12 0 60",
+        "mismatch mode 1"
+      ]
+    },
+    {
+      "source": "fence22.cu",
+      "source_sha256": "31448ee59f94fe5e7fc0250a3fb1f12970e46b6d05dd02c4b4de8939bbb66b2b",
+      "exe_sha256": "d9d0eb5de7882b5cc5bbf178be74b2bc8a2e521549f1dc272eecb8911d71c21a",
+      "exit_code": 0,
+      "duration_ms": 48894,
+      "lease_restored": true,
+      "output": [
+        "GPU 12 0 60",
+        "matched 1966080 words",
+        "mode 0 regs 166 blocks 3 shared 32784 local 0",
+        "mode 1 regs 168 blocks 3 shared 32784 local 112",
+        "mode 2 regs 168 blocks 3 shared 32784 local 24",
+        "mode 3 regs 168 blocks 3 shared 32784 local 8",
+        "quartile 0 86.76149 56.20488 83.26061 83.28914",
+        "quartile 1 88.43735 57.29977 84.86358 84.68603",
+        "quartile 2 87.48673 56.69897 84.06342 84.06288",
+        "quartile 3 87.84393 57.03335 84.54809 84.24601"
+      ]
+    },
+    {
+      "source": "block22.cu",
+      "source_sha256": "67b86b68841035fb8be0c95db33164758847192c6d9bc30997bf94328afee563",
+      "exe_sha256": "b01de07fa92a102081947b19bb87c3fd69a6bd9178aaaafe5a20a2777d5f1b7a",
+      "exit_code": 0,
+      "duration_ms": 43985,
+      "lease_restored": true,
+      "output": [
+        "GPU 12 0 60",
+        "matched 1966080 words",
+        "mode 0 regs 166 blocks 3 shared 32784 local 0",
+        "mode 1 regs 167 blocks 3 shared 32784 local 8",
+        "mode 2 regs 168 blocks 3 shared 32784 local 8",
+        "mode 3 regs 168 blocks 3 shared 32784 local 8",
+        "quartile 0 88.86226 87.08683 86.89542 87.77929",
+        "quartile 1 87.95825 86.85193 87.66535 87.48541",
+        "quartile 2 88.29636 87.02927 87.89294 87.83262",
+        "quartile 3 87.52800 86.31183 87.11681 87.00319"
+      ]
+    },
+    {
+      "source": "grid22.cu",
+      "source_sha256": "ea0b3eb560d785c49ebe6725396e1058304f5da1a7d585095a97d081b2e06eca",
+      "exe_sha256": "4138d86282d9c3e4a6f9466c177ca57b1308630e8aef91127bd13f55ea7a2750",
+      "exit_code": 0,
+      "duration_ms": 43834,
+      "lease_restored": true,
+      "output": [
+        "GPU 12 0 60",
+        "matched 1966080 words",
+        "mode 0 regs 166 blocks 3 shared 32784 local 0",
+        "mode 1 regs 168 blocks 3 shared 32784 local 0",
+        "mode 2 regs 168 blocks 3 shared 32784 local 0",
+        "mode 3 regs 168 blocks 3 shared 32784 local 0",
+        "quartile 0 87.38164 86.96296 86.25786 86.90812",
+        "quartile 1 86.52684 87.05300 87.20327 86.84746",
+        "quartile 2 88.64612 88.75681 88.98364 88.62774",
+        "quartile 3 89.58172 89.83310 89.80302 89.85785"
+      ]
+    },
+    {
+      "source": "fetch22.cu",
+      "source_sha256": "7563126934046551a9bc2d4496b65ef7b8ffaa8004cf479ab910e6b6b961396f",
+      "exe_sha256": "b0b50a9361301052ecd1d85967f717fd155f3cfdc175a0c1a5c48bf219f702d1",
+      "exit_code": 0,
+      "duration_ms": 47105,
+      "lease_restored": true,
+      "output": [
+        "GPU 12 0 60",
+        "misses 36",
+        "matched 1966080 words and 192 winners",
+        "quartile 0 80.23262 81.46856 81.07798 81.05106",
+        "quartile 1 81.85521 82.54460 82.72390 82.90026",
+        "quartile 2 82.22054 83.48098 83.35596 83.33931",
+        "quartile 3 82.77434 83.64506 83.60095 83.86720"
+      ]
+    },
+    {
+      "source": "cycle22.cu",
+      "source_sha256": "6943eefe6f1eb9e5a733070ea28bd055c63729ee5a997dffb1c706c8c0094794",
+      "exe_sha256": "e9d97b06f9eecd840d69dbb65a90a5188dfe61b9ceee488efc1d5728759c4b94",
+      "exit_code": 0,
+      "duration_ms": 46966,
+      "lease_restored": true,
+      "output": [
+        "GPU 12 0 60",
+        "misses 37",
+        "matched 1966080 words and 192 winners",
+        "quartile 0 80.68166 81.44565 81.23145 81.69065",
+        "quartile 1 81.03434 82.03673 81.73404 81.83983",
+        "quartile 2 81.20652 82.26579 82.23483 82.19306",
+        "quartile 3 83.28023 84.52427 84.32173 84.37266"
+      ]
+    }
+  ]
+}
