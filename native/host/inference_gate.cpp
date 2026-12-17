@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MIT
 #include "neuro/inference_gate.hpp"
-#include "neuro/compute_suspend.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -98,9 +97,8 @@ void InferenceGate::refresh(Clock::time_point now) {
     poll = now + interval;
     if (grant.permille > 0)
         poll = std::min(poll, Clock::time_point(milliseconds(heartbeat.expiry_ms())));
-    if (grant.release && !released) {
-        if (reclaim) reclaim();
-        else trim_compute_buffers();
+    if (grant.release && reclaim && !released) {
+        reclaim();
         released = true;
     }
     if (grant.permille > 0) released = false;

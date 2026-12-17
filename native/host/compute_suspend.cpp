@@ -13,7 +13,6 @@ std::condition_variable idle_cv;
 bool suspended = false;
 int in_flight = 0;
 thread_local int depth = 0;
-bool trim_pending = false;
 ComputeReleaseHook hook = nullptr;
 
 }  // namespace
@@ -23,17 +22,11 @@ void set_compute_release_hook(ComputeReleaseHook next) noexcept {
     hook = next;
 }
 
-void trim_compute_buffers() {
-    std::lock_guard<std::mutex> lock(mutex);
-    if (in_flight) trim_pending = true;
-    else if (hook) hook();
-}
-
-void suspend_compute() {
+void suspend_compute(bool release) {
     std::unique_lock<std::mutex> lock(mutex);
     suspended = true;
     idle_cv.wait(lock, [] { return in_flight == 0; });
-    if (hook) hook();
+    if (release && hook) hook();
 }
 
 void resume_compute() {
@@ -68,11 +61,7 @@ ComputeLease::ComputeLease(bool try_only) {
 ComputeLease::~ComputeLease() {
     if (!entered || --depth) return;
     std::lock_guard<std::mutex> lock(mutex);
-    if (--in_flight == 0) {
-        if (trim_pending && hook) hook();
-        trim_pending = false;
-        idle_cv.notify_all();
-    }
+    if (--in_flight == 0) idle_cv.notify_all();
 }
 
 }  // namespace neuro::host

@@ -11,7 +11,7 @@
 namespace neuro::host {
 
 // One admission controller per independent device worker. A missing, malformed
-// or stale permit always blocks launches and asks CUDA to return its buffers.
+// or stale permit blocks launches. Only an explicit opt-in reclaims memory.
 struct Grant {
     int permille = -1; // -1 lost signal, 0 pause, 1..1000 wall-time duty
     bool release = true;

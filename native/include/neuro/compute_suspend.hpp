@@ -8,14 +8,11 @@ namespace neuro::host {
 // is reset. Call from a thread that is not inside await_compute_slot,
 // ComputeLease, or the release hook.
 //
-// suspend_compute waits until every ComputeLease has ended, then runs the
+// suspend_compute waits until every ComputeLease has ended, then optionally runs the
 // release hook (the CUDA build frees device buffers and keeps the stream).
 // resume_compute lets the next lease in. await_compute_slot only waits; it
 // does not hold a lease across host preparation.
-// Only from the sequential compute worker, between GPU calls. Leaves the
-// operator's pause untouched, including when both sources request trim.
-void trim_compute_buffers();
-void suspend_compute();
+void suspend_compute(bool release = true);
 void resume_compute();
 bool compute_suspended() noexcept;
 void await_compute_slot();

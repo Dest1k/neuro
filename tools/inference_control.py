@@ -241,7 +241,7 @@ def main():
                 break
             writer.send(action)
             if previous != action.reason:
-                print(f"{action.reason}  duty={action.permille}/1000  release={int(action.release)}", flush=True)
+                print(f"{action.reason}  duty={action.permille}/1000  reclaim_hint={int(action.release)}", flush=True)
                 previous = action.reason
             time.sleep(max(.005, tick + args.interval_ms / 1000 - time.perf_counter()))
 

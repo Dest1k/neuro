@@ -297,7 +297,7 @@ struct Terminal {
         SetConsoleMode(in, input);
         SetConsoleMode(out, previous);
     }
-    void keys(std::atomic<bool>& stop) const {
+    void keys(std::atomic<bool>& stop, bool release) const {
         if (!active) return;
         DWORD count = 0;
         INPUT_RECORD buffer[32];
@@ -310,7 +310,7 @@ struct Terminal {
             if (k.wVirtualKeyCode == 'Q') { stop.store(true); return; }
             if (k.wVirtualKeyCode == 'P') {
                 if (host::compute_suspended()) host::resume_compute();
-                else host::suspend_compute();
+                else host::suspend_compute(release);
             }
         }
     }
@@ -337,7 +337,7 @@ struct Terminal {
         last = std::move(current);
     }
 #else
-    void keys(std::atomic<bool>&) const {}
+    void keys(std::atomic<bool>&, bool) const {}
     void draw(const Monitor&) const {}
 #endif
 };
@@ -357,7 +357,7 @@ void run_console(const Display& display, host::EngineStats& stats, std::atomic<b
     double next_draw = 0, next_metrics = 0, next_log = 0;
     bool paused = false;
     while (!stop.load()) {
-        term.keys(stop);
+        term.keys(stop, stats.inference_duty.load() == -2);
         if (!stop_path.empty()) {
             std::error_code error;
             if (std::filesystem::exists(stop_path, error) || error) stop.store(true);

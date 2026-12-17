@@ -45,7 +45,19 @@ int main() {
     set_compute_release_hook(release);
     std::atomic<int> state{-2};
     std::atomic<bool> stop{false};
-    InferenceGate gate(path, state);
+    InferenceGate resident(path, state);
+    require(!resident.permitted() && state == -1 && trims == 0, "resident startup");
+    write(1, 1000, false);
+    require(resident.permitted(), "resident grant");
+    write(2, 0, true);
+    require(!resident.permitted() && trims == 0, "ordinary pause freed resident buffers");
+    suspend_compute(false);
+    resume_compute();
+    std::filesystem::remove(path);
+    std::this_thread::sleep_for(milliseconds(6));
+    require(!resident.permitted() && trims == 0, "lost signal freed resident buffers");
+
+    InferenceGate gate(path, state, release);
     require(!gate.permitted() && state == -1 && trims == 1, "startup");
     write(1, 1000, false);
     require(gate.permitted() && state == 1000, "idle");
