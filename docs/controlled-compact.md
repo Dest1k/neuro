@@ -180,3 +180,74 @@ original square path. The new mode has only been exercised on one
 physical GPU, with separate CPU fleet-launcher fixtures. The existing
 [SRBMiner comparison](queue-delivery.md#srbminer-and-test18-on-the-same-laptop)
 used a standalone batch worker. Its share-rate deficit is still open.
+
+## Packaged worker verification
+
+The Windows package `v0.4.0-test.20-e10a2fc` is built from
+`e10a2fc8827132c7a3f14396a82c450b561ae204`. All 29 SHA-256 manifest entries matched before
+and after use. The executable digest is given above. The new launcher
+itself has SHA-256
+`6ba4433ab4a2610dc25c5fbf14c6a4856cf20274be65f0a2a880f4a03eeabb6a`.
+
+Use an isolated LOCALAPPDATA directory for the process tree, with a
+temporary `neuro-miner/miner.local.json` pointing to the loopback
+fixture in `tools/test_miner_loopback.py`. Set NEURO_MAX_ATTEMPTS to
+2 and NEURO_MAX_SECONDS to 24. Invoke `start-inference-compact.bat`
+through cmd.exe. Use the fixture's serve function with 5120 columns,
+1536 rows and the temporary `neuro-miner/gpu.state` path. Its hold
+after the first ACK requests release, but the batch file does not
+enable cold release. The receipt times were 185.628 and 822.564 ms.
+Two distinct commitments and both full proofs passed the independent
+checker. The profile was unchanged. The worker created only its
+suffixed journal and exited cleanly.
+
+Repeat the grant replay above with the package executable and tools.
+
+| Panel | Total attempts | Partial attempts | Resume attempts | Partial TMAC/s | Resume TMAC/s |
+|---|---:|---|---|---:|---:|
+| square | 27875 | 185, 103, 9 | 3186, 3211, 3101 | 0.254 | 19.704 |
+| wide | 8857 | 132, 76, 8 | 1112, 1193, 1169 | 1.465 | 57.621 |
+| compact | 11899 | 119, 82, 7 | 1367, 1352, 1374 | 1.328 | 63.649 |
+| compact | 11469 | 105, 84, 8 | 1414, 1290, 1322 | 1.255 | 62.394 |
+| wide | 8698 | 136, 65, 9 | 1043, 1128, 1164 | 1.440 | 57.197 |
+| square | 26250 | 148, 108, 3 | 2972, 2528, 2696 | 0.222 | 17.470 |
+
+No work was counted in any of the 18 stable holds. Each hold was
+followed by partial progress and a return to full duty in the same
+worker. All six workers stopped computing on permit expiry. Pooled
+resume rates were 18.602, 57.412 and 63.020 TMAC/s for square, wide
+and compact. The respective partial rates were 0.238, 1.452 and 1.291.
+Wide led during partial duty.
+
+### Live delivery and holds on Kryptex EU
+
+One supervised 118-second process used the ordinary private profile
+on the dedicated laptop GPU. Pass
+`--compact --inference-state FILE --progress` with a fresh private
+state file. Use the packaged controller's `Writer` in a temporary
+directory, updating every 50 ms. Measure scheduled
+time from the launch supervisor's monotonic clock. Start with a pause
+for one second, grant 1000 until 36 s, pause until 39 s, grant 100 until
+43 s, then restore 1000. These inputs deliberately exercise transitions
+on an otherwise free device. No model or shared controller was present.
+
+For each period below use the first and last progress samples strictly
+inside the window. Require every observed grant to match. One complete
+compact attempt contributes 32,212,254,720 MACs. The configured
+100/1000 is a test stimulus. It does not set a static allocation in
+the controller.
+
+| Window s | Grant per 1000 | Sampled s | Attempts | TMAC/s |
+|---|---:|---:|---:|---:|
+| 10–35 | 1000 | 24.90973 | 46,702 | 60.393 |
+| 36.3–38.9 | 0 | 2.49861 | 0 | 0 |
+| 39.3–42.9 | 100 | 3.51582 | 313 | 2.868 |
+| 44–116 | 1000 | 71.90463 | 126,994 | 56.892 |
+
+The process completed 196,408 attempts and 12,067,307,520 tiles
+across three jobs. One solution was found, submitted and accepted
+with zero rejections, stale shares or unknown outcomes. The supervisor
+reported a clean exit and restoration of the earlier stopped state.
+This verifies pool delivery and resumed activity. Neither a return to
+the exact same arithmetic rate nor a sustained public share rate can
+be inferred from one run.

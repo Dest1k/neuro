@@ -202,6 +202,30 @@ comparison with random solution arrivals. Pool credits and internal
 MAC counters are separate measurements. The difference from the earlier
 test.15 comparison cannot isolate an effect of the network change.
 
+### Receipt timing by commitment
+
+A second offline check confirmed all 540 distinct proofs, the capture
+hashes and the recorded receipt times. To reproduce, group each 110 s
+capture by the A root returned as `key[0][0]` from `_solution` in
+`tools/verify_panel_receipts.py`. Preserve the original order. Each
+group here was contiguous. Measure the gap between each pair of
+consecutive receipts in a capture and split the gaps by whether the
+two A roots match.
+
+| Worker | A roots | Roots with 1 / 2 / 3 / 4 solutions | Same-root median gap ms | Different-root median gap ms |
+|---|---:|---|---:|---:|
+| SRBMiner first | 83 | 43 / 25 / 13 / 2 | 100.1 | 796.0 |
+| Test.18 first | 114 | 114 / 0 / 0 / 0 | — | 593.8 |
+| Test.18 second | 128 | 128 / 0 / 0 / 0 | — | 659.4 |
+| SRBMiner second | 89 | 43 / 26 / 17 / 3 | 119.0 | 776.85 |
+
+Of SRBMiner's 298 verified solutions, 126 shared an A root with the
+preceding solution. Counting only the first receipt per root would
+discard these valid results. Each test.18 solution had its own A root.
+Panels with no hits leave no receipt, so the gaps alone cannot establish
+a compute rate. The steady comparison above counts every distinct
+verified solution in the same time window.
+
 ## Compact CUDA experiments outside the release
 
 The [earlier wide fused test](batch-scan.md) lost throughput.
