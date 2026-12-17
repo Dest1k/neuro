@@ -237,9 +237,14 @@ in every short batch. Per-device counts are reported separately.
 This is evidence of overlap. A receipt can lag its attempt, so the report
 retains `proof_attempt_linked=false`. Idle-only work cannot qualify decode.
 When exact server ITL is requested, missing intervals on any measured stream
-invalidate both the latency verdict and sample sufficiency. SSE chunk gaps
-remain a separate metric. The harness alone cannot supply server token times
-or error counters. Missing evidence leaves the respective checks unpassed.
+invalidate both the latency verdict and sample sufficiency. The sum of the
+intervals for each request must fit between HTTP dispatch and completion,
+allowing one nanosecond for rounding the total. Buffering can shorten the
+span between the first and last SSE chunks, so that span cannot bound the
+server intervals. Implausible intervals fail qualification while preserving
+the independent proof and drain checks. SSE chunk gaps remain a separate
+metric. The harness alone cannot supply server token times or error counters.
+Missing evidence leaves the respective checks unpassed.
 
 ## Replaying individual holds, 17 December 2026
 

@@ -220,6 +220,9 @@ class VerificationTests(unittest.TestCase):
             data["workers"][str(d)] = dict(exit=0, error=None, pid=100 + d,
                                            counters=counters, receipts=events)
         data["drains"] = fleet.read_drains(root, data)
+        if fault == "idle-only-impossible-itl":
+            # A slower apparent baseline must not excuse 4 seconds in a 255 ms request.
+            data["calls"][1]["batch"][0]["server_itl_ms"] = [1000] * 4
         if fault in ("idle-only-limit", "idle-only-early"):
             # Change the manifest and summary together so a stale summary
             # alone cannot account for rejection of the early grant.
@@ -254,6 +257,11 @@ class VerificationTests(unittest.TestCase):
         self.assertFalse(result["decode"])
         self.assertIsNone(result["decode_overlap_ok"])
         self.assertIsNone(result["decode_overlap"])
+
+    def test_impossible_baseline_itl_preserves_independent_checks(self):
+        result = self.decode_trial("idle-only-impossible-itl")
+        self.assertTrue(result["proof_ok"] and result["drain_ok"])
+        self.assertFalse(result["qualified"] or result["sample_sufficient"] or result["inference_slo_ok"])
 
     def test_idle_only_rejects_work_during_acknowledged_hold(self):
         for fault in ("idle-only-busy", "idle-only-duty", "idle-only-growth", "idle-only-missing"):

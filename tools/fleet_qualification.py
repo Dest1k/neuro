@@ -5,6 +5,7 @@ limits leave the combined verdict false. All timestamps use host monotonic ns.
 """
 from bisect import bisect_left
 from dataclasses import dataclass
+from math import fsum
 
 if __package__:
     from .bench_vllm_residual import summarize_overlap
@@ -92,6 +93,9 @@ def stream_stats(requests):
         # A scrape average, percentile or itl_est_ms cannot supply these samples.
         observed = row.get("server_itl_ms", [])
         _check(isinstance(observed, list) and all(_number(v) for v in observed))
+        # Buffering can shorten the client chunk span. Use the full HTTP
+        # request and allow one timestamp tick for rounding the total.
+        _check(fsum(observed) * 1_000_000 <= done - start + 1)
         itl.extend(observed)
         itl_streams += len(observed) == count - 1
     _check(spans)
@@ -312,9 +316,19 @@ def qualify_window(data, verified, *, limits=None, worker_evidence=None):
                    inference_slo_ok=False, sample_sufficient=False,
                    decode=decode if type(decode) is bool else None,
                    decode_overlap_ok=None if decode is False else False, decode_overlap=None)
-    invalid = (KeyError, TypeError, ValueError, IndexError, AttributeError)
+    invalid = (KeyError, TypeError, ValueError, IndexError, AttributeError, OverflowError)
     try:
         baseline, controlled = _arms(data)
+    except invalid:
+        return verdict
+    # Invalid token times must not erase the independent drain replay.
+    try:
+        events = _drains(data, controlled)
+        drain = events["drain_ms"]
+        verdict.update(events, drain_ok=not isinstance(limits, Limits) or drain["p99"] <= limits.max_drain_p99_ms)
+    except invalid:
+        drain = _distribution([])
+    try:
         a, b = stream_stats(baseline), stream_stats(controlled)
         verdict.update(baseline=a, controlled=b)
         verdict["measurement_valid"] = (
@@ -323,18 +337,12 @@ def qualify_window(data, verified, *, limits=None, worker_evidence=None):
                     for w in data["workers"].values()))
     except invalid:
         return verdict
-    try:
-        events = _drains(data, controlled)
-        drain = events["drain_ms"]
-        verdict.update(events, drain_ok=True)
-    except invalid:
-        drain = _distribution([])
-    if verdict["drain_ok"] and verdict["measurement_valid"]:
+    if drain["n"] and verdict["measurement_valid"]:
         try:
             _check_progress(data, controlled, worker_evidence)
         except invalid:
             verdict["measurement_valid"] = False
-    if decode is True and proof and verdict["drain_ok"] and verdict["measurement_valid"]:
+    if decode is True and proof and drain["n"] and verdict["measurement_valid"]:
         try:
             overlap = _decode_overlap(data, controlled, verified, worker_evidence)
             verdict.update(decode_overlap=overlap, decode_overlap_ok=overlap["verified_with_progress"] > 0)
@@ -344,7 +352,6 @@ def qualify_window(data, verified, *, limits=None, worker_evidence=None):
         return verdict
     latency = limits.latency
     verdict["latency"] = latency
-    verdict["drain_ok"] = verdict["drain_ok"] and drain["p99"] <= limits.max_drain_p99_ms
     comparable = latency != "server_itl_ms" or all(
         arm["server_itl_streams"] == arm["ttft_ms"]["n"] for arm in (a, b))
     verdict["sample_sufficient"] = comparable and drain["n"] >= limits.min_drains and all(

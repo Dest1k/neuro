@@ -165,6 +165,24 @@ class QualificationTests(unittest.TestCase):
             stream["server_itl_ms"] = series
         self.assertTrue(self.evaluate()["inference_slo_ok"])
 
+    def test_server_itl_total_uses_each_full_request(self):
+        # The HTTP exchange lasts 39 ms, although the SSE payload spans only 20 ms.
+        for call, index in ((1, 0), (6, 1)):
+            row = self.window["calls"][call]["batch"][index]
+            original = row["server_itl_ms"]
+            for end in (9, 9.000001):
+                row["server_itl_ms"] = [10, 10, 10, end]
+                self.assertTrue(self.evaluate()["sample_sufficient"])
+            for values in ([10, 10, 10, 9.000002], [2**62] * 4, [10**400] * 4,
+                           [1e308] * 4, [float("inf")] * 4):
+                with self.subTest(call=call, values=values):
+                    row["server_itl_ms"] = values
+                    result = self.evaluate()
+                    self.assertTrue(result["proof_ok"] and result["drain_ok"])
+                    self.assertFalse(result["sample_sufficient"] or result["inference_slo_ok"]
+                                     or result["qualified"])
+            row["server_itl_ms"] = original
+
     def test_idle_worker_still_needs_fresh_ack(self):
         ack = self.window["drains"][0]["workers"][0]
         ack.update(last_admitted_ns=0, last_submit_ns=0, last_done_ns=0)
