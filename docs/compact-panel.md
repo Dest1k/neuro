@@ -200,3 +200,21 @@ A separate 62 s local v3 capture at target 2^210 produced 52 distinct
 receipts, including 42 in the final 50 s. The first arrived at 0.3207 s
 and the last at 61.7909 s. All 52 passed the independent checker.
 This is a regression check outside the paired comparison.
+
+The test.8 package then ran via `start-compact.bat` on Kryptex EU over
+TLS. In a separate 118 s trial on three jobs, it completed 243464
+attempts or 14958428160 tiles. The pool accepted one of one submissions.
+There were no rejected, stale or unresolved shares. That gives 66.46 TH/s
+by timer or 64.93 TH/s over the 120.775 s process lifetime. CPU compilation
+of an unrelated GPU probe overlapped part of this interoperability check.
+
+## Reconstructing the compact signal
+
+Run `neuro_attempt_cuda_bench --compact-reload` on device 0 with the GPU
+reserved. This opt-in regression probe tests the same sparse upload path
+used on replay. The first run compared ten complete transcripts to the
+dense input prepared by the CPU and multiplied by the same GPU kernel.
+All 19660800 words matched. This includes a real collision on row 638,
+two CUDA context resets, a one-row input after reset, an empty repeat
+after reset, an out-of-order jump, a rewind and a new seed.
+The separate full-K probe above checks multiplication against the CPU.

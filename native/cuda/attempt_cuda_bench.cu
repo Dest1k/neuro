@@ -94,6 +94,92 @@ std::uint64_t run_sample(Path path, std::vector<std::uint64_t>& digests, double&
     return sink;
 }
 
+void audit_compact_reload() {
+    constexpr neuro::fullk::Shape shape{1536, 5120};
+    constexpr std::size_t row = neuro::fullk::inner;
+    constexpr std::size_t matrix = shape.rows * row;
+    struct Step {
+        const char* name;
+        std::uint32_t attempt;
+        std::size_t signal_bytes;
+        bool reclaim = false;
+        bool new_seed = false;
+    };
+    constexpr Step steps[] = {
+        {"initial", 0, row},
+        {"advance", 1, row},
+        {"repeat", 1, 0},
+        {"reload_one_row", 2, row, true},
+        {"jump", 44, matrix},
+        {"collision", 45, row},
+        {"last_slot", 63, matrix},
+        {"reload_empty", 63, 0, true},
+        {"rewind", 7, matrix},
+        {"seed_switch", 0, row, false, true},
+    };
+    constexpr std::size_t cases = sizeof(steps) / sizeof(steps[0]);
+    const auto words = neuro::fullk::transcript_words(shape);
+    const auto tiles = neuro::fullk::tile_count(shape);
+    // A dense call changes the resident layout. Keep the sparse sequence
+    // uninterrupted until all cache transitions have been exercised.
+    std::vector<std::vector<std::uint32_t>> sparse(cases);
+    std::size_t compared = 0;
+    for (const bool packed : {true, false}) {
+        auto request = request_1024();
+        request.shape = shape;
+        request.defer_a_noise = request.narrow_deferred = packed;
+        for (std::size_t i = 0; i < cases; ++i) {
+            const auto& step = steps[i];
+            try {
+                if (step.new_seed) request.seed[0] ^= 1;
+                request.attempt_index = step.attempt;
+                if (packed && step.reclaim) neuro::host::reclaim_idle_cuda_context();
+                auto prepared = neuro::pearl::prepare_zero_b(request);
+                if (packed) {
+                    if (prepared.signal_a.size() != step.signal_bytes ||
+                        prepared.mutation_rows.size() != step.attempt + 1 ||
+                        !prepared.noisy.a.empty() || !prepared.noisy.bt.empty())
+                        throw std::runtime_error("unexpected narrow input, signal bytes=" +
+                                                 std::to_string(prepared.signal_a.size()));
+                    // This fixed seed writes logical row 638 at attempts 8 and 45.
+                    if (step.attempt == 45 && (prepared.mutation_rows[8] != 638 ||
+                                               prepared.changed_row != 638))
+                        throw std::runtime_error("missing expected row collision");
+                    auto input = device_input(prepared, step.attempt, false);
+                    input.signal_rows = prepared.mutation_rows;
+                    sparse[i] = neuro::host::compute_cuda(input, 0).transcript;
+                    if (sparse[i].size() != words)
+                        throw std::runtime_error("incomplete sparse transcript");
+                } else {
+                    // Upload the complete CPU-fused matrices, bypassing packed rows.
+                    auto& dense = prepared.noisy;
+                    dense.bt_resident_stamp = 0;
+                    const auto reference = neuro::host::compute_cuda(dense, 0);
+                    if (reference.transcript.size() != words)
+                        throw std::runtime_error("incomplete dense transcript");
+                    const auto diff = std::mismatch(sparse[i].begin(), sparse[i].end(),
+                                                    reference.transcript.begin());
+                    if (diff.first != sparse[i].end()) {
+                        const auto offset = static_cast<std::size_t>(diff.first - sparse[i].begin());
+                        throw std::runtime_error("milestone=" + std::to_string(offset / tiles) +
+                                                 " tile=" + std::to_string(offset % tiles) +
+                                                 " sparse=" + std::to_string(*diff.first) +
+                                                 " dense=" + std::to_string(*diff.second));
+                    }
+                    compared += words;
+                }
+            } catch (const std::exception& error) {
+                throw std::runtime_error(std::string("compact_reload ") + (packed ? "sparse " : "dense ") +
+                                         step.name + " attempt=" + std::to_string(step.attempt) +
+                                         " " + error.what());
+            }
+        }
+    }
+    std::cout << "bench=compact_reload shape=1536x5120 cases=" << cases
+              << " words_per_case=" << words << " compared_words=" << compared
+              << " transcript_equal=true gpu_execution_observed=true live_pool=false\n";
+}
+
 void audit_attempt0() {
     auto request = request_1024();
     request.defer_a_noise = true;
@@ -141,6 +227,11 @@ void audit_attempt0() {
 
 int main(int argc, char** argv) {
     try {
+        if (argc > 1 && std::strcmp(argv[1], "--compact-reload") == 0) {
+            if (argc != 2) throw std::invalid_argument("usage: neuro_attempt_cuda_bench --compact-reload");
+            audit_compact_reload();
+            return 0;
+        }
         const bool jackpot_only = argc > 1 && std::strcmp(argv[1], "jackpot") == 0;
         std::vector<std::uint64_t> host_words;
         std::vector<std::uint64_t> device_words;
