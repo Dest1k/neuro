@@ -1,0 +1,218 @@
+[
+  {
+    "mode": "B",
+    "attempts_steady": 30720,
+    "steady_s": 11.9220459,
+    "steady_TMACs": 83.00257,
+    "job_s": 16.113011099980213,
+    "attempts_total": 39872,
+    "samples": 79,
+    "sensor_s": 16.00314,
+    "mean_MHz": 1577,
+    "mean_W": 87.49,
+    "integrated_J": 1400.134,
+    "temp_C": [
+      54,
+      66
+    ],
+    "discarded_counter_J": 13074.18
+  },
+  {
+    "mode": "G",
+    "attempts_steady": 21557,
+    "steady_s": 11.9575605,
+    "steady_TMACs": 58.07201,
+    "job_s": 16.200855700008105,
+    "attempts_total": 28500,
+    "samples": 80,
+    "sensor_s": 16.1673,
+    "mean_MHz": 1811,
+    "mean_W": 84.04,
+    "integrated_J": 1358.75,
+    "temp_C": [
+      66,
+      67
+    ],
+    "discarded_counter_J": 4129.81
+  },
+  {
+    "mode": "P",
+    "attempts_steady": 21063,
+    "steady_s": 11.9325942,
+    "steady_TMACs": 56.85995,
+    "job_s": 16.189985700009856,
+    "attempts_total": 27686,
+    "samples": 80,
+    "sensor_s": 16.15411,
+    "mean_MHz": 1790,
+    "mean_W": 83.86,
+    "integrated_J": 1354.764,
+    "temp_C": [
+      67,
+      69
+    ],
+    "discarded_counter_J": 2657.41
+  },
+  {
+    "mode": "P",
+    "attempts_steady": 21198,
+    "steady_s": 11.9567914,
+    "steady_TMACs": 57.10858,
+    "job_s": 16.22852070000954,
+    "attempts_total": 27392,
+    "samples": 80,
+    "sensor_s": 16.14631,
+    "mean_MHz": 1701,
+    "mean_W": 78.99,
+    "integrated_J": 1275.392,
+    "temp_C": [
+      69,
+      71
+    ],
+    "discarded_counter_J": 2318.59
+  },
+  {
+    "mode": "G",
+    "attempts_steady": 22616,
+    "steady_s": 11.9288313,
+    "steady_TMACs": 61.07156,
+    "job_s": 16.15166830000817,
+    "attempts_total": 29725,
+    "samples": 80,
+    "sensor_s": 16.14892,
+    "mean_MHz": 1759,
+    "mean_W": 85.93,
+    "integrated_J": 1387.687,
+    "temp_C": [
+      71,
+      72
+    ],
+    "discarded_counter_J": 2394.07
+  },
+  {
+    "mode": "B",
+    "attempts_steady": 30400,
+    "steady_s": 11.9566243,
+    "steady_TMACs": 81.90042,
+    "job_s": 16.298348800017266,
+    "attempts_total": 39616,
+    "samples": 80,
+    "sensor_s": 16.16644,
+    "mean_MHz": 1585,
+    "mean_W": 87.1,
+    "integrated_J": 1408.167,
+    "temp_C": [
+      72,
+      74
+    ],
+    "discarded_counter_J": 2171.85
+  },
+  {
+    "mode": "B",
+    "attempts_steady": 29408,
+    "steady_s": 11.9795858,
+    "steady_TMACs": 79.07602,
+    "job_s": 16.21514370001387,
+    "attempts_total": 38464,
+    "samples": 80,
+    "sensor_s": 16.19177,
+    "mean_MHz": 1516,
+    "mean_W": 84.49,
+    "integrated_J": 1368.001,
+    "temp_C": [
+      64,
+      73
+    ],
+    "discarded_counter_J": 14658.07
+  },
+  {
+    "mode": "P",
+    "attempts_steady": 19235,
+    "steady_s": 11.9399801,
+    "steady_TMACs": 51.89311,
+    "job_s": 16.402869799989276,
+    "attempts_total": 24617,
+    "samples": 81,
+    "sensor_s": 16.33503,
+    "mean_MHz": 1790,
+    "mean_W": 80.66,
+    "integrated_J": 1317.533,
+    "temp_C": [
+      73,
+      74
+    ],
+    "discarded_counter_J": 3771.45
+  },
+  {
+    "mode": "G",
+    "attempts_steady": 20003,
+    "steady_s": 11.9327096,
+    "steady_TMACs": 53.99794,
+    "job_s": 16.2507603999984,
+    "attempts_total": 25587,
+    "samples": 80,
+    "sensor_s": 16.14447,
+    "mean_MHz": 1821,
+    "mean_W": 84.09,
+    "integrated_J": 1357.581,
+    "temp_C": [
+      74,
+      73
+    ],
+    "discarded_counter_J": 2911.82
+  },
+  {
+    "mode": "G",
+    "attempts_steady": 21403,
+    "steady_s": 11.9632922,
+    "steady_TMACs": 57.62953,
+    "job_s": 16.18383090000134,
+    "attempts_total": 26883,
+    "samples": 80,
+    "sensor_s": 16.18222,
+    "mean_MHz": 1804,
+    "mean_W": 87.36,
+    "integrated_J": 1413.651,
+    "temp_C": [
+      73,
+      74
+    ],
+    "discarded_counter_J": 2666.36
+  },
+  {
+    "mode": "P",
+    "attempts_steady": 21771,
+    "steady_s": 11.9546256,
+    "steady_TMACs": 58.6629,
+    "job_s": 16.19338919999427,
+    "attempts_total": 29046,
+    "samples": 80,
+    "sensor_s": 16.15379,
+    "mean_MHz": 1827,
+    "mean_W": 91.54,
+    "integrated_J": 1478.792,
+    "temp_C": [
+      74,
+      76
+    ],
+    "discarded_counter_J": 2137.64
+  },
+  {
+    "mode": "B",
+    "attempts_steady": 30336,
+    "steady_s": 11.9760589,
+    "steady_TMACs": 81.59537,
+    "job_s": 16.17363849998219,
+    "attempts_total": 40224,
+    "samples": 80,
+    "sensor_s": 16.16599,
+    "mean_MHz": 1602,
+    "mean_W": 90.6,
+    "integrated_J": 1464.615,
+    "temp_C": [
+      76,
+      77
+    ],
+    "discarded_counter_J": 1933.76
+  }
+]

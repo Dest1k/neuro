@@ -1,0 +1,210 @@
+{
+  "xor23": {
+    "exe_sha256": "45cb699260845fb51504ecfd61fad25feec313e345ed3984812a543cc8a2cd70",
+    "launches_per_visit": 128,
+    "intervals": [
+      {
+        "mixed_MHz": 1408.0,
+        "mixed_W": 87.15,
+        "mixed_C": 68.8,
+        "modes": {
+          "0": {
+            "launches": 2304,
+            "us": 370.7604,
+            "TMACs": 86.882,
+            "ratio": 1.0,
+            "est_MAC_SM_cycle": 1028.42
+          },
+          "2": {
+            "launches": 2304,
+            "us": 629.4783,
+            "TMACs": 51.173,
+            "ratio": 0.588996,
+            "est_MAC_SM_cycle": 605.73
+          },
+          "4": {
+            "launches": 2304,
+            "us": 479.8417,
+            "TMACs": 67.131,
+            "ratio": 0.772672,
+            "est_MAC_SM_cycle": 794.63
+          }
+        }
+      },
+      {
+        "mixed_MHz": 1482.7,
+        "mixed_W": 89.48,
+        "mixed_C": 69.5,
+        "modes": {
+          "0": {
+            "launches": 2304,
+            "us": 375.4533,
+            "TMACs": 85.796,
+            "ratio": 1.0,
+            "est_MAC_SM_cycle": 964.41
+          },
+          "2": {
+            "launches": 2304,
+            "us": 627.8677,
+            "TMACs": 51.304,
+            "ratio": 0.597981,
+            "est_MAC_SM_cycle": 576.7
+          },
+          "4": {
+            "launches": 2304,
+            "us": 479.0075,
+            "TMACs": 67.248,
+            "ratio": 0.783815,
+            "est_MAC_SM_cycle": 755.92
+          }
+        }
+      },
+      {
+        "mixed_MHz": 1439.9,
+        "mixed_W": 82.85,
+        "mixed_C": 69.8,
+        "modes": {
+          "0": {
+            "launches": 2304,
+            "us": 385.9404,
+            "TMACs": 83.464,
+            "ratio": 1.0,
+            "est_MAC_SM_cycle": 966.09
+          },
+          "2": {
+            "launches": 2304,
+            "us": 646.9363,
+            "TMACs": 49.792,
+            "ratio": 0.596566,
+            "est_MAC_SM_cycle": 576.34
+          },
+          "4": {
+            "launches": 2304,
+            "us": 494.8533,
+            "TMACs": 65.095,
+            "ratio": 0.779909,
+            "est_MAC_SM_cycle": 753.46
+          }
+        }
+      },
+      {
+        "mixed_MHz": 1435.0,
+        "mixed_W": 82.48,
+        "mixed_C": 70.5,
+        "modes": {
+          "0": {
+            "launches": 2304,
+            "us": 384.4728,
+            "TMACs": 83.783,
+            "ratio": 1.0,
+            "est_MAC_SM_cycle": 973.07
+          },
+          "2": {
+            "launches": 2304,
+            "us": 648.0036,
+            "TMACs": 49.71,
+            "ratio": 0.593319,
+            "est_MAC_SM_cycle": 577.34
+          },
+          "4": {
+            "launches": 2304,
+            "us": 490.5165,
+            "TMACs": 65.67,
+            "ratio": 0.783812,
+            "est_MAC_SM_cycle": 762.7
+          }
+        }
+      }
+    ]
+  },
+  "bt23": {
+    "exe_sha256": "6d735f53aaeac38a5974dd7caa036e56de86f033a3f9a33f9b0c779f79f50b63",
+    "launches_per_visit": 64,
+    "intervals": [
+      {
+        "mixed_MHz": 1587.2,
+        "mixed_W": 97.37,
+        "mixed_C": 68.9,
+        "modes": {
+          "0": {
+            "launches": 768,
+            "us": 411.4309,
+            "TMACs": 78.293,
+            "ratio": 1.0,
+            "est_MAC_SM_cycle": 822.15
+          },
+          "1": {
+            "launches": 768,
+            "us": 865.972,
+            "TMACs": 37.198,
+            "ratio": 0.475109,
+            "est_MAC_SM_cycle": 390.61
+          }
+        }
+      },
+      {
+        "mixed_MHz": 1479.8,
+        "mixed_W": 87.43,
+        "mixed_C": 69.0,
+        "modes": {
+          "0": {
+            "launches": 768,
+            "us": 368.7462,
+            "TMACs": 87.356,
+            "ratio": 1.0,
+            "est_MAC_SM_cycle": 983.87
+          },
+          "1": {
+            "launches": 768,
+            "us": 784.1801,
+            "TMACs": 41.078,
+            "ratio": 0.470232,
+            "est_MAC_SM_cycle": 462.65
+          }
+        }
+      },
+      {
+        "mixed_MHz": 1492.0,
+        "mixed_W": 87.21,
+        "mixed_C": 69.0,
+        "modes": {
+          "0": {
+            "launches": 768,
+            "us": 355.5712,
+            "TMACs": 90.593,
+            "ratio": 1.0,
+            "est_MAC_SM_cycle": 1011.97
+          },
+          "1": {
+            "launches": 768,
+            "us": 750.2372,
+            "TMACs": 42.936,
+            "ratio": 0.473945,
+            "est_MAC_SM_cycle": 479.62
+          }
+        }
+      },
+      {
+        "mixed_MHz": 1463.7,
+        "mixed_W": 84.19,
+        "mixed_C": 69.0,
+        "modes": {
+          "0": {
+            "launches": 768,
+            "us": 372.9055,
+            "TMACs": 86.382,
+            "ratio": 1.0,
+            "est_MAC_SM_cycle": 983.59
+          },
+          "1": {
+            "launches": 768,
+            "us": 793.8417,
+            "TMACs": 40.578,
+            "ratio": 0.469748,
+            "est_MAC_SM_cycle": 462.04
+          }
+        }
+      }
+    ]
+  }
+}

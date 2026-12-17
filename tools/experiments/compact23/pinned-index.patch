@@ -1,0 +1,59 @@
+--- a/native/host/neuro_miner.cpp
++++ b/native/host/neuro_miner.cpp
+@@ -456,0 +457 @@
++            const bool pin = gate && neuro::fullk::compact_panel(input.shape) && input.device_jackpot;
+@@ -459 +460 @@
+-                auto output = neuro::host::compute_cuda(input, config.device, download, &sample);
++                auto output = neuro::host::compute_cuda(input, config.device, download, &sample, pin);
+@@ -464 +465 @@
+-            return neuro::host::compute_cuda(input, config.device, download);
++            return neuro::host::compute_cuda(input, config.device, download, nullptr, pin);
+--- a/native/include/neuro/mining_cuda.hpp
++++ b/native/include/neuro/mining_cuda.hpp
+@@ -46 +46 @@
+-                           CudaSample* sample = nullptr);
++                           CudaSample* sample = nullptr, bool pinned_index = false);
+--- a/native/cuda/mining_cuda.cu
++++ b/native/cuda/mining_cuda.cu
+@@ -217,0 +218,10 @@
++void ensure_staging(Resident& resident, fullk::Shape shape) {
++    if (!resident.staging) {
++        // Keep the result transfer asynchronous too. Pageable destinations
++        // can block here for the entire scan before the host can do any work.
++        check(cudaMallocHost(reinterpret_cast<void**>(&resident.staging),
++                             batch_capacity(shape) * (fullk::inner + sizeof(unsigned))),
++              "allocate pinned batch staging");
++    }
++}
++
+@@ -220 +230,2 @@
+-                       const std::uint8_t bound[32], SampleEvents* events = nullptr) {
++                       const std::uint8_t bound[32], SampleEvents* events = nullptr,
++                       void* pinned = nullptr) {
+@@ -228 +239,2 @@
+-    check(cudaMemcpyAsync(&index, resident.jackpot, sizeof(index), cudaMemcpyDeviceToHost, resident.stream),
++    check(cudaMemcpyAsync(pinned ? pinned : &index, resident.jackpot, sizeof(index),
++                          cudaMemcpyDeviceToHost, resident.stream),
+@@ -231,0 +244 @@
++    if (pinned) std::memcpy(&index, pinned, sizeof(index));
+@@ -464,7 +477 @@
+-    if (!resident.staging) {
+-        // Keep the result transfer asynchronous too. Pageable destinations
+-        // can block here for the entire scan before the host can do any work.
+-        check(cudaMallocHost(reinterpret_cast<void**>(&resident.staging),
+-                             batch_capacity(shape) * (fullk::inner + sizeof(unsigned))),
+-              "allocate pinned batch staging");
+-    }
++    ensure_staging(resident, shape);
+@@ -536 +543 @@
+-                           CudaSample* sample) {
++                           CudaSample* sample, bool pinned_index) {
+@@ -555,0 +563,5 @@
++    void* pinned = nullptr;
++    if (pinned_index && input.device_jackpot && fullk::compact_panel(input.shape)) {
++        ensure_staging(resident, input.shape);
++        pinned = resident.staging + batch_capacity(input.shape) * fullk::inner;
++    }
+@@ -565 +577 @@
+-                                              input.jackpot_bound.data(), events);
++                                              input.jackpot_bound.data(), events, pinned);

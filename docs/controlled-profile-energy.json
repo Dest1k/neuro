@@ -1,0 +1,117 @@
+[
+  {
+    "index": 0,
+    "engine": "s",
+    "count": 38,
+    "trial_sha256": "9c46751c79f16e85f451f33b44b9620666ffb77524432f27146c537232c03681"
+  },
+  {
+    "index": 1,
+    "engine": "n",
+    "count": 51,
+    "trial_sha256": "eb00ea2e30889d3682f2ba670ed11ffb6852357643d670fe86d7952979b25e37",
+    "J": 3763.427,
+    "watts": 83.63,
+    "sm": 1553,
+    "watts_hot": 83.25,
+    "max_gap_ms": 207.59,
+    "interval": [
+      10001463100,
+      44996625700
+    ],
+    "attempt": 85792,
+    "mac": 2763553756938240,
+    "TMACs": 78.97,
+    "J_hot": 2913.186
+  },
+  {
+    "index": 2,
+    "engine": "n",
+    "count": 55,
+    "trial_sha256": "8b6c1299364495009983d83eab3d417c81e4bf2f8189b693c9e50ddfea135653",
+    "J": 3963.903,
+    "watts": 88.09,
+    "sm": 1566,
+    "watts_hot": 88.96,
+    "max_gap_ms": 207.92,
+    "interval": [
+      10038364300,
+      44961168600
+    ],
+    "attempt": 86272,
+    "mac": 2779015639203840,
+    "TMACs": 79.576,
+    "J_hot": 3105.854
+  },
+  {
+    "index": 3,
+    "engine": "s",
+    "count": 54,
+    "trial_sha256": "f6be0d20a8ef2a5157f6a27c6e1397071812acf96700b6d4a62542204e5ace7f",
+    "J": 3570.855,
+    "watts": 79.35,
+    "sm": 1524,
+    "watts_hot": 79.83,
+    "max_gap_ms": 208.33
+  },
+  {
+    "index": 4,
+    "engine": "n",
+    "count": 51,
+    "trial_sha256": "86434305a6c12417c1c1ca9978050feda778e13ed3c6e03240bb792a339e0d83",
+    "J": 3860.802,
+    "watts": 85.8,
+    "sm": 1535,
+    "watts_hot": 86.69,
+    "max_gap_ms": 210.58,
+    "interval": [
+      10017105700,
+      44943057900
+    ],
+    "attempt": 84864,
+    "mac": 2733660784558080,
+    "TMACs": 78.27,
+    "J_hot": 3027.334
+  },
+  {
+    "index": 5,
+    "engine": "s",
+    "count": 62,
+    "trial_sha256": "1c8f96d37c04118d5808127b6a88a0de283c26bfec6d95f8d1226b35bb386eda",
+    "J": 3634.746,
+    "watts": 80.77,
+    "sm": 1513,
+    "watts_hot": 79.79,
+    "max_gap_ms": 214.04
+  },
+  {
+    "index": 6,
+    "engine": "s",
+    "count": 53,
+    "trial_sha256": "1a102046965cf8cbcc482c6fd949f239744d2e7c64556d231aa84166a0207b83",
+    "J": 3837.617,
+    "watts": 85.28,
+    "sm": 1625,
+    "watts_hot": 85.16,
+    "max_gap_ms": 207.93
+  },
+  {
+    "index": 7,
+    "engine": "n",
+    "count": 51,
+    "trial_sha256": "81ba00d698eea9ccfcfc5433fe049b499e574971da936505f76e8afb48b2e307",
+    "J": 4025.182,
+    "watts": 89.45,
+    "sm": 1589,
+    "watts_hot": 91.43,
+    "max_gap_ms": 208.39,
+    "interval": [
+      10061949900,
+      44955933600
+    ],
+    "attempt": 88000,
+    "mac": 2834678415360000,
+    "TMACs": 81.237,
+    "J_hot": 3190.791
+  }
+]
