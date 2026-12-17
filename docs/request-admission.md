@@ -325,6 +325,13 @@ streams and adjacent counter brackets cannot double-count a receipt.
 Coverage is required on every device. A sparse GPU need not find a proof
 in every short batch. Per-device counts are reported separately.
 
+In both modes, a worker can produce at most one solution per attempt.
+For each device, the receipt count must agree with the numbers found,
+submitted and accepted, and must fit within that worker's attempt count.
+Unused attempts on another device cannot cover a discrepancy. Excess
+receipts invalidate the measurement while preserving the proof and drain
+verdicts. A proof failure does not remove a receipt from this check.
+
 For both samples around a receipt, the reported duty must match a
 partial decode grant for that device in the same resumed period. Replay
 uses the publication start as the earliest possible observation and

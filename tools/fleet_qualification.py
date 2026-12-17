@@ -283,9 +283,17 @@ def _check_progress(data, controlled, evidence):
     for device in data["devices"]:
         key = str(device)
         worker = data["workers"][key]
-        _, progress, _, holds = evidence[key]
-        final = worker["counters"][2]
-        _check(_integer(final) and all(_integer(n) and n <= final and n % size == 0 for _, n, _ in progress))
+        receipts, progress, _, holds = evidence[key]
+        counters = worker["counters"]
+        _check(isinstance(counters, (list, tuple)) and len(counters) in (3, 9)
+               and all(_integer(n) for n in counters))
+        jobs, attempts, final = counters[:3]
+        # Each attempt can produce at most one receipt on this worker.
+        # Count arrivals even if the independent proof check failed.
+        _check(jobs == 1 and attempts > 0 and final == attempts * size and len(receipts) <= attempts)
+        if len(counters) == 9:
+            _check(counters[3] == counters[4] == counters[5] == len(receipts) and not any(counters[6:]))
+        _check(all(_integer(n) and n <= final and n % size == 0 for _, n, _ in progress))
         # Replay coverage for every stream and worker, including devices
         # which did not happen to submit a proof during the window.
         for request in controlled:

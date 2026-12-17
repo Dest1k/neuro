@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import verify_fleet_window as fleet
+from fleet_qualification import _check_progress
 
 
 if __package__:
@@ -365,6 +366,59 @@ class VerificationTests(unittest.TestCase):
         self.assertFalse(result["decode"])
         self.assertIsNone(result["decode_overlap_ok"])
         self.assertIsNone(result["decode_overlap"])
+
+    def test_worker_receipts_are_bounded_by_attempts_on_each_card(self):
+        self.assertTrue(self.decode_trial("idle-only")["qualified"])
+        root = self.root / "idle-only"
+        path = root / "result.json"
+        data = json.loads(path.read_text())
+        limits = fleet.Limits(4, 8, 3, 5, 1.05, 1.07, .97, "server_itl_ms")
+
+        worker = data["workers"]["3"]
+        completions = [next(w["idle_first_done_ns"] for w in evt["workers"] if w["device"] == 3)
+                       for evt in data["drains"]]
+        self.assertEqual(len(completions), worker["counters"][1])
+
+        def verify(count):
+            events = []
+            for i in range(1, count + 1):
+                name = f"proof-{i}.b64"
+                (root / "3" / name).write_bytes(proof(i + 1))
+                done = completions[min(i, len(completions)) - 1]
+                events.append([done + i * 1_000_000, name])
+            worker["receipts"] = events
+            worker["counters"][3:6] = [count] * 3
+            path.write_text(json.dumps(data))
+            return fleet.verify_window(root, __file__, limits=limits)
+
+        valid = verify(3)
+        self.assertTrue(valid["proof_ok"] and valid["drain_ok"]
+                        and valid["measurement_valid"] and valid["qualified"])
+        excess = verify(4)
+        self.assertTrue(excess["proof_ok"] and excess["drain_ok"])
+        self.assertEqual(excess["per_device"]["3"]["verified"], 4)
+        self.assertLess(excess["verified"], sum(w["counters"][1] for w in data["workers"].values()))
+        self.assertFalse(excess["measurement_valid"] or excess["qualified"])
+
+    def test_short_and_complete_counters_match_raw_receipts(self):
+        short = [1, 3, 49152]
+        full = short + [3, 3, 3, 0, 0, 0]
+
+        def check(counters, count):
+            data = dict(cols=2048, devices=[0], workers={"0": dict(counters=counters)},
+                        decode=False, drains=[])
+            # Every arrival consumes an attempt, independent of proof validity.
+            receipts = [(i, i != 0) for i in range(count)]
+            _check_progress(data, [], {"0": (receipts, [], {}, [])})
+
+        check(short, 0)
+        check(short, 3)
+        check(full, 3)
+        for counters, count in ((short, 4), (full, 2), (full, 4), (full[:5], 3),
+                                (short + [3, 2, 2, 0, 0, 0], 3),
+                                ([1, 4, 49152], 3), ([1, 0, 0], 0), ([1, True, 16384], 1)):
+            with self.subTest(counters=counters, count=count), self.assertRaises(ValueError):
+                check(counters, count)
 
     def test_impossible_baseline_itl_preserves_independent_checks(self):
         result = self.decode_trial("idle-only-impossible-itl")
