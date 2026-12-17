@@ -220,6 +220,8 @@ void fullk_kernel_staged(const std::int8_t* a, const std::int8_t* bt,
 #endif
 }
 
+#include "fullk_pipeline.cuh"
+
 } // namespace
 
 cudaError_t launch_fullk(const std::int8_t* a, const std::int8_t* bt,
@@ -230,6 +232,18 @@ cudaError_t launch_fullk(const std::int8_t* a, const std::int8_t* bt,
     }
     const bool aligned = reinterpret_cast<std::uintptr_t>(a) % 16 == 0
                       && reinterpret_cast<std::uintptr_t>(bt) % 16 == 0;
+    // Natural vector alignment allows a pair of transcript words per store.
+    if (aligned && reinterpret_cast<std::uintptr_t>(transcript) % 8 == 0 &&
+        shape.rows == 1024 && shape.cols >= 1024) {
+        if (shape.cols == 1024) {
+            fullk_kernel_fast<64, 64, 1, true><<<dim3(16, 16), 128, 0, stream>>>(
+                a, bt, transcript, final_c, shape);
+        } else {
+            fullk_kernel_fast<128, 64, 2, true><<<dim3(shape.cols / 64, 8), 256, 0, stream>>>(
+                a, bt, transcript, final_c, shape);
+        }
+        return cudaGetLastError();
+    }
     if (aligned && shape.rows % kStageRows == 0 && shape.cols % kStageCols == 0) {
         const dim3 grid(static_cast<unsigned>(shape.cols / kStageCols),
                         static_cast<unsigned>(shape.rows / kStageRows));

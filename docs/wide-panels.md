@@ -39,3 +39,23 @@ within the same host and time namespace. The streaming measurement utility
 tools/bench_vllm_residual.py counts completed work strictly between the first
 and last token-bearing events. It reports token intervals estimated from
 usage separately from measured SSE chunk gaps.
+
+## Pipelined SM120 kernel
+
+Tested a two-stage asynchronous global-to-shared copy, XOR-swizzled panel
+addresses, and 32×32 outputs per warp with live accumulators across all 32
+milestones. The 1024² case uses 64×64 blocks and wider panels use 128×64
+blocks. The earlier kernels still handle small shapes and unaligned buffers.
+Compared complete int32 matrices and transcript words on the same inputs
+for eight variants against the previous kernel at widths 1024 and 4096.
+Two more wide proofs passed the independent v3 check including a context
+release between submissions.
+
+On the same laptop with 1024×4096, a paired BAAB test used the loopback
+job above, 28 s per window, with the original kernel as A. Attempt counts
+were 65030 (B), 49239 (A), 48896 (A), and 61313 (B). Median throughput
+went from 30.106 to 38.760 TH/s (+28.7%). The compiled pipeline worker
+also completed a separate real TLS session. In 120.67 s wall time it
+received 7 jobs, completed 264971 attempts and submitted one share that
+the pool accepted. Local elapsed work was 37.72 TH/s. A single share
+establishes interoperability only. The pool rate is statistically uncertain.
