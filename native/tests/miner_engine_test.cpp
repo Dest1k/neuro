@@ -656,7 +656,7 @@ void publish_permit(const fs::path& path, int seq, int rate, bool drop = false) 
     fs::rename(tmp, path);
 }
 
-enum class DrainResult { success, exception, invalid_buffers };
+enum class DrainResult { success, exception, invalid_buffers, replaced };
 
 void drain_events(const fs::path& path, DrainResult result, bool hit = false, int fail_flush = 0) {
     using namespace std::chrono;
@@ -717,6 +717,10 @@ void drain_events(const fs::path& path, DrainResult result, bool hit = false, in
     pool.push(notify("drain", hit ? easy_target() : miss_target()));
     publish_permit(signal, 3, 1000);
     require(first.wait_finished(1, 5000), "instrumented callback did not enter");
+    if (result == DrainResult::replaced) {
+        pool.push(notify("replacement", miss_target()));
+        require(wait_until([&] { return stats.jobs == 2; }, 2000), "replacement did not reach the callback");
+    }
     publish_permit(signal, 4, 0);
     std::this_thread::sleep_for(milliseconds(20));
     require(records.count == 1 && !stats.attempts, "acknowledged unfinished callback");
@@ -726,6 +730,28 @@ void drain_events(const fs::path& path, DrainResult result, bool hit = false, in
         require(wait_until([&] { return stats.fatal.load(); }, 5000), "event failure not fatal");
         worker.join();
         const auto report = ledger.report_json();
+        if (!hit) {
+            const bool cancelled = result == DrainResult::replaced;
+            const unsigned completed = cancelled ? 0 : 1;
+            require(calls == 1 && stop && stats.errors == 1 && records.count == 2 &&
+                        records.str().find("\nNRESUME1 3 ") != std::string::npos &&
+                        stats.last_error.find("resume event write failed") != std::string::npos,
+                    "lost resume failure or launched more work");
+            require(stats.cancelled == unsigned(cancelled) && stats.misses == completed &&
+                        stats.attempts == completed && timing.attempts == AttemptProfile::warmup + completed &&
+                        stats.tiles == completed * neuro::fullk::tile_count(opt.shape) && !stats.found &&
+                        !stats.submits && !pool.count_method("mining.submit"),
+                    "resume failure lost or miscounted a completed callback");
+            const int series = report_field(report, "drain", "series");
+            require(ledger.healthy() && series > 0 && report_field(report, "drain", "next") == 1,
+                    "resume failure changed the reserved prefix");
+            // A running slot also advances next. Only a settled slot rejects another finish.
+            bool closed = false;
+            try { ledger.finish(series, 0, AttemptOutcome::miss); }
+            catch (const std::runtime_error&) { closed = true; }
+            require(closed, "resume failure left the attempt running");
+            return;
+        }
         require(calls == 1 && records.count == fail_flush && stats.errors == 1 &&
                     stats.tiles == neuro::fullk::tile_count(opt.shape) && stats.attempts == 1 &&
                     stats.found == 1 && stats.submits == 1 && stats.accepted == 1 &&
@@ -1616,6 +1642,8 @@ int main() {
         drain_events(dir.root / "hit-drain.ledger", DrainResult::success, true);
         drain_events(dir.root / "hit-resume-io.ledger", DrainResult::success, true, 2);
         drain_events(dir.root / "hit-drain-io.ledger", DrainResult::success, true, 3);
+        drain_events(dir.root / "miss-resume-io.ledger", DrainResult::success, false, 2);
+        drain_events(dir.root / "cancel-resume-io.ledger", DrainResult::replaced, false, 2);
         drain_full_queue(dir.root / "full-drain.ledger");
         drain_events(dir.root / "failed-drain.ledger", DrainResult::exception);
         drain_events(dir.root / "invalid-drain.ledger", DrainResult::invalid_buffers);

@@ -349,22 +349,22 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
                     if (profile) profile->mark(AttemptProfile::verified);
                     const bool early_drain = result.status == Status::found && options.gate &&
                                              compute && options.gate->reports_drains();
-                    if (early_drain) {
-                        // The callback and proof are checked. Publish that work before
-                        // ACK, but keep the attempt cap and submit behind ledger.finish.
-                        stats.tiles.fetch_add(completed_tiles(result), std::memory_order_relaxed);
-                        try {
-                            options.gate->confirm_attempt(true);
-                        } catch (const std::exception& error) {
-                            deferred_error = std::string("hit control failed: ") + error.what();
-                        } catch (...) {
-                            deferred_error = "hit control failed";
+                    if (options.gate && result.status != Status::error) {
+                        if (early_drain) {
+                            // Publish verified work before ACK. Keep the attempt cap
+                            // and submit behind ledger.finish.
+                            stats.tiles.fetch_add(completed_tiles(result), std::memory_order_relaxed);
                         }
-                        // Even a broken event sink must settle this reserved hit.
-                        // No more launches. Use the existing bounded network drain.
+                        const char* failure = early_drain ? "hit control failed" : "control confirmation failed";
+                        try {
+                            options.gate->confirm_attempt(early_drain);
+                        } catch (const std::exception& error) {
+                            deferred_error = std::string(failure) + ": " + error.what();
+                        } catch (...) {
+                            deferred_error = failure;
+                        }
+                        // Stop new work, settle this attempt once and drain pending replies.
                         if (!deferred_error.empty()) stop.store(true);
-                    } else if (options.gate && result.status != Status::error) {
-                        options.gate->confirm_attempt();
                     }
                     finish(plan.index, result, early_drain);
                     if (profile && (result.status == Status::miss || result.status == Status::found))
