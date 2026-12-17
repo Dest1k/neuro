@@ -53,7 +53,7 @@ void compare_bytes(const std::vector<std::int8_t>& actual, const std::vector<std
     }
 }
 
-int check_shape(int device, int rows, int cols, std::uint32_t attempt) {
+int check_shape(int device, int rows, int cols, std::uint32_t attempt, bool fuse_only = false) {
     const auto prepared = prepare(rows, cols, attempt);
     const std::size_t a_count = prepared.noisy.a.size();
     const std::size_t bt_count = prepared.noisy.bt.size();
@@ -62,8 +62,6 @@ int check_shape(int device, int rows, int cols, std::uint32_t attempt) {
     auto* noisy = device_alloc<std::int8_t>(a_count);
     auto* pairs = device_alloc<std::uint32_t>(static_cast<std::size_t>(neuro::fullk::inner) * 2);
     auto* uniform = device_alloc<std::int8_t>(static_cast<std::size_t>(rows) * neuro::fullk::rank);
-    auto* bt = device_alloc<std::int8_t>(bt_count);
-    auto* transcript = device_alloc<std::uint32_t>(transcript_count);
     check_cuda(cudaMemcpy(signal, prepared.signal_a.data(), a_count, cudaMemcpyHostToDevice), "upload signal");
     check_cuda(cudaMemset(noisy, 0x5a, a_count), "poison noisy A");
     check_cuda(launch_fuse_noisy_a(signal, prepared.a_noise_seed.data(), PEARL_SEED_LABEL_A, rows,
@@ -72,6 +70,15 @@ int check_shape(int device, int rows, int cols, std::uint32_t attempt) {
     std::vector<std::int8_t> got(a_count);
     check_cuda(cudaMemcpy(got.data(), noisy, a_count, cudaMemcpyDeviceToHost), "download noisy A");
     compare_bytes(got, prepared.noisy.a, "noisy A");
+    if (fuse_only) {
+        cudaFree(signal);
+        cudaFree(noisy);
+        cudaFree(pairs);
+        cudaFree(uniform);
+        return static_cast<int>(a_count);
+    }
+    auto* bt = device_alloc<std::int8_t>(bt_count);
+    auto* transcript = device_alloc<std::uint32_t>(transcript_count);
     check_cuda(cudaMemcpy(bt, prepared.noisy.bt.data(), bt_count, cudaMemcpyHostToDevice), "upload Bt");
     check_cuda(neuro::fullk::launch_fullk(noisy, bt, transcript, nullptr, prepared.noisy.shape, nullptr),
                "launch full-K");
@@ -136,12 +143,13 @@ double gpu_fuse_seconds(const neuro::pearl::PreparedInput& prepared, std::int8_t
 
 int main(int argc, char** argv) {
     try {
-        bool timing = false;
+        bool timing = false, tall = false;
         for (int i = 1; i < argc; ++i) {
             const std::string arg = argv[i];
             if (arg == "--time") timing = true;
+            else if (arg == "--tall") tall = true;
             else if (arg == "--device" && i + 1 < argc) ++i;
-            else throw std::invalid_argument("usage: neuro_noise_probe [--device N] [--time]");
+            else throw std::invalid_argument("usage: neuro_noise_probe [--device N] [--time] [--tall]");
         }
         int device = 0;
         for (int i = 1; i < argc; ++i) {
@@ -153,7 +161,8 @@ int main(int argc, char** argv) {
         if (properties.major != 12 || properties.minor != 0)
             throw std::runtime_error("noise fuse probe expects SM120");
         const int compared = check_shape(device, 128, 128, 0) + check_shape(device, 1024, 1024, 0) +
-                             check_shape(device, 1024, 1024, 7);
+                             check_shape(device, 1024, 1024, 7) +
+                             (tall ? check_shape(device, 8192, 8192, 63, true) : 0);
         if (!timing) {
             std::cout << "{\"schema\":\"neuro.noise_fuse_probe.v1\",\"status\":\"PASS\",\"exact\":true,"
                       << "\"compared\":" << compared

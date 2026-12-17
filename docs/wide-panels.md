@@ -232,3 +232,58 @@ capture directory. This loopback test does not contact a public pool.
 python -IB tools/test_miner_loopback.py --miner "$MINER" --backend cuda --cols 8192 --wide --rollover --capture-dir "$NEW_DIR" --timeout 100
 python -IB tools/test_miner_loopback.py --verify-dir "$NEW_DIR" --cols 8192 --reference "$CHECKER" --rollover
 ```
+
+## Repeat on release v0.4.0-test.3-def0b07
+
+The SRBMiner 3.9.2, NEURO, NEURO, SRBMiner order used four 62 s
+loopback jobs with the same header and target of one, same single
+5080 Laptop GPU and no tuning of power, clocks or Windows. One
+preliminary vendor run timed out at the local connection deadline
+before receiving work and provided no rate. Its retry and the final
+vendor run displayed one-minute averages of 109.61 and 111.31 TH/s.
+The packaged 1024×8192 worker completed 94779 and 92927 attempts.
+Configured rates were 52.526 and 51.499 TH/s. Wall rates were 51.751
+and 51.346 TH/s including process startup and exit. The two configured
+means differ by a factor of 2.12. Vendor rolling window timing still
+differs slightly from host counters.
+
+## Four-row CUDA preparation
+
+Each lookup now holds the uniform bytes from four adjacent rows. A
+thread combines them with the same column indices, transposes the
+resulting 4×4 byte matrix and adds the deltas without inter-byte carries.
+The kernel uses 512 bytes of shared memory per block and no additional
+persistent allocations. Short or misaligned inputs retain the scalar
+implementation. Run `neuro_noise_probe --device 0 --tall --time` to
+compare against the host donor, including a complete 8192-row signal
+at attempt 63. Timing covers 64 resident 1024-row preparations.
+
+GPU comparisons on the 5080 Laptop GPU matched all bytes of the
+old implementation with five random signed input matrices per size
+at 1024, 4096 and 8192 rows. The new implementation took 0.885,
+0.915 and 0.953 ms for 64 preparations of 1024 rows in the probe.
+Validation included the full host-computed transcript on the smaller
+128² and 1024² fields and a byte comparison on 8192 rows.
+
+Eight full loopback trials of 14 s with 8192 columns used this order.
+B is def0b07. C adds the four-row CUDA kernel. Each sample below
+divides actual completed MACs by the configured interval.
+
+| Run | Rows | Attempts | TH/s |
+|---|---:|---:|---:|
+| B | 1024 | 21522 | 52.821 |
+| C | 1024 | 22503 | 55.228 |
+| C | 4096 | 5987 | 58.775 |
+| B | 4096 | 5587 | 54.848 |
+| B | 4096 | 5988 | 58.785 |
+| C | 4096 | 5391 | 52.924 |
+| C | 1024 | 22806 | 55.972 |
+| B | 1024 | 20007 | 49.103 |
+
+At 1024 rows the configured mean increased from 50.96 to 55.60 TH/s.
+At 4096 rows these samples did not show a gain. The 1024-row case
+remains the preferred standalone width-8192 launcher. The independent
+verifier accepted 66 distinct proofs across a seed rollover at that
+width and six more from explicit reclaim trials at the three heights
+1024, 4096 and 8192. The Windows candidate executable hash is
+66c381be06698a19db81a325d2f41c80faa0c2aa6364225cd246f08110d799b7.
