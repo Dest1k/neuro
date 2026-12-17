@@ -69,10 +69,10 @@ void continuation(const fs::path& path) {
     rejects([&] { again.reserve_attempt(series, 1); }, "spent index");
 }
 
-void panel_identity(const fs::path& path, int cols_a, int cols_b) {
+void panel_identity(const fs::path& path, neuro::fullk::Shape left_shape, neuro::fullk::Shape right_shape) {
     auto a = job(), b = job();
-    a.shape = {1024, cols_a};
-    b.shape = {1024, cols_b};
+    a.shape = left_shape;
+    b.shape = right_shape;
     std::uint64_t first = 0, second = 0;
     {
         MinerLedger ledger(path, "miner-test");
@@ -88,7 +88,7 @@ void panel_identity(const fs::path& path, int cols_a, int cols_b) {
     MinerLedger ledger(path, "miner-test");
     const auto left = ledger.claim(a), right = ledger.claim(b);
     require(left.series == first && right.series == second && left.index == 1 && right.index == 1,
-            "width-specific prefix lost on restart");
+            "shape-specific prefix lost on restart");
     a.shape.cols = 1152;
     rejects([&] { (void)ledger.claim(a); }, "unapproved ledger width");
 }
@@ -392,8 +392,10 @@ int main() {
     try {
         TemporaryDirectory dir;
         continuation(dir.root / "continue.ledger");
-        panel_identity(dir.root / "panel.ledger", 2048, 4096);
-        panel_identity(dir.root / "xwide.ledger", 8192, 16384);
+        panel_identity(dir.root / "panel.ledger", {1024, 2048}, {1024, 4096});
+        panel_identity(dir.root / "xwide.ledger", {1024, 8192}, {1024, 16384});
+        panel_identity(dir.root / "tall.ledger", {1024, 8192}, {2048, 8192});
+        panel_identity(dir.root / "xtall.ledger", {4096, 8192}, {8192, 8192});
         uncertain_is_not_resubmitted(dir.root / "uncertain.ledger");
         failures(dir.root);
         long_run_stays_bounded(dir.root / "long.ledger");

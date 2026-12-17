@@ -1,0 +1,127 @@
+"""CPU-only panel contract checks. No sockets, miners or CUDA."""
+from contextlib import nullcontext, redirect_stdout, redirect_stderr
+import base64
+import gzip
+import io
+import json
+from pathlib import Path
+import struct
+import sys
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import MagicMock, patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+import bench_panel_rate as rate
+import test_miner_loopback as loop
+
+
+def capture(rows, cols, root):
+    shape = struct.pack("<5Q", rows, cols, 4096, 128, 32)
+    raw = shape + bytes(32 * 1032 + 8 + 32 * 8) + struct.pack("<Q", rows * 4) + bytes([root]) * 32
+    return base64.b64encode(gzip.compress(raw, mtime=0))
+
+
+class PanelTests(unittest.TestCase):
+    def setUp(self):
+        self.work = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.socket = self.enterContext(patch("socket.socket"))
+        listener = self.socket.return_value.__enter__.return_value
+        listener.getsockname.return_value = ("127.0.0.1", 15001)
+        listener.accept.return_value = (MagicMock(), None)
+        self.spawn = self.enterContext(patch("subprocess.Popen", side_effect=self.worker))
+        self.enterContext(patch.object(rate, "notify", return_value=nullcontext()))
+        self.served = self.enterContext(patch.object(loop, "serve", return_value=[]))
+        self.wrong_count = self.missing_ledger = False
+
+    def worker(self, command, cwd, **kwargs):
+        config = json.loads((cwd / command[2]).read_bytes())
+        self.profile = config
+        wide = "--wide" in command
+        if not self.missing_ledger:
+            (cwd / (config["journal"] + (".wide8192" if wide else ""))).write_bytes(b"fixture")
+        tiles = 2 * config["rows"] * (8192 if wide else config["cols"]) // 128
+        if self.wrong_count:
+            tiles //= 2
+        tail = "2 2 2 0 0 0" if config["worker"] == "loopback" else "0 0 0 0 0 0"
+        child = MagicMock(returncode=0)
+        child.poll.return_value = None
+        child.__enter__.return_value = child
+
+        def finish(timeout):
+            child.poll.return_value = 0
+            return f"1 2 {tiles} {tail}\n".encode(), None
+
+        child.communicate.side_effect = finish
+        return child
+
+    def run_cli(self, module, *args):
+        buf = io.StringIO()
+        with patch.object(sys, "argv", ["test", *map(str, args)]), redirect_stdout(buf):
+            module.main()
+        return json.loads(buf.getvalue())
+
+    def measure(self, rows, wide=False):
+        with patch.object(rate.time, "perf_counter", side_effect=[10., 15.]):
+            return rate.measure(__file__, 5, 0, 8192, wide=wide, rows=rows)
+
+    def test_cuda_panels_and_proof_shape(self):
+        for rows in (1024, 2048, 4096, 8192):
+            with self.subTest(rows=rows), tempfile.TemporaryDirectory() as work:
+                sample = self.measure(rows)
+                self.assertEqual((self.profile["rows"], self.profile["cols"]), (rows, 8192))
+                self.assertEqual(sample["checked_tiles"], 2 * rows * 8192 // 128)
+                self.assertAlmostEqual(sample["th_s"], 2 * rows * 8192 * 4096 / 5e12)
+                args = SimpleNamespace(rows=rows, cols=8192, backend="cuda", device=0,
+                                       miner=__file__, wide=False, reclaim=False, timeout=5)
+                _, result = loop.run(args, Path(work), loop.time.monotonic() + 5)
+                self.assertEqual(result["tiles"], sample["checked_tiles"])
+                self.assertEqual(self.served.call_args.args[-2:], (8192, rows))
+                encoded = capture(rows, 8192, 1)
+                self.assertEqual(loop.decode(encoded, 8192, rows)[1]["root_a"], "01" * 32)
+                with self.assertRaises(ValueError):
+                    loop.decode(encoded, 8192, 2048 if rows == 1024 else 1024)
+
+    def test_wide_still_uses_base_profile(self):
+        self.measure(1024, wide=True)
+        self.assertEqual((self.profile["rows"], self.profile["cols"]), (1024, 1024))
+        with self.assertRaises(ValueError):
+            self.measure(2048, wide=True)
+
+    def test_bad_arguments_rejected_before_launch(self):
+        for module, extra in ((loop, ["--backend", "cuda", "--capture-dir", self.work]), (rate, [])):
+            for combo in (["--rows", "4096", "--cols", "4096"], ["--rows", "8192", "--cols", "8192", "--wide"]):
+                with self.assertRaises(SystemExit), redirect_stderr(io.StringIO()):
+                    self.run_cli(module, "--miner", __file__, *extra, *combo)
+        with self.assertRaises(SystemExit), redirect_stderr(io.StringIO()):
+            self.run_cli(loop, "--miner", __file__, "--capture-dir", self.work, "--rows", 2048, "--cols", 8192)
+        self.spawn.assert_not_called()
+        self.socket.assert_not_called()
+
+    def test_wrong_tiles_or_missing_ledger_fail(self):
+        self.wrong_count = True
+        with self.assertRaisesRegex(RuntimeError, "tile count"):
+            self.measure(8192)
+        self.wrong_count, self.missing_ledger = False, True
+        with self.assertRaisesRegex(RuntimeError, "journal"):
+            self.measure(2048)
+
+    def test_saved_artifacts_require_exact_rows_and_two_distinct_roots(self):
+        for i in (1, 2):
+            (self.work / f"share{i}.b64").write_bytes(capture(4096, 8192, i))
+        cmd = ["--verify-dir", self.work, "--cols", 8192, "--reference", __file__]
+        with patch.object(loop, "verify") as verify:
+            with self.assertRaises(ValueError):
+                self.run_cli(loop, *cmd)
+            verify.assert_not_called()
+            result = self.run_cli(loop, *cmd, "--rows", 4096)
+            self.assertEqual((result["rows"], result["size"], result["cols"]), (4096, 4096, 8192))
+            self.assertEqual(verify.call_count, 2)
+            (self.work / "share2.b64").write_bytes(capture(4096, 8192, 1))
+            with self.assertRaisesRegex(ValueError, "duplicate"):
+                self.run_cli(loop, *cmd, "--rows", 4096)
+
+
+if __name__ == "__main__":
+    unittest.main()

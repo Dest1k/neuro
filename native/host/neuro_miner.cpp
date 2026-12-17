@@ -328,8 +328,10 @@ int run(int argc, char** argv) {
     if (config.wallet.empty()) fail("Не задан кошелёк. Положите его в переменную среды, не в общий архив.");
     if (config.backend != "cuda" && config.backend != "cpu") fail("backend должен быть cuda или cpu.");
     if (!neuro::fullk::valid_panel({config.rows, config.cols}) ||
-        (config.backend == "cpu" && config.cols > neuro::fullk::max_dimension))
-        fail("Допустимы размеры от 128 до 1024 с шагом 128. Для CUDA при 1024 строках также доступны 2048, 4096, 8192 и 16384 столбцов.");
+        (config.backend == "cpu" && (config.rows > neuro::fullk::max_dimension ||
+                                     config.cols > neuro::fullk::max_dimension)))
+        fail("Допустимы размеры от 128 до 1024 с шагом 128. На CUDA при 1024 строках дополнительно доступны "
+             "2048, 4096, 8192 и 16384 столбцов, а при 8192 столбцах — 2048, 4096 и 8192 строк.");
     std::string password = "x";
     if (!config.password_env.empty()) {
         const auto value = env_or_empty(config.password_env);

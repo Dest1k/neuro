@@ -235,9 +235,13 @@ cudaError_t launch_fullk(const std::int8_t* a, const std::int8_t* bt,
                       && reinterpret_cast<std::uintptr_t>(bt) % 16 == 0;
     // Natural vector alignment allows a pair of transcript words per store.
     if (aligned && reinterpret_cast<std::uintptr_t>(transcript) % 8 == 0 &&
-        shape.rows == 1024 && shape.cols >= 1024) {
+        shape.rows >= 1024 && shape.cols >= 1024) {
         if (shape.cols == 1024) {
             fullk_kernel_fast<64, 64, 1, true><<<dim3(16, 16), 128, 0, stream>>>(
+                a, bt, transcript, final_c, shape);
+        } else if (shape.rows > 1024 || shape.cols == 16384) {
+            const dim3 stripe(shape.cols / 128 * 8, shape.rows / 1024);
+            fullk_kernel_lane<128, 128, 2, false, 8><<<stripe, 128, 0, stream>>>(
                 a, bt, transcript, final_c, shape);
         } else {
             fullk_kernel_lane<128, 128, 2, false><<<dim3(shape.cols / 128, 8), 128, 0, stream>>>(

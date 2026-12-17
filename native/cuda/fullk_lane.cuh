@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Include right after fullk_pipeline.cuh in the anonymous namespace of fullk_kernel.cu.
-// Block = Rows*Cols/128 threads, grid = (shape.cols/Cols, shape.rows/Rows).
+// Block = Rows*Cols/128 threads, grid = (shape.cols/Cols * Stripe, shape.rows/Rows / Stripe).
 // Dispatch only for whole CTAs and 16-byte aligned A/Bt. No dynamic shared.
 // Group=1 or 2 K32 fragments in registers. Tree selects a local XOR tree.
 // Each lane owns an entire logical 8x16 transcript tile in its 128 accumulators.
@@ -77,7 +77,7 @@ __device__ __forceinline__ std::uint32_t lanek_hash(const std::int32_t (&d)[32][
 }
 #endif
 
-template<int Rows = 128, int Cols = 128, int Group = 1, bool Tree = true>
+template<int Rows = 128, int Cols = 128, int Group = 1, bool Tree = true, int Stripe = 1>
 __global__ __launch_bounds__(Rows * Cols / 128, 1)
 void fullk_kernel_lane(const std::int8_t* a, const std::int8_t* bt,
                        std::uint32_t* transcript, std::int32_t* final_c, Shape shape) {
@@ -92,8 +92,11 @@ void fullk_kernel_lane(const std::int8_t* a, const std::int8_t* bt,
     const unsigned base = static_cast<unsigned>(__cvta_generic_to_shared(smem));
     const int tid = static_cast<int>(threadIdx.x);
     const int lane = tid & 31, warp = tid >> 5;
-    const int cta_m = static_cast<int>(blockIdx.y) * Rows;
-    const int cta_n = static_cast<int>(blockIdx.x) * Cols;
+    // A group of Stripe consecutive CTAs shares a Bt panel. A 1024-row
+    // stripe bounds the working set of A even on the tallest fields.
+    static_assert(Stripe == 1 || Stripe == 8);
+    const int cta_m = (blockIdx.y * Stripe + blockIdx.x % Stripe) * Rows;
+    const int cta_n = (blockIdx.x / Stripe) * Cols;
 
     // The row parity chooses banks 0..15 vs 16..31. Bits 1 and 2 of
     // the row permute its four 16-byte vectors for conflict-free ldmatrix.

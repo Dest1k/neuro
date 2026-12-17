@@ -185,6 +185,9 @@ void unfinished_and_identity(const fs::path& path) {
         mutation = a; mutation.shape = {1024, 4096}; changed.push_back(mutation);
         mutation = a; mutation.shape = {1024, 8192}; changed.push_back(mutation);
         mutation = a; mutation.shape = {1024, 16384}; changed.push_back(mutation);
+        mutation = a; mutation.shape = {2048, 8192}; changed.push_back(mutation);
+        mutation = a; mutation.shape = {4096, 8192}; changed.push_back(mutation);
+        mutation = a; mutation.shape = {8192, 8192}; changed.push_back(mutation);
         mutation = a; mutation.job_id += "-different"; changed.push_back(mutation);
         std::uint32_t expected = 6;
         for (const auto& item : changed) {
@@ -207,12 +210,17 @@ void unfinished_and_identity(const fs::path& path) {
         SearchJournal journal(path, "recovery-peer");
         auto wide = job(journal.next_connection());
         wide.job_id = "roundtrip-A";
-        for (const int cols : {2048, 4096, 8192, 16384}) {
-            wide.shape = {1024, cols};
-            require(journal.bind(wide, seed(), 4, cols).resumed, "journal lost a wide field on reopen");
+        std::uint64_t generation = 0;
+        for (const auto shape : std::array<neuro::fullk::Shape, 7>{{
+                {1024, 2048}, {1024, 4096}, {1024, 8192}, {1024, 16384},
+                {2048, 8192}, {4096, 8192}, {8192, 8192}}}) {
+            wide.shape = shape;
+            require(journal.bind(wide, seed(), 4, ++generation).resumed, "journal lost a field on reopen");
         }
-        wide.shape.cols = 1152;
-        rejects([&] { (void)journal.bind(wide, seed(), 4, 16385); }, "unsupported journal width");
+        wide.shape = {1024, 1152};
+        rejects([&] { (void)journal.bind(wide, seed(), 4, ++generation); }, "unsupported journal width");
+        wide.shape = {1152, 8192};
+        rejects([&] { (void)journal.bind(wide, seed(), 4, ++generation); }, "unsupported journal height");
     }
 }
 

@@ -139,3 +139,53 @@ The packaged start-wide.bat also submitted a real share over TLS which
 the EU pool accepted. The successful session processed 173016 attempts
 across two jobs with no rejects, stale shares or unanswered submissions.
 Three previous short package runs had no finds.
+
+## Larger panels on one GPU
+
+CUDA accepts 2048, 4096 and 8192 rows with exactly 8192 columns.
+Each run still has a single A and a single Bt commitment. The new
+dimensions require their own ledger. Leave the inference profile and
+the default 1024 square profile unchanged. For 16384 columns and for
+the three tall cases the grid assigns groups of eight adjacent CTAs
+to a shared Bt panel, spanning 1024 rows of A per group. Shorter fields
+keep the previous order. The CPU miner still rejects every large field.
+
+On the same RTX 5080 Laptop GPU as above, a 14 s mirrored sweep with
+16384 columns changed the rate from 31.474 and 32.298 to 50.715 and
+45.831 TH/s. Applying that order also to 1024×8192 reduced the mean
+from 48.793 to 46.018 in the same sweep. That change was discarded.
+A second sweep of the full miner with the selected order fixed the
+width at 8192 and varied height, using 14 s runs in ascending then
+descending order. Configured rates include worker initialization.
+Wall time includes process and connection overhead through exit.
+
+| Rows | Completed attempts | Configured TH/s | Wall TH/s | Buffers MiB |
+|---:|---|---|---|---:|
+| 1024 | 21184, 19194 | 51.99, 47.11 | 48.58, 46.21 | 48.16 |
+| 2048 | 10509, 9963 | 51.58, 48.90 | 50.94, 47.56 | 64.28 |
+| 4096 | 5219, 5632 | 51.24, 55.29 | 50.29, 54.14 | 96.53 |
+| 8192 | 2593, 2633 | 50.91, 51.70 | 50.10, 50.68 | 161.03 |
+
+Buffer estimates exclude driver and context. Larger panels increase
+the interval between opportunities to yield. For example, the mean
+time per completed attempt over the configured interval changed from
+0.66–0.73 ms at 1024 rows to 5.32–5.40 ms at 8192 rows. Actual pause
+latency also depends on the controller, OS and job queue. The larger
+cases stay opt-in. The short trials do not establish an overall win.
+
+The Windows candidate built with CUDA 13.2 passed eleven host tests.
+The independent verifier accepted two proofs per new height and two
+each for 1024×16384 and 1024×8192. Each pair included one result after
+explicit CUDA context reclamation. Local loopback jobs only.
+
+Reproduce under the GPU lease, using fresh capture directories and the
+pinned independent verifier. Use the same input header for all rates.
+
+```sh
+for rows in 1024 2048 4096 8192 8192 4096 2048 1024
+do
+  python -IB tools/bench_panel_rate.py --miner "$MINER" --seconds 14 --rows "$rows" --cols 8192
+done
+python -IB tools/test_miner_loopback.py --miner "$MINER" --backend cuda --rows 8192 --cols 8192 --reclaim --capture-dir "$NEW_DIR"
+python -IB tools/test_miner_loopback.py --verify-dir "$NEW_DIR" --rows 8192 --cols 8192 --reference "$CHECKER"
+```

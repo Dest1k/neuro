@@ -278,10 +278,10 @@ def notify(listener, proc, wallet, deadline):
         raise
 
 
-def miner_report(output, elapsed, cols=1024):
+def miner_report(output, elapsed, cols=1024, rows=1024):
     lines = output.strip().splitlines()
     fields = [int(x) for x in re.findall(rb"\d+", lines[-1])] if lines else []
-    if len(fields) != 9 or fields[0] != 1 or any(fields[3:]) or fields[2] != fields[1] * 1024 * cols // 128:
+    if len(fields) != 9 or fields[0] != 1 or any(fields[3:]) or fields[2] != fields[1] * rows * cols // 128:
         raise RuntimeError("missing final counters, unexpected share or incorrect CUDA tile count")
     _, attempts, tiles = fields[:3]
     samples = []

@@ -13,8 +13,8 @@ inline constexpr int rank = 128;
 inline constexpr int milestones = inner / rank;
 inline constexpr int hash_rows = 8;
 inline constexpr int hash_cols = 16;
-// Preserve the original rectangular profile. The only wider fields reuse
-// the same 1024-row A and commit to one contiguous Bt of the selected width.
+// Preserve the original rectangular profile. Each larger field commits
+// to one A and one contiguous Bt, with only the listed dimensions enabled.
 inline constexpr int max_dimension = 1024;
 
 struct Shape { int rows; int cols; };
@@ -22,7 +22,8 @@ struct Shape { int rows; int cols; };
 // Check serialized dimensions at their original width before narrowing.
 inline constexpr bool supported_extent(std::uint64_t rows, std::uint64_t cols) noexcept {
     return (rows > 0 && rows <= max_dimension && cols > 0 && cols <= max_dimension) ||
-           (rows == 1024 && (cols == 2048 || cols == 4096 || cols == 8192 || cols == 16384));
+           (rows == 1024 && (cols == 2048 || cols == 4096 || cols == 8192 || cols == 16384)) ||
+           (cols == 8192 && (rows == 2048 || rows == 4096 || rows == 8192));
 }
 
 inline constexpr bool valid_shape(Shape shape) noexcept {
@@ -40,7 +41,8 @@ inline constexpr bool valid_panel(Shape shape) noexcept {
 
 inline void validate_shape(Shape shape) {
     if (!valid_shape(shape)) {
-        throw std::invalid_argument("expected multiples of 16 in [16,1024] or 1024 rows with 2048, 4096, 8192 or 16384 columns");
+        throw std::invalid_argument("expected multiples of 16 in [16,1024], 1024 rows with 2048, 4096, "
+                                    "8192 or 16384 columns, or 2048, 4096 or 8192 rows with 8192 columns");
     }
 }
 

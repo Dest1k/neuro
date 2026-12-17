@@ -128,12 +128,13 @@ std::size_t check_invalid_requests(const pearl::Request& valid) {
     for (const std::size_t size : {std::size_t(0), std::size_t(31), std::size_t(33)}) {
         mutations.emplace_back([size](auto& request) { request.seed.resize(size); });
     }
-    for (const auto shape : std::array<fullk::Shape, 22>{{
+    for (const auto shape : std::array<fullk::Shape, 27>{{
              {0, 128}, {-128, 128}, {16, 128}, {127, 128}, {129, 128},
              {128, 0}, {128, 16}, {128, 127}, {128, 129},
              {1152, 128}, {128, 1152},
              {1024, 1152}, {1024, 3072}, {1024, 4224}, {896, 2048}, {896, 4096},
              {1024, 12288}, {1024, 16512}, {896, 8192}, {896, 16384},
+             {1152, 8192}, {3072, 8192}, {8192, 8320}, {8192, 16384}, {16384, 8192},
              {std::numeric_limits<int>::max(), 128},
              {128, std::numeric_limits<int>::min()}}}) {
         mutations.emplace_back([shape](auto& request) { request.shape = shape; });

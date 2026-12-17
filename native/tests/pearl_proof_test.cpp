@@ -267,17 +267,28 @@ void check_wide_fields() {
     easy.fill(0xff);
     easy[0] = easy[1] = 0;
     easy[2] = 0x1f;
-    neuro::pearl::Digest previous_root{};
-    std::uint64_t previous_stamp = 0;
-    for (const int cols : {2048, 4096, 8192, 16384}) {
-        request.shape = {1024, cols};
+    neuro::pearl::Digest previous_a{}, previous_b{};
+    std::uint64_t signal_stamp = 0, bt_stamp = 0;
+    fullk::Shape previous{};
+    for (const auto shape : std::array<fullk::Shape, 7>{{
+            {1024, 2048}, {1024, 4096}, {1024, 16384}, {1024, 8192},
+            {2048, 8192}, {4096, 8192}, {8192, 8192}}}) {
+        request.shape = shape;
+        const int rows = shape.rows, cols = shape.cols;
         auto input = neuro::pearl::prepare_zero_b(request);
         require(input.noisy.bt.empty() && input.signal_bt.empty(), "wide miss copied full Bt");
-        require(input.noisy.bt_resident_stamp != 0 && input.noisy.bt_resident_stamp != previous_stamp,
-                "Bt cache reused a stamp across widths");
-        require(input.commitment_b != previous_root, "Bt root did not bind the field width");
-        previous_root = input.commitment_b;
-        previous_stamp = input.noisy.bt_resident_stamp;
+        require(input.noisy.bt_resident_stamp != 0 && input.signal_stamp != 0, "missing field cache stamps");
+        require((input.noisy.bt_resident_stamp == bt_stamp) == (cols == previous.cols) &&
+                (input.commitment_b == previous_b) == (cols == previous.cols),
+                "Bt root or cached noise inconsistent with field width");
+        require((input.signal_stamp == signal_stamp) == (rows == previous.rows) &&
+                (input.commitment_a == previous_a) == (rows == previous.rows),
+                "A root or cached signal inconsistent with field height");
+        previous = shape;
+        previous_a = input.commitment_a;
+        previous_b = input.commitment_b;
+        signal_stamp = input.signal_stamp;
+        bt_stamp = input.noisy.bt_resident_stamp;
         neuro::pearl::fuse_noisy_a(input);
         const auto bt_bytes = std::size_t(cols) * fullk::inner;
         require(input.noisy.a.size() == std::size_t(request.shape.rows) * fullk::inner &&
@@ -286,7 +297,7 @@ void check_wide_fields() {
 
         // The last global 8x16 tile occupies the bottom half of a 16x16
         // scalar panel. Preserve absolute noise coordinates from the field.
-        const Tile tile{1024 - fullk::hash_rows, cols - fullk::hash_cols};
+        const Tile tile{rows - fullk::hash_rows, cols - fullk::hash_cols};
         constexpr auto bytes = 16 * fullk::inner;
         const auto& a = input.noisy.a;
         const auto& bt = input.noisy.bt;
@@ -311,14 +322,29 @@ void check_wide_fields() {
                 "Rust verifier disagreed with the noisy final tile of the wide field");
         ++semantic_rejections;
 
-        // n is a little-endian u64. A forged high byte must not truncate
-        // to an approved width; swapping two approved widths also changes
-        // the required tree size and bounds for the authenticated leaves.
+        // m and n are little-endian u64s. Reject forged high bytes before
+        // narrowing and authenticate both tree sizes for valid dimensions.
+        const auto dimension = [&](std::size_t offset) {
+            std::uint64_t value = 0;
+            for (unsigned b = 0; b < 8; ++b)
+                value |= std::uint64_t(decoded_byte(proof, offset + b)) << (8 * b);
+            return value;
+        };
+        require(dimension(0) == std::uint64_t(rows) && dimension(8) == std::uint64_t(cols),
+                "serialized field dimensions differ from request");
         const auto oversized = verify(request, flipped_byte(proof, 15), easy, false, "wide n overflow");
         require(oversized.error.find("dimensions") != std::string::npos, "wide n narrowed before preflight");
         const int other_cols = cols == 2048 || cols == 8192 ? cols * 2 : cols / 2;
         const auto other = replaced_byte(proof, 9, static_cast<std::uint8_t>(other_cols >> 8));
         (void)verify(request, other, easy, false, "width differs from committed Bt tree");
+        if (rows > 1024) {
+            const auto overflow = verify(request, flipped_byte(proof, 7), easy, false, "tall m overflow");
+            require(overflow.error.find("dimensions") != std::string::npos, "tall m narrowed before preflight");
+            (void)verify(request, replaced_byte(proof, 1, static_cast<std::uint8_t>(rows / 512)),
+                         easy, false, "height differs from committed A tree");
+            expect_invalid([&] { (void)neuro::proof::evaluate_tile(input, selected, {rows, tile.col}, easy); },
+                           "tile immediately below tall field");
+        }
         expect_invalid([&] { (void)neuro::proof::evaluate_tile(input, selected, {tile.row, cols}, easy); },
                        "tile immediately outside wide field");
     }
@@ -436,7 +462,7 @@ int main() {
                                  neuro::proof_golden::fixtures[1].loser);
         const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
         std::cout << "PASS real plain proof: fixtures=3 selected_tiles=6 tile_evaluations=" << tile_checks
-                  << " wide_fields=4"
+                  << " wide_fields=7"
                   << " transcript_words=" << transcript_words << " message_words=" << message_words
                   << " hash_bytes=" << hash_bytes << " proof_b64_bytes=" << proof_bytes
                   << " witness_equal_bytes=" << witness_equal_bytes
