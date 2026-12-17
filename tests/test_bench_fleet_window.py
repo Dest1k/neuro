@@ -461,6 +461,7 @@ class WindowTests(unittest.TestCase):
         saved = json.loads((self.root / "result.json").read_bytes())
         self.assertEqual(saved["pipe_error"]["device"], 3)
         self.assertEqual(self.index, 5)
+        self.assertEqual([call["index"] for call in saved["calls"]], list(range(6)))
         self.assertFalse(saved["finished"] or saved.get("measurement_valid"))
         self.assertEqual(len(self.workers), 4)
         self.assertTrue(all(p.waited and p.reader.closed for p in self.workers))
@@ -541,6 +542,43 @@ class WindowTests(unittest.TestCase):
                 self.simulate(**panel)
             self.assertFalse(self.root.exists())
             self.assertEqual(self.index, -1)
+
+    def test_dispatch_timestamps_bound_the_group_callback(self):
+        ms = 1_000_000
+        original = self.request
+
+        @contextmanager
+        def executor(max_workers):
+            self.assertEqual(max_workers, 1)
+            self.ns += ms  # Executor setup precedes dispatch.
+
+            def submit(fn, *args):
+                self.ns += 2 * ms
+                return fn(*args)
+
+            yield SimpleNamespace(submit=submit)
+
+        def request(index, *args):
+            self.assertEqual(len(args), int(with_events))
+            self.ns += 3 * ms  # Client preparation precedes start_ns.
+            return original(index, *args)
+
+        for with_events in (False, True):
+            with self.subTest(events=with_events), patch.object(fleet, "ThreadPoolExecutor", executor), \
+                    patch.object(self, "request", request):
+                self.simulate(f"dispatch-{with_events}", first_token_events=with_events)
+                report = json.loads((self.root / "result.json").read_bytes())
+                self.assertEqual([call["index"] for call in report["calls"]], list(range(8)))
+                for call in report["calls"]:
+                    self.assertEqual(call["callback_ns"] - call["dispatch_ns"], 2 * ms)
+                    self.assertEqual(len(call["batch"]), 2 if call["index"] in (3, 6) else 1)
+                    for row in call["batch"]:
+                        self.assertEqual(call["dispatch_ns"] - row["request_in_ns"], ms)
+                        self.assertEqual(row["start_ns"] - call["callback_ns"], 3 * ms)
+                        self.assertEqual(row["entry_ttft_ms"], row["ttft_ms"] + 6)
+                    if call["controlled"]:
+                        hold = report["drains"][call["index"] - 4]
+                        self.assertLessEqual(hold["inhibit_published_ns"], call["dispatch_ns"])
 
     def test_controlled_stop_and_resumption(self):
         report = self.simulate()

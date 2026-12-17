@@ -329,7 +329,15 @@ def run_window(root, exe, devices, request, available, metrics, *, panel_mode=No
         else:
             entered = time.perf_counter_ns()
         with ThreadPoolExecutor(max_workers=1) as pool:
-            future = pool.submit(request, index, events) if events else pool.submit(request, index)
+            callback_ns = None
+
+            def invoke():
+                nonlocal callback_ns
+                callback_ns = time.perf_counter_ns()
+                return request(index, events) if events else request(index)
+
+            dispatch_ns = time.perf_counter_ns()
+            future = pool.submit(invoke)
             try:
                 while not future.done():
                     if gate:
@@ -358,7 +366,8 @@ def run_window(root, exe, devices, request, available, metrics, *, panel_mode=No
                 result["epoch"] = group[0].epoch
             if type(result.get("first_ns")) is int:
                 result["entry_ttft_ms"] = (result["first_ns"] - entered) / 1e6
-        report["calls"].append(dict(index=index, controlled=bool(gate), batch=batch))
+        report["calls"].append(dict(index=index, dispatch_ns=dispatch_ns,
+                                    callback_ns=callback_ns, controlled=bool(gate), batch=batch))
         save()
         require(len(batch) == count and all(x.get("ok") and x["itl_est_ms"] for x in batch),
                 "stream failed")
