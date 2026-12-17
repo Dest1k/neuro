@@ -166,6 +166,22 @@ Initial screening targets are p99 drain at most 5 ms, p95 TTFT and ITL
 increases at most 5%, throughput loss at most 3%, and no new errors,
 OOM or preemptions. Use independent held-out data before release.
 
+For offline board energy, call `tools.fleet_energy.summarize_energy(samples,
+devices, first_ns, last_ns, max_gap_ns=...)`. Map each integer index to
+one full `GPU-...` UUID and use a common monotonic clock. Each sample
+contains `device`, `uuid`, `time_ns`, `power_mw`, `temp_c`, `used_bytes`
+and `total_bytes`. Keep the raw samples and UUIDs private. Fix the acceptable
+sampling gap before capture. The limit applies to the full gap even if only
+part of the segment falls in the window. Keep observations on both sides
+of each boundary or exactly on it.
+
+The function integrates linearly interpolated board power over the requested
+window. It reports joules and time-averaged watts per device and in total.
+Temperature and memory peaks require an actual observation inside the
+closed interval on every device. Incomplete evidence raises `ValueError`.
+During shared inference these figures include all GPU workloads. Compare
+them with a matched baseline. This calculation does not grant qualification.
+
 For parity, keep `receipt_ns.json` beside each manifest. Pass the
 chronological captures to `verify_panel_receipts.py` with repeated
 `--verify-dir`, then pipe the result to `paired_panel_stats.py`. Use the
