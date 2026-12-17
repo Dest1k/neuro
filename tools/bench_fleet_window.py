@@ -19,11 +19,13 @@ import time
 
 if __package__:
     from .bench_pearl_peer import Peer
+    from .fleet_geometry import FleetGeometry
     from .bench_vllm_residual import summarize_overlap
     from .inference_control import Decision, Policy, Writer
     from .vllm_signals import Collector, read_metrics
 else:
     from bench_pearl_peer import Peer
+    from fleet_geometry import FleetGeometry
     from bench_vllm_residual import summarize_overlap
     from inference_control import Decision, Policy, Writer
     from vllm_signals import Collector, read_metrics
@@ -44,7 +46,7 @@ def samples_from(path, device):
     return rows
 
 
-def summarize_arrival(batch, trace, samples, devices):
+def summarize_arrival(batch, trace, samples, devices, *, macs_per_tile=8 * 16 * 4096):
     """Audit the common hold from earliest HTTP start to the last first chunk."""
     if not batch or any(x.get("ok") is not True or type(x.get("start_ns")) is not int
                         or type(x.get("first_ns")) is not int
@@ -55,7 +57,8 @@ def summarize_arrival(batch, trace, samples, devices):
     # A worker report with the same timestamp as dispatch might predate
     # the zero grant. Only consider observations strictly after dispatch.
     summary = summarize_overlap(dict(first_ns=start, last_ns=end),
-                                (row for row in samples if row[0] > start), devices)
+                                (row for row in samples if row[0] > start), devices,
+                                macs_per_tile=macs_per_tile)
     # Do not let an earlier batch's hold stand in for a missing marker.
     # An arrival scrape can legitimately precede the HTTP thread's start.
     boundaries = {"baseline", "drain", "abort", "warmup", "all", "even", "odd",
@@ -87,10 +90,12 @@ def summarize_arrival(batch, trace, samples, devices):
                 nonzero_or_invalid_grants=unsafe, sampled=summary)
 
 
-def run_window(root, exe, devices, request, available, metrics, *, cols=1024, limits=None,
-               settle_seconds=0, first_token_events=False):
+def run_window(root, exe, devices, request, available, metrics, *, panel_mode=None,
+               rows=None, cols=None, limits=None, settle_seconds=0, first_token_events=False):
     """Call request(i) for a pre-agreed sequence of synthetic streams.
 
+    Select panel_mode="square" (default), "wide" or "compact", or supply
+    explicit rows and cols. Only the peer profile sets the worker dimensions.
     With first_token_events=True call request(i, events) instead. Pass one
     fresh event per stream to run_once(first_token_event=events[j]).
     request returns a list of simultaneous run_once reports for one batch.
@@ -102,10 +107,11 @@ def run_window(root, exe, devices, request, available, metrics, *, cols=1024, li
             and len(set(devices)) == len(devices), "invalid GPU list")
     require(type(settle_seconds) is int and 0 <= settle_seconds <= 15, "invalid baseline settling time")
     require(type(first_token_events) is bool, "invalid first token option")
+    geometry = FleetGeometry.select(panel_mode=panel_mode, rows=rows, cols=cols)
     root, exe = Path(root).resolve(), Path(exe).resolve(strict=True)
     root.mkdir(mode=0o700)
     deadline = time.monotonic() + 94
-    report = {"settle_seconds": settle_seconds, "devices": devices, "cols": cols,
+    report = {"settle_seconds": settle_seconds, "devices": devices, **asdict(geometry),
               "first_token_events": first_token_events, "calls": [], "phases": [], "trace": [],
               "workers": {}, "finished": False, "pool_acceptance_checked": False}
     workers, peers, writers = {}, {}, {}
@@ -244,7 +250,8 @@ def run_window(root, exe, devices, request, available, metrics, *, cols=1024, li
                 for d in devices:
                     snapshot()
                     work = root / str(d)
-                    peer = peers[d] = stack.enter_context(Peer(work, d, cols))
+                    peer = peers[d] = stack.enter_context(Peer(
+                        work, d, geometry.cols, rows=geometry.rows, panel_mode=geometry.panel_mode))
                     writer = writers[d] = stack.enter_context(Writer(work / "state").owned())
                     log = stack.enter_context((work / "output").open("xb"))
                     cmd = [exe, "--config", peer.profile, "--progress", "--inference-state",
@@ -289,15 +296,18 @@ def run_window(root, exe, devices, request, available, metrics, *, cols=1024, li
             peer = peers[d]
             report["workers"][str(d)].update(receipts=peer.receipts, error=peer.error, counters=counters)
             require(not peer.error and workers[d].returncode == 0 and len(counters) == 9
-                    and counters[0] == 1 and counters[1] > 0 and counters[2] == counters[1] * 8 * cols
+                    and counters[0] == 1 and counters[1] > 0
+                    and counters[2] == counters[1] * geometry.tiles_per_attempt
                     and counters[3] == counters[4] == counters[5] == len(peer.receipts) and not any(counters[6:]), "bad worker counters")
         for p in report["phases"]:
-            p["summary"] = summarize_overlap(p, samples, devices)
+            p["summary"] = summarize_overlap(p, samples, devices, macs_per_tile=geometry.macs_per_tile)
         for call in report["calls"]:
             if call["controlled"]:
-                call["arrival"] = summarize_arrival(call["batch"], report["trace"], samples, devices)
+                call["arrival"] = summarize_arrival(call["batch"], report["trace"], samples, devices,
+                                                    macs_per_tile=geometry.macs_per_tile)
                 for res in call["batch"]:
-                    res["overlap"] = summarize_overlap(res, samples, devices)
+                    res["overlap"] = summarize_overlap(res, samples, devices,
+                                                       macs_per_tile=geometry.macs_per_tile)
         workers.clear()
         writers.clear()  # The post-check runs after every Writer.owned() has exited.
         policy = None

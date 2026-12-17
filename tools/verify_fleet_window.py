@@ -8,6 +8,7 @@ Overlapping batch members can count the same receipt. Never sum their counts.
 import argparse
 import base64
 from bisect import bisect_left
+from dataclasses import asdict
 import json
 import os
 from pathlib import Path
@@ -18,11 +19,13 @@ import time
 import zlib
 
 if __package__:
-    from .bench_pearl_peer import HEADER, MAX_PROOFS, NBITS, decode
+    from .bench_pearl_peer import HEADER, MAX_PROOFS, NBITS
+    from .fleet_geometry import FleetGeometry
     from .test_miner_loopback import LIMIT, REFERENCE, remaining, require
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from bench_pearl_peer import HEADER, MAX_PROOFS, NBITS, decode
+    from bench_pearl_peer import HEADER, MAX_PROOFS, NBITS
+    from fleet_geometry import FleetGeometry
     from test_miner_loopback import LIMIT, REFERENCE, remaining, require
 
 
@@ -101,9 +104,10 @@ def verify_window(root, reference, timeout=300):
     data = json.loads(_read(root / "result.json", 8 * LIMIT))
     require(data["finished"] is True and data["pool_acceptance_checked"] is False,
             "expected complete offline capture")
-    devices, cols = data["devices"], data["cols"]
+    devices = data["devices"]
+    geometry = FleetGeometry.from_manifest(data)
     require(1 <= len(devices) <= 8 and all(type(d) is int and d >= 0 for d in devices)
-            and len(set(devices)) == len(devices) and type(cols) is int and cols in (1024, 2048, 4096),
+            and len(set(devices)) == len(devices),
             "invalid fleet shape")
     require(set(data["workers"]) == set(map(str, devices)), "unexpected worker set")
     manifest = {}
@@ -115,7 +119,8 @@ def verify_window(root, reference, timeout=300):
         require(not (root / key).is_symlink() and (root / key).is_dir(), "missing worker directory")
         require(worker["exit"] == 0 and worker["error"] is None and len(records) <= MAX_PROOFS
                 and len(counters) == 9 and all(type(n) is int and n >= 0 for n in counters)
-                and counters[0] == 1 and counters[1] > 0 and counters[2] == counters[1] * 8 * cols
+                and counters[0] == 1 and counters[1] > 0
+                and counters[2] == counters[1] * geometry.tiles_per_attempt
                 and counters[3] == counters[4] == counters[5] == len(records) and not any(counters[6:]),
                 "inconsistent worker result")
         prior = 0
@@ -137,7 +142,7 @@ def verify_window(root, reference, timeout=300):
                 remaining(deadline)
                 encoded = _read(root / key / name, LIMIT)
                 try:
-                    raw, meta = decode(encoded, cols)
+                    raw, meta = geometry.decode_proof(encoded)
                 except (ValueError, zlib.error):
                     events.append((stamp, False))
                     continue
@@ -148,6 +153,7 @@ def verify_window(root, reference, timeout=300):
             progress[key] = _progress(root / key / "output")
 
     result = _counts(receipts, progress)
+    result.update(asdict(geometry))
     result.update(ok=bool(expected) and result["verified"] == len(expected) and not duplicates,
                   unique_roots=len(roots), duplicate_roots=duplicates, nbits=NBITS,
                   upstream_commit=REFERENCE, pool_acceptance_checked=False, calls=[])

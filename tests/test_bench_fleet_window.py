@@ -27,14 +27,14 @@ class WindowTests(unittest.TestCase):
         self.enterContext(patch("socket.socket", side_effect=AssertionError("unexpected network")))
         self.enterContext(patch("subprocess.Popen", side_effect=AssertionError("unexpected subprocess")))
 
-    def simulate(self, fault="healthy", *, first_token_events=False):
+    def simulate(self, fault="healthy", *, first_token_events=False, **panel):
         self.fault = fault
         self.root = self.base / fault
         self.ns, self.end, self.index = 0, 0, -1
         self.workers, self.events = [], []
         self.releases, self.generated = [], 0
         return fleet.run_window(self.root, __file__, [0, 1], self.request, self.guard, "fixture",
-                                first_token_events=first_token_events, limits={"itl_ms": 10})
+                                first_token_events=first_token_events, limits={"itl_ms": 10}, **panel)
 
     @contextmanager
     def executor(self, max_workers):
@@ -81,7 +81,9 @@ class WindowTests(unittest.TestCase):
                 f"vllm:inter_token_latency_seconds_sum {self.generated * .003}\n"
                 f"vllm:kv_cache_usage_perc {kv}\n")
 
-    def peer(self, work, device, cols):
+    def peer(self, work, device, cols, *, rows, panel_mode):
+        self.panel = (rows, cols, panel_mode)
+        self.tiles_per_attempt = rows * cols // 128
         work.mkdir()
         return nullcontext(SimpleNamespace(profile=work / "profile.json", receipts=[], error=None))
 
@@ -115,7 +117,7 @@ class WindowTests(unittest.TestCase):
                 raise subprocess.TimeoutExpired("fake", timeout)
             p.waited = True
             p.returncode = -9 if p.killed else -15 if p.terminated else 0
-            stdout.write(f"1 {p.tiles // 8192} {p.tiles} 0 0 0 0 0 0\n".encode())
+            stdout.write(f"1 {p.tiles // self.tiles_per_attempt} {p.tiles} 0 0 0 0 0 0\n".encode())
             return p.returncode
 
         p.wait = wait
@@ -134,7 +136,7 @@ class WindowTests(unittest.TestCase):
                 continue
             duty = p.action.permille
             if duty or (self.fault == "bad-hold" and p.action.reason == "hold"):
-                p.tiles += 8192
+                p.tiles += self.tiles_per_attempt
             if self.index == 4 and self.ns < self.end:
                 if self.fault == "sample-loss":
                     continue
@@ -148,6 +150,29 @@ class WindowTests(unittest.TestCase):
         self.assertFalse(saved.get("measurement_valid"))
         self.assertEqual(len(self.workers), 2)
         self.assertTrue(all(p.waited and p.log.closed for p in self.workers))
+
+    def test_explicit_worker_shape_and_complete_counters(self):
+        for mode, rows, cols, tiles in (("square", 1024, 1024, 8192),
+                                       ("wide", 1024, 8192, 65536),
+                                       ("compact", 1536, 5120, 61440)):
+            with self.subTest(mode=mode):
+                report = self.simulate(mode, panel_mode=mode)
+                self.assertEqual(self.panel, (rows, cols, mode))
+                self.assertEqual((report["rows"], report["cols"], report["panel_mode"]), self.panel)
+                self.assertEqual((report["K"], report["tile_rows"], report["tile_cols"]), (4096, 8, 16))
+                for worker in report["workers"].values():
+                    self.assertEqual(worker["counters"][2], worker["counters"][1] * tiles)
+                observed = report["phases"][1]["summary"]["per_device"]["0"]
+                self.assertEqual(observed["th_s"],
+                                 observed["delta_tiles"] * 524288 / (observed["elapsed_ns"] * 1000))
+
+    def test_bad_geometry_fails_before_baseline(self):
+        for panel in (dict(panel_mode="compact", rows=1024), dict(rows=1536, cols=4096),
+                      dict(panel_mode="wide", cols=5120), dict(cols=1024.0), dict(rows=True)):
+            with self.subTest(panel=panel), self.assertRaises(ValueError):
+                self.simulate(**panel)
+            self.assertFalse(self.root.exists())
+            self.assertEqual(self.index, -1)
 
     def test_controlled_stop_and_resumption(self):
         report = self.simulate()

@@ -1,6 +1,5 @@
 """Synthetic captures with a fake subprocess. No proof validity claims."""
 import base64
-import gzip
 import json
 from pathlib import Path
 import struct
@@ -14,10 +13,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import verify_fleet_window as fleet
 
 
+if __package__:
+    from .fleet_proof_fixture import fake_proof
+else:
+    from fleet_proof_fixture import fake_proof
+
+
 def proof(n):
-    header = struct.pack("<5Q", 1024, 2048, 4096, 128, 32)
-    raw = header + bytes(32 * 1032 + 8 + 32 * 8 + 8) + bytes([n]) * 32
-    return base64.b64encode(gzip.compress(raw, mtime=0))
+    return fake_proof(n, 1024, 2048)
 
 
 class VerificationTests(unittest.TestCase):
@@ -42,6 +45,7 @@ class VerificationTests(unittest.TestCase):
                       cols=2048, calls=[dict(index=6, controlled=True, batch=batch)])
         (self.root / "result.json").write_text(json.dumps(result))
         self.seen = []
+        self.shape = (1024, 2048)
         self.runner = self.enterContext(patch.object(fleet.subprocess, "run", side_effect=self.reference))
 
     def reference(self, cmd, cwd, **_):
@@ -50,13 +54,46 @@ class VerificationTests(unittest.TestCase):
         self.assertEqual(args["--cert-version"], "3")
         self.assertEqual(args["--nbits"], "0x1b400000")
         raw = base64.b64decode((cwd / args["--proof-base64-file"]).read_bytes(), validate=True)
-        self.assertEqual(struct.unpack_from("<5Q", raw), (1024, 2048, 4096, 128, 32))
-        self.seen.append(raw[-1])
+        self.assertEqual(struct.unpack_from("<5Q", raw), (*self.shape, 4096, 128, 32))
+        self.seen.append(raw[40 + 32 * 1032 + 8 + 32 * 8 + 8])
         answer = dict(verified=True, verifier="official_pearl_verify_plain_proof", stage="verified",
                       upstream_commit=fleet.REFERENCE, cert_version=3, nbits=fleet.NBITS, proof_bytes=len(raw))
-        if raw[-1] == 99:
+        if self.seen[-1] == 99:
             answer["nbits"] = "0x1e080000"
         return SimpleNamespace(returncode=0, stdout=json.dumps(answer).encode())
+
+    def test_compact_requires_real_shape_and_correct_tile_count(self):
+        path = self.root / "result.json"
+        report = json.loads(path.read_bytes())
+        report.update(panel_mode="compact", rows=1536, cols=5120, K=4096, tile_rows=8, tile_cols=16)
+        self.shape = (1536, 5120)
+        for key, worker in report["workers"].items():
+            worker["counters"][2] = 61440 * worker["counters"][1]
+            for i, (_, name) in enumerate(worker["receipts"], 1):
+                (self.root / key / name).write_bytes(fake_proof(int(key)*10+i, *self.shape))
+        path.write_text(json.dumps(report))
+        result = fleet.verify_window(self.root, __file__)
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["panel_mode"], "compact")
+        for key in ("rows", "cols", "K", "tile_rows", "tile_cols"):
+            self.assertEqual(result[key], report[key])
+        (self.root / "0/proof-2.b64").write_bytes(fake_proof(2, *self.shape, b_count=15))
+        self.assertFalse(fleet.verify_window(self.root, __file__)["ok"])
+        report["workers"]["0"]["counters"][2] = 10 * 8 * 5120
+        path.write_text(json.dumps(report))
+        with self.assertRaisesRegex(ValueError, "worker result"):
+            fleet.verify_window(self.root, __file__)
+
+    def test_reject_partial_or_conflicting_geometry(self):
+        path = self.root / "result.json"
+        report = json.loads(path.read_bytes())
+        shape = dict(panel_mode="rect2048", rows=1024, cols=2048, K=4096, tile_rows=8, tile_cols=16)
+        for change in (dict(rows=1024), dict(cols=5120), dict(cols=8192), dict(shape, K=4096.0),
+                       dict(shape, panel_mode="square"), dict(shape, tile_rows=16, tile_cols=8)):
+            path.write_text(json.dumps(dict(report, **change)))
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                fleet.verify_window(self.root, __file__)
+        self.runner.assert_not_called()
 
     def test_all_proofs_and_batch_intersections(self):
         result = fleet.verify_window(self.root, __file__)

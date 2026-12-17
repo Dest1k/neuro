@@ -307,7 +307,7 @@ def run_once(url, model, *, api_key=None, max_tokens=64, timeout=30, prompt_id=0
     return result
 
 
-def summarize_overlap(timing, samples, devices):
+def summarize_overlap(timing, samples, devices, *, macs_per_tile=8 * 16 * 4096):
     """Compare local tile counters over the first-to-last nonempty SSE window.
 
     All timestamps must use the same host's perf_counter_ns clock. Rows are
@@ -318,6 +318,8 @@ def summarize_overlap(timing, samples, devices):
     counts. A gap over 200 ms, including either uncovered edge, is stale.
     Group TH/s sums independently observed device rates only if all are valid.
     """
+    if type(macs_per_tile) is not int or macs_per_tile <= 0:
+        raise ValueError("invalid MAC count per tile")
     if (not devices or any(type(d) is not int or d < 0 for d in devices)
             or len(set(devices)) != len(devices)):
         raise ValueError("expected distinct nonnegative device ordinals")
@@ -369,7 +371,7 @@ def summarize_overlap(timing, samples, devices):
             result["stale"] = True
             continue
         active = sum(dt for dt, dn in steps if dn > 0)
-        item.update(ok=True, th_s=delta * 524288 / (elapsed * 1000),
+        item.update(ok=True, th_s=delta * macs_per_tile / (elapsed * 1000),
                     active_fraction=active / elapsed, zero_fraction=(elapsed - active) / elapsed)
 
     values = result["per_device"].values()

@@ -37,7 +37,12 @@ def _read(path, limit):
 
 def _solution(raw, mode):
     """Identify a tile by both commitments and exact row selections, not its encoding."""
-    m, n, k, rank = SHAPES[mode]
+    return solution_for_layout(raw, SHAPES[mode], TILES[mode])
+
+
+def solution_for_layout(raw, shape, tile):
+    """Check both matrix openings against trusted field and tile dimensions."""
+    m, n, k, rank = shape
     require(raw[:32] == struct.pack("<4Q", m, n, k, rank), "wrong panel parameters")
     offset = 32
 
@@ -49,7 +54,7 @@ def _solution(raw, mode):
 
     result = []
     stride = k // 1024
-    for extent, count in zip((m, n), TILES[mode]):
+    for extent, count in zip((m, n), tile):
         leaves = count * stride
         require(word() == leaves, "unexpected leaf count")
         for _ in range(leaves):

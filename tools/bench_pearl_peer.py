@@ -8,9 +8,11 @@ import threading
 import time
 
 if __package__:
-    from .test_miner_loopback import HEADER, LIMIT, decode
+    from .fleet_geometry import FleetGeometry
+    from .test_miner_loopback import HEADER, LIMIT
 else:
-    from test_miner_loopback import HEADER, LIMIT, decode
+    from fleet_geometry import FleetGeometry
+    from test_miner_loopback import HEADER, LIMIT
 
 
 NBITS = "0x1b400000"  # 0x400000 << (8 * (0x1b - 3)) == 2**214
@@ -33,10 +35,11 @@ class Peer:
     Inspect error after context exit, then independently verify every receipt.
     """
 
-    def __init__(self, work: Path, device: int, cols: int = 1024):
-        if type(device) is not int or device < 0 or type(cols) is not int or cols not in (1024, 2048, 4096):
-            raise ValueError("invalid device or panel width")
-        self.work, self.device, self.cols = Path(work), device, cols
+    def __init__(self, work: Path, device: int, cols=None, *, rows=None, panel_mode=None):
+        if type(device) is not int or device < 0:
+            raise ValueError("invalid device")
+        self.geometry = FleetGeometry.select(panel_mode=panel_mode, rows=rows, cols=cols)
+        self.work, self.device = Path(work), device
         self.profile = self.work / "profile.json"
         self.receipts = []
         self.error = None
@@ -56,7 +59,7 @@ class Peer:
             listener.listen(1)
             config = dict(pool_host=LOOPBACK, pool_port=listener.getsockname()[1], tls=False,
                           wallet=self._wallet, worker="loopback", backend="cuda", device=self.device,
-                          rows=1024, cols=self.cols, journal="test.ledger")
+                          rows=self.geometry.rows, cols=self.geometry.cols, journal="test.ledger")
             with self.profile.open("x", encoding="ascii") as profile:
                 json.dump(config, profile)
             self._deadline = time.monotonic() + TIMEOUT
@@ -150,7 +153,7 @@ class Peer:
                 raise _Invalid("wrong_job")
             try:
                 encoded = params["plain_proof"].encode("ascii")
-                _, proof = decode(encoded, self.cols)
+                _, proof = self.geometry.decode_proof(encoded)
             except Exception:
                 raise _Invalid("invalid_proof") from None
             if proof["root_a"] in roots or proof["proof_sha256"] in hashes:
