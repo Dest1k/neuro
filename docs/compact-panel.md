@@ -1,7 +1,8 @@
 # Compact standalone scan
 
-On the 5080 Laptop GPU the 1536×5120 panel uses a grid of 40×12
-blocks on 60 SMs. It keeps the 8×16 tile, K=4096, rank 128, zero-B
+On the 5080 Laptop GPU the 1536×5120 panel has 480 blocks for 60 SMs.
+The dense path uses a 40×12 grid. Since test.10 the compact worker uses
+[bulk transfers](bulk-panels.md) with an 80×6 grid. It keeps the 8×16 tile, K=4096, rank 128, zero-B
 and the 64-attempt signal sequence. Each attempt scans 61440 tiles,
 or 32212254720 MACs. The row-first kernel has to cover all 12 block
 rows. Rounding down to one stripe of eight would omit 512 rows.

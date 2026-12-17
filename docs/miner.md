@@ -2,6 +2,8 @@
 
 On a dedicated Windows GPU with the standard 1024² CUDA profile, run
 `start-compact.bat` for the [1536×5120 packed scan](compact-panel.md).
+[Test.10 measurements and limits](bulk-panels.md) include a comparison
+against the previous executable and independently verified SRBMiner work.
 The [wide batch](batch-scan.md) launcher is `start-batch.bat`.
 Both use groups of up to eight panels and retain their own search
 state in the profile directory. A crash can skip up to 512 reserved
