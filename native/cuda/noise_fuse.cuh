@@ -3,6 +3,12 @@
 #include <cuda_runtime_api.h>
 #include <cstdint>
 
+// Single launch parameter. Slot 0 denotes an implicit zero row.
+// Other entries select one of 64 packed signal rows using 1-based indices.
+struct CompactRows {
+    std::uint8_t slot[1536];
+};
+
 // Fuses zero-B noisy A into `noisy` from a resident signal matrix.
 // `pairs` is caller-owned scratch of inner*2 uint32 values.
 // `uniform` is caller-owned scratch of rows*rank int8 values.
@@ -10,4 +16,4 @@
 cudaError_t launch_fuse_noisy_a(const std::int8_t* signal, const std::uint8_t key[32],
                                 const std::uint8_t label[32], int rows, int inner, int rank,
                                 std::uint32_t* pairs, std::int8_t* uniform, std::int8_t* noisy,
-                                cudaStream_t stream);
+                                cudaStream_t stream, const CompactRows* packed = nullptr);

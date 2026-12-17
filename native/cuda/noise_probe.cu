@@ -8,9 +8,11 @@
 #include <cp_noise.h>
 #include <cuda_runtime.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <iostream>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -98,6 +100,67 @@ int check_shape(int device, int rows, int cols, std::uint32_t attempt, bool fuse
     return static_cast<int>(a_count + transcript_count);
 }
 
+int check_compact() {
+    constexpr int rows = 1536, cols = 5120, inner = neuro::fullk::inner;
+    constexpr int slots = 64;
+    constexpr std::int8_t poison = 0x5a;
+    constexpr std::size_t count = static_cast<std::size_t>(rows) * inner;
+    struct FreeDevice {
+        void operator()(void* p) const noexcept { cudaFree(p); }
+    };
+    using Bytes = std::unique_ptr<std::int8_t, FreeDevice>;
+    // Guard slot 65 keeps the negative test in bounds even if validation regresses.
+    std::vector<std::int8_t> packed((slots + 1) * inner, poison);
+    std::vector<std::int8_t> got(count);
+    Bytes signal(device_alloc<std::int8_t>(packed.size()));
+    Bytes uniform(device_alloc<std::int8_t>(rows * neuro::fullk::rank));
+    Bytes noisy(device_alloc<std::int8_t>(count));
+    std::unique_ptr<std::uint32_t, FreeDevice> pairs(device_alloc<std::uint32_t>(2 * inner));
+    int compared = 0;
+    for (const std::uint32_t attempt : {0u, 7u, 63u}) {
+        const auto prepared = prepare(rows, cols, attempt);
+        if (prepared.mutation_rows.size() != attempt + 1 || prepared.signal_a.size() != count)
+            throw std::runtime_error("invalid compact CPU signal");
+        CompactRows map{};
+        std::fill(packed.begin(), packed.end(), poison);
+        const auto assign = [&](int row, int slot) {
+            if (row < 0 || row >= rows || slot < 1 || slot > slots)
+                throw std::runtime_error("invalid compact test mapping");
+            const int prior = map.slot[row];
+            if (prior) std::fill_n(packed.data() + (prior - 1) * inner, inner, poison);
+            std::copy_n(prepared.signal_a.data() + row * inner, inner, packed.data() + (slot - 1) * inner);
+            map.slot[row] = static_cast<std::uint8_t>(slot);
+        };
+        for (std::size_t i = 0; i < prepared.mutation_rows.size(); ++i)
+            assign(prepared.mutation_rows[i], static_cast<int>(i + 1));
+        const auto launch = [&] {
+            return launch_fuse_noisy_a(signal.get(), prepared.a_noise_seed.data(), PEARL_SEED_LABEL_A,
+                                       rows, inner, neuro::fullk::rank, pairs.get(), uniform.get(),
+                                       noisy.get(), nullptr, &map);
+        };
+        const auto verify = [&](const char* name) {
+            check_cuda(cudaMemcpy(signal.get(), packed.data(), packed.size(), cudaMemcpyHostToDevice),
+                       "upload compact signal");
+            check_cuda(cudaMemset(noisy.get(), 0xa5, count), "poison compact output");
+            check_cuda(launch(), "launch compact A-noise fuse");
+            check_cuda(cudaMemcpy(got.data(), noisy.get(), count, cudaMemcpyDeviceToHost),
+                       "download compact noisy A");
+            compare_bytes(got, prepared.noisy.a, name);
+            compared += static_cast<int>(count);
+        };
+        verify("compact noisy A");
+        if (attempt == 7) {
+            // Force a repeated logical row even when this seed has no collisions.
+            assign(prepared.mutation_rows.back(), slots);
+            verify("remapped compact noisy A");
+            map.slot[rows - 1] = slots + 1;
+            if (launch() != cudaErrorInvalidValue)
+                throw std::runtime_error("compact fuse did not reject slot 65");
+        }
+    }
+    return compared;
+}
+
 double cpu_fuse_seconds(const neuro::pearl::PreparedInput& prepared) {
     std::vector<std::uint32_t> pairs(static_cast<std::size_t>(neuro::fullk::inner) * 2);
     std::vector<std::int8_t> noisy(prepared.noisy.a.size());
@@ -143,13 +206,14 @@ double gpu_fuse_seconds(const neuro::pearl::PreparedInput& prepared, std::int8_t
 
 int main(int argc, char** argv) {
     try {
-        bool timing = false, tall = false;
+        bool timing = false, tall = false, compact = false;
         for (int i = 1; i < argc; ++i) {
             const std::string arg = argv[i];
             if (arg == "--time") timing = true;
             else if (arg == "--tall") tall = true;
+            else if (arg == "--compact") compact = true;
             else if (arg == "--device" && i + 1 < argc) ++i;
-            else throw std::invalid_argument("usage: neuro_noise_probe [--device N] [--time] [--tall]");
+            else throw std::invalid_argument("usage: neuro_noise_probe [--device N] [--time] [--tall] [--compact]");
         }
         int device = 0;
         for (int i = 1; i < argc; ++i) {
@@ -162,7 +226,8 @@ int main(int argc, char** argv) {
             throw std::runtime_error("noise fuse probe expects SM120");
         const int compared = check_shape(device, 128, 128, 0) + check_shape(device, 1024, 1024, 0) +
                              check_shape(device, 1024, 1024, 7) +
-                             (tall ? check_shape(device, 8192, 8192, 63, true) : 0);
+                             (tall ? check_shape(device, 8192, 8192, 63, true) : 0) +
+                             (compact ? check_compact() : 0);
         if (!timing) {
             std::cout << "{\"schema\":\"neuro.noise_fuse_probe.v1\",\"status\":\"PASS\",\"exact\":true,"
                       << "\"compared\":" << compared

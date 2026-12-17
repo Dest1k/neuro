@@ -96,6 +96,10 @@ struct Input {
     // CPU oracles ignore the flag and leave the result fields below default.
     bool device_jackpot = false;
     std::array<std::uint8_t, 32> jackpot_bound{};
+    // Compact zero-B only. Entries in attempt order describe all writes
+    // since this seed started with a zero signal. Last write wins.
+    // Empty retains ordinary dense signal handling for general callers.
+    std::vector<int> signal_rows;
 };
 
 struct Result {

@@ -33,6 +33,7 @@ struct Resident {
     int device = -1;
     int rows = 0;
     int cols = 0;
+    bool sparse = false;
     cudaStream_t stream = nullptr;
     std::int8_t* a = nullptr;
     std::int8_t* bt = nullptr;
@@ -104,8 +105,12 @@ Cache& cache() {
 
 void ensure_resident(Resident& item, int device, const fullk::Shape& shape,
                      std::size_t a_count, std::size_t bt_count,
-                     std::size_t transcript_count, std::size_t final_count) {
-    if (item.device == device && item.rows == shape.rows && item.cols == shape.cols && item.a &&
+                     std::size_t transcript_count, std::size_t final_count, bool sparse) {
+    static_assert(pearl::max_attempts == 64);
+    if (sparse && !fullk::compact_panel(shape))
+        throw std::invalid_argument("unsupported packed signal shape");
+    const auto signal_bytes = sparse ? pearl::max_attempts * fullk::inner : a_count;
+    if (item.device == device && item.rows == shape.rows && item.cols == shape.cols && item.sparse == sparse && item.a &&
         item.signal && item.uniform && item.pairs && item.transcript && item.jackpot)
         return;
     if (item.device != device || item.stream == nullptr) {
@@ -118,7 +123,7 @@ void ensure_resident(Resident& item, int device, const fullk::Shape& shape,
     }
     const bool matrices = cudaMalloc(reinterpret_cast<void**>(&item.a), a_count) == cudaSuccess
         && cudaMalloc(reinterpret_cast<void**>(&item.bt), bt_count) == cudaSuccess
-        && cudaMalloc(reinterpret_cast<void**>(&item.signal), a_count) == cudaSuccess
+        && cudaMalloc(reinterpret_cast<void**>(&item.signal), signal_bytes) == cudaSuccess
         && cudaMalloc(reinterpret_cast<void**>(&item.uniform),
                       static_cast<std::size_t>(shape.rows) * fullk::rank) == cudaSuccess
         && cudaMalloc(reinterpret_cast<void**>(&item.pairs),
@@ -134,6 +139,7 @@ void ensure_resident(Resident& item, int device, const fullk::Shape& shape,
         throw std::runtime_error("cudaMalloc: device buffer for the mining callback was not allocated");
     }
     item.device = device;
+    item.sparse = sparse;
     item.rows = shape.rows;
     item.cols = shape.cols;
 }
@@ -182,6 +188,16 @@ void validate_panel(const fullk::Input& input, int device) {
     const auto a_count = static_cast<std::size_t>(input.shape.rows) * fullk::inner;
     const auto bt_count = static_cast<std::size_t>(input.shape.cols) * fullk::inner;
     const auto row_bytes = static_cast<std::size_t>(fullk::inner);
+    if (!input.signal_rows.empty()) {
+        if (!input.device_fuse_a || !fullk::compact_panel(input.shape) || !input.signal_stamp ||
+            input.signal_attempt >= pearl::max_attempts ||
+            input.signal_rows.size() != input.signal_attempt + 1 ||
+            input.signal_rows.back() != input.changed_row)
+            throw std::invalid_argument("invalid compact signal history");
+        for (const int row : input.signal_rows)
+            if (row < 0 || row >= input.shape.rows)
+                throw std::invalid_argument("compact signal row out of range");
+    }
     if (input.device_fuse_a) {
         const bool full_signal = input.signal_a.size() == a_count;
         const bool one_row = input.signal_a.size() == row_bytes && input.signal_stamp != 0;
@@ -216,6 +232,7 @@ void select_device(int device) {
 
 struct Uploads {
     std::vector<std::int8_t> signal_fallback;
+    std::vector<std::int8_t> packed_fallback;
     std::vector<std::int8_t> bt_fallback;
 };
 
@@ -232,6 +249,13 @@ void enqueue_panel(Resident& resident, const fullk::Input& input, Uploads& uploa
         return staging;
     };
     if (input.device_fuse_a) {
+        CompactRows map{};
+        if (resident.sparse != !input.signal_rows.empty())
+            throw std::invalid_argument("inconsistent batch signal layout");
+        // Map lives in kernel parameters. Old GPU slots are unreachable
+        // after a seed reset or when a later mutation overwrites a row.
+        for (std::size_t slot = 0; slot < input.signal_rows.size(); ++slot)
+            map.slot[input.signal_rows[slot]] = static_cast<std::uint8_t>(slot + 1);
         const bool have_signal = resident.signal_stamp != 0 &&
                                  resident.signal_stamp == input.signal_stamp && resident.signal;
         bool signal_ready = false;
@@ -241,9 +265,10 @@ void enqueue_panel(Resident& resident, const fullk::Input& input, Uploads& uploa
                    input.changed_row >= 0 && input.changed_row < input.shape.rows) {
             // Zero-B attempt zero mutates exactly one row. Never retain rows
             // from a previous seed, including after a cancelled preparation.
-            const auto offset = static_cast<std::size_t>(input.changed_row) * row_bytes;
-            check(cudaMemsetAsync(resident.signal, 0, a_count, resident.stream),
-                  "clear initial signal");
+            const auto offset = resident.sparse ? 0 : static_cast<std::size_t>(input.changed_row) * row_bytes;
+            if (!resident.sparse)
+                check(cudaMemsetAsync(resident.signal, 0, a_count, resident.stream),
+                      "clear initial signal");
             check(cudaMemcpyAsync(resident.signal + offset, stage(input.signal_a.data()), row_bytes,
                                   cudaMemcpyHostToDevice, resident.stream),
                   "upload initial signal row");
@@ -257,7 +282,8 @@ void enqueue_panel(Resident& resident, const fullk::Input& input, Uploads& uploa
             if (input.signal_a.size() == row_bytes) row = input.signal_a.data();
             else if (input.signal_a.size() == a_count) row = input.signal_a.data() + offset;
             if (row) {
-                check(cudaMemcpyAsync(resident.signal + offset, stage(row), row_bytes,
+                const auto dest = resident.sparse ? input.signal_attempt * row_bytes : offset;
+                check(cudaMemcpyAsync(resident.signal + dest, stage(row), row_bytes,
                                       cudaMemcpyHostToDevice, resident.stream),
                       "upload changed signal row");
                 resident.signal_attempt = input.signal_attempt;
@@ -276,7 +302,19 @@ void enqueue_panel(Resident& resident, const fullk::Input& input, Uploads& uploa
             }
             if (!signal_bytes)
                 throw std::invalid_argument("CUDA backend input lengths do not match the bounded shape");
-            check(cudaMemcpyAsync(resident.signal, signal_bytes, a_count, cudaMemcpyHostToDevice,
+            std::size_t bytes = a_count;
+            if (resident.sparse) {
+                // A rewind or a restored prefix can begin at any index.
+                // Gather the final rows in slot order from this exact stamp.
+                // Duplicate slots are harmless since the map picks the last.
+                bytes = input.signal_rows.size() * row_bytes;
+                uploads.packed_fallback.resize(bytes);
+                for (std::size_t slot = 0; slot < input.signal_rows.size(); ++slot)
+                    std::memcpy(uploads.packed_fallback.data() + slot * row_bytes,
+                                signal_bytes + input.signal_rows[slot] * row_bytes, row_bytes);
+                signal_bytes = uploads.packed_fallback.data();
+            }
+            check(cudaMemcpyAsync(resident.signal, signal_bytes, bytes, cudaMemcpyHostToDevice,
                                   resident.stream),
                   "upload signal A");
             resident.signal_stamp = input.signal_stamp;
@@ -284,7 +322,7 @@ void enqueue_panel(Resident& resident, const fullk::Input& input, Uploads& uploa
         }
         check(launch_fuse_noisy_a(resident.signal, input.a_noise_seed.data(), input.a_noise_label.data(),
                                   input.shape.rows, fullk::inner, fullk::rank, resident.pairs,
-                                  resident.uniform, resident.a, resident.stream),
+                                  resident.uniform, resident.a, resident.stream, resident.sparse ? &map : nullptr),
               "fuse noisy A");
     } else {
         check(cudaMemcpyAsync(resident.a, input.a.data(), a_count, cudaMemcpyHostToDevice, resident.stream),
@@ -334,7 +372,7 @@ std::vector<int> scan_cuda_batch(std::uint32_t count, const NextPanel& next, int
     const int tiles = static_cast<int>(fullk::tile_count(shape));
     Resident& resident = cache().resident;
     ensure_resident(resident, device, shape, shape.rows * fullk::inner, shape.cols * fullk::inner,
-                    fullk::transcript_words(shape), 0);
+                    fullk::transcript_words(shape), 0, !first->signal_rows.empty());
     if (!resident.staging) {
         check(cudaMallocHost(reinterpret_cast<void**>(&resident.staging), batch_limit * fullk::inner),
               "allocate pinned row staging");
@@ -392,7 +430,8 @@ fullk::Result compute_cuda(const fullk::Input& input, int device) {
     // Jackpot selection and the selected-tile check read the transcript only.
     // The kernel skips the final matrix store when this pointer is null.
     // A device jackpot miss does not value-initialize or download the host copy.
-    ensure_resident(cache().resident, device, input.shape, a_count, bt_count, transcript_count, 0);
+    ensure_resident(cache().resident, device, input.shape, a_count, bt_count, transcript_count, 0,
+                    !input.signal_rows.empty());
     Resident& resident = cache().resident;
     Uploads uploads;
     DrainOnError drain{resident.stream};

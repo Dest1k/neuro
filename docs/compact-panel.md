@@ -150,3 +150,53 @@ reported. The supervised process took 120.710 s including startup
 and exit. Counted throughput was 65.28 TH/s for the timer or
 63.81 TH/s for the process lifetime. One acceptance demonstrates
 interoperability. It gives little information about payout variance.
+
+## Packed signal in test.8
+
+The [eight-series journal reservation](batch-scan.md#bounded-reservations-for-standalone-batches)
+and packed signal were tested together. In the compact mode each
+attempt appends one 4096-byte row to 64 available slots. A 1536-byte
+map in the kernel arguments points at the latest write for each logical
+row. Zeros in the map mean no reads. The CPU still commits the full
+signal. On replay or a nonsequential restart, the worker gathers all
+slots from the exact prefix. Ordinary dense GPU inputs and all other
+shapes retain the old mapping.
+
+That reduces the compact signal buffer from 6 MiB to 0.25 MiB. The
+explicit resident allocation is now 33.96875 MiB plus 32 bytes, down
+14.5% from test.7 or 29.5% from wide batch. This excludes the context,
+driver and internal kernel parameter storage.
+
+On Windows the probe below agreed on all 68161536 bytes, including
+the compact profile at indices 0, 7 and 63, a repeated logical row
+and poisoned unused slots. It also checked that slot 65 is rejected.
+The independent proof checker verified 66 of 66 receipts across a
+series rollover at each of 1536×5120 and 1024×8192. The 25 Linux and
+13 Windows host checks passed. CPU replays passed all 19 pool and
+15 recovery scenarios with 45 independent proof checks.
+
+```sh
+neuro_noise_probe --device 0 --compact --tall --time
+for exe in "$TEST7" "$TEST8" "$TEST8" "$TEST7"
+do
+  python -IB tools/bench_panel_rate.py --miner "$exe" --compact --batch --seconds 33
+done
+```
+
+| Order | Build | Attempts | Elapsed s | Wall TH/s | Configured TH/s |
+|---:|---|---:|---:|---:|---:|
+| 1 | test.7 | 68472 | 35.692 | 61.796 | 66.838 |
+| 2 | test.8 | 69576 | 33.256 | 67.393 | 67.915 |
+| 3 | test.8 | 70472 | 33.272 | 68.228 | 68.790 |
+| 4 | test.7 | 67584 | 33.315 | 65.346 | 65.971 |
+
+Mean rates over the configured interval rose from 66.40 to 68.35 TH/s
+(+2.9%). The wall rate for the first run includes extra startup time.
+The sample is small and cannot separate contributions from the two
+changes. The tested Windows executable has SHA-256
+`aa49e43395448e88896fcc9e48b60ad8f5717dd99f41549f30393ea8ebe645bb`.
+
+A separate 62 s local v3 capture at target 2^210 produced 52 distinct
+receipts, including 42 in the final 50 s. The first arrived at 0.3207 s
+and the last at 61.7909 s. All 52 passed the independent checker.
+This is a regression check outside the paired comparison.

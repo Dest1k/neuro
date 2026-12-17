@@ -3,6 +3,7 @@
 #include "neuro/noise_row.hpp"
 
 #include <cuda_runtime.h>
+#include <type_traits>
 
 namespace {
 
@@ -74,11 +75,13 @@ __device__ __forceinline__ unsigned quad_noise_add(unsigned a, unsigned b) {
     return ((a & ~hi) + (b & ~hi)) ^ ((a ^ b ^ hi) & hi);
 }
 
-template<int Stripes>
+struct DenseRows {};
+
+template<int Stripes, class RowLayout = DenseRows>
 __global__ __launch_bounds__(256)
 void fuse_apply_quad_kernel(int rows, int inner, const std::int8_t* signal,
                             const std::uint32_t* pairs, const std::int8_t* uniform_rows,
-                            std::int8_t* noisy) {
+                            std::int8_t* noisy, const __grid_constant__ RowLayout layout) {
     static_assert(neuro::noise::kInner == 4096 && neuro::noise::kRank == 128);
     static_assert(Stripes == 2 || Stripes == 4);
     constexpr int stride = neuro::noise::kInner / 4;
@@ -97,7 +100,7 @@ void fuse_apply_quad_kernel(int rows, int inner, const std::int8_t* signal,
     __syncthreads();
 
     const auto* ij = reinterpret_cast<const uint4*>(pairs);
-    const auto* src = reinterpret_cast<const unsigned*>(signal) + row * stride;
+    const auto* src = reinterpret_cast<const unsigned*>(signal);
     auto* dst = reinterpret_cast<unsigned*>(noisy) + row * stride;
     const int begin = static_cast<int>(blockIdx.x) * (stride / Stripes) + tid;
     #pragma unroll
@@ -105,10 +108,18 @@ void fuse_apply_quad_kernel(int rows, int inner, const std::int8_t* signal,
         const int col = begin + step * 256;
         const uint4 a = ij[2 * col];
         const uint4 b = ij[2 * col + 1];
-        const unsigned s0 = src[col];
-        const unsigned s1 = src[col + stride];
-        const unsigned s2 = src[col + 2 * stride];
-        const unsigned s3 = src[col + 3 * stride];
+        // Each block computes the same four rows. Slot selection is
+        // uniform across threads. No traffic for untouched signal rows.
+        unsigned sg[4];
+        #pragma unroll
+        for (int i = 0; i < 4; ++i) {
+            if constexpr (std::is_same_v<RowLayout, CompactRows>) {
+                const int slot = layout.slot[row + i];
+                sg[i] = slot ? src[(slot - 1) * stride + col] : 0;
+            } else {
+                sg[i] = src[(row + i) * stride + col];
+            }
+        }
 
         // 4 rows in each word. Each (pos - neg + 128) lies in 65..191,
         // so the final packed difference has no inter-byte borrows.
@@ -122,10 +133,10 @@ void fuse_apply_quad_kernel(int rows, int inner, const std::int8_t* signal,
         const unsigned b01 = __byte_perm(d2, d3, 0x5140);
         const unsigned a23 = __byte_perm(d0, d1, 0x7362);
         const unsigned b23 = __byte_perm(d2, d3, 0x7362);
-        dst[col]              = quad_noise_add(s0, __byte_perm(a01, b01, 0x5410));
-        dst[col + stride]     = quad_noise_add(s1, __byte_perm(a01, b01, 0x7632));
-        dst[col + 2 * stride] = quad_noise_add(s2, __byte_perm(a23, b23, 0x5410));
-        dst[col + 3 * stride] = quad_noise_add(s3, __byte_perm(a23, b23, 0x7632));
+        dst[col]              = quad_noise_add(sg[0], __byte_perm(a01, b01, 0x5410));
+        dst[col + stride]     = quad_noise_add(sg[1], __byte_perm(a01, b01, 0x7632));
+        dst[col + 2 * stride] = quad_noise_add(sg[2], __byte_perm(a23, b23, 0x5410));
+        dst[col + 3 * stride] = quad_noise_add(sg[3], __byte_perm(a23, b23, 0x7632));
     }
 }
 
@@ -134,10 +145,19 @@ void fuse_apply_quad_kernel(int rows, int inner, const std::int8_t* signal,
 cudaError_t launch_fuse_noisy_a(const std::int8_t* signal, const std::uint8_t key[32],
                                 const std::uint8_t label[32], int rows, int inner, int rank,
                                 std::uint32_t* pairs, std::int8_t* uniform, std::int8_t* noisy,
-                                cudaStream_t stream) {
+                                cudaStream_t stream, const CompactRows* packed) {
     if (!signal || !key || !label || !pairs || !uniform || !noisy || rows < 1 ||
         inner != neuro::noise::kInner || rank != neuro::noise::kRank)
         return cudaErrorInvalidValue;
+    const bool vectorized = rows % 4 == 0 && rows / 4 <= 65535 &&
+        reinterpret_cast<std::uintptr_t>(pairs) % 16 == 0 &&
+        reinterpret_cast<std::uintptr_t>(signal) % 4 == 0 &&
+        reinterpret_cast<std::uintptr_t>(noisy) % 4 == 0;
+    if (packed) {
+        if (!vectorized || rows != 1536) return cudaErrorInvalidValue;
+        for (const auto slot : packed->slot)
+            if (slot > 64) return cudaErrorInvalidValue;
+    }
     NoiseWords words{};
     for (int i = 0; i < 32; ++i) {
         words.key[i] = key[i];
@@ -149,16 +169,16 @@ cudaError_t launch_fuse_noisy_a(const std::int8_t* signal, const std::uint8_t ke
     fuse_uniform_kernel<<<(work + 63) / 64, 64, 0, stream>>>(words, rows, inner, uniform, pairs);
     const cudaError_t uniform_error = cudaGetLastError();
     if (uniform_error != cudaSuccess) return uniform_error;
-    if (rows % 4 == 0 && rows / 4 <= 65535 &&
-        reinterpret_cast<std::uintptr_t>(pairs) % 16 == 0 &&
-        reinterpret_cast<std::uintptr_t>(signal) % 4 == 0 &&
-        reinterpret_cast<std::uintptr_t>(noisy) % 4 == 0) {
+    if (packed) {
+        fuse_apply_quad_kernel<4, CompactRows><<<dim3(4, rows / 4), 256, 0, stream>>>(
+            rows, inner, signal, pairs, uniform, noisy, *packed);
+    } else if (vectorized) {
         if (rows <= 1024) {
             fuse_apply_quad_kernel<2><<<dim3(2, rows / 4), 256, 0, stream>>>(
-                rows, inner, signal, pairs, uniform, noisy);
+                rows, inner, signal, pairs, uniform, noisy, DenseRows{});
         } else {
             fuse_apply_quad_kernel<4><<<dim3(4, rows / 4), 256, 0, stream>>>(
-                rows, inner, signal, pairs, uniform, noisy);
+                rows, inner, signal, pairs, uniform, noisy, DenseRows{});
         }
     } else {
         fuse_apply_kernel<<<rows, 128, 0, stream>>>(rows, inner, signal, pairs, uniform, noisy);

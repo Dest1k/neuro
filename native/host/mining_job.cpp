@@ -238,6 +238,7 @@ fullk::Input panel_for(const Ticket& ticket, pearl::PreparedInput& prepared) {
     input.signal_stamp = prepared.signal_stamp;
     input.signal_attempt = ticket.attempt->index;
     input.changed_row = prepared.changed_row;
+    if (fullk::compact_panel(input.shape)) input.signal_rows = prepared.mutation_rows;
     return input;
 }
 
@@ -315,6 +316,7 @@ std::vector<Result> Coordinator::run_batch(const Ticket& ticket, const Seed& see
                 if (input.a_noise_seed != panels[i].a_noise_seed ||
                     input.bt_resident_stamp != panels[i].bt_resident_stamp ||
                     input.signal_attempt != panels[i].signal_attempt ||
+                    input.signal_rows != panels[i].signal_rows ||
                     input.jackpot_bound != panels[i].jackpot_bound)
                     throw std::runtime_error("batch panel changed during replay");
                 auto arithmetic = compute(input);
