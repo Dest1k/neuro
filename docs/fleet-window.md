@@ -146,6 +146,8 @@ latency risk. Production co-location remains unqualified.
 
 ## First-chunk guard and offline audit
 
+[Разбор интервала от запрета до HTTP по всем 12 потокам и схема сравнения маршрутов](inference-routes-20261217.md).
+
 For new trials pass `first_token_events=True` to `run_window`. The
 request callback then takes `request(i, events)`. Start the streams
 concurrently and give each call to `run_once` its own fresh
