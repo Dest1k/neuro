@@ -104,7 +104,15 @@ def _events(response, deadline):
             raise _Failure("api_error")
 
 
+def _unique_fields(pairs):
+    row = dict(pairs)
+    if len(row) != len(pairs):
+        raise _Failure("bad_stream")
+    return row
+
+
 def _consume(response, deadline, result, stamps, max_tokens, first_token_event):
+    correlated = "request_id" in result
     for payload, stamp in _events(response, deadline):
         if payload.strip() == b"[DONE]":
             result["done_ns"] = stamp
@@ -112,14 +120,18 @@ def _consume(response, deadline, result, stamps, max_tokens, first_token_event):
                 raise _Failure("no_output")
             if not result["completion_tokens"]:
                 raise _Failure("missing_usage")
+            if correlated and result["finish_reason"] is None:
+                raise _Failure("missing_finish")
             return
-        obj = json.loads(payload.decode("utf-8"))
+        obj = json.loads(payload.decode("utf-8"), object_pairs_hook=_unique_fields if correlated else None)
         if not isinstance(obj, dict):
             raise _Failure("bad_stream")
         if obj.get("error") is not None:
             raise _Failure("api_error")
         usage = obj.get("usage")
         if usage is not None:
+            if correlated and result["completion_tokens"] is not None:
+                raise _Failure("duplicate_usage")
             if not isinstance(usage, dict):
                 raise _Failure("bad_usage")
             count = usage.get("completion_tokens")
@@ -138,6 +150,10 @@ def _consume(response, deadline, result, stamps, max_tokens, first_token_event):
                 raise _Failure("bad_stream")
             continue
         choice = choices[0]
+        if correlated and type(choice.get("index", 0)) is not int:
+            raise _Failure("bad_stream")
+        if correlated and result["finish_reason"] is not None:
+            raise _Failure("choice_after_finish")
         if not isinstance(choice, dict) or choice.get("index", 0) != 0:
             raise _Failure("bad_stream")
         finish = choice.get("finish_reason")
@@ -145,6 +161,8 @@ def _consume(response, deadline, result, stamps, max_tokens, first_token_event):
             if finish not in ("stop", "length"):
                 raise _Failure("unexpected_finish")
             result["finish_reason"] = finish
+        if correlated and result["completion_tokens"] is not None and usage is None:
+            raise _Failure("choice_after_usage")
         delta = choice.get("delta", {})
         if not isinstance(delta, dict):
             raise _Failure("bad_stream")
@@ -177,6 +195,8 @@ def _exchange(endpoint, api_key, body, deadline, result, stamps, max_tokens, wai
 
     headers = {"Host": authority, "Content-Type": "application/json", "Accept": "text/event-stream",
                "Connection": "close", "Accept-Encoding": "identity"}
+    if "request_id" in result:
+        headers["X-Request-Id"] = result["request_id"]
     if api_key is not None:
         headers["Authorization"] = "Bearer " + api_key
 
@@ -213,6 +233,9 @@ def _exchange(endpoint, api_key, body, deadline, result, stamps, max_tokens, wai
                 result["http_status"] = response.status
                 if response.status != 200:
                     raise _Failure("http_error")
+                if ("request_id" in result and
+                        response.headers.get_all("X-Request-Id") != [result["request_id"]]):
+                    raise _Failure("request_id_mismatch")
                 length = response.getheader("Content-Length")
                 transfer = response.getheader("Transfer-Encoding", "").lower()
                 if (response.getheader("Content-Type", "").partition(";")[0].strip().lower() != "text/event-stream"
@@ -249,8 +272,31 @@ def _summary(gaps):
                 p95=percentile(95), p99=percentile(99), maximum=values[-1])
 
 
+def _valid_request_id(value):
+    return (type(value) is str and re.fullmatch("[0-9a-f]{32}", value) is not None
+            and value != "0" * 32)
+
+
+def request_binding(calls):
+    """Classify a capture prefix, including warm-up and post-check attempts."""
+    rows = [row for call in calls for row in call["batch"]]
+    if not any("request_id" in row or "request_id_confirmed" in row for row in rows):
+        return "untracked"
+    seen = set()
+    for row in rows:
+        key = row.get("request_id")
+        if (not _valid_request_id(key) or key in seen or row.get("request_id_confirmed") is not True
+                or type(row.get("http_status")) is not int or row["http_status"] != 200
+                or row.get("finish_reason") not in ("stop", "length")
+                or row.get("ok") is not True or row.get("error") is not None):
+            return "invalid"
+        seen.add(key)
+    return "client_echo"
+
+
 def run_once(url, model, *, api_key=None, max_tokens=64, timeout=30, prompt_id=0,
-             allow_remote=False, allow_plaintext=False, wait_eof=False, first_token_event=None):
+             allow_remote=False, allow_plaintext=False, wait_eof=False, first_token_event=None,
+             request_id=None):
     """Return one JSON-safe timing record. Only synthetic input is accepted.
 
     A fresh optional threading.Event signals the first nonempty reasoning
@@ -258,6 +304,10 @@ def run_once(url, model, *, api_key=None, max_tokens=64, timeout=30, prompt_id=0
     Pass a key explicitly here or use --key-env in the CLI. A remote LAN host
     requires allow_remote. Sending a key over HTTP on LAN additionally requires
     allow_plaintext. Failures never retry and carry no provider message.
+
+    An optional fresh, opaque request_id from the trial plan requires exactly
+    one matching response header, a terminal choice, usage, DONE and EOF.
+    An echo alone cannot link a request to an engine or prove token times.
     """
     stamps = []
     result = dict(ok=False, error=None, http_status=None, finish_reason=None,
@@ -272,6 +322,11 @@ def run_once(url, model, *, api_key=None, max_tokens=64, timeout=30, prompt_id=0
             raise ValueError
         endpoint = _endpoint(url, api_key, allow_remote, allow_plaintext)
         body = _request(model, max_tokens, prompt_id)
+        if request_id is not None:
+            if not _valid_request_id(request_id) or request_id == api_key:
+                raise ValueError
+            result.update(request_id=request_id, request_id_confirmed=False)
+            wait_eof = True
     except (ValueError, TypeError, OverflowError):
         return dict(result, error="invalid_config", start_ns=None, first_ns=None, last_ns=None,
                     elapsed_ms=None, chunks=0, chunk_gap_ms=None)
@@ -301,6 +356,8 @@ def run_once(url, model, *, api_key=None, max_tokens=64, timeout=30, prompt_id=0
     if first is not None:
         result["ttft_ms"] = (first - start) / 1e6
     if result["ok"]:
+        if request_id is not None:
+            result["request_id_confirmed"] = True
         tokens = result["completion_tokens"]
         if done > start:
             result["total_tok_s"] = tokens * 1e9 / (done - start)

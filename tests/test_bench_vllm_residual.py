@@ -17,10 +17,15 @@ URL = "http://127.0.0.1:8000/v1"
 KEY = "synthetic-bearer-only"
 TEXT = "not-for-output"
 DONE = b"data: [DONE]\n\n"
+RID = "1a" * 16
+ECHO = b"x-request-id: " + RID.encode() + b"\r\n"
 
 
 def event(obj):
     return b"data: " + json.dumps(obj).encode() + b"\n\n"
+
+
+FINISH = event(dict(choices=[dict(index=0, finish_reason="length", delta={})]))
 
 
 def delta(**fields):
@@ -158,6 +163,59 @@ class ProbeTests(unittest.TestCase):
         self.assertTrue(self.wire.eof_requested)
         self.wire.extra = b"unexpected"
         self.assertEqual(bench.run_once(URL, "m", wait_eof=True)["error"], "bad_trailer")
+
+    def test_request_id_is_opt_in_and_does_not_change_the_prompt(self):
+        body = delta(content=TEXT) + FINISH + usage(5) + DONE
+        self.wire.payload = response(body, headers=ECHO)
+        ordinary = bench.run_once(URL, "m")
+        self.assertTrue(ordinary["ok"])
+        self.assertNotIn("request_id", ordinary)
+        self.assertNotIn(b"x-request-id", bytes(self.wire.sent).lower())
+        original = bytes(self.wire.sent).split(b"\r\n\r\n", 1)[1]
+        self.wire.sent.clear()
+        traced = bench.run_once(URL, "m", request_id=RID)
+        self.assertTrue(traced["ok"] and traced["request_id_confirmed"] and self.wire.eof_requested)
+        self.assertEqual(traced["request_id"], RID)
+        self.assertNotIn("server_itl_ms", traced)
+        headers, payload = bytes(self.wire.sent).split(b"\r\n\r\n", 1)
+        self.assertIn(b"x-request-id: " + RID.encode(), headers.lower())
+        self.assertEqual(payload, original)
+
+    def test_missing_duplicate_or_foreign_echo_is_rejected_before_first_payload(self):
+        body = delta(content=TEXT) + FINISH + usage(2) + DONE
+        for headers in (b"", ECHO * 2, b"X-Request-Id: untrusted-value\r\n"):
+            signal = threading.Event()
+            self.wire.payload = response(body, headers=headers)
+            row = bench.run_once(URL, "m", request_id=RID, first_token_event=signal)
+            self.assertEqual(row["error"], "request_id_mismatch")
+            self.assertFalse(row["ok"] or row["request_id_confirmed"] or signal.is_set())
+            self.assertNotIn("untrusted-value", json.dumps(row))
+
+    def test_correlated_attempt_requires_one_terminal_choice_and_complete_transfer(self):
+        chunk = delta(content=TEXT)
+        for body, error in ((chunk + usage(2), "missing_finish"),
+                            (chunk + b'data: {"error":1,"error":null}\n\n', "bad_stream"),
+                            (event(dict(choices=[dict(index=False)])), "bad_stream"),
+                            (chunk + FINISH + FINISH + usage(2), "choice_after_finish"),
+                            (chunk + FINISH + chunk + usage(2), "choice_after_finish"),
+                            (chunk + usage(2) + FINISH, "choice_after_usage"),
+                            (chunk + FINISH + usage(2) + usage(3), "duplicate_usage")):
+            self.wire.payload = response(body + DONE, headers=ECHO)
+            row = bench.run_once(URL, "m", request_id=RID)
+            self.assertEqual(row["error"], error)
+            self.assertFalse(row["request_id_confirmed"])
+        self.wire.extra = b"x"
+        self.wire.payload = response(chunk + FINISH + usage(2) + DONE, headers=ECHO)
+        row = bench.run_once(URL, "m", request_id=RID)
+        self.assertEqual(row["error"], "bad_trailer")
+        self.assertFalse(row["ok"] or row["request_id_confirmed"])
+
+    def test_invalid_request_id_never_sent_or_recorded(self):
+        for value in (False, 1, "1" * 31, "0" * 32, RID.upper(), RID + "\n", "2" * 32):
+            row = bench.run_once(URL, "m", api_key="2" * 32, request_id=value)
+            self.assertEqual(row["error"], "invalid_config")
+            self.assertNotIn("request_id", row)
+        self.open.assert_not_called()
 
     def test_done_does_not_hide_unfinished_http_body(self):
         msg = delta(content=TEXT) + usage(1) + DONE

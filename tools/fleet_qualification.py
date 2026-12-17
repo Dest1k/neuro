@@ -8,10 +8,10 @@ from dataclasses import dataclass
 from math import fsum
 
 if __package__:
-    from .bench_vllm_residual import summarize_overlap
+    from .bench_vllm_residual import request_binding, summarize_overlap
     from .fleet_geometry import FleetGeometry
 else:
-    from bench_vllm_residual import summarize_overlap
+    from bench_vllm_residual import request_binding, summarize_overlap
     from fleet_geometry import FleetGeometry
 
 
@@ -26,11 +26,13 @@ class Limits:
     max_p99_ratio: float
     min_tok_s_ratio: float
     latency: str  # explicit server_itl_ms or sse_gap_ms
+    require_request_ids: bool = False  # external policy, independent of result.json
 
     def __post_init__(self):
         counts = self.min_requests, self.min_intervals, self.min_drains
         bounds = self.max_drain_p99_ms, self.max_p95_ratio, self.max_p99_ratio, self.min_tok_s_ratio
         if (self.latency not in ("server_itl_ms", "sse_gap_ms")
+                or type(self.require_request_ids) is not bool
                 or not all(_integer(v) and v > 0 for v in counts)
                 or not all(_number(v) and v > 0 for v in bounds)):
             raise ValueError("invalid trial limits")
@@ -68,7 +70,7 @@ def _union_ns(spans):
     return active
 
 
-def stream_stats(requests):
+def stream_stats(requests, *, include_server_itl=True):
     """Pool tokens over the union of [entry, done), including pre-dispatch time."""
     spans, ttft, gaps, itl = [], [], [], []
     tokens = itl_streams = 0
@@ -91,7 +93,7 @@ def stream_stats(requests):
             _check(a <= b)
             gaps.append((b - a) / 1e6)
         # A scrape average, percentile or itl_est_ms cannot supply these samples.
-        observed = row.get("server_itl_ms", [])
+        observed = row.get("server_itl_ms", []) if include_server_itl else []
         _check(isinstance(observed, list) and all(_number(v) for v in observed))
         # Buffering can shorten the client chunk span. Use the full HTTP
         # request and allow one timestamp tick for rounding the total.
@@ -314,6 +316,7 @@ def qualify_window(data, verified, *, limits=None, worker_evidence=None):
     decode = data.get("decode") if isinstance(data, dict) else None
     verdict = dict(qualified=False, proof_ok=proof, measurement_valid=False, drain_ok=False,
                    inference_slo_ok=False, sample_sufficient=False,
+                   request_binding="invalid", qualification_scope="invalid_binding",
                    decode=decode if type(decode) is bool else None,
                    decode_overlap_ok=None if decode is False else False, decode_overlap=None)
     invalid = (KeyError, TypeError, ValueError, IndexError, AttributeError, OverflowError)
@@ -329,10 +332,20 @@ def qualify_window(data, verified, *, limits=None, worker_evidence=None):
     except invalid:
         drain = _distribution([])
     try:
-        a, b = stream_stats(baseline), stream_stats(controlled)
+        binding = request_binding(data["calls"])
+        verdict["request_binding"] = binding
+        required = isinstance(limits, Limits) and limits.require_request_ids
+        inline = binding == "untracked" and not required
+        if binding == "client_echo":
+            verdict["qualification_scope"] = "server_evidence_missing"
+        elif binding == "untracked":
+            verdict["qualification_scope"] = "request_ids_missing" if required else "reported_metrics_only"
+        a = stream_stats(baseline, include_server_itl=inline)
+        b = stream_stats(controlled, include_server_itl=inline)
         verdict.update(baseline=a, controlled=b)
         verdict["measurement_valid"] = (
-            data.get("finished") is True and data.get("measurement_valid") is True and bool(data["workers"])
+            binding != "invalid" and data.get("finished") is True
+            and data.get("measurement_valid") is True and bool(data["workers"])
             and all(_integer(w["exit"]) and w["exit"] == 0 and w["error"] is None
                     for w in data["workers"].values()))
     except invalid:
@@ -352,6 +365,11 @@ def qualify_window(data, verified, *, limits=None, worker_evidence=None):
         return verdict
     latency = limits.latency
     verdict["latency"] = latency
+    if not inline:
+        # A client echo alone cannot attest server commits or complete error
+        # counters. Never accept fields copied into a correlated result.json.
+        # Keep independent proof, drain, progress and client statistics.
+        return verdict
     comparable = latency != "server_itl_ms" or all(
         arm["server_itl_streams"] == arm["ttft_ms"]["n"] for arm in (a, b))
     verdict["sample_sufficient"] = comparable and drain["n"] >= limits.min_drains and all(

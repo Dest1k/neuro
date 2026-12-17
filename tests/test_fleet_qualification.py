@@ -62,6 +62,47 @@ class QualificationTests(unittest.TestCase):
     def evaluate(self):
         return qualify_window(self.window, self.verified, limits=self.limits, worker_evidence=self.samples)
 
+    def test_client_echo_cannot_qualify_inline_token_times_or_error_counts(self):
+        old = self.evaluate()
+        self.assertTrue(old["qualified"])
+        self.assertEqual(old["qualification_scope"], "reported_metrics_only")
+        rows = [r for call in self.window["calls"] for r in call["batch"]]
+        for i, row in enumerate(rows, 1):
+            row.update(request_id=f"{i:032x}", request_id_confirmed=True, http_status=200,
+                       finish_reason="length")
+        self.window.update(telemetry_verified=True, qualification_scope="verified")
+        result = self.evaluate()
+        self.assertEqual(result["request_binding"], "client_echo")
+        self.assertEqual(result["qualification_scope"], "server_evidence_missing")
+        self.assertEqual(result["controlled"]["server_itl_ms"]["n"], 0)
+        self.assertEqual(result["controlled"]["sse_gap_ms"], old["controlled"]["sse_gap_ms"])
+        no_limits = qualify_window(self.window, self.verified, worker_evidence=self.samples)
+        self.assertEqual(no_limits["qualification_scope"], "server_evidence_missing")
+        self.assertTrue(result["proof_ok"] and result["drain_ok"] and result["measurement_valid"])
+        self.assertFalse(result["qualified"] or result["inference_slo_ok"] or result["sample_sufficient"])
+        for field, value in (("request_id", rows[0]["request_id"]), ("request_id", None),
+                             ("request_id_confirmed", 1), ("finish_reason", None), ("http_status", 503)):
+            before = rows[-1][field]
+            rows[-1][field] = value
+            result = self.evaluate()
+            self.assertEqual(result["request_binding"], "invalid")
+            self.assertTrue(result["proof_ok"] and result["drain_ok"])
+            self.assertFalse(result["measurement_valid"] or result["qualified"])
+            rows[-1][field] = before
+
+    def test_external_policy_prevents_downgrade_to_untracked_capture(self):
+        for value in (1, "true", None):
+            with self.assertRaises(ValueError):
+                replace(self.limits, require_request_ids=value)
+        self.limits = replace(self.limits, require_request_ids=True)
+        self.window.update(require_request_ids=False, request_binding="client_echo", qualified=True)
+        result = self.evaluate()
+        self.assertEqual(result["request_binding"], "untracked")
+        self.assertEqual(result["qualification_scope"], "request_ids_missing")
+        self.assertEqual(result["baseline"]["server_itl_ms"]["n"], 0)
+        self.assertFalse(result["qualified"] or result["inference_slo_ok"] or result["sample_sufficient"])
+        self.assertTrue(result["proof_ok"] and result["drain_ok"] and result["measurement_valid"])
+
     def test_idle_claim_requires_raw_samples_and_no_grant_before_request_end(self):
         missing = qualify_window(self.window, self.verified, limits=self.limits)
         self.assertTrue(missing["proof_ok"] and missing["drain_ok"])

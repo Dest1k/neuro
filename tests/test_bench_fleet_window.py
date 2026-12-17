@@ -63,6 +63,15 @@ class WindowTests(unittest.TestCase):
                  for ms in starts]
         for row in batch:
             row.update(completion_tokens=4, chunks=2, chunk_ns=[row["first_ns"], row["last_ns"]])
+        if self.fault.startswith("ids-"):
+            for slot, row in enumerate(batch):
+                row.update(request_id=f"{2*i+slot+1:032x}", request_id_confirmed=True,
+                           http_status=200, finish_reason="stop")
+            if self.fault == "ids-repeat" and i == 6:
+                batch[1]["request_id"] = batch[0]["request_id"]
+            if self.fault == "ids-missing" and i == 7:
+                batch[0].pop("request_id")
+                batch[0].pop("request_id_confirmed")
         self.releases = [(row["first_ns"], event) for row, event in zip(batch, events)]
         if self.fault == "missing-event" and i == 6:
             self.releases.pop()
@@ -497,6 +506,16 @@ class WindowTests(unittest.TestCase):
                                decode=True, drain_events=True)
         self.assertTrue(report["measurement_valid"])
         self.assertIn("drain_error", report)
+
+    def test_request_ids_cover_all_streams_including_post_check(self):
+        report = self.simulate("ids-good")
+        self.assertTrue(report["finished"])
+        self.assertEqual(len({r["request_id"] for c in report["calls"] for r in c["batch"]}), 10)
+        for fault in ("ids-missing", "ids-repeat"):
+            with self.subTest(fault=fault), self.assertRaisesRegex(RuntimeError, "request ID binding"):
+                self.simulate(fault)
+            self.assertTrue(all(w.waited for w in self.workers))
+            self.assertFalse(json.loads((self.root / "result.json").read_text()).get("finished"))
 
     def test_staggered_streams_hold_until_both_first_chunks(self):
         report = self.simulate("stagger", first_token_events=True, decode=True, drain_events=True)

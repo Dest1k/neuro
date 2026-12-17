@@ -21,14 +21,14 @@ if __package__:
     from .bench_pearl_peer import Peer
     from .fleet_geometry import FleetGeometry
     from .fleet_drain import read_drains
-    from .bench_vllm_residual import summarize_overlap
+    from .bench_vllm_residual import request_binding, summarize_overlap
     from .inference_control import Decision, InferencePipe, Policy, RequestGate, Writer
     from .vllm_signals import Collector, read_metrics
 else:
     from bench_pearl_peer import Peer
     from fleet_geometry import FleetGeometry
     from fleet_drain import read_drains
-    from bench_vllm_residual import summarize_overlap
+    from bench_vllm_residual import request_binding, summarize_overlap
     from inference_control import Decision, InferencePipe, Policy, RequestGate, Writer
     from vllm_signals import Collector, read_metrics
 
@@ -106,6 +106,8 @@ def run_window(root, exe, devices, request, available, metrics, *, panel_mode=No
     Pass pipe=True with drain_events=True for a dedicated NIF1 stdin per
     worker. A single RequestGate still publishes each group decision.
     request returns a list of simultaneous run_once reports for one batch.
+    If using request_id, allocate a separate ID for every attempted stream,
+    including warm-up, both parallel slots and the post-check.
     available(n) must abort on loss of the lease or unexpected demand.
     The controller gets no permission to alter inference or terminate clients.
     """
@@ -283,6 +285,7 @@ def run_window(root, exe, devices, request, available, metrics, *, panel_mode=No
         save()
         require(len(batch) == count and all(x.get("ok") and x["itl_est_ms"] for x in batch),
                 "stream failed")
+        require(request_binding(report["calls"]) != "invalid", "invalid request ID binding")
         require(all(event.is_set() for event in events), "missing first token event")
         drain(count)
         if gate:

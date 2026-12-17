@@ -159,6 +159,29 @@ separately. Missing error counts or server token intervals cannot be filled
 from averages. SSE gaps measure client chunk spacing. Token throughput
 uses the union of active spans starting at ingress.
 
+For a new correlated trial, preregister `require_request_ids: true` in
+the external limits file. Keep its digest and the ordered request plan
+outside the capture. Give each `run_once(request_id=...)` invocation a
+fresh nonzero 128-bit random ID encoded as 32 lowercase hex digits. This
+includes warm-up, each concurrent slot and the final control. The optional
+`X-Request-Id` header leaves the prompt unchanged. A missing, repeated or
+different echo aborts the stream before payload feedback. Require one
+terminal choice, one usage record, DONE and EOF. Client latency ends at
+DONE. Waiting for EOF can extend the pause before the next request.
+
+Check `qualification_scope` in the replay result. Historical untracked
+captures keep their numerical comparison (`reported_metrics_only`).
+Strict limits reject captures stripped of all IDs (`request_ids_missing`).
+Partial or duplicate bindings are invalid. A complete `client_echo` still
+leaves `server_evidence_missing`. This version has no verified server
+event reader, so strict runs cannot pass the inference SLO. Inline token
+intervals and error counters cannot override that decision. Proof,
+worker drain and client measurements remain available independently.
+Before accepting a real window, verify a one-to-one binding through
+the proxy to final engine commits and uninterrupted error coverage over
+the same window. Several tokens sharing one step timestamp cannot
+establish individual server intervals.
+
 Before a new TP4 window, fix the model, physical UUIDs, power policy,
 request trace, order, A/A noise budget, minimum samples and p99 limits.
 Compare no worker, resident zero, idle-only and finally adaptive decode.
