@@ -35,6 +35,7 @@ class WindowTests(unittest.TestCase):
     def simulate(self, fault="healthy", *, first_token_events=False, drain_events=False, **panel):
         self.fault = fault
         self.drain_events = drain_events
+        self.attempt_timing = panel.get("attempt_timing", False)
         self.root = self.base / fault
         self.ns, self.end, self.index = 0, 0, -1
         self.workers, self.events = [], []
@@ -181,6 +182,7 @@ class WindowTests(unittest.TestCase):
             raise self.spawn_error
         self.assertEqual(cmd[cmd.index("--stop-file") + 1], self.root / "stop")
         self.assertEqual(cmd.count("--drain-events"), int(self.drain_events))
+        self.assertEqual(cmd.count("--attempt-timing"), int(self.attempt_timing))
         self.assertEqual(cmd.count("--progress"), 1)
         self.assertEqual(cmd.count("--inference-pipe"), int(self.pipe))
         self.assertEqual(cmd.count("--inference-state"), int(not self.pipe))
@@ -325,6 +327,32 @@ class WindowTests(unittest.TestCase):
             self.assertEqual(self.index, -1)
             self.assertFalse(self.root.exists())
 
+    def test_timing_requires_four_workers_and_drains_before_baseline(self):
+        for options in (dict(attempt_timing=True, devices=[0, 1, 2, 3]),
+                        dict(attempt_timing=True, drain_events=True),
+                        dict(attempt_timing=1, drain_events=True, devices=[0, 1, 2, 3])):
+            with self.subTest(options=options), self.assertRaisesRegex(RuntimeError, "attempt timing"):
+                self.simulate(**options)
+            self.assertEqual(self.index, -1)
+            self.assertFalse(self.root.exists())
+
+    def test_timed_replay_keeps_slow_acks_without_hits_on_either_transport(self):
+        limits = Limits(4, 4, 3, 5, 1.05, 1.05, .97, "server_itl_ms")
+        for pipe in (False, True):
+            with self.subTest(pipe=pipe):
+                report = self.simulate(f"stagger-tp4-timing-{pipe}", devices=[5, 1, 0, 3],
+                                       panel_mode="compact", pipe=pipe, first_token_events=True,
+                                       drain_events=True, attempt_timing=True)
+                self.assertIs(report["attempt_timing"], True)
+                result = verify_window(self.root, __file__, limits=limits)
+                self.assertTrue(result["timing_ok"])
+                self.assertFalse(result["proof_ok"] or result["drain_ok"])
+                self.assertEqual(result["drain_ms"]["p99"], 6)
+                timing = result["hit_timing"]
+                self.assertEqual(timing["all"]["epochs"], 3)
+                self.assertGreater(timing["slow"]["unmatched"], 0)
+                self.assertEqual(timing["slow"]["window_ns"], 0)
+
     def test_four_pipes_match_one_epoch_with_separate_pids_and_grants(self):
         devices = [5, 1, 0, 3]
         report = self.simulate("pipe-delayed", pipe=True, drain_events=True, panel_mode="compact",
@@ -394,6 +422,7 @@ class WindowTests(unittest.TestCase):
 
     def test_tp4_idle_replays_last_card_ack_and_same_pid_resume(self):
         report = self.tp4_idle("late")
+        self.assertNotIn("attempt_timing", report)
         self.assertTrue(report["measurement_valid"])
         self.assertEqual(len(report["drains"]), 3)
         pair = report["calls"][6]["batch"]
@@ -410,6 +439,8 @@ class WindowTests(unittest.TestCase):
         # measure the slowest ACK independently of the overall verdict.
         limits = Limits(4, 4, 3, 5, 1.05, 1.05, .97, "server_itl_ms")
         result = verify_window(self.root, __file__, limits=limits)
+        self.assertNotIn("timing_ok", result)
+        self.assertNotIn("hit_timing", result)
         self.assertEqual(result["drain_ms"]["n"], 3)
         self.assertEqual(result["drain_ms"]["p99"], 6)
         self.assertFalse(result["drain_ok"] or result["qualified"] or result["proof_ok"])

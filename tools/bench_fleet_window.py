@@ -147,7 +147,7 @@ def summarize_arrival(batch, trace, samples, devices, *, macs_per_tile=8 * 16 * 
 
 def run_window(root, exe, devices, request, available, metrics, *, panel_mode=None,
                rows=None, cols=None, limits=None, settle_seconds=0, first_token_events=False,
-               decode=False, drain_events=False, pipe=False):
+               decode=False, drain_events=False, pipe=False, attempt_timing=False):
     """Call request(i) for a pre-agreed sequence of synthetic streams.
 
     Select panel_mode="square" (default), "wide" or "compact", or supply
@@ -158,6 +158,8 @@ def run_window(root, exe, devices, request, available, metrics, *, panel_mode=No
     for an explicit experiment after the idle test, with first-token events.
     Pass pipe=True with drain_events=True for a dedicated NIF1 stdin per
     worker. A single RequestGate still publishes each group decision.
+    For a separate four-worker diagnostic, attempt_timing=True records
+    NHIT1 stages and enables sampled CUDA timing. Keep control runs untimed.
     request returns a list of simultaneous run_once reports for one batch.
     If using request_id, allocate a separate ID for every attempted stream,
     including warm-up, both parallel slots and the post-check.
@@ -173,6 +175,8 @@ def run_window(root, exe, devices, request, available, metrics, *, panel_mode=No
             "decode requires first-token events")
     require(type(drain_events) is bool, "invalid drain option")
     require(type(pipe) is bool and (not pipe or drain_events), "pipe requires drain events")
+    require(type(attempt_timing) is bool and (not attempt_timing or (drain_events and len(devices) == 4)),
+            "attempt timing requires TP4 drain events")
     geometry = FleetGeometry.select(panel_mode=panel_mode, rows=rows, cols=cols)
     root, exe = Path(root).resolve(), Path(exe).resolve(strict=True)
     root.mkdir(mode=0o700)
@@ -181,6 +185,8 @@ def run_window(root, exe, devices, request, available, metrics, *, panel_mode=No
               "first_token_events": first_token_events, "calls": [], "phases": [], "trace": [],
               "workers": {}, "finished": False, "pool_acceptance_checked": False}
     report.update(decode=decode, drain_events=drain_events, pipe=pipe, drains=[], frames=[])
+    if attempt_timing:
+        report["attempt_timing"] = True
     workers, peers, writers = {}, {}, {}
     shutdown_interrupts = []
     collector = Collector()
@@ -418,6 +424,8 @@ def run_window(root, exe, devices, request, available, metrics, *, panel_mode=No
                     cmd = [exe, "--config", peer.profile, "--progress", *control, "--stop-file", root / "stop"]
                     if drain_events:
                         cmd.append("--drain-events")
+                    if attempt_timing:
+                        cmd.append("--attempt-timing")
                     workers[d] = subprocess.Popen(
                         cmd, cwd=work, stdin=writer.reader if pipe else subprocess.DEVNULL,
                         stdout=log, stderr=subprocess.STDOUT,

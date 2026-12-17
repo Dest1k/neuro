@@ -458,3 +458,30 @@ fourth pipe each prevent acceptance. Server ITL remains unknown in this
 fixture. The single-device high-hit logs still replay with all 64 cycles
 and 288 independently verified solutions. TP4 timings remain unmeasured
 for this candidate.
+
+## Timing the last TP4 acknowledgement
+
+For a separate diagnostic capture, pass `attempt_timing=True` and
+`drain_events=True` to `bench_fleet_window.run_window` with four devices.
+Both control transports support this option. It adds host checkpoints
+and sampled CUDA events. Use an untimed control under matching conditions
+for rate comparisons. The default capture and replay omit timing fields.
+
+Offline replay checks the seven [NHIT1 timestamps](permit-pipe.md#locating-a-slow-acknowledgement)
+against each worker's final count and uses the reconstructed drain events.
+Check `timing_ok` separately. Missing, malformed or excess records, overflow
+and a failed drain replay prevent a timing summary. A worker with no hits
+needs no NHIT1 rows. That alone cannot confirm that profiling was active.
+The proof, measurement and drain verdicts remain independent of timing.
+
+`hit_timing.epochs` reports the latest ACK and all PIDs sharing it per
+request group. Only an exact nonzero callback completion time on the same
+device links an ACK to a hit. For each match, stage overlap starts at the
+later of request entry and callback completion and ends when the worker
+observes the hold. Any remaining time in that interval is unattributed.
+Overlap alone does not establish a cause.
+
+`hit_timing.all` counts all groups once. `hit_timing.slow` selects worker
+ACK minus entry strictly over 5,000,000 ns, even when the ACK fails the
+screening limit. Only a single latest worker with a match contributes
+durations. Ties and unmatched groups have separate counts.

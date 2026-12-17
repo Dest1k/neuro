@@ -24,6 +24,7 @@ if __package__:
     from .fleet_geometry import FleetGeometry
     from .fleet_qualification import Limits, qualify_window
     from .fleet_drain import read_drains
+    from .fleet_hit_timing import parse_hits, summarize_slowest
     from .test_miner_loopback import LIMIT, REFERENCE, remaining, require
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -31,6 +32,7 @@ else:
     from fleet_geometry import FleetGeometry
     from fleet_qualification import Limits, qualify_window
     from fleet_drain import read_drains
+    from fleet_hit_timing import parse_hits, summarize_slowest
     from test_miner_loopback import LIMIT, REFERENCE, remaining, require
 
 
@@ -156,6 +158,8 @@ def verify_window(root, reference, timeout=300, *, limits=None):
 
     roots = set()
     receipts, progress, resumes = {}, {}, {}
+    timing = data.get("attempt_timing", False)
+    hits = {}
     duplicates = 0
     with tempfile.TemporaryDirectory(prefix="neuro-fleet-verify-") as work:
         for key, records in manifest.items():
@@ -178,9 +182,16 @@ def verify_window(root, reference, timeout=300, *, limits=None):
             progress[key] = _progress(output, resumes[key])
             # Use the same bytes for progress and totals. A disagreement
             # invalidates measurement without changing proof or drain replay.
-            if (data.get("drain_events") is True and len(devices) == 4
-                    and not _totals_match(output, data["workers"][key]["counters"])):
-                data["measurement_valid"] = False
+            if data.get("drain_events") is True and len(devices) == 4:
+                counters = data["workers"][key]["counters"]
+                if not _totals_match(output, counters):
+                    data["measurement_valid"] = False
+                elif timing is True:
+                    try:
+                        hits[key] = parse_hits(output, counters[3])
+                    except ValueError:
+                        # Leave this worker out. Never publish partial timing.
+                        pass
 
     result = _counts(receipts, progress)
     result.update(asdict(geometry))
@@ -212,6 +223,13 @@ def verify_window(root, reference, timeout=300, *, limits=None):
     # Pass raw observations privately. Never trust a saved overlap summary.
     evidence = {k: (receipts[k], progress[k], resumes[k], holds.get(k)) for k in manifest}
     result.update(qualify_window(data, result, limits=limits, worker_evidence=evidence))
+    if timing is not False:
+        # A late ACK can fail the SLO while the underlying replay is valid.
+        # Use the rebuilt, PID-checked events even in that case.
+        result["timing_ok"] = (timing is True and len(hits) == 4
+                               and result.get("drain_ms", {}).get("n") == 3)
+        if result["timing_ok"]:
+            result["hit_timing"] = summarize_slowest(data["drains"], hits)
     return result
 
 

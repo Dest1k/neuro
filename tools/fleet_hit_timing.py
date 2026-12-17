@@ -1,0 +1,109 @@
+"""Offline NHIT1 diagnostics. Stage overlap alone cannot establish causality."""
+import re
+
+SLOW_ACK_NS = 5_000_000
+STAGES = ("to_proof", "proof", "verify", "to_ledger", "ledger", "finish")
+
+
+def parse_hits(output, expected):
+    """Index the seven host timestamps by exact callback return within one PID."""
+    # AttemptProfile::hit_limit also covers the warm-up.
+    if type(expected) is not int or not 0 <= expected <= 2048:
+        raise ValueError("invalid hit count")
+    hits = {}
+    last_done = last_finish = 0
+    for line in output.splitlines():
+        if b"NHIT" not in line:
+            continue
+        if not re.fullmatch(rb"NHIT1(?: [0-9]{1,19}){7}", line):
+            raise ValueError("invalid hit timing record")
+        times = list(map(int, line.split()[1:]))
+        if not (last_done < times[0] and last_finish <= times[0] and times == sorted(times)
+                and times[-1] < 2**63 and len(hits) < expected):
+            raise ValueError("inconsistent hit timing")
+        last_done, last_finish = times[0], times[-1]
+        hits[last_done] = times
+    if len(hits) != expected:
+        raise ValueError("incomplete hit timing")
+    return hits
+
+
+def hit_intervals(times, entry, seen):
+    """Clip the six consecutive stages to [max(entry, done), seen)."""
+    done = times[0]
+    start = max(entry, done)
+    window = max(0, seen - start)
+    stage_ns = {}
+    overlap_ns = {}
+    for stage, first, last in zip(STAGES, times, times[1:]):
+        stage_ns[stage] = last - first
+        overlap_ns[stage] = max(0, min(seen, last) - max(start, first))
+    return dict(done_ns=done, window_start_ns=start, hold_seen_ns=seen,
+                window_ns=window, stage_ns=stage_ns, overlap_ns=overlap_ns)
+
+
+def _summarize(epochs):
+    matched = [e["matches"][0] for e in epochs if e["matched"]]
+    window = sum(m["window_ns"] for m in matched)
+    overlap = {k: sum(m["overlap_ns"][k] for m in matched) for k in STAGES}
+    return dict(epochs=len(epochs), slow_epochs=sum(e["slow"] for e in epochs),
+                ties=sum(e["tie"] for e in epochs), matched=len(matched),
+                unmatched=sum(e["unmatched"] for e in epochs), window_ns=window,
+                overlap_ns=overlap, uncovered_ns=window - sum(overlap.values()))
+
+
+def summarize_slowest(drains, hits):
+    """Summarize validated TP4 drains and per-device parse_hits results.
+
+    The worst worker is selected by the largest raw ``drained_ack_ns``. All
+    workers sharing that ACK are reported, even when their PIDs differ.
+    Exact nonzero ``last_done_ns`` is looked up only in the same device's
+    NHIT1 table. A tie is never included in aggregate stage durations.
+    """
+    epochs = []
+    for event in drains:
+        entry = event["request_in_ns"]
+        workers = event["workers"]
+        worst_ack = max(worker["drained_ack_ns"] for worker in workers)
+        worst = [worker for worker in workers
+                 if worker["drained_ack_ns"] == worst_ack]
+        worst.sort(key=lambda worker: (worker["device"], worker["pid"]))
+        matches = []
+        for worker in worst:
+            done = worker["last_done_ns"]
+            times = hits[str(worker["device"])].get(done)
+            if done and times is not None:
+                match = hit_intervals(times, entry, worker["hold_seen_ns"])
+                match.update(device=worker["device"], pid=worker["pid"],
+                             uncovered_ns=match["window_ns"] - sum(match["overlap_ns"].values()))
+                matches.append(match)
+        tie = len(worst) != 1
+        matched = not tie and len(matches) == 1
+        unmatched = not tie and not matches
+        epoch = dict(
+            epoch=event["epoch"],
+            request_in_ns=entry,
+            ack_ns=worst_ack,
+            delay_ns=worst_ack - entry,
+            slow=worst_ack - entry > SLOW_ACK_NS,
+            pids=[worker["pid"] for worker in worst],
+            tie=tie,
+            matched=matched,
+            unmatched=unmatched,
+            matches=matches,
+        )
+        if matched:
+            match = matches[0]
+            epoch.update(
+                window_ns=match["window_ns"],
+                overlap_ns=match["overlap_ns"],
+                uncovered_ns=match["uncovered_ns"],
+            )
+        epochs.append(epoch)
+    return dict(
+        threshold_ns=SLOW_ACK_NS,
+        stages=list(STAGES),
+        epochs=epochs,
+        all=_summarize(epochs),
+        slow=_summarize([epoch for epoch in epochs if epoch["slow"]]),
+    )

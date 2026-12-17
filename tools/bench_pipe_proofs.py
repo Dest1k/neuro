@@ -20,14 +20,13 @@ if not __package__:
     import bench_worker_drain as drain
     import verify_fleet_window as verify
     import verify_panel_receipts as panel
+    from fleet_hit_timing import SLOW_ACK_NS, STAGES, hit_intervals, parse_hits
     from bench_pearl_peer import Peer, MAX_PROOFS
 else:
     from . import bench_worker_drain as drain, verify_fleet_window as verify
     from .bench_pearl_peer import Peer, MAX_PROOFS
     from . import verify_panel_receipts as panel
-
-
-SLOW_ACK_NS = 5_000_000
+    from .fleet_hit_timing import SLOW_ACK_NS, STAGES, hit_intervals, parse_hits
 
 
 def _idle():
@@ -74,22 +73,9 @@ def _hit_summary(rows, stages):
 
 def _hit_timing(log, data):
     """Only equal callback completion times link events. Overlap does not imply causation."""
-    hits = {}
-    last_done = last_finish = 0
-    expected = data["counters"][3]
-    for line in verify._read(log, 16 * verify.LIMIT).splitlines():
-        if b"NHIT" not in line:
-            continue
-        drain.require(re.fullmatch(rb"NHIT1(?: [0-9]{1,19}){7}", line))
-        times = list(map(int, line.split()[1:]))
-        drain.require(last_done < times[0] and last_finish <= times[0] and times == sorted(times)
-                      and times[-1] < 2**63 and len(hits) < expected)
-        last_done, last_finish = times[0], times[-1]
-        hits[last_done] = times
-    drain.require(len(hits) == expected)
+    hits = parse_hits(verify._read(log, 16 * verify.LIMIT), data["counters"][3])
 
     events = drain._records(log, {int(k): v for k, v in data["frames"].items()})
-    stages = ("to_proof", "proof", "verify", "to_ledger", "ledger", "finish")
     rows = []
     matches = []
     for entry, seq, _ in data["requests"]:
@@ -100,15 +86,10 @@ def _hit_timing(log, data):
         rows.append(row)
         if not row["matched"]:
             continue
-        start = max(entry, done)
-        times = hits[done]
-        spans = list(zip(stages, times, times[1:]))
-        overlap = {k: max(0, min(seen, b) - max(start, a)) for k, a, b in spans}
-        row.update(window_ns=max(0, seen - start), overlap_ns=overlap)
-        matches.append(dict(sequence=seq, done_ns=done, window_start_ns=start, hold_seen_ns=seen,
-                            window_ns=row["window_ns"], stage_ns={k: b - a for k, a, b in spans},
-                            overlap_ns=overlap))
-    return dict(hits=len(hits), matches=matches, summary=_hit_summary(rows, stages))
+        match = hit_intervals(hits[done], entry, seen)
+        row.update(window_ns=match["window_ns"], overlap_ns=match["overlap_ns"])
+        matches.append(dict(sequence=seq, **match))
+    return dict(hits=len(hits), matches=matches, summary=_hit_summary(rows, STAGES))
 
 
 def _with_timing(result, log, data):

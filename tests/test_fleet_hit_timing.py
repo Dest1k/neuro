@@ -1,0 +1,179 @@
+"""Synthetic TP4 acknowledgement and hit timing records."""
+import json
+from pathlib import Path
+import sys
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from fleet_hit_timing import SLOW_ACK_NS, STAGES, parse_hits, summarize_slowest
+
+
+def hit(done, durations=(100, 100, 100, 100, 100, 100)):
+    times = [done]
+    for duration in durations:
+        times.append(times[-1] + duration)
+    return times
+
+
+def worker(device, pid, done, seen, ack):
+    return dict(device=device, pid=pid, last_done_ns=done,
+                hold_seen_ns=seen, drained_ack_ns=ack)
+
+
+def event(epoch, entry, workers):
+    return dict(epoch=epoch, request_in_ns=entry, workers=workers)
+
+
+class SlowAckTests(unittest.TestCase):
+    def test_four_arbitrary_cards_choose_one_worst_and_clip_to_window(self):
+        # All workers have a hit. Device 4 sees the hold last, but device 17
+        # has the latest ACK. Entry clips its first stage.
+        devices = [4, 9, 12, 17]
+        hits = {}
+        workers = []
+        for device, done, ack in zip(devices, (1100, 1200, 1300, 1400),
+                                     (2_000_000, 2_000_001, 2_000_002, 2_000_003)):
+            hits[str(device)] = {done: hit(done)}
+            seen = 2000 if device == 4 else done + 500
+            workers.append(worker(device, 100 + device, done, seen, ack))
+        result = summarize_slowest([event(3, 1450, workers)], hits)
+        epoch = result["epochs"][0]
+        self.assertEqual(epoch["pids"], [117])
+        self.assertFalse(epoch["tie"])
+        self.assertTrue(epoch["matched"])
+        self.assertEqual(epoch["delay_ns"], 2_000_003 - 1450)
+        self.assertEqual(epoch["matches"][0]["device"], 17)
+        self.assertEqual(epoch["matches"][0]["window_start_ns"], 1450)
+        self.assertEqual(epoch["window_ns"], 450)
+        # done-to-before_proof is clipped by entry.
+        self.assertEqual(epoch["matches"][0]["stage_ns"]["to_proof"], 100)
+        self.assertEqual(epoch["matches"][0]["overlap_ns"]["to_proof"], 50)
+        self.assertEqual(epoch["matches"][0]["overlap_ns"]["proof"], 100)
+        self.assertEqual(epoch["matches"][0]["overlap_ns"]["verify"], 100)
+        self.assertEqual(epoch["matches"][0]["overlap_ns"]["to_ledger"], 100)
+        self.assertEqual(epoch["matches"][0]["overlap_ns"]["ledger"], 100)
+        self.assertEqual(epoch["matches"][0]["overlap_ns"]["finish"], 0)
+        self.assertEqual(epoch["matches"][0]["uncovered_ns"], 0)
+
+    def test_foreign_and_near_done_are_not_matched(self):
+        # Only card 1 has a hit at 500. A one-nanosecond miss is still a miss.
+        hits = {"0": {501: hit(501)}, "1": {500: hit(500)}, "2": {}, "3": {}}
+        drains = [
+            event(1, 0, [worker(0, 10, 500, 1000, 1_000_000)]),
+            event(2, 0, [worker(1, 11, 499, 1000, 1_000_001)]),
+            event(3, 0, [worker(2, 12, 0, 1000, 1_000_002)]),
+        ]
+        result = summarize_slowest(drains, hits)
+        self.assertEqual([e["matched"] for e in result["epochs"]], [False, False, False])
+        self.assertTrue(all(e["unmatched"] for e in result["epochs"]))
+        self.assertTrue(all(not e["matches"] for e in result["epochs"]))
+        self.assertEqual(result["all"]["unmatched"], 3)
+        self.assertEqual(result["all"]["matched"], 0)
+
+    def test_tie_reports_every_pid_but_adds_no_stage_time(self):
+        hits = {"2": {100: hit(100)}, "7": {200: hit(200)}}
+        drains = [event(4, 0, [
+            worker(2, 20, 100, 500, 6_000_000),
+            worker(7, 70, 200, 600, 6_000_000),
+        ])]
+        result = summarize_slowest(drains, hits)
+        epoch = result["epochs"][0]
+        self.assertEqual(epoch["pids"], [20, 70])
+        self.assertTrue(epoch["tie"])
+        self.assertFalse(epoch["matched"])
+        self.assertEqual(len(epoch["matches"]), 2)
+        self.assertEqual(result["all"]["ties"], 1)
+        self.assertEqual(result["all"]["matched"], 0)
+        self.assertEqual(result["all"]["window_ns"], 0)
+        self.assertEqual(result["all"]["overlap_ns"], {stage: 0 for stage in STAGES})
+        self.assertEqual(result["all"]["uncovered_ns"], 0)
+
+    def test_strict_five_ms_boundary_and_large_integer(self):
+        hits = {"0": {}}
+        drains = []
+        for i in range(2):
+            entry = 2**63 - 30_000_000 + i * 10_000_000
+            done = entry + 100
+            hits["0"][done] = hit(done)
+            drains.append(event(i + 1, entry, [worker(0, 1, done, entry + 500,
+                                                       entry + 5_000_000 + i)]))
+        result = summarize_slowest(drains, hits)
+        self.assertFalse(result["epochs"][0]["slow"])
+        self.assertTrue(result["epochs"][1]["slow"])
+        self.assertEqual(result["all"]["epochs"], 2)
+        self.assertEqual(result["all"]["slow_epochs"], 1)
+        self.assertEqual(result["slow"]["epochs"], 1)
+        self.assertEqual(result["slow"]["matched"], 1)
+
+        self.assertEqual(result["epochs"][1]["delay_ns"], 5_000_001)
+        self.assertEqual(result["epochs"][1]["matches"][0]["done_ns"], done)
+        self.assertEqual(result["epochs"][1]["matches"][0]["window_ns"], 400)
+        self.assertEqual(json.loads(json.dumps(result, allow_nan=False)), result)
+
+    def test_parser_respects_worker_limit_and_output_after_shutdown(self):
+        prefix = b"NPIPE1 CLOSED 5000\n"
+        row = b"NHIT1 100 101 102 103 104 105 106\r\n"
+        self.assertEqual(parse_hits(prefix + row, 1), {100: list(range(100, 107))})
+        self.assertEqual(parse_hits(prefix, 0), {})
+        for output, count in ((row, 0), (prefix, 1), (row * 2, 2), (row, True),
+                              (row + b"NHIT1 OVERFLOW\n", 1), (row, 2049)):
+            with self.subTest(count=count), self.assertRaises(ValueError):
+                parse_hits(output, count)
+
+    def test_uncovered_tail_and_stage_clipping(self):
+        # Completion at 700 leaves a 100 ns uncovered tail.
+        hits = {"0": {100: hit(100, (100, 100, 100, 100, 100, 100))}}
+        drains = [event(1, 0, [worker(0, 1, 100, 800, 1_000_000)])]
+        result = summarize_slowest(drains, hits)
+        match = result["epochs"][0]["matches"][0]
+        self.assertEqual(match["window_ns"], 700)
+        self.assertEqual(match["overlap_ns"]["finish"], 100)
+        self.assertEqual(match["uncovered_ns"], 100)
+        self.assertEqual(sum(match["overlap_ns"].values()), 600)
+        self.assertEqual(result["all"]["uncovered_ns"], 100)
+        self.assertEqual(result["all"]["overlap_ns"]["finish"], 100)
+
+        # Clip any stage that crosses the observation boundary.
+        clipped_hits = {"0": {100: hit(100, (100, 100, 100, 100, 100, 100))}}
+        clipped = summarize_slowest(
+            [event(2, 0, [worker(0, 2, 100, 350, 1_000_000)])], clipped_hits)
+        clipped_match = clipped["epochs"][0]["matches"][0]
+        self.assertEqual(clipped_match["stage_ns"]["verify"], 100)
+        self.assertEqual(clipped_match["overlap_ns"]["verify"], 50)
+        self.assertEqual(clipped_match["window_ns"], 250)
+        self.assertEqual(clipped_match["uncovered_ns"], 0)
+
+    def test_summaries_count_each_epoch_once_and_separate_ties(self):
+        hits = {
+            "0": {100: hit(100)},
+            "1": {200: hit(200)},
+            "2": {300: hit(300)},
+        }
+        drains = [
+            event(1, 0, [worker(0, 1, 100, 500, 6_000_000)]),          # slow, unique
+            event(2, 0, [worker(1, 2, 200, 600, SLOW_ACK_NS)]),       # boundary, unique
+            event(3, 0, [worker(2, 3, 999, 1100, 7_000_000)]),        # slow, no match
+            event(4, 0, [worker(0, 4, 100, 500, 8_000_000),
+                         worker(1, 5, 200, 600, 8_000_000)]),         # slow tie
+        ]
+        result = summarize_slowest(drains, hits)
+        all_sum = result["all"]
+        slow_sum = result["slow"]
+        self.assertEqual(all_sum["epochs"], 4)
+        self.assertEqual(all_sum["slow_epochs"], 3)
+        self.assertEqual(all_sum["ties"], 1)
+        self.assertEqual(all_sum["matched"], 2)
+        self.assertEqual(all_sum["unmatched"], 1)
+        self.assertEqual(all_sum["window_ns"], 800)
+        self.assertEqual(all_sum["overlap_ns"]["to_proof"], 200)
+        self.assertEqual(slow_sum["epochs"], 3)
+        self.assertEqual(slow_sum["ties"], 1)
+        self.assertEqual(slow_sum["matched"], 1)
+        self.assertEqual(slow_sum["unmatched"], 1)
+        self.assertEqual(slow_sum["window_ns"], 400)
+        self.assertEqual(result["threshold_ns"], SLOW_ACK_NS)
+        self.assertEqual(result["stages"], list(STAGES))
+
+
+if __name__ == "__main__":
+    unittest.main()

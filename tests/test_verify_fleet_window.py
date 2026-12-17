@@ -524,6 +524,64 @@ class VerificationTests(unittest.TestCase):
         self.assertLess(excess["verified"], sum(w["counters"][1] for w in data["workers"].values()))
         self.assertFalse(excess["measurement_valid"] or excess["qualified"])
 
+    def test_timing_uses_raw_worker_hits_and_rebuilt_drains(self):
+        baseline = self.decode_trial("idle-only")
+        self.assertTrue(baseline["qualified"])
+        root = self.root / "idle-only"
+        path = root / "result.json"
+        data = json.loads(path.read_text())
+        data.update(attempt_timing=True, hit_timing={"forged": True}, timing_ok=True)
+        path.write_text(json.dumps(data))
+        limits = fleet.Limits(4, 8, 3, 5, 1.05, 1.07, .97, "server_itl_ms")
+        output = root / "0" / "output"
+        lines = output.read_bytes().splitlines(keepends=True)
+        done = data["drains"][-1]["workers"][0]["last_done_ns"]
+        self.assertGreater(done, 0)
+        hit = b"NHIT1 " + b" ".join(str(done + i).encode() for i in range(7)) + b"\n"
+
+        def replay(records):
+            output.write_bytes(b"".join(lines[:-1]) + records + lines[-1])
+            return fleet.verify_window(root, __file__, limits=limits)
+
+        result = replay(hit)
+        self.assertTrue(result.pop("timing_ok"))
+        timing = result.pop("hit_timing")
+        self.assertEqual(result, baseline)
+        self.assertEqual(timing["all"]["ties"], 3)
+        self.assertEqual(timing["all"]["window_ns"], 0)
+        last = timing["epochs"][-1]
+        self.assertEqual(last["pids"], [100, 101, 102, 103])
+        self.assertEqual([m["pid"] for m in last["matches"]], [100])
+        self.assertEqual(last["matches"][0]["done_ns"], done)
+        for bad in (b"", hit * 2, b"NHIT1 OVERFLOW\n", hit.replace(b"NHIT1", b"NHIT2")):
+            with self.subTest(bad=bad):
+                self.assertEqual(replay(bad), dict(baseline, timing_ok=False))
+
+        # A late ACK on the only matching worker breaks the tie. The hit
+        # ended before entry, leaving the full window unattributed.
+        event = data["drains"][-1]
+        seq = event["sequences"]["0"]
+        row = next(i for i, line in enumerate(lines) if line.startswith(f"NDRAIN1 {seq} ".encode()))
+        ack = event["request_in_ns"] + 5_000_001
+        lines[row] = lines[row].rsplit(b" ", 1)[0] + f" {ack}\n".encode()
+        event["workers"][0]["drained_ack_ns"] = ack
+        path.write_text(json.dumps(data))
+        slow = replay(hit)
+        self.assertTrue(slow["timing_ok"] and slow["proof_ok"])
+        self.assertFalse(slow["drain_ok"] or slow["qualified"])
+        group = slow["hit_timing"]["slow"]
+        self.assertEqual((group["epochs"], group["matched"], group["ties"]), (1, 1, 0))
+        self.assertEqual(group["window_ns"], group["uncovered_ns"])
+        self.assertGreater(group["uncovered_ns"], 0)
+
+        # A saved summary cannot stand in for a failed raw replay.
+        data["drains"][1]["workers"][0]["pid"] += 1
+        path.write_text(json.dumps(data))
+        broken = replay(hit)
+        self.assertTrue(broken["proof_ok"])
+        self.assertFalse(broken["timing_ok"] or broken["drain_ok"])
+        self.assertNotIn("hit_timing", broken)
+
     def test_tp4_receipts_stay_between_baseline_and_postcheck(self):
         self.assertTrue(self.decode_trial("idle-only")["qualified"])
         root = self.root / "idle-only"
