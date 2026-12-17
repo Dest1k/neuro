@@ -111,3 +111,46 @@ TH/s (+2.80%). Dividing by elapsed process time gave 72.849 versus
 Including startup and shutdown, the first pair of the clean rebuild
 favored test.11. The number of trials and normal clock drift limit
 precision. These counts do not measure verified solution delivery.
+
+## Same-target Pearl comparison
+
+On the same RTX 5080 Laptop GPU use the [capture and offline verification
+procedure](verified-receipts.md), a fresh working directory per run,
+target 2^210, certificate version 3 and the same synthetic job header.
+Pass `--seconds 110` for both miners and `--compact --batch` only for
+NEURO. Add `--compact` when verifying its captures. SRBMiner-MULTI
+3.9.2 used intensity 31 with CPU mining off. The order and 20 s exclusion
+were fixed before capture. The first 20 s and last 90 s share one job
+in each trial. Keep clocks and power policy unchanged.
+
+| Order | Miner | First s | All verified | Last 90 s | Activity % | SM MHz | W |
+|---:|---|---:|---:|---:|---:|---:|---:|
+| 1 | SRBMiner | 12.021 | 156 | 147 | 85.45 | 1598 | 85.95 |
+| 2 | Test.12 | 2.142 | 106 | 91 | 86.56 | 1576 | 92.18 |
+| 3 | Test.12 | 1.007 | 128 | 104 | 85.96 | 1567 | 93.94 |
+| 4 | SRBMiner | 10.576 | 161 | 147 | 82.06 | 1583 | 86.82 |
+
+[Receipt timestamps and mean telemetry](compact-checkpoint-receipts.json)
+cover 551 distinct solutions. Each passed the pinned official verifier.
+The uniqueness check used both roots and selected rows across all four
+runs. Activity, SM clock and power are based on 178 NVML samples per
+trial in the final 90 s. Across 220 s per engine, NEURO delivered 234
+solutions and SRBMiner 317. The final 180 s per engine yielded 195
+and 294, a 33.7% deficit for NEURO. Hit counts include delivery cost
+and random variation. They do not determine exact device rates or prove
+any improvement relative to the shorter test.11 comparison. The gap
+to SRBMiner remains open.
+
+## Live Kryptex EU check
+
+Use the release's `start-compact.bat` with a private Pearl profile and
+`NEURO_MAX_SECONDS=118`. Count completed tiles at 524,288 MACs each.
+
+| Trial | Jobs | Attempts | Tiles | Found | Sent | Accepted | Rejected | Stale | Lost | Timer TH/s |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 4 | 276672 | 16998727680 | 2 | 2 | 2 | 0 | 0 | 0 | 75.527 |
+
+Exit was normal. Elapsed process time was 119.181 s (74.779 TH/s)
+including startup and shutdown. Lease restoration succeeded. The two
+acknowledgements confirm interoperability in this run. They are too few
+to estimate long-run earnings.
