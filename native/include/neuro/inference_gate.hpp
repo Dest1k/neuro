@@ -5,10 +5,14 @@
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
+#include <iosfwd>
 #include <string>
 #include <string_view>
 
 namespace neuro::host {
+
+// Console and compute threads share one stream when drain events are enabled.
+bool write_progress_line(std::ostream& out, const std::string& line);
 
 // One admission controller per independent device worker. A missing, malformed
 // or stale permit blocks launches. Only an explicit opt-in reclaims memory.
@@ -20,6 +24,7 @@ struct Grant {
 class Heartbeat {
 public:
     std::int64_t expiry_ms() const noexcept { return expires; }
+    std::int64_t sequence() const noexcept { return last_seq; }
     Grant accept(std::string_view frame, std::int64_t now_ms, std::int64_t steady_ms);
 private:
     std::int64_t last_stamp = 0, last_seq = 0, expires = 0;
@@ -39,23 +44,37 @@ public:
 };
 
 class InferenceGate {
+    using Clock = std::chrono::steady_clock;
 public:
     using Reclaim = void (*)();
-    InferenceGate(std::filesystem::path path, std::atomic<int>& status, Reclaim reclaim = nullptr);
+    InferenceGate(std::filesystem::path path, std::atomic<int>& status, Reclaim reclaim = nullptr,
+                  std::ostream* drain_events = nullptr);
     ~InferenceGate();
     InferenceGate(const InferenceGate&) = delete;
     InferenceGate& operator=(const InferenceGate&) = delete;
     // Compute thread only. No pool, queue or ledger lock during a wait.
     bool wait(const std::atomic<bool>& stop);
     bool permitted();
+    // Final admission after CPU preparation, then synchronous callback entry.
+    bool admit_prepared();
+    Clock::time_point begin_compute();
+    // Keep heartbeat expiry, displayed duty and opt-in reclamation live
+    // while no launch is being considered, including during a manual pause.
+    void service_control();
     // Charge only the synchronous arithmetic call. Queue and checkpoint
     // delays must not become device usage at the next partial grant.
-    void finish(std::chrono::steady_clock::time_point compute_start);
+    void finish(Clock::time_point compute_start);
+    // Called after the coordinator has ruled out backend and result errors.
+    void confirm_attempt();
 private:
-    using Clock = std::chrono::steady_clock;
     const std::filesystem::path path;
     std::atomic<int>& status;
     const Reclaim reclaim;
+    std::ostream* const events;
+    std::int64_t pending_resume = 0;
+    struct Timing {
+        std::int64_t admitted = 0, submit = 0, done = 0;
+    } current, last;
     Heartbeat heartbeat;
     Grant grant;
     bool released = false;

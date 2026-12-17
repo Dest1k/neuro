@@ -2,6 +2,7 @@
 #include "neuro/miner_console.hpp"
 #include "neuro/compute_suspend.hpp"
 #include "neuro/fullk.hpp"
+#include "neuro/inference_gate.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -278,22 +279,23 @@ std::vector<string> Monitor::lines(int width, int height, bool color) const {
 namespace {
 struct Terminal {
     bool active = false;
+    bool draw_ui = true;
 #ifdef _WIN32
     HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE), in = GetStdHandle(STD_INPUT_HANDLE);
     DWORD previous = 0, input = 0;
     int width = 0, height = 0;
     std::vector<string> last;
-    Terminal() {
+    explicit Terminal(bool interactive) : draw_ui(interactive) {
         if (!GetConsoleMode(out, &previous) || !GetConsoleMode(in, &input)) return;
         if (!SetConsoleMode(out, previous | ENABLE_PROCESSED_OUTPUT | ENABLE_VIRTUAL_TERMINAL_PROCESSING)) return;
         // Avoid blocking the miner UI when the console window is clicked.
         SetConsoleMode(in, (input | ENABLE_EXTENDED_FLAGS | ENABLE_PROCESSED_INPUT) & ~ENABLE_QUICK_EDIT_MODE);
         active = true;
-        std::cout << "\x1b[?1049h\x1b[?25l" << std::flush;
+        if (draw_ui) std::cout << "\x1b[?1049h\x1b[?25l" << std::flush;
     }
     ~Terminal() {
         if (!active) return;
-        std::cout << "\x1b[0m\x1b[?25h\x1b[?1049l" << std::flush;
+        if (draw_ui) std::cout << "\x1b[0m\x1b[?25h\x1b[?1049l" << std::flush;
         SetConsoleMode(in, input);
         SetConsoleMode(out, previous);
     }
@@ -337,6 +339,7 @@ struct Terminal {
         last = std::move(current);
     }
 #else
+    explicit Terminal(bool) {}
     void keys(std::atomic<bool>&, bool) const {}
     void draw(const Monitor&) const {}
 #endif
@@ -347,7 +350,7 @@ void run_console(const Display& display, host::EngineStats& stats, std::atomic<b
                  int max_seconds, int max_attempts, const std::string& stop_path, bool progress) {
     using namespace std::chrono;
     Monitor monitor(display);
-    Terminal term;
+    Terminal term(!progress);
     const auto start = steady_clock::now();
     if (!term.active && !progress)
         std::cout << "NEURO 0.4.0  /  PEARL   " << safe(display.endpoint) << (display.tls ? " TLS" : " TCP")
@@ -372,9 +375,9 @@ void run_console(const Display& display, host::EngineStats& stats, std::atomic<b
             // account, job or proof content belongs in a timing trace.
             const auto tiles = stats.tiles.load();
             const auto now_ns = duration_cast<nanoseconds>(steady_clock::now().time_since_epoch()).count();
-            std::cout << "NPROG1 " << now_ns << ' ' << tiles << ' '
-                      << stats.inference_duty.load() << '\n' << std::flush;
-            if (!std::cout) stop.store(true);
+            if (!host::write_progress_line(std::cout, "NPROG1 " + std::to_string(now_ns) +
+                    " " + std::to_string(tiles) + " " + std::to_string(stats.inference_duty.load())))
+                stop.store(true);
         } else if (elapsed >= next_draw || paused != host::compute_suspended()) {
             paused = host::compute_suspended();
             if (elapsed >= next_metrics) {

@@ -3,6 +3,9 @@
 
 #include <algorithm>
 #include <charconv>
+#include <mutex>
+#include <ostream>
+#include <stdexcept>
 #include <thread>
 #include <utility>
 #ifdef _WIN32
@@ -21,6 +24,10 @@ using namespace std::chrono;
 namespace {
 constexpr auto interval = milliseconds(3);
 constexpr std::int64_t ttl_ms = 350;
+
+std::int64_t ns(steady_clock::time_point at) {
+    return duration_cast<nanoseconds>(at.time_since_epoch()).count();
+}
 
 std::string read_frame(const std::filesystem::path& path) {
     char data[100];
@@ -44,6 +51,13 @@ std::string read_frame(const std::filesystem::path& path) {
     return n < sizeof data ? std::string(data, n) : std::string();
 }
 } // namespace
+
+bool write_progress_line(std::ostream& out, const std::string& line) {
+    static std::mutex output;
+    const std::lock_guard<std::mutex> lock(output);
+    out << line << '\n' << std::flush;
+    return bool(out);
+}
 
 Grant Heartbeat::accept(std::string_view frame, std::int64_t now_ms, std::int64_t steady_ms) {
     if (frame.size() >= 100 || frame.substr(0, 5) != "NIF1 " || frame.back() != '\n') return {};
@@ -74,8 +88,9 @@ Grant Heartbeat::accept(std::string_view frame, std::int64_t now_ms, std::int64_
     return last;
 }
 
-InferenceGate::InferenceGate(std::filesystem::path file, std::atomic<int>& state, Reclaim drop)
-    : path(std::move(file)), status(state), reclaim(drop) {
+InferenceGate::InferenceGate(std::filesystem::path file, std::atomic<int>& state, Reclaim drop,
+                             std::ostream* drain_events)
+    : path(std::move(file)), status(state), reclaim(drop), events(drain_events) {
     status.store(-1);
 #ifdef _WIN32
     timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
@@ -116,10 +131,16 @@ void DutyTimer::update(Clock::time_point now, int permille) {
 
 void InferenceGate::refresh(Clock::time_point now) {
     if (now < poll) return;
+    if (events && current.submit)
+        throw std::logic_error("cannot acknowledge an unfinished compute");
+    const auto previous = heartbeat.sequence();
+    const bool paused = grant.permille <= 0;
     const auto frame = read_frame(path);
     now = Clock::now();
     grant = heartbeat.accept(frame, duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count(),
                              duration_cast<milliseconds>(now.time_since_epoch()).count());
+    const bool new_hold = events && grant.permille == 0 && heartbeat.sequence() != previous;
+    const auto seen = new_hold ? ns(Clock::now()) : 0;
     pacing.update(now, grant.permille);
     poll = now + interval;
     if (grant.permille > 0)
@@ -129,6 +150,20 @@ void InferenceGate::refresh(Clock::time_point now) {
         released = true;
     }
     if (grant.permille > 0) released = false;
+    if (events) {
+        if (grant.permille <= 0) pending_resume = 0;
+        else if (paused) pending_resume = heartbeat.sequence();
+        // Only this thread can admit work. A synchronous callback has already
+        // returned here, including its readback, or there has been no work.
+        if (new_hold) {
+            const auto ack = ns(Clock::now());
+            if (!write_progress_line(*events, "NDRAIN1 " + std::to_string(heartbeat.sequence()) +
+                    " " + std::to_string(seen) + " " + std::to_string(last.admitted) +
+                    " " + std::to_string(last.submit) + " " + std::to_string(last.done) +
+                    " " + std::to_string(ack)))
+                throw std::runtime_error("drain event write failed");
+        }
+    }
     status.store(grant.permille);
 }
 
@@ -147,10 +182,30 @@ void InferenceGate::rest(Clock::duration duration) {
     std::this_thread::sleep_for(duration);
 }
 
-bool InferenceGate::permitted() {
+void InferenceGate::service_control() {
     refresh(Clock::now());
+}
+
+bool InferenceGate::permitted() {
+    service_control();
     return grant.permille > 0;
 }
+
+bool InferenceGate::admit_prepared() {
+    // The usual three millisecond poll cache must never carry an old grant
+    // across the last check before an instrumented launch.
+    if (events) poll = {};
+    if (!permitted()) return false;
+    if (events) current.admitted = ns(Clock::now());
+    return true;
+}
+
+steady_clock::time_point InferenceGate::begin_compute() {
+    const auto begin = Clock::now();
+    if (events) current.submit = ns(begin); // Host proxy, not a CUDA kernel timestamp.
+    return begin;
+}
+
 bool InferenceGate::wait(const std::atomic<bool>& stop) {
     while (!stop.load()) {
         const auto now = Clock::now();
@@ -165,5 +220,23 @@ bool InferenceGate::wait(const std::atomic<bool>& stop) {
 void InferenceGate::finish(Clock::time_point compute_start) {
     const auto now = Clock::now();
     pacing.finish(now, now - compute_start, grant.permille);
+    if (events) current.done = ns(now);
+}
+
+void InferenceGate::confirm_attempt() {
+    // Cancellation before callback entry is not work. The callback may also
+    // return invalid buffers without throwing, so defer publication until
+    // the coordinator has checked its result, keeping the actual return time.
+    if (!events || !current.submit) return;
+    if (!current.done) throw std::logic_error("cannot confirm an unfinished compute");
+    if (pending_resume) {
+        if (!write_progress_line(*events, "NRESUME1 " + std::to_string(pending_resume) +
+                                 " " + std::to_string(current.done) + " " +
+                                 std::to_string(current.admitted) + " " + std::to_string(last.done)))
+            throw std::runtime_error("resume event write failed");
+        pending_resume = 0;
+    }
+    last = current;
+    current = {};
 }
 } // namespace neuro::host

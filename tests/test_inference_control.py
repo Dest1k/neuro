@@ -21,7 +21,7 @@ def update(policy, now, **changes):
 
 
 def decode(policy, now, latency=10, **changes):
-    return update(policy, now, running=1, decoding=True, itl_ms=latency, **changes)
+    return update(policy, now, running=1, decoding=True, itl_ms=latency, payload_ready=True, **changes)
 
 
 def scrape(*, running=0, waiting=0, swapped=0, prompt=0, generation=0, kv=None,
@@ -146,7 +146,7 @@ class PolicyTests(unittest.TestCase):
         collector = Collector()
 
         def apply(t, **values):
-            return p.update(now=t, **vars(collector.observe(scrape(**values))))
+            return p.update(now=t, payload_ready=True, **vars(collector.observe(scrape(**values))))
 
         self.assertEqual(apply(0, running=1, itl=(9, 10)).reason, "arrival")
         # New 10ms ITL samples have room despite the high historical mean.

@@ -187,7 +187,7 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
             work_cv.wait_for(lock, Milliseconds(options.gate ? 30 : 100));
             if (options.gate) {
                 lock.unlock();
-                options.gate->permitted();
+                options.gate->service_control();
                 lock.lock();
             }
         }
@@ -196,7 +196,7 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
     std::thread compute_thread([&] {
         std::uint64_t aligned = 0;
         const std::function<bool()> allow_launch = [&] {
-            return !stop.load() && (!options.gate || options.gate->permitted());
+            return !stop.load() && (!options.gate || options.gate->admit_prepared());
         };
         try {
             // Admission is rechecked after preparation. Start accounting
@@ -204,7 +204,7 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
             Compute paced;
             if (options.gate && compute) {
                 paced = [&](const fullk::Input& input) {
-                    const auto begin = Clock::now();
+                    const auto begin = options.gate->begin_compute();
                     auto output = compute(input);
                     options.gate->finish(begin);
                     return output;
@@ -217,6 +217,7 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
                         static_cast<std::uint64_t>(options.max_attempts))
                     break;
                 if (compute_suspended()) {
+                    if (options.gate) options.gate->service_control();
                     std::this_thread::sleep_for(Milliseconds(15));
                     continue;
                 }
@@ -258,7 +259,8 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
                         }
                     }
                 }
-                if (!coordinator.current(ticket) || compute_suspended() || !allow_launch()) continue;
+                if (!coordinator.current(ticket) || compute_suspended() || stop.load() ||
+                    (options.gate && !options.gate->permitted())) continue;
                 try {
                     if (rollover) coordinator.open_series(ticket);
                     else if (ticket.generation != aligned && plan.index > 0)
@@ -304,6 +306,8 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
                 if (!options.scan_batch) {
                     const auto result = coordinator.run_attempt(ticket, plan.seed, plan.index, arithmetic, {},
                                                                 options.defer_a_noise, allow_launch);
+                    if (options.gate && result.status != Status::error)
+                        options.gate->confirm_attempt();
                     finish(plan.index, result);
                     if (result.status == Status::error)
                         throw std::runtime_error(result.error.empty() ? "attempt failed" : result.error);

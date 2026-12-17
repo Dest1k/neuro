@@ -250,6 +250,7 @@ void print_usage() {
         << "--compact                CUDA 1536×5120 для профиля 1024×1024, отдельный журнал.\n"
         << "                         С --inference-state одна попытка за раз, без него нужен --batch.\n"
         << "--progress               Счётчики NPROG1 для локальных замеров каждые 50 мс.\n"
+        << "--drain-events           NDRAIN1 и NRESUME1 для CUDA с --progress и --inference-state.\n"
         << "--inference-state FILE   Динамический приоритет инференса. Без свежего сигнала пауза.\n"
         << "--release-context        Выгружать контекст CUDA при длительной паузе инференса.\n"
         << "--journal-per-device     Отдельный журнал для каждого номера GPU.\n"
@@ -269,7 +270,7 @@ const char* arg_value(int argc, char** argv, int& index) {
 int run(int argc, char** argv) {
     std::string config_path, inference_path, stop_path;
     bool per_device = false, release_context = false, progress = false, wide = false;
-    bool compact = false, batch = false;
+    bool compact = false, batch = false, drain_events = false;
     int device_override = -1;
     bool force_cpu = false;
     for (int i = 1; i < argc; ++i) {
@@ -291,6 +292,7 @@ int run(int argc, char** argv) {
         else if (arg == "--batch") batch = true;
         else if (arg == "--compact") compact = true;
         else if (arg == "--progress") progress = true;
+        else if (arg == "--drain-events") drain_events = true;
         else if (arg == "--release-context") release_context = true;
         else if (arg == "--cpu") force_cpu = true;
         else if (arg == "--help" || arg == "-h") {
@@ -360,6 +362,8 @@ int run(int argc, char** argv) {
         if (!value.empty()) password = value;
     }
     const bool use_cuda = config.backend == "cuda";
+    if (drain_events && (!progress || inference_path.empty() || !use_cuda || batch))
+        fail("--drain-events требует CUDA, --progress и --inference-state без --batch.");
     const neuro::fullk::Shape panel{config.rows, config.cols};
     // A controlled compact worker goes through the single-attempt gate.
     // Never queue a standalone group behind a revocable inference grant.
@@ -435,7 +439,8 @@ int run(int argc, char** argv) {
 #ifdef NEURO_MINER_CUDA
         if (release_context) reclaim = &neuro::host::reclaim_idle_cuda_context;
 #endif
-        gate = std::make_unique<neuro::host::InferenceGate>(inference_path, stats.inference_duty, reclaim);
+        gate = std::make_unique<neuro::host::InferenceGate>(
+            inference_path, stats.inference_duty, reclaim, drain_events ? &std::cout : nullptr);
         options.gate = gate.get();
     }
     const auto compute = [&](const neuro::fullk::Input& input) {

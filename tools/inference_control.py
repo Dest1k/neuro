@@ -12,6 +12,7 @@ from pathlib import Path
 import signal
 import sys
 import tempfile
+import threading
 import time
 
 if __package__:
@@ -54,8 +55,9 @@ class Policy:
             self.hold_since = now
         return Decision(0, release or now - self.hold_since > 3, reason)
 
-    def update(self, *, now, running, waiting, ttft_ms, itl_ms, prefill, decoding, kv_fraction):
-        if (not math.isfinite(now) or now < 0 or self.last is not None and now < self.last
+    def update(self, *, now, running, waiting, ttft_ms, itl_ms, prefill, decoding, kv_fraction,
+               payload_ready=False):
+        if (type(payload_ready) is not bool or not math.isfinite(now) or now < 0 or self.last is not None and now < self.last
                 or type(running) is not int or type(waiting) is not int or min(running, waiting) < 0
                 or type(prefill) is not bool or type(decoding) is not bool
                 or kv_fraction is not None and not 0 <= kv_fraction <= 1
@@ -72,11 +74,18 @@ class Policy:
         if active:
             self.idle_since = None
             self.idle_samples = 0
+        # Do not lose the probe penalty when the same sample also carries
+        # queue or memory pressure.
+        if (active and self.duty and self.itl is not None and itl_ms is not None
+                and itl_ms >= self.itl):
+            self.next_probe = max(self.next_probe, now + 3.)
         if kv_fraction is not None:
             self.pressure = kv_fraction >= (.87 if self.pressure else .95)
         # Memory pressure is distinct from a short compute hold. Maintain
         # pressure until we actually observe recovery.
         if self.pressure:
+            self.idle_since = None
+            self.idle_samples = 0
             return self._hold(now, "memory", .15, True)
         # A first-token observation and prompt growth often arrive in the
         # same scrape. Account for the breach before the arrival fast path.
@@ -96,14 +105,10 @@ class Policy:
             self.duty = 1000
             return Decision(1000, False, "idle")
 
-        if not running or not decoding or self.itl is None or itl_ms is None or itl_ms <= 0:
+        if not payload_ready or not running or not decoding or self.itl is None or itl_ms is None or itl_ms <= 0:
             return self._hold(now, "no-headroom-sample")
         load = itl_ms / self.itl
         if load >= 1:
-            # Crossing the budget during a probe is evidence against
-            # immediately probing the same busy decoder again.
-            if self.duty:
-                self.next_probe = max(self.next_probe, now + 3.)
             return self._hold(now, "latency", .35)
         if now < self.deadline:
             return self._hold(now, "cooldown")
@@ -124,12 +129,176 @@ class Policy:
         return Decision(self.duty, False, "decode")
 
 
+@dataclass(frozen=True, eq=False)
+class Request:
+    """Identity is local to this arbiter. A retry gets a fresh handle."""
+    epoch: int
+    index: int
+    request_in_ns: int
+
+
+class RequestGate:
+    """Embed at trusted request ingress. A single publisher owns the TP group.
+
+    Call arrive before dispatch, payload at the first meaningful delta and
+    end only on confirmed backend completion. On uncertain cancellation call
+    disconnected. A lost event source requires a fresh controller. Poll
+    observe independently from the ingress thread. Never await GPU drain
+    here. On lost output the last NIF1 grant can live until its original TTL.
+    """
+
+    def __init__(self, publish, policy, *, decode=False, clock=time.perf_counter_ns):
+        if type(decode) is not bool:
+            raise ValueError("decode must be explicit")
+        self._lock = threading.Lock()
+        self._clock = clock
+        self._writer = publish if isinstance(publish, Writer) else None
+        self._publish = publish
+        self._policy = policy
+        self._decode = decode
+        self._open = set()
+        self._pending = set()
+        self._uncertain = set()
+        self._revision = self._epoch = self._scrape = 0
+        self.failed = False
+
+    def _send(self, action, snapshot=None):
+        try:
+            if self._writer is not None:
+                self._writer.send(action, retries=0)
+            else:
+                self._publish(action, self._epoch, snapshot)
+        except Exception:
+            # Never retry a failed grant or propagate a telemetry failure
+            # through the gateway. A later poll can only publish zero.
+            self.failed = True
+            return Decision(0, True, "writer-lost")
+        return action
+
+    def arrive(self, count=1):
+        entered = self._clock()
+        if type(count) is not int or count < 1:
+            raise ValueError("empty arrival")
+        with self._lock:
+            self._epoch += 1
+            self._revision += 1
+            group = tuple(Request(self._epoch, i, entered) for i in range(count))
+            self._open.update(group)
+            self._pending.update(group)
+            self._policy = self._policy.reset_after_error()
+            self._send(Decision(0, self._policy.pressure, "request"))
+            return group
+
+    def payload(self, ticket):
+        with self._lock:
+            if ticket in self._pending and ticket not in self._uncertain:
+                self._pending.remove(ticket)
+                self._revision += 1
+
+    def disconnected(self, ticket):
+        with self._lock:
+            if ticket in self._open and ticket not in self._uncertain:
+                self._uncertain.add(ticket)
+                self._pending.add(ticket)
+                self._revision += 1
+                self._policy = self._policy.reset_after_error()
+                self._send(Decision(0, self._policy.pressure, "unconfirmed"))
+
+    def end(self, ticket):
+        with self._lock:
+            if ticket in self._open:
+                self._pending.discard(ticket)
+                self._uncertain.discard(ticket)
+                self._open.remove(ticket)
+                self._revision += 1
+                # Even a partial end changes the decode cohort and invalidates
+                # every positive grant based on the previous population.
+                if self._policy.duty:
+                    self._send(Decision(0, self._policy.pressure, "request-end"))
+                self._policy = self._policy.reset_after_error()
+
+    def lost(self):
+        with self._lock:
+            self.failed = True
+            self._revision += 1
+            self._send(Decision(0, True, "source-lost"))
+
+    def observe(self, read, *, raise_on_error=False):
+        """One metrics sampler. Never hold the publication lock over I/O."""
+        with self._lock:
+            self._scrape += 1
+            version = self._revision, self._scrape
+            started = self._clock()
+            was_active = self._policy.duty > 0
+        try:
+            snap = read()
+        except Exception:
+            if raise_on_error:
+                self.lost()
+                raise
+            snap = None
+        with self._lock:
+            if version[1] != self._scrape:
+                return Decision(0, False, "superseded")
+            now = self._clock()
+            if self.failed:
+                return self._send(Decision(0, True, "source-lost"))
+            try:
+                if snap is None or not 0 <= now - started < 200_000_000:
+                    raise ValueError("invalid or late observation")
+                fields = vars(snap).copy()
+                if version[0] != self._revision:
+                    # An older sample may tighten limits, never clear pressure
+                    # or grant a probe to a different cohort.
+                    p = self._policy
+                    kv, ttft, itl = fields["kv_fraction"], fields["ttft_ms"], fields["itl_ms"]
+                    if ttft is not None and p.ttft is not None and ttft > p.ttft:
+                        p.next_probe = max(p.next_probe, now / 1e9 + 2.)
+                    if was_active and itl is not None and p.itl is not None and itl >= p.itl:
+                        p.next_probe = max(p.next_probe, now / 1e9 + 3.)
+                    if kv is not None and kv >= .95:
+                        p.pressure = True
+                        return self._send(Decision(0, True, "memory"))
+                    return Decision(0, False, "superseded")
+                if self._open and (self._pending or not self._decode
+                                   or len(self._open) != fields["running"]):
+                    fields["waiting"] = max(1, fields["waiting"])
+                ready = bool(self._decode and self._open and not self._pending
+                             and len(self._open) == fields["running"])
+                action = self._policy.update(now=now / 1e9, payload_ready=ready, **fields)
+            except (TypeError, KeyError, ValueError, OverflowError):
+                self._policy = self._policy.reset_after_error()
+                if raise_on_error:
+                    self.failed = True
+                    self._send(Decision(0, True, "signal-error"))
+                    raise
+                return self._send(Decision(0, True, "signal-error"))
+            if not action.permille or self._writer is None:
+                return self._send(action, snap)
+        # Production NIF1 path. Prepare grants outside the revocation lock.
+        # Only the single atomic rename is serialized with ingress.
+        try:
+            with self._writer.prepare(action) as commit:
+                with self._lock:
+                    if self.failed or version != (self._revision, self._scrape):
+                        return Decision(0, False, "superseded")
+                    if not 0 <= self._clock() - started < 200_000_000:
+                        self._policy = self._policy.reset_after_error()
+                        return self._send(Decision(0, True, "signal-error"))
+                    commit(0)
+                    return action
+        except Exception:
+            self.lost()
+            return Decision(0, True, "writer-lost")
+
+
 class Writer:
     """NIF1 uses local atomic replacement. Never replace a foreign file."""
     def __init__(self, path: Path):
         self.path = path
         self.sequence = time.time_ns()
         self.active = False
+        self._positive = None
 
     @contextmanager
     def owned(self):
@@ -166,27 +335,53 @@ class Writer:
             finally:
                 self.active = False
 
-    def send(self, decision):
+    def send(self, decision, *, retries=4):
+        try:
+            with self.prepare(decision) as commit:
+                return commit(retries)
+        except OSError:
+            # If we cannot replace a live grant, remove only our exact last
+            # positive frame in this private, single-writer directory.
+            if self.active and self._positive is not None:
+                try:
+                    if (not self.path.is_symlink() and self.path.is_file()
+                            and self.path.stat().st_size == len(self._positive)
+                            and self.path.read_bytes() == self._positive):
+                        self.path.unlink()
+                        self._positive = None
+                except OSError:
+                    pass  # The worker's original expiry still applies.
+            raise
+
+    @contextmanager
+    def prepare(self, decision):
         if not self.active:
             raise RuntimeError("state lock required")
         if (type(decision.permille) is not int or not 0 <= decision.permille <= 1000
                 or type(decision.release) is not bool or decision.permille and decision.release):
             raise ValueError("invalid duty or release")
-        self.sequence += 1
-        data = (f"NIF1 {time.time_ns() // 1_000_000} {self.sequence} "
+        seq = self.sequence + 1
+        data = (f"NIF1 {time.time_ns() // 1_000_000} {seq} "
                 f"{decision.permille} {int(decision.release)}\n").encode("ascii")
         fd, tmp = tempfile.mkstemp(dir=self.path.parent, prefix=".nif-")
         try:
             with os.fdopen(fd, "wb") as stream:
                 stream.write(data)
-            for retry in range(5):
-                try:
-                    os.replace(tmp, self.path)
-                    break
-                except PermissionError:
-                    if retry == 4:
-                        raise
-                    time.sleep(.002)
+
+            def commit(retries):
+                if not self.active or seq != self.sequence + 1:
+                    raise RuntimeError("superseded control frame")
+                for retry in range(retries + 1):
+                    try:
+                        os.replace(tmp, self.path)
+                        self.sequence = seq
+                        self._positive = data if decision.permille else None
+                        return seq
+                    except PermissionError:
+                        if retry == retries:
+                            raise
+                        time.sleep(.002)
+            yield commit
         finally:
             Path(tmp).unlink(missing_ok=True)
 
@@ -217,6 +412,9 @@ def main():
             from .sglang_signals import Collector as factory
         else:
             from sglang_signals import Collector as factory
+    if args.itl_ms is not None:
+        print("Metrics-only controller holds during decode. Request events required for probes.",
+              file=sys.stderr)
     policy = Policy(ttft_ms=args.ttft_ms, itl_ms=args.itl_ms)
     collector = factory()
     halted = False

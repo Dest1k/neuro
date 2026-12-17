@@ -50,18 +50,25 @@ struct Resident {
     std::uint32_t signal_attempt = 0;
 };
 
-void release(Resident& item) noexcept {
-    if (item.a) cudaFree(item.a);
-    if (item.bt) cudaFree(item.bt);
-    if (item.signal) cudaFree(item.signal);
-    if (item.uniform) cudaFree(item.uniform);
-    if (item.pairs) cudaFree(item.pairs);
-    if (item.transcript) cudaFree(item.transcript);
-    if (item.final_c) cudaFree(item.final_c);
-    if (item.jackpot) cudaFree(item.jackpot);
-    if (item.staging) cudaFreeHost(item.staging);
-    if (item.stream) cudaStreamDestroy(item.stream);
+cudaError_t release(Resident& item) noexcept {
+    // Attempt every cleanup step, but never acknowledge a reclaim if any
+    // individual CUDA call (including an earlier async failure) failed.
+    cudaError_t first = cudaSuccess;
+    auto record = [&](cudaError_t status) {
+        if (first == cudaSuccess) first = status;
+    };
+    if (item.a) record(cudaFree(item.a));
+    if (item.bt) record(cudaFree(item.bt));
+    if (item.signal) record(cudaFree(item.signal));
+    if (item.uniform) record(cudaFree(item.uniform));
+    if (item.pairs) record(cudaFree(item.pairs));
+    if (item.transcript) record(cudaFree(item.transcript));
+    if (item.final_c) record(cudaFree(item.final_c));
+    if (item.jackpot) record(cudaFree(item.jackpot));
+    if (item.staging) record(cudaFreeHost(item.staging));
+    if (item.stream) record(cudaStreamDestroy(item.stream));
     item = {};
+    return first;
 }
 
 // Drop the matrices and keep the stream. The next ensure_resident for this
@@ -115,7 +122,7 @@ void ensure_resident(Resident& item, int device, const fullk::Shape& shape,
         item.signal && item.uniform && item.pairs && item.transcript && item.jackpot)
         return;
     if (item.device != device || item.stream == nullptr) {
-        release(item);
+        check(release(item), "release old CUDA buffers");
         check(cudaStreamCreateWithFlags(&item.stream, cudaStreamNonBlocking),
               "cudaStreamCreateWithFlags");
         item.device = device;
@@ -557,9 +564,10 @@ void reclaim_idle_cuda_context() {
     auto& resident = cache().resident;
     if (resident.device < 0) return;
     check(cudaSetDevice(resident.device), "select idle worker");
-    release(resident);
+    const auto freed = release(resident);
     cache().checked_device = -1;
     check(cudaDeviceReset(), "release idle worker context");
+    check(freed, "release idle CUDA buffers");
 }
 
 int cuda_device_count() {

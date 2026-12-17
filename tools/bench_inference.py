@@ -167,7 +167,8 @@ class Control:
                 prefill, decoding = stage == "prefill", stage == "decode"
                 action = self.policy.update(now=CLOCK(), running=self.batch if prefill or decoding else 0,
                                             waiting=0, ttft_ms=ttft, itl_ms=itl,
-                                            prefill=prefill, decoding=decoding, kv_fraction=None)
+                                            prefill=prefill, decoding=decoding, kv_fraction=None,
+                                            payload_ready=decoding)
                 self.publish(stage, action.permille, action.release)
         except Exception as exc:
             self.error = exc

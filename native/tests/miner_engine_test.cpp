@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include "neuro/compute_suspend.hpp"
 #include "neuro/fullk.hpp"
 #include "neuro/inference_gate.hpp"
 #include "neuro/miner_engine.hpp"
@@ -17,6 +18,7 @@
 #include <iostream>
 #include <mutex>
 #include <optional>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -641,6 +643,185 @@ neuro::fullk::Result deferred_hit(const neuro::fullk::Input& input) {
     return result;
 }
 
+void publish_permit(const fs::path& path, int seq, int rate, bool drop = false) {
+    using namespace std::chrono;
+    auto tmp = path;
+    tmp += ".next";
+    const auto ms = duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count();
+    std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+    out << "NIF1 " << ms << ' ' << seq << ' ' << rate << ' ' << drop << '\n';
+    out.close();
+    if (!out) throw std::runtime_error("controlled permit write failed");
+    fs::rename(tmp, path);
+}
+
+enum class DrainResult { success, exception, invalid_buffers };
+
+void drain_events(const fs::path& path, DrainResult result) {
+    using namespace std::chrono;
+    const auto now_ns = [] { return duration_cast<nanoseconds>(steady_clock::now().time_since_epoch()).count(); };
+    // Count complete, flushed records while running. Parse the bytes only after join.
+    struct Records : std::stringbuf {
+        std::atomic<int> count{0};
+        int sync() override { ++count; return 0; }
+    } records;
+    std::ostream events(&records);
+    const auto signal = fs::path(path.string() + ".signal");
+    ScriptPool pool;
+    Coordinator coordinator;
+    MinerLedger ledger(path, "drain");
+    EngineStats stats;
+    auto opt = options();
+    opt.max_attempts = 2;
+    InferenceGate gate(signal, stats.inference_duty, nullptr, &events);
+    opt.gate = &gate;
+    Gate first;
+    std::atomic<bool> stop{false};
+    int calls = 0;
+    std::int64_t entered = 0;
+    Compute compute = [&](const neuro::fullk::Input& input) {
+        if (++calls == 1) {
+            entered = now_ns();
+            first.mark();
+            first.pass();
+            if (result == DrainResult::exception) throw std::runtime_error("controlled callback failed");
+            if (result == DrainResult::invalid_buffers) return neuro::fullk::Result{};
+        }
+        return miss_result(input);
+    };
+    publish_permit(signal, 1, 1000);
+    struct ResumeOnExit { ~ResumeOnExit() { resume_compute(); } } resume_on_exit;
+    std::thread worker([&] { run_miner(coordinator, ledger, pool, compute, opt, stop, stats); });
+    StopJoin join{stop, worker, &first};
+    require(wait_until([&] { return stats.inference_duty == 1000; }, 2000), "idle permit ignored");
+    publish_permit(signal, 2, 0);
+    require(wait_until([&] { return records.count == 1; }, 2000) && !stats.jobs,
+            "no drain acknowledgment while waiting for a job");
+    pool.push(notify("drain", miss_target()));
+    publish_permit(signal, 3, 1000);
+    require(first.wait_finished(1, 5000), "instrumented callback did not enter");
+    publish_permit(signal, 4, 0);
+    std::this_thread::sleep_for(milliseconds(20));
+    require(records.count == 1 && !stats.attempts, "acknowledged unfinished callback");
+    const auto released = now_ns();
+    first.release_all();
+    if (result != DrainResult::success) {
+        require(wait_until([&] { return stats.fatal.load(); }, 2000), "failed callback not fatal");
+    } else {
+        require(wait_until([&] { return stats.inference_duty == 0; }, 2000) && records.count == 3 &&
+                    stats.attempts == 1, "did not drain the first callback");
+        suspend_compute(false);
+        publish_permit(signal, 5, 0);
+        require(wait_until([&] { return records.count == 4; }, 2000),
+                "new hold ignored on a drained, manually paused worker");
+        publish_permit(signal, 6, 1000);
+        require(wait_until([&] { return stats.inference_duty == 1000; }, 2000) && records.count == 4 &&
+                    stats.attempts == 1, "acknowledged resume before work");
+        resume_compute();
+        require(wait_until([&] { return stats.attempts == 2; }, 2000), "no work on resume");
+    }
+    stop.store(true);
+    worker.join();
+    std::istringstream trace(records.str());
+    std::string tag;
+    std::int64_t seq, seen, admit, submit, done, ack, resume, first_admit, previous;
+    const auto drain = [&](int expected) {
+        require((trace >> tag >> seq >> seen >> admit >> submit >> done >> ack) &&
+                    tag == "NDRAIN1" && seq == expected && seen > 0 && ack >= seen,
+                "missing or malformed NDRAIN1");
+    };
+    drain(2);
+    require(!admit && !submit && !done, "idle drain claimed prior work");
+    if (result != DrainResult::success) {
+        require(records.count == 1 && !(trace >> tag) && !stats.attempts && calls == 1,
+                "failed callback yielded successful drain or resume");
+        return;
+    }
+    require((trace >> tag >> seq >> resume >> first_admit >> previous) && tag == "NRESUME1" &&
+                seq == 3 && first_admit >= ack && !previous, "missing or invalid first completion");
+    drain(4);
+    require(admit == first_admit && admit <= submit && submit <= entered && entered <= released &&
+                released <= done && done == resume && done <= seen,
+            "drain timestamps do not bound the synchronous callback");
+    const auto first_ack = ack;
+    drain(5);
+    require(done == resume && seen >= first_ack, "new idle drain reused an older acknowledgment");
+    require((trace >> tag >> seq >> resume >> first_admit >> previous) && tag == "NRESUME1" &&
+                seq == 6 && previous == done && first_admit >= ack && resume >= first_admit &&
+                !(trace >> tag) && !stats.fatal && calls == 2, "wrong or duplicated resume");
+}
+
+enum class PauseEvent { cold, missing, expired };
+
+void manual_pause_control(const fs::path& path, PauseEvent event, bool release) {
+    ScriptPool pool;
+    pool.push(notify("paused", miss_target()));
+    Coordinator coordinator;
+    MinerLedger ledger(path, "paused");
+    EngineStats stats;
+    auto opt = options();
+    opt.max_attempts = 2;
+    const auto signal = fs::path(path.string() + ".signal");
+    static std::atomic<int> reclaims{0};
+    reclaims = 0;
+    InferenceGate gate(signal, stats.inference_duty, release ? +[] { ++reclaims; } : nullptr);
+    opt.gate = &gate;
+    Gate first;
+    std::atomic<int> launches{0};
+    std::atomic<bool> stop{false}, paused{false};
+    Compute one = [&](const neuro::fullk::Input& input) {
+        if (++launches == 1) {
+            first.mark();
+            first.pass();
+        }
+        return miss_result(input);
+    };
+    publish_permit(signal, 1, 1000);
+    struct ResumeOnExit { ~ResumeOnExit() { resume_compute(); } } resume_on_exit;
+    std::thread worker([&] { run_miner(coordinator, ledger, pool, one, opt, stop, stats); });
+    StopJoin join{stop, worker, &first};
+    require(first.wait_finished(1, 5000), "first controlled callback did not enter");
+
+    // Press P with a lease in flight. Its acknowledgment must wait for the callback.
+    std::thread pause([&] { suspend_compute(false); paused.store(true); });
+    const bool waiting = wait_until(compute_suspended, 2000) && !paused.load();
+    first.release_all();
+    pause.join();
+    require(waiting && paused && wait_until([&] { return stats.attempts == 1; }, 2000),
+            "manual pause failed to drain the in-flight callback");
+    require(stats.inference_duty == 1000 && reclaims == 0, "unexpected reclaim on P");
+
+    if (event == PauseEvent::cold) publish_permit(signal, 2, 0, true);
+    if (event == PauseEvent::missing) require(fs::remove(signal), "remove controlled permit");
+    // On expiry the file stays untouched, including its original sequence number.
+    const int expected = event == PauseEvent::cold ? 0 : -1;
+    require(wait_until([&] { return stats.inference_duty == expected; }, 2000),
+            "stale inference duty during manual pause");
+    const int drops = release ? 1 : 0;
+    require(reclaims == drops && launches == 1 && stats.attempts == 1 && compute_suspended(),
+            "incorrect reclaim or extra launch while paused");
+    // Make cold, lost and then cold observable even when the expected initial duty was zero.
+    if (event == PauseEvent::cold) {
+        require(fs::remove(signal) && wait_until([&] { return stats.inference_duty == -1; }, 2000),
+                "signal loss after a cold hold was ignored");
+    }
+    publish_permit(signal, 3, 0, true);
+    require(wait_until([&] { return stats.inference_duty == 0; }, 2000),
+            "cold frame ignored during manual pause");
+    publish_permit(signal, 4, 1000);
+    require(wait_until([&] { return stats.inference_duty == 1000; }, 2000) &&
+                compute_suspended() && launches == 1 && reclaims == drops,
+            "a fresh permit bypassed P or repeated reclaim");
+    resume_compute();
+    require(wait_until([&] { return stats.attempts == 2; }, 2000),
+            "engine failed to resume after manual pause");
+    stop.store(true);
+    worker.join();
+    require(!stats.fatal && !stats.cancelled && stats.jobs == 1 && stats.misses == 2 &&
+                launches == 2 && reclaims == drops && report_field(ledger.report_json(), "paused", "next") == 2,
+            "manual resume changed the job or attempt prefix");
+}
+
 void controlled_compact(const fs::path& path) {
     // One callback per attempt with only the current seed reserved on
     // disk. Revoke the grant from inside the first callback.
@@ -659,14 +840,6 @@ void controlled_compact(const fs::path& path) {
     InferenceGate gate(signal, stats.inference_duty);
     opt.gate = &gate;
     std::atomic<bool> stop{false};
-    const auto publish = [&](int seq, int rate) {
-        using namespace std::chrono;
-        const auto ms = duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count();
-        std::ofstream out(signal, std::ios::binary | std::ios::trunc);
-        out << "NIF1 " << ms << ' ' << seq << ' ' << rate << " 0\n";
-        out.close();
-        if (!out) throw std::runtime_error("controlled permit write failed");
-    };
     int calls = 0;
     Compute one = [&](const neuro::fullk::Input& input) {
         if (input.signal_attempt != static_cast<unsigned>(calls) ||
@@ -675,7 +848,7 @@ void controlled_compact(const fs::path& path) {
             throw std::runtime_error("controlled compact not a single reserved panel");
         if (++calls == 1) {
             fs::copy_file(path, before);
-            publish(2, 0);
+            publish_permit(signal, 2, 0);
             std::this_thread::sleep_for(std::chrono::milliseconds(8));
         }
         return miss_result(input);
@@ -684,10 +857,10 @@ void controlled_compact(const fs::path& path) {
     StopJoin join{stop, worker};
     require(wait_until([&] { return stats.jobs > 0; }, 5000), "controlled missing job");
     require(stats.attempts == 0, "work before initial grant");
-    publish(1, 1000);
+    publish_permit(signal, 1, 1000);
     require(wait_until([&] { return stats.inference_duty == 0 || stats.fatal; }, 4000) &&
                 !stats.fatal && stats.attempts == 1 && stats.misses == 1, "failed to honor compact hold");
-    publish(3, 1000);
+    publish_permit(signal, 3, 1000);
     require(wait_until([&] { return stats.attempts == 2 || stats.fatal; }, 4000), "compact did not resume");
     stop.store(true);
     worker.join();
@@ -1342,6 +1515,13 @@ int main() {
         lost_ack_is_not_resent(dir.root / "proof.ledger");
         delayed_share_at_rollover(dir.root / "boundary.ledger");
         controlled_compact(dir.root / "controlled.ledger");
+        drain_events(dir.root / "drain.ledger", DrainResult::success);
+        drain_events(dir.root / "failed-drain.ledger", DrainResult::exception);
+        drain_events(dir.root / "invalid-drain.ledger", DrainResult::invalid_buffers);
+        for (const auto event : {PauseEvent::cold, PauseEvent::missing, PauseEvent::expired})
+            for (const bool release : {false, true})
+                manual_pause_control(dir.root / ("paused-" + std::to_string(int(event)) +
+                                     (release ? "-release" : "-resident")), event, release);
         batch_guards(dir.root / "batch-guards.ledger");
         static_assert(batch_capacity({1024, 8192}) == 8 && batch_capacity({1536, 5120}) == 32);
         batch_prefix(dir.root / "batch-prefix.ledger", 8, {8, 8, 8, 8, 8, 8, 8, 3, 8, 1});
