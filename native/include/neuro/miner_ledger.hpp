@@ -44,7 +44,10 @@ public:
     // With precover_new, publish a new seed and its on-disk group reservation
     // atomically. Before launching, callers still run reserve_attempt to track
     // the exact prefix and refresh any coverage superseded by another write.
-    MinerPlan claim(const Job& job, bool precover_new = false);
+    // Standalone batch mode may also precover up to seven subsequent series
+    // for this fingerprint. A crash can skip that entire window. In memory
+    // each seed is claimed individually and lose_connection saves exact progress.
+    MinerPlan claim(const Job& job, bool precover_new = false, bool precover_window = false);
     // Sequential compute can reserve the rest of the series on disk. A crash
     // then consumes that tail; the in-memory prefix stays exact. An ordinary
     // checkpoint (including an ACK) always supersedes the grouped reservation.

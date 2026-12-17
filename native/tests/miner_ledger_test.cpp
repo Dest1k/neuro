@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: MIT
 #include "neuro/miner_ledger.hpp"
 
+#include <array>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <iterator>
+#include <set>
 #include <stdexcept>
 #include <string>
 
@@ -167,6 +170,175 @@ void grouped_writes(const fs::path& path, bool grouped, bool precover = false) {
     require(writes == (grouped ? (precover ? 0u : 1u) : 128u), "unexpected number of checkpoint replacements");
     const auto next = ledger.claim(job());
     require(next.series != plan.series && next.index == 0 && next.seed != plan.seed, "group rollover");
+}
+
+bool same_plan(const MinerPlan& actual, const MinerPlan& expected, std::uint32_t index = 0) {
+    return actual.series == expected.series && actual.seed == expected.seed && actual.index == index;
+}
+
+void misses(MinerLedger& ledger, std::uint64_t id, std::uint32_t begin, std::uint32_t end) {
+    for (auto i = begin; i < end; ++i) {
+        ledger.reserve_attempt(id, i, true);
+        ledger.finish(id, i, AttemptOutcome::miss);
+    }
+}
+
+std::string checkpoint(const fs::path& path) {
+    std::ifstream input(path, std::ios::binary);
+    std::string bytes{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
+    require(!bytes.empty() && !input.bad() && bytes.size() == fs::file_size(path), "cannot read checkpoint");
+    return bytes;
+}
+
+void window_rollover(const fs::path& path) {
+    // Fork the original root before the first claim. The single-series path
+    // provides the exact seed sequence, including both crash destinations.
+    const auto reference = fs::path(path.string() + ".reference");
+    const auto clean = fs::path(path.string() + ".clean");
+    const auto crash = fs::path(path.string() + ".crash");
+    std::array<MinerPlan, 17> expected{};
+    {
+        MinerLedger ledger(path, "miner-test");
+        const auto epoch = ledger.next_connection();
+        fs::copy_file(path, reference);
+        fs::copy_file(path, clean);
+        MinerLedger baseline(reference, "miner-test");
+        std::set<Seed> seeds;
+        for (std::size_t n = 0; n < expected.size(); ++n) {
+            const auto plan = baseline.claim(job(), true);
+            require(plan.series == n + 1 && plan.index == 0 && seeds.insert(plan.seed).second,
+                    "single-series seed sequence");
+            expected[n] = plan;
+            if (n == 0) {
+                fs::copy_file(reference, crash);
+                MinerLedger image(crash, "miner-test");
+                require(image.claim(job()).series == 2, "default precover skipped more than one series");
+            }
+            misses(baseline, plan.series, 0, 64);
+        }
+
+        require(same_plan(ledger.claim(job(), true, true), expected[0]), "first window seed");
+        const auto raw = checkpoint(path);
+        fs::last_write_time(path, fs::last_write_time(path) - std::chrono::hours(24));
+        const auto mark = fs::last_write_time(path);
+        for (std::size_t n = 0; n < 8; ++n) {
+            const auto plan = ledger.claim(job(), true, true);
+            require(same_plan(plan, expected[n]), "window skipped or reused a series");
+            misses(ledger, plan.series, 0, 7);
+            require(same_plan(ledger.claim(job(), true, true), plan, 7), "window changed live prefix");
+            if (n == 3) {
+                fs::copy_file(path, crash, fs::copy_options::overwrite_existing);
+                MinerLedger image(crash, "miner-test");
+                require(same_plan(image.claim(job()), expected[8]), "mid-window crash lost reservation boundary");
+                rejects([&] { image.reserve_attempt(plan.series, 7, true); }, "reusing crashed window");
+            }
+            misses(ledger, plan.series, 7, 64);
+            require(checkpoint(path) == raw && fs::last_write_time(path) == mark,
+                    "all-miss window replaced checkpoint");
+        }
+        const auto ninth = ledger.claim(job(), true, true);
+        require(same_plan(ninth, expected[8]) && checkpoint(path) != raw, "ninth series did not renew window");
+        ledger.reserve_attempt(ninth.series, 0, true);
+        // This fork disconnects normally after rolling over inside the window.
+        MinerLedger orderly(clean, "miner-test");
+        for (std::size_t n = 0; n < 4; ++n)
+            misses(orderly, orderly.claim(job(), true, true).series, 0, n == 3 ? 7 : 64);
+        orderly.lose_connection(epoch);
+    }
+    MinerLedger restarted(path, "miner-test");
+    require(same_plan(restarted.claim(job()), expected[16]), "crash after window rollover");
+    MinerLedger resumed(clean, "miner-test");
+    require(same_plan(resumed.claim(job()), expected[3], 7), "disconnect consumed unused window");
+    misses(resumed, expected[3].series, 7, 64);
+    require(same_plan(resumed.claim(job()), expected[4]), "disconnect advanced seed or series counter");
+}
+
+void window_transitions(const fs::path& path) {
+    MinerLedger ledger(path, "miner-test");
+    const auto epoch = ledger.next_connection();
+    const auto copy = fs::path(path.string() + ".image");
+    const auto inspect = [&](const auto& check) {
+        fs::copy_file(path, copy, fs::copy_options::overwrite_existing);
+        MinerLedger image(copy, "miner-test");
+        check(image);
+    };
+    const auto first = ledger.claim(job(), true, true);
+    misses(ledger, first.series, 0, 64);
+    const auto hit = ledger.claim(job(), true, true);
+    ledger.reserve_attempt(hit.series, 0, true);
+    ledger.finish(hit.series, 0, AttemptOutcome::found);
+    inspect([&](MinerLedger& image) {
+        require(same_plan(image.claim(job()), hit, 1), "proof did not supersede window");
+    });
+    ledger.intent(hit.series, 0, epoch, 2);
+    misses(ledger, hit.series, 1, 64);
+    const auto pending = ledger.claim(job(), true, true);
+    require(pending.series == hit.series + 1, "unresolved intent advanced live counters");
+    ledger.reserve_attempt(pending.series, 0, true);
+    inspect([&](MinerLedger& image) {
+        require(image.claim(job()).series == pending.series + 8, "pending intent lost new window");
+        require(image.report_json().find("\"uncertain\":1") != std::string::npos, "lost previous intent");
+        rejects([&] { image.response(hit.series, 0, epoch, 2, true); }, "late ACK after window restart");
+    });
+    // The ACK for the previous series races the next batch's first attempt.
+    ledger.response(hit.series, 0, epoch, 2, true);
+    inspect([&](MinerLedger& image) {
+        require(same_plan(image.claim(job()), pending, 1), "late ACK retained stale window");
+        require(image.report_json().find("\"uncertain\":1") == std::string::npos, "ACK remained uncertain");
+    });
+    ledger.finish(pending.series, 0, AttemptOutcome::miss);
+    ledger.reserve_attempt(pending.series, 1, true);
+    inspect([&](MinerLedger& image) {
+        require(image.claim(job()).series == pending.series + 1, "ACK did not refresh single-series tail");
+    });
+    ledger.finish(pending.series, 1, AttemptOutcome::found);
+    ledger.intent(pending.series, 1, epoch, 3);
+    misses(ledger, pending.series, 2, 64);
+    const auto next = ledger.claim(job(), true, true);
+    misses(ledger, next.series, 0, 3);
+    ledger.uncertain(pending.series, 1);
+    inspect([&](MinerLedger& image) {
+        require(same_plan(image.claim(job()), next, 3), "unresolved response retained stale window");
+        require(image.report_json().find("\"uncertain\":1") != std::string::npos, "lost uncertain intent");
+    });
+    misses(ledger, next.series, 3, 64);
+    const auto active = ledger.claim(job(), true, true);
+    misses(ledger, active.series, 0, 5);
+    auto other = job();
+    ++other.header[0]; // Same pool job id, different work.
+    const auto switched = ledger.claim(other, true, true);
+    require(switched.series == active.series + 1 && switched.seed != active.seed, "job reused window");
+    inspect([&](MinerLedger& image) {
+        require(same_plan(image.claim(job()), active, 5), "job switch lost previous prefix");
+        require(image.claim(other).series == switched.series + 8, "window missing on changed job");
+    });
+    ledger.reserve_attempt(active.series, 5, true);
+    inspect([&](MinerLedger& image) {
+        require(same_plan(image.claim(other), switched), "resumed job retained other window");
+        require(image.claim(job()).series == switched.series + 1, "resumed job relied on stale coverage");
+    });
+}
+
+void window_identity(const fs::path& path) {
+    MinerLedger ledger(path, "miner-test");
+    const auto copy = fs::path(path.string() + ".image");
+    auto other = job();
+    ++other.header[0];
+    // Both fingerprints are hot with matching next seed counters. Only
+    // checking the counters would incorrectly let B consume A's window.
+    misses(ledger, ledger.claim(other, true, true).series, 0, 64);
+    misses(ledger, ledger.claim(job(), true, true).series, 0, 64);
+    const auto switched = ledger.claim(other, true, true);
+    fs::copy_file(path, copy);
+    {
+        MinerLedger image(copy, "miner-test");
+        require(image.claim(other).series == switched.series + 8, "window crossed fingerprints");
+    }
+    misses(ledger, switched.series, 0, 64);
+    const auto single = ledger.claim(other, true);
+    fs::copy_file(path, copy, fs::copy_options::overwrite_existing);
+    MinerLedger image(copy, "miner-test");
+    require(image.claim(other).series == single.series + 1, "window persisted after opt-out");
 }
 
 void precovered_before_launch(const fs::path& path, bool clean) {
@@ -423,6 +595,9 @@ int main() {
         grouped_writes(dir.root / "plain-writes.ledger", false);
         grouped_writes(dir.root / "group-writes.ledger", true);
         grouped_writes(dir.root / "combined-writes.ledger", true, true);
+        window_rollover(dir.root / "window.ledger");
+        window_transitions(dir.root / "window-transitions.ledger");
+        window_identity(dir.root / "window-identity.ledger");
         precovered_before_launch(dir.root / "before-clean.ledger", true);
         precovered_before_launch(dir.root / "before-crash.ledger", false);
         group_restart(dir.root / "combined-clean.ledger", true, true);

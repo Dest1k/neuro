@@ -581,6 +581,13 @@ struct MinerLedger::Impl {
     // Zero is not a series id. These fields never go into the journal.
     std::uint64_t covered_series = 0;
     std::uint32_t covered_from = 0;
+    struct SeriesWindow {
+        Hash fingerprint{};
+        std::uint64_t next_id = 0;
+        std::uint64_t next_series = 0;
+        std::uint64_t remaining = 0;
+        bool previous_missed = false;
+    } window;
     std::uint64_t frames = 0;
     std::uint64_t bytes = 0;
     bool poisoned = false;
@@ -731,9 +738,11 @@ struct MinerLedger::Impl {
         state.open.erase(std::remove_if(state.open.begin(), state.open.end(), same), state.open.end());
     }
 
-    void rewrite(std::uint64_t group = 0, std::uint32_t from = 0) {
+    void rewrite(std::uint64_t group = 0, std::uint32_t from = 0, bool precover_window = false) {
         if (poisoned) invalid("ledger is poisoned");
         covered_series = 0;
+        window = {};
+        SeriesWindow published;
         drop_settled(state);
         std::vector<std::uint8_t> body;
         if (group) {
@@ -746,6 +755,17 @@ struct MinerLedger::Impl {
                     attempt.reserved = true;
                     attempt.outcome = AttemptOutcome::running;
                 }
+            }
+            if (precover_window) {
+                // Recovery retires the running group and continues from these
+                // higher counters. Never materialize future seeds or attempts.
+                auto& progress = progress_for(snapshot, series.fingerprint);
+                constexpr auto limit = std::numeric_limits<std::uint64_t>::max();
+                const auto extra = std::min<std::uint64_t>(
+                    {7, limit - snapshot.next_id, limit - progress.next_series});
+                published = {series.fingerprint, snapshot.next_id, progress.next_series, extra, false};
+                snapshot.next_id += extra;
+                progress.next_series += extra;
             }
             body = header_body(snapshot);
         } else {
@@ -770,6 +790,7 @@ struct MinerLedger::Impl {
         bytes = record.size();
         covered_series = group;
         covered_from = from;
+        window = published;
     }
 
     void durable() { rewrite(); }
@@ -792,11 +813,14 @@ std::uint64_t MinerLedger::connection() const {
     return impl_->state.connection;
 }
 
-MinerPlan MinerLedger::claim(const Job& job, bool precover_new) {
+MinerPlan MinerLedger::claim(const Job& job, bool precover_new, bool precover_window) {
     std::lock_guard<std::mutex> lock(impl_->mutex);
     require(!impl_->poisoned, "ledger is poisoned");
     validate_job(job);
     const auto fp = fingerprint(job);
+    const bool grouped_window = precover_new && precover_window;
+    auto& window = impl_->window;
+    if (window.remaining && (!grouped_window || window.fingerprint != fp)) window = {};
     for (auto& series : impl_->state.open) {
         if (series.fingerprint != fp) continue;
         const auto index = first_unreserved(series);
@@ -818,6 +842,7 @@ MinerPlan MinerLedger::claim(const Job& job, bool precover_new) {
     }
     try {
         if (!hot || state.open.size() == max_open) {
+            window = {};  // A promotion or staged page always requires publication.
             impl_->park_one(fp);
             require(state.open.size() < max_open, "too many open series");
             if (!hot) {
@@ -841,10 +866,22 @@ MinerPlan MinerLedger::claim(const Job& job, bool precover_new) {
         series.seed = derive_seed(state.root, fp, series.job_series);
         const auto plan = MinerPlan{series.id, series.seed, 0};
         state.open.push_back(std::move(series));
+        // A window can roll over only after its preceding all-miss series
+        // has left the hot set. Every other outcome rewrites the checkpoint.
+        if (window.remaining && window.previous_missed && window.next_id == plan.series &&
+            window.next_series == state.open.back().job_series) {
+            --window.remaining;
+            window.next_id = state.next_id;
+            window.next_series = progress.next_series;
+            window.previous_missed = false;
+            impl_->covered_series = plan.series;
+            impl_->covered_from = 0;
+            return plan;
+        }
         // Only a new series is guaranteed to have a free suffix from zero.
         // On interruption before reserve_attempt the unused group may be
         // skipped. The normal disconnect path writes the exact prefix.
-        impl_->rewrite(precover_new ? plan.series : 0);
+        impl_->rewrite(precover_new ? plan.series : 0, 0, grouped_window);
         return plan;
     } catch (...) {
         // A staged page may already exist. Never flip a second time without
@@ -880,7 +917,13 @@ void MinerLedger::finish(std::uint64_t series_id, std::uint32_t index, AttemptOu
     attempt.outcome = outcome;
     if (outcome == AttemptOutcome::miss && impl_->covered_series == series_id &&
         index >= impl_->covered_from) {
-        if (series_settled(series)) drop_settled(impl_->state);
+        if (series_settled(series)) {
+            const bool all_missed = impl_->window.remaining && std::all_of(
+                series.attempts.begin(), series.attempts.end(),
+                [](const AttemptRec& a) { return a.outcome == AttemptOutcome::miss; });
+            drop_settled(impl_->state);
+            impl_->window.previous_missed = all_missed;
+        }
         return;
     }
     impl_->durable();

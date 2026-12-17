@@ -105,3 +105,36 @@ and exit included, 120.738 s gives 60.345 TH/s. The worker exited
 normally and the GPU lease restored the original stopped state.
 This verifies pool interoperability. The two shares do not measure
 an advantage over another miner or establish long-run payout.
+
+## Bounded reservations for standalone batches
+
+The Windows diagnostic build of [test.7](compact-panel.md) measured
+two 19 s runs with a hard local target. The following averages use
+the host steady clock after the first 25 batches. A separate set of
+CUDA events sampled one batch in 19 in that process. The device timings
+include sampling overhead. Host and GPU intervals overlap.
+
+| Run | First claim per 64, µs | Other claims, µs | GPU row upload, µs | GPU noise, µs | Matrix and transcript, µs | GPU search, µs |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 1362.72 | 1.69 | 9.28 | 27.39 | 389.87 | 17.57 |
+| 2 | 2122.55 | 2.84 | 9.27 | 26.89 | 383.17 | 17.13 |
+
+A new standalone batch job can now reserve a window of eight series.
+The disk checkpoint marks the first group as consumed and advances
+the two next-series counters by up to seven more. Neither future seeds
+nor future attempts enter the work counters. In memory only the actual
+attempts advance. A new series can use that reservation only after
+the previous 64 attempts all missed, with the same job fingerprint and
+the expected counters. Checkpoint rewrites invalidate the window,
+including on a find, send intent or ACK. The storage format is unchanged.
+
+This eliminates seven out of eight replacements on a long sequence of
+misses. It trades a maximum of 64 potentially skipped attempts on abrupt
+exit for a maximum of 512, about a quarter second at 66 TH/s for
+1536×5120. Clean shutdown records exact progress. Each reserved attempt
+is still consumed before computation and an interrupted send stays
+uncertain. CPU, inference mode and ordinary single scans retain their
+existing behavior. The ledger suite reopens real checkpoint snapshots
+during rollover, mid-window, after opt-out, across late ACKs and after
+a job change. It also compares checkpoint bytes and the sequence of
+IDs and seeds with the single-series path.

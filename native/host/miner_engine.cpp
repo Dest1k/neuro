@@ -222,7 +222,7 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
                     ticket = live.ticket;
                 }
                 if (!coordinator.current(ticket)) continue;
-                const auto plan = ledger.claim(*ticket.job, options.reserve_group);
+                const auto plan = ledger.claim(*ticket.job, options.reserve_group, bool(options.scan_batch));
                 const bool rollover = plan.index == 0 && coordinator.series_complete(ticket);
                 std::uint32_t count = 1;
                 if (rollover || options.scan_batch) {
