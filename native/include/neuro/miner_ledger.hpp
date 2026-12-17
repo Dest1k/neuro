@@ -17,7 +17,11 @@ namespace neuro::host {
 // A series seed is reserved before its first attempt, and each attempt index is
 // reserved before compute. Restart does not reuse either. An intent without a
 // response becomes uncertain and is never submitted again. Settled series are
-// folded into a checkpoint so the file stays within 4 MiB and 32768 frames.
+// folded into counters. Under job churn, inactive counters and exact consumed
+// prefixes move into hashed pages in the adjacent <journal>.cold directory.
+// Keep that directory with the checkpoint and back up both with the writer
+// closed. Each checkpoint/page is bounded by 4 MiB. bytes() and frames()
+// describe the main checkpoint, excluding the cold directory.
 // A torn tail fails closed. The parent directory must already exist.
 struct MinerPlan {
     std::uint64_t series = 0;
@@ -38,13 +42,17 @@ public:
     // Continues an open series for this job or durably reserves the next seed.
     // Connection and gzip are transport and do not change the job identity.
     MinerPlan claim(const Job& job);
-    void reserve_attempt(std::uint64_t series, std::uint32_t index);
+    // Sequential compute can reserve the rest of the series on disk. A crash
+    // then consumes that tail; the in-memory prefix stays exact. An ordinary
+    // checkpoint (including an ACK) always supersedes the grouped reservation.
+    void reserve_attempt(std::uint64_t series, std::uint32_t index, bool reserve_group = false);
     void finish(std::uint64_t series, std::uint32_t index, AttemptOutcome outcome);
     void intent(std::uint64_t series, std::uint32_t index, std::uint64_t connection, int request_id);
     void response(std::uint64_t series, std::uint32_t index, std::uint64_t connection,
                   int request_id, bool accepted);
     void uncertain(std::uint64_t series, std::uint32_t index);
-    // Every unmatched intent on this connection becomes uncertain.
+    // Every unmatched intent on this connection becomes uncertain. Call even
+    // without pending sends on clean shutdown to persist the exact prefix.
     void lose_connection(std::uint64_t connection);
 
     bool healthy() const noexcept;

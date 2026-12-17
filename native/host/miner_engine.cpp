@@ -5,9 +5,11 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
 #include <cctype>
 #include <deque>
+#include <limits>
 #include <stdexcept>
 #include <thread>
 #include <utility>
@@ -58,15 +60,18 @@ std::string kryptex_authorize_wallet(std::string_view host, std::string_view wal
 }
 
 std::string submit_message(int id, std::string_view job_id, std::string_view plain_proof_b64,
-                           bool gzip) {
+                           bool gzip, std::uint64_t hashes_per_second) {
     const auto proof = wire::proof_wire_payload(plain_proof_b64, gzip);
     return "{\"jsonrpc\":\"2.0\",\"id\":" + std::to_string(id) +
            ",\"method\":\"mining.submit\",\"params\":{\"job_id\":\"" +
            cp_json_escape(std::string(job_id).c_str()) + "\",\"plain_proof\":\"" +
-           cp_json_escape(proof.c_str()) + "\",\"hs\":0}}";
+           cp_json_escape(proof.c_str()) + "\",\"hs\":" + std::to_string(hashes_per_second) + "}}";
 }
 
 namespace {
+using Clock = std::chrono::steady_clock;
+using Milliseconds = std::chrono::milliseconds;
+
 struct Item {
     Result result;
     std::uint64_t series = 0;
@@ -76,6 +81,7 @@ struct Pending {
     int request = 0;
     std::uint64_t series = 0;
     std::uint32_t index = 0;
+    Clock::time_point deadline;
 };
 struct Live {
     bool have = false;
@@ -93,7 +99,7 @@ void scrub_secret(std::string& message, const std::string& secret) {
     for (auto at = message.find(secret); at != std::string::npos; at = message.find(secret, at + replacement.size()))
         message.replace(at, secret.size(), replacement);
 }
-void note_error(EngineStats& stats, const EngineOptions& options, std::string message) {
+void note_error(EngineStats& stats, const EngineOptions& options, std::string message, bool fatal = false) {
     if (!options.password.empty() && options.password != "x") scrub_secret(message, options.password);
     scrub_secret(message, options.wallet);
     scrub_secret(message, options.worker);
@@ -108,7 +114,21 @@ void note_error(EngineStats& stats, const EngineOptions& options, std::string me
     for (char& c : message)
         if (c == '\n' || c == '\r') c = ' ';
     std::lock_guard<std::mutex> lock(stats.text_mu);
+    if (stats.fatal.load()) return;
+    if (fatal) {
+        stats.fatal.store(true);
+        ++stats.errors;
+    }
     stats.last_error = std::move(message);
+}
+// Network failures can be retried. A failed durable operation cannot.
+struct LedgerFailure : std::runtime_error {
+    using std::runtime_error::runtime_error;
+};
+template<class F>
+auto persist(F operation) {
+    try { return operation(); }
+    catch (const std::exception& e) { throw LedgerFailure(e.what()); }
 }
 void sleep_ms(int ms, const std::atomic<bool>& stop) {
     if (ms < 1) ms = 1;
@@ -127,9 +147,9 @@ std::string authorize_line(int id, const EngineOptions& options) {
            cp_json_escape(options.agent.c_str()) + "\",\"password\":\"" +
            cp_json_escape(options.password.c_str()) + "\",\"type\":\"v2\"}}";
 }
-std::string submit_line(int id, const Share& share, bool gzip) {
+std::string submit_line(int id, const Share& share, bool gzip, std::uint64_t hs) {
     if (!share.ticket.job) throw std::logic_error("submit missing job");
-    return submit_message(id, share.ticket.job->job_id, share.proof_b64, gzip);
+    return submit_message(id, share.ticket.job->job_id, share.proof_b64, gzip, hs);
 }
 
 AttemptOutcome outcome_of(Status status) {
@@ -144,12 +164,20 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
                const Compute& compute, const EngineOptions& options, std::atomic<bool>& stop,
                EngineStats& stats) {
     if (options.result_queue_cap < 1) throw std::invalid_argument("result queue cap");
-    std::mutex live_mu;
+    std::mutex work_mu;
     Live live;
-    std::mutex queue_mu;
-    std::condition_variable queue_cv;
+    std::condition_variable work_cv;
     std::deque<Item> queue;
     std::atomic<bool> compute_done{false};
+    const auto fail = [&](const std::string& reason) {
+        note_error(stats, options, reason, true);
+        stop.store(true);
+        work_cv.notify_all();
+    };
+    // The console's stop flag can change without notifying this condition.
+    const auto wait_for_work = [&](std::unique_lock<std::mutex>& lock, auto ready) {
+        while (!stop.load() && !ready()) work_cv.wait_for(lock, Milliseconds(100));
+    };
 
     std::thread compute_thread([&] {
         std::uint64_t aligned = 0;
@@ -161,207 +189,251 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
                     break;
                 Ticket ticket;
                 {
-                    std::lock_guard<std::mutex> lock(live_mu);
-                    if (live.have) ticket = live.ticket;
-                }
-                if (!ticket.job) {
-                    set_phase(stats, "ожидание работы");
-                    sleep_ms(options.recv_timeout_ms, stop);
-                    continue;
+                    std::unique_lock<std::mutex> lock(work_mu);
+                    wait_for_work(lock, [&] { return live.have; });
+                    if (stop.load()) break;
+                    ticket = live.ticket;
                 }
                 if (!coordinator.current(ticket)) continue;
-                MinerPlan plan;
-                try {
-                    plan = ledger.claim(*ticket.job);
-                } catch (const std::exception& error) {
-                    note_error(stats, options, error.what());
-                    set_phase(stats, "журнал");
-                    sleep_ms(200, stop);
-                    continue;
+                const auto plan = ledger.claim(*ticket.job);
+                const bool rollover = plan.index == 0 && coordinator.series_complete(ticket);
+                if (rollover) {
+                    // The consumer keeps the item queued until commit has sealed
+                    // the intent. ACKs need only the ledger, not the old seed.
+                    std::unique_lock<std::mutex> lock(work_mu);
+                    wait_for_work(lock, [&] {
+                        return queue.empty() || !live.have || live.generation != ticket.generation;
+                    });
+                    if (stop.load()) break;
                 }
                 if (!coordinator.current(ticket)) continue;
                 try {
-                    if (plan.index == 0 && coordinator.series_complete(ticket))
-                        coordinator.open_series(ticket);
-                    else if (ticket.generation != aligned && plan.index > 0) {
+                    if (rollover) coordinator.open_series(ticket);
+                    else if (ticket.generation != aligned && plan.index > 0)
                         coordinator.restore_progress(ticket, plan.seed, plan.index);
-                        aligned = ticket.generation;
-                    } else if (ticket.generation != aligned) {
-                        aligned = ticket.generation;
-                    }
-                    ledger.reserve_attempt(plan.series, plan.index);
-                } catch (const std::exception& error) {
-                    note_error(stats, options, error.what());
-                    sleep_ms(50, stop);
-                    continue;
+                    aligned = ticket.generation;
+                } catch (const std::invalid_argument&) {
+                    if (!coordinator.current(ticket)) continue;
+                    throw;
                 }
-                set_phase(stats, "счёт");
+                ledger.reserve_attempt(plan.series, plan.index, options.reserve_group);
                 const auto result = coordinator.run_attempt(ticket, plan.seed, plan.index, compute, {},
                                                             options.defer_a_noise);
-                try {
-                    ledger.finish(plan.series, plan.index, outcome_of(result.status));
-                } catch (const std::exception& error) {
-                    note_error(stats, options, error.what());
-                    break;
+                ledger.finish(plan.series, plan.index, outcome_of(result.status));
+                if (result.status == Status::error)
+                    throw std::runtime_error(result.error.empty() ? "attempt failed" : result.error);
+                if (result.status == Status::cancelled) {
+                    stats.cancelled.fetch_add(1, std::memory_order_relaxed);
+                    continue;
                 }
-                stats.attempts.fetch_add(1, std::memory_order_relaxed);
-                stats.tiles.fetch_add(result.tiles_scanned, std::memory_order_relaxed);
-                if (result.status == Status::miss) stats.misses.fetch_add(1, std::memory_order_relaxed);
-                else if (result.status == Status::cancelled)
-                    stats.stale.fetch_add(1, std::memory_order_relaxed);
-                else if (result.status == Status::error)
-                    note_error(stats, options, result.error.empty() ? "attempt failed" : result.error);
-                else if (result.status == Status::found) {
+                // CUDA scans the entire grid using atomicMin. The scalar
+                // scanner stops at the first qualifying tile.
+                const auto tiles = options.defer_a_noise ? fullk::tile_count(ticket.job->shape)
+                                                         : result.tiles_scanned;
+                if (result.status == Status::miss) {
+                    stats.misses.fetch_add(1, std::memory_order_relaxed);
+                } else {
                     stats.found.fetch_add(1, std::memory_order_relaxed);
-                    std::unique_lock<std::mutex> lock(queue_mu);
-                    queue_cv.wait(lock, [&] {
-                        return stop.load(std::memory_order_relaxed) ||
-                               queue.size() < static_cast<std::size_t>(options.result_queue_cap);
+                    std::unique_lock<std::mutex> lock(work_mu);
+                    wait_for_work(lock, [&] {
+                        return queue.size() < static_cast<std::size_t>(options.result_queue_cap);
                     });
-                    if (stop.load(std::memory_order_relaxed) &&
-                        queue.size() >= static_cast<std::size_t>(options.result_queue_cap))
-                        break;
-                    queue.push_back(Item{result, plan.series, plan.index});
-                    lock.unlock();
-                    queue_cv.notify_all();
+                    if (queue.size() < static_cast<std::size_t>(options.result_queue_cap)) {
+                        queue.push_back(Item{result, plan.series, plan.index});
+                    } else {
+                        lock.unlock();
+                        ledger.finish(plan.series, plan.index, AttemptOutcome::discarded);
+                        ++stats.stale;
+                    }
                 }
+                stats.tiles.fetch_add(tiles, std::memory_order_relaxed);
+                stats.attempts.fetch_add(1, std::memory_order_relaxed);
             }
         } catch (const std::exception& error) {
-            note_error(stats, options, error.what());
+            fail(error.what());
         } catch (...) {
-            note_error(stats, options, "compute stopped");
+            fail("compute stopped");
         }
         compute_done.store(true, std::memory_order_release);
-        queue_cv.notify_all();
+        work_cv.notify_all();
     });
 
     std::thread network_thread([&] {
         bool connected = false;
-        bool authorized = false;
         bool gzip = false;
+        bool have_job = false;
         std::uint64_t epoch = 0;
         int next_request = 2;
-        int backoff = options.reconnect_min_ms > 0 ? options.reconnect_min_ms : 1;
+        const int initial_backoff = std::max(1, options.reconnect_min_ms);
+        int backoff = initial_backoff;
         std::optional<double> confirmed;
         std::vector<Pending> pending;
-        std::vector<wire::Message> early;
+        constexpr std::size_t max_pending = 32;
+        auto first_job_deadline = Clock::time_point::max();
+        const auto started = Clock::now();
+        const auto measured_hs = [&]() -> std::uint64_t {
+            const double seconds = std::chrono::duration<double>(Clock::now() - started).count();
+            if (seconds < 1 || !options.defer_a_noise) return 0;
+            return static_cast<std::uint64_t>(stats.tiles.load() * double(fullk::inner)
+                * fullk::hash_rows * fullk::hash_cols / seconds);
+        };
+
         const auto publish_job = [&](const wire::Message& message) {
             Job job = message.job;
             job.connection = epoch;
             job.gzip = gzip;
             job.shape = options.shape;
             const auto ticket = coordinator.publish(job);
-            const auto generation = ticket.generation;
-            std::lock_guard<std::mutex> lock(live_mu);
-            if (live.have && generation == live.generation) {
-                stats.duplicates.fetch_add(1, std::memory_order_relaxed);
-                return;
+            {
+                std::lock_guard<std::mutex> lock(work_mu);
+                if (live.have && live.generation == ticket.generation) {
+                    ++stats.duplicates;
+                    return;
+                }
+                live = {true, ticket.generation, ticket};
             }
-            live.ticket = ticket;
-            live.generation = generation;
-            live.have = true;
-            stats.jobs.fetch_add(1, std::memory_order_relaxed);
-            std::lock_guard<std::mutex> text(stats.text_mu);
-            stats.job_id = job.job_id;
+            have_job = true;
+            backoff = initial_backoff;
+            ++stats.jobs;
+            {
+                std::lock_guard<std::mutex> text(stats.text_mu);
+                stats.job_id = job.job_id;
+                stats.difficulty = confirmed.value_or(0.);
+                // Kryptex PRL reports pdiff. This is display-only, from the
+                // actual 256-bit target. Never alter the bound used by proof.
+                if (kryptex_host(options.pool_host)) {
+                    double target = 0.;
+                    for (auto byte : job.target) target = target * 256. + byte;
+                    stats.difficulty = std::ldexp(1., 224) / (target + 1.);
+                }
+                if (!stats.fatal.load()) {
+                    stats.phase = "счёт";
+                    stats.last_error.clear();
+                }
+            }
+            work_cv.notify_all();
         };
-        const auto fail_connection = [&](const std::string& message) {
-            note_error(stats, options, message);
+        const auto disconnect = [&] {
+            {
+                std::lock_guard<std::mutex> lock(work_mu);
+                live = {};
+            }
+            {
+                std::lock_guard<std::mutex> text(stats.text_mu);
+                stats.job_id.clear();
+                stats.difficulty = 0;
+            }
+            work_cv.notify_all();
+            pool.close();
             if (!connected) return;
-            const auto unmatched = pending.size();
-            try { ledger.lose_connection(epoch); } catch (...) {}
-            if (unmatched) stats.unknown.fetch_add(unmatched, std::memory_order_relaxed);
-            pending.clear();
-            coordinator.disconnect(epoch);
-            try { pool.close(); } catch (...) {}
             connected = false;
-            authorized = false;
-            gzip = false;
-            early.clear();
+            coordinator.disconnect(epoch);
+            stats.unknown.fetch_add(pending.size(), std::memory_order_relaxed);
+            pending.clear();
+            ledger.lose_connection(epoch);
+        };
+        const auto read_timeout = [&](Clock::time_point deadline) {
+            const auto remain = std::chrono::ceil<Milliseconds>(deadline - Clock::now()).count();
+            return static_cast<int>(std::clamp<Milliseconds::rep>(remain, 1, std::max(1, options.recv_timeout_ms)));
         };
         try {
-            while (true) {
-                if (stop.load(std::memory_order_relaxed) &&
-                    compute_done.load(std::memory_order_acquire)) {
-                    std::lock_guard<std::mutex> lock(queue_mu);
-                    if (queue.empty()) break;
+            pending.reserve(max_pending);
+            auto drain_until = Clock::time_point::max();
+            while (!stats.fatal.load()) {
+                if (stop.load() && compute_done.load(std::memory_order_acquire)) {
+                    std::lock_guard<std::mutex> lock(work_mu);
+                    if (!connected || (queue.empty() && pending.empty())) break;
+                    // A final submit can cross the stop request. Read late ACKs
+                    // briefly, then persist unanswered intents as uncertain.
+                    if (drain_until == Clock::time_point::max())
+                        drain_until = Clock::now() + Milliseconds(1500);
+                    if (Clock::now() >= drain_until) break;
                 }
                 try {
                     if (!connected) {
-                        if (stop.load(std::memory_order_relaxed) &&
-                            compute_done.load(std::memory_order_acquire))
-                            break;
+                        if (stop.load()) break;
                         set_phase(stats, "подключение");
-                        epoch = ledger.next_connection();
+                        epoch = persist([&] { return ledger.next_connection(); });
                         pool.connect();
                         connected = true;
-                        stats.connections.fetch_add(1, std::memory_order_relaxed);
+                        confirmed.reset();
+                        have_job = gzip = false;
+                        next_request = 2;
+                        ++stats.connections;
                         set_phase(stats, "авторизация");
                         pool.send_line(authorize_line(1, options));
-                        const auto deadline = std::chrono::steady_clock::now() +
-                                              std::chrono::milliseconds(options.authorize_timeout_ms);
-                        while (!authorized) {
-                            if (std::chrono::steady_clock::now() > deadline)
+                        const auto deadline = Clock::now() + Milliseconds(options.authorize_timeout_ms);
+                        std::optional<wire::Message> early;
+                        while (!stop.load()) {
+                            if (Clock::now() >= deadline)
                                 throw std::runtime_error("authorize timed out");
-                            auto line = pool.recv_line(options.recv_timeout_ms);
+                            auto line = pool.recv_line(read_timeout(deadline));
                             if (!line) continue;
                             auto message = wire::parse_message(*line, confirmed);
                             if (message.kind == wire::MessageKind::response && message.response.id == 1) {
                                 if (!message.response.accepted)
                                     throw std::runtime_error("authorize rejected");
-                                authorized = true;
                                 gzip = message.response.gzip;
-                                backoff = options.reconnect_min_ms > 0 ? options.reconnect_min_ms : 1;
-                                set_phase(stats, "работа");
-                            } else if (message.kind == wire::MessageKind::difficulty && message.difficulty > 0) {
+                                break;
+                            }
+                            if (message.kind == wire::MessageKind::difficulty && message.difficulty > 0)
                                 confirmed = message.difficulty;
-                            } else if (message.kind == wire::MessageKind::notify) {
-                                early.push_back(std::move(message));
-                            }
+                            else if (message.kind == wire::MessageKind::notify)
+                                early = std::move(message); // Only the latest job can still be current.
                         }
-                        for (const auto& message : early) publish_job(message);
-                        early.clear();
+                        if (stop.load()) break;
+                        set_phase(stats, "ожидание работы");
+                        first_job_deadline = Clock::now() + Milliseconds(options.first_job_timeout_ms);
+                        if (early) publish_job(*early);
                     }
-                    while (authorized) {
-                        Item item;
-                        bool have = false;
-                        {
-                            std::lock_guard<std::mutex> lock(queue_mu);
-                            if (!queue.empty()) {
-                                item = std::move(queue.front());
-                                queue.pop_front();
-                                have = true;
-                            }
+                    if (!have_job && Clock::now() >= first_job_deadline)
+                        throw std::runtime_error("first job timed out");
+                    if (!pending.empty() && Clock::now() >= pending.front().deadline)
+                        throw std::runtime_error("share ACK timed out");
+
+                    // Keep the front item visible to the series barrier until
+                    // commit has completed. No socket I/O under either mutex.
+                    bool handled = false;
+                    Item item;
+                    {
+                        std::lock_guard<std::mutex> lock(work_mu);
+                        if (!queue.empty() && pending.size() < max_pending) {
+                            item = queue.front();
+                            handled = true;
                         }
-                        if (!have) break;
-                        queue_cv.notify_all();
-                        if (!coordinator.current(item.result.ticket)) {
-                            try { ledger.finish(item.series, item.index, AttemptOutcome::discarded); }
-                            catch (const std::exception& error) { note_error(stats, options, error.what()); }
-                            stats.stale.fetch_add(1, std::memory_order_relaxed);
-                            continue;
-                        }
+                    }
+                    if (handled) {
+                        if (next_request == std::numeric_limits<int>::max())
+                            throw std::runtime_error("new connection required for request id rollover");
                         const int request = next_request++;
-                        bool wrote = false;
-                        bool sent = false;
+                        std::string payload;
                         const bool committed = coordinator.commit(item.result, [&](const Share& share) {
                             if (!share.ticket.job || share.ticket.job->connection != epoch) return false;
-                            ledger.intent(item.series, item.index, epoch, request);
-                            wrote = true;
-                            pool.send_line(submit_line(request, share, gzip));
-                            sent = true;
+                            payload = submit_line(request, share, gzip, measured_hs());
+                            persist([&] { ledger.intent(item.series, item.index, epoch, request); });
                             return true;
                         });
-                        if (committed && sent) {
-                            pending.push_back(Pending{request, item.series, item.index});
-                            stats.submits.fetch_add(1, std::memory_order_relaxed);
-                        } else if (wrote && !sent) {
-                            ledger.uncertain(item.series, item.index);
-                            stats.unknown.fetch_add(1, std::memory_order_relaxed);
+                        {
+                            std::lock_guard<std::mutex> lock(work_mu);
+                            queue.pop_front();
+                        }
+                        work_cv.notify_all();
+                        if (committed) {
+                            // Even a throwing send can have delivered part or all
+                            // of the frame. Disconnect accounts for it exactly once.
+                            pending.push_back({request, item.series, item.index,
+                                               Clock::now() + Milliseconds(options.ack_timeout_ms)});
+                            pool.send_line(payload);
+                            ++stats.submits;
                         } else {
-                            stats.stale.fetch_add(1, std::memory_order_relaxed);
+                            persist([&] { ledger.finish(item.series, item.index, AttemptOutcome::discarded); });
+                            ++stats.stale;
                         }
                     }
-                    auto line = pool.recv_line(options.recv_timeout_ms);
+                    int timeout = std::max(1, options.recv_timeout_ms);
+                    if (!have_job) timeout = read_timeout(first_job_deadline);
+                    if (!pending.empty()) timeout = std::min(timeout, read_timeout(pending.front().deadline));
+                    auto line = pool.recv_line(handled ? 0 : timeout);
                     if (!line) continue;
                     auto message = wire::parse_message(*line, confirmed);
                     if (message.kind == wire::MessageKind::difficulty) {
@@ -369,51 +441,60 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
                     } else if (message.kind == wire::MessageKind::notify) {
                         publish_job(message);
                     } else if (message.kind == wire::MessageKind::response) {
-                        const auto found = std::find_if(pending.begin(), pending.end(), [&](const Pending& item) {
-                            return item.request == message.response.id;
+                        const auto found = std::find_if(pending.begin(), pending.end(), [&](const Pending& entry) {
+                            return entry.request == message.response.id;
                         });
                         if (found == pending.end()) {
-                            stats.unknown.fetch_add(1, std::memory_order_relaxed);
+                            ++stats.unmatched_responses;
                         } else {
-                            ledger.response(found->series, found->index, epoch, found->request,
-                                            message.response.accepted);
-                            if (message.response.accepted) stats.accepted.fetch_add(1, std::memory_order_relaxed);
-                            else stats.rejected.fetch_add(1, std::memory_order_relaxed);
+                            persist([&] { ledger.response(found->series, found->index, epoch, found->request,
+                                                          message.response.accepted); });
+                            if (message.response.accepted) ++stats.accepted;
+                            else ++stats.rejected;
                             pending.erase(found);
                         }
                     }
+                } catch (const LedgerFailure&) {
+                    throw;
                 } catch (const std::exception& error) {
-                    fail_connection(error.what());
-                    if (stop.load(std::memory_order_relaxed) &&
-                        compute_done.load(std::memory_order_acquire))
-                        break;
+                    note_error(stats, options, error.what());
+                    disconnect();
+                    if (stop.load()) break;
                     set_phase(stats, "переподключение");
+                    stats.retry_ms.store(backoff);
                     sleep_ms(backoff, stop);
-                    const auto doubled = backoff > options.reconnect_max_ms / 2
-                                             ? options.reconnect_max_ms
-                                             : backoff * 2;
-                    backoff = doubled > options.reconnect_max_ms ? options.reconnect_max_ms : doubled;
+                    stats.retry_ms.store(0);
+                    backoff = backoff > options.reconnect_max_ms / 2 ? options.reconnect_max_ms : backoff * 2;
                 }
             }
         } catch (const std::exception& error) {
-            note_error(stats, options, error.what());
+            fail(error.what());
         } catch (...) {
-            note_error(stats, options, "network stopped");
+            fail("network stopped");
         }
-        if (connected) {
-            const auto unmatched = pending.size();
-            try { ledger.lose_connection(epoch); } catch (...) {}
-            if (unmatched) stats.unknown.fetch_add(unmatched, std::memory_order_relaxed);
-            pending.clear();
-            coordinator.disconnect(epoch);
-            try { pool.close(); } catch (...) {}
+        try {
+            disconnect();
+        } catch (const std::exception& error) {
+            fail(error.what());
         }
-        set_phase(stats, "остановка");
-        queue_cv.notify_all();
+        work_cv.notify_all();
     });
 
     compute_thread.join();
     network_thread.join();
+    // A disconnect during shutdown can leave unsent finds in the queue.
+    // If persistence itself failed, let the next verified reopen recover.
+    if (!stats.fatal.load()) {
+        try {
+            for (const auto& item : queue) {
+                ledger.finish(item.series, item.index, AttemptOutcome::discarded);
+                ++stats.stale;
+            }
+        } catch (const std::exception& error) {
+            fail(error.what());
+        }
+    }
+    set_phase(stats, stats.fatal.load() ? "ошибка" : "остановка");
 }
 
 } // namespace neuro::host

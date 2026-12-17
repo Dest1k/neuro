@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "neuro/fullk.hpp"
 #include "neuro/miner_engine.hpp"
+#include "neuro/pearl_input.hpp"
 #include "neuro/pool_session.hpp"
 
 #include <atomic>
@@ -88,6 +89,9 @@ public:
         if (text.find("\"method\":\"mining.authorize\"") != std::string::npos) {
             inbound_.push_back("{\"id\":1,\"result\":true,\"type\":\"v2\"}");
             cv_.notify_all();
+        } else if (fail_submit_) {
+            fail_submit_ = false;
+            throw std::runtime_error("send interrupted");
         }
     }
     std::optional<std::string> recv_line(int timeout_ms) override {
@@ -96,6 +100,10 @@ public:
         if (fail_receives_ > 0) {
             --fail_receives_;
             throw std::runtime_error("connection lost");
+        }
+        if (inbound_.empty() && hold_idle_) {
+            cv_.wait_for(lock, std::chrono::seconds(5), [&] { return !hold_idle_; });
+            return std::nullopt;
         }
         if (inbound_.empty())
             cv_.wait_for(lock, std::chrono::milliseconds(timeout_ms < 0 ? 0 : timeout_ms), [&] {
@@ -120,6 +128,15 @@ public:
         std::lock_guard<std::mutex> lock(mu_);
         fail_receives_ = 1;
         cv_.notify_all();
+    }
+    void hold_idle(bool hold) {
+        std::lock_guard<std::mutex> lock(mu_);
+        hold_idle_ = hold;
+        cv_.notify_all();
+    }
+    void fail_submit_once() {
+        std::lock_guard<std::mutex> lock(mu_);
+        fail_submit_ = true;
     }
     int count_method(const char* method) {
         std::lock_guard<std::mutex> lock(mu_);
@@ -167,6 +184,8 @@ private:
     std::vector<std::string> sent_;
     bool up_ = false;
     int fail_receives_ = 0;
+    bool hold_idle_ = false;
+    bool fail_submit_ = false;
 };
 
 struct Gate {
@@ -329,6 +348,9 @@ void job_change_and_return(const fs::path& path) {
     const auto report = ledger.report_json();
     require(report_field(report, "job-a", "next") >= 4, "returned job keeps the spent prefix");
     require(report_field(report, "job-b", "next") >= 1, "changed job starts its own series");
+    require(stats.attempts == stats.misses.load() && stats.tiles == stats.misses * neuro::fullk::tile_count(opt.shape)
+            && stats.stale == 0,
+            "cancelled work must not increase displayed throughput");
     require(pool.count_method("mining.submit") == 0, "job changes do not submit misses");
     require(!pool.authorize_has("\"wallet\":\"testwallet.rig\""), "non-kryptex host does not append the worker");
 }
@@ -347,6 +369,15 @@ void drop_before_submit(const fs::path& path) {
     require(wait_until([&] { return stats.attempts.load() >= 3; }, 15000), "drop setup");
     pool.fail_once();
     require(wait_until([&] { return pool.count_method("mining.authorize") >= 2; }, 5000), "reconnect reauthorizes");
+    {
+        std::lock_guard<std::mutex> lock(stats.text_mu);
+        require(stats.job_id.empty(), "disconnected job must not remain current");
+    }
+    pool.push(notify("job-b", miss_target()));
+    require(wait_until([&] {
+        std::lock_guard<std::mutex> lock(stats.text_mu);
+        return stats.job_id == "job-b" && stats.last_error.empty() && stats.retry_ms == 0;
+    }, 5000), "fresh work clears the last transport error");
     stop.store(true);
     join.worker.join();
     require(pool.count_method("mining.submit") == 0, "a drop before a share sends nothing");
@@ -453,6 +484,155 @@ void lost_ack_is_not_resent(const fs::path& path) {
         MinerLedger after(path, "proof");
         require(report_field(after.report_json(), "proof-job", "uncertain") == 1, "uncertain share remains after more work");
     }
+}
+
+void delayed_share_at_rollover(const fs::path& path) {
+    ScriptPool pool;
+    pool.push(notify("boundary", easy_target()));
+    pool.hold_idle(true);
+    Coordinator coordinator;
+    MinerLedger ledger(path, "boundary");
+    auto opt = options();
+    opt.max_attempts = 65;
+    std::atomic<bool> stop{false};
+    EngineStats stats;
+    int index = 0;
+    const auto compute = [&](const neuro::fullk::Input& input) {
+        // Only the final attempt of the first series produces a real proof.
+        if (index++ == 63) return neuro::fullk::reference(input);
+        return miss_result(input);
+    };
+    std::thread worker([&] { run_miner(coordinator, ledger, pool, compute, opt, stop, stats); });
+    StopJoin join{stop, worker};
+    const bool ready = wait_until([&] { return stats.attempts >= 64; }, 15000);
+    const bool premature = wait_until([&] { return stats.attempts > 64; }, 80);
+    pool.hold_idle(false);
+    require(ready && !premature, "the current seed must survive until the pending find is committed");
+    require(wait_until([&] { return stats.submits == 1 && stats.attempts == 65; }, 5000),
+            "one submit and the next series must proceed before the ACK");
+    pool.push("{\"id\":2,\"result\":true}");
+    pool.push("{\"id\":2,\"result\":true}");
+    require(wait_until([&] { return stats.accepted == 1 && stats.unmatched_responses == 1; }, 5000),
+            "duplicate ACK must not count as another share");
+    stop.store(true);
+    worker.join();
+    require(stats.found == 1 && stats.misses == 64 && !stats.unknown && !stats.stale && !stats.fatal,
+            "series rollover lost a find or miscounted a response");
+    require(stats.tiles == 64 * neuro::fullk::tile_count(opt.shape) + 1,
+            "scalar hit counts only the tiles actually inspected");
+}
+
+void first_job_timeout(const fs::path& path) {
+    ScriptPool pool;
+    pool.push("{\"id\":null,\"method\":\"mining.set_difficulty\",\"params\":[1000000]}");
+    Coordinator coordinator;
+    MinerLedger ledger(path, "first-job");
+    auto opt = options();
+    opt.first_job_timeout_ms = 80;
+    opt.recv_timeout_ms = 1000;
+    std::atomic<bool> stop{false};
+    EngineStats stats;
+    std::thread worker([&] { run_miner(coordinator, ledger, pool, miss_result, opt, stop, stats); });
+    StopJoin join{stop, worker};
+    require(wait_until([&] { return pool.count_method("mining.authorize") >= 2; }, 3000),
+            "authorized but silent pool must trigger another connection");
+    {
+        std::lock_guard<std::mutex> lock(stats.text_mu);
+        require(stats.last_error == "first job timed out", "silent session must expire");
+    }
+    pool.push("{\"id\":null,\"method\":\"mining.notify\",\"params\":{\"job_id\":\"new\",\"header\":\"" +
+              header_hex() + "\",\"cert_version\":3}}");
+    require(wait_until([&] {
+        std::lock_guard<std::mutex> lock(stats.text_mu);
+        return stats.last_error == "missing target requires confirmed difficulty";
+    }, 3000), "difficulty must not cross connections");
+    stop.store(true);
+    worker.join();
+    require(!stats.attempts && !stats.unknown && !stats.fatal && !stats.jobs,
+            "first job timeout must be retryable without consuming work");
+}
+
+// Exercise the device result contract with the CPU oracle, without CUDA.
+neuro::fullk::Result deferred_hit(const neuro::fullk::Input& input) {
+    neuro::pearl::PreparedInput prepared;
+    prepared.noisy.shape = input.shape;
+    prepared.noisy.bt_resident_stamp = input.bt_resident_stamp;
+    prepared.signal_stamp = input.signal_stamp;
+    prepared.signal_attempt = input.signal_attempt;
+    prepared.a_noise_seed = input.a_noise_seed;
+    neuro::pearl::fuse_noisy_a(prepared);
+    auto result = neuro::fullk::reference(prepared.noisy);
+    result.jackpot_evaluated = true;
+    result.jackpot_hit = true;
+    result.jackpot_row = result.jackpot_col = 0;
+    return result;
+}
+
+void uncertain_submit(const fs::path& path, bool fail_send) {
+    ScriptPool pool;
+    pool.push(notify("uncertain", easy_target()));
+    if (fail_send) pool.fail_submit_once();
+    Coordinator coordinator;
+    MinerLedger ledger(path, "uncertain");
+    auto opt = options();
+    opt.max_attempts = 1;
+    opt.ack_timeout_ms = 100;
+    opt.defer_a_noise = fail_send;
+    std::atomic<bool> stop{false};
+    EngineStats stats;
+    std::thread worker([&] {
+        run_miner(coordinator, ledger, pool, fail_send ? deferred_hit : neuro::fullk::reference, opt, stop, stats);
+    });
+    StopJoin join{stop, worker};
+    require(wait_until([&] { return stats.unknown == 1 && pool.count_method("mining.authorize") >= 2; }, 15000),
+            "send failure or silent ACK must mark the intent uncertain and reconnect");
+    stop.store(true);
+    worker.join();
+    require(pool.count_method("mining.submit") == 1 && stats.submits == (fail_send ? 0u : 1u),
+            "a failed or uncertain send must not be repeated");
+    require(stats.tiles == (fail_send ? neuro::fullk::tile_count(opt.shape) : 1u),
+            "device hit scans the full grid, CPU hit scans the first tile");
+    require(!stats.fatal && !stats.accepted && !stats.rejected && stats.unknown == 1 &&
+            report_field(ledger.report_json(), "uncertain", "uncertain") == 1,
+            "one lost intent must count exactly once in memory and on disk");
+}
+
+void fatal_compute(const fs::path& path) {
+    ScriptPool pool;
+    pool.push(notify("broken", miss_target()));
+    Coordinator coordinator;
+    MinerLedger ledger(path, "broken");
+    auto opt = options();
+    std::atomic<bool> stop{false};
+    EngineStats stats;
+    std::atomic<int> calls{0};
+    const auto compute = [&](const neuro::fullk::Input&) -> neuro::fullk::Result {
+        ++calls;
+        throw std::runtime_error("arithmetic fault");
+    };
+    std::thread worker([&] { run_miner(coordinator, ledger, pool, compute, opt, stop, stats); });
+    StopJoin join{stop, worker};
+    require(wait_until([&] { return stop.load(); }, 5000), "failed backend left network running");
+    worker.join();
+    require(calls == 1 && stats.fatal && stats.errors == 1 && !stats.attempts && !stats.tiles &&
+            stats.last_error.find("arithmetic fault") != std::string::npos,
+            "failed backend must stop once without reporting throughput");
+}
+
+void fatal_ledger(const fs::path& path) {
+    ScriptPool pool;
+    Coordinator coordinator;
+    MinerLedger ledger(path, "disk");
+    auto opt = options();
+    std::atomic<bool> stop{false};
+    EngineStats stats;
+    require(fs::create_directory(path.string() + ".next"), "checkpoint write fault setup");
+    std::thread worker([&] { run_miner(coordinator, ledger, pool, miss_result, opt, stop, stats); });
+    StopJoin join{stop, worker};
+    require(wait_until([&] { return stop.load(); }, 5000), "checkpoint failure left compute thread waiting");
+    worker.join();
+    require(stats.fatal && stats.errors == 1 && !stats.attempts && !stats.connections,
+            "failed checkpoint must not reconnect or start mining");
 }
 
 struct Socket {
@@ -663,6 +843,12 @@ int main() {
         kryptex_accounts();
         slash_reaches_authorize(dir.root / "slash.ledger");
         lost_ack_is_not_resent(dir.root / "proof.ledger");
+        delayed_share_at_rollover(dir.root / "boundary.ledger");
+        first_job_timeout(dir.root / "first-job.ledger");
+        uncertain_submit(dir.root / "timeout.ledger", false);
+        uncertain_submit(dir.root / "send.ledger", true);
+        fatal_compute(dir.root / "compute.ledger");
+        fatal_ledger(dir.root / "disk.ledger");
         tcp_framing(dir.root / "tcp.ledger");
         tls_is_refused();
     } catch (const std::exception& error) {

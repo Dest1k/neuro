@@ -30,6 +30,7 @@ namespace neuro::host {
 fullk::Result compute_cuda(const fullk::Input& input, int device);
 int cuda_device_count();
 std::string cuda_device_name(int device);
+std::string cuda_pci_bus(int device);
 
 // Scan the transcript left by the last compute_cuda for this shape and device.
 // Does not relaunch GEMM. Returns the first meeting tile index, or -1.

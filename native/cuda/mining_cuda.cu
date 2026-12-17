@@ -325,6 +325,11 @@ int cuda_device_count() {
     return count;
 }
 
+std::string cuda_pci_bus(int device) {
+    char bus[32]{};
+    return cudaDeviceGetPCIBusId(bus, sizeof bus, device) == cudaSuccess ? bus : "";
+}
+
 std::string cuda_device_name(int device) {
     if (device < 0) throw std::invalid_argument("CUDA device index must be non-negative");
     cudaDeviceProp prop{};

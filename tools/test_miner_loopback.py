@@ -1,0 +1,206 @@
+#!/usr/bin/env python3
+"""Verify two 1024x1024 shares from a packaged miner on a temporary IPv4 loopback pool."""
+
+import argparse
+import base64
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import socket
+import struct
+import subprocess
+import tempfile
+import time
+import zlib
+
+
+# v3_zero_b header and compact target from native/fixtures/proof_manifest.json.
+HEADER = bytes((11 + 7 * i) % 256 for i in range(76)).hex()
+NBITS = "0x1e080000"
+TARGET = (1 << 235).to_bytes(32, "big").hex()
+REFERENCE = "0dbdb2ffd8b81193a5079bb67a59aecc10ad501c"
+JOB = {"job_id": "loopback-1024", "header": HEADER, "target": TARGET, "cert_version": 3}
+LIMIT = 1024 * 1024
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def remaining(deadline):
+    seconds = deadline - time.monotonic()
+    if seconds <= 0:
+        raise TimeoutError("loopback deadline exceeded")
+    return seconds
+
+
+def decode(encoded):
+    require(len(encoded) <= LIMIT, "oversized encoded proof")
+    wire = base64.b64decode(encoded, validate=True)
+    decoder = zlib.decompressobj(16 + zlib.MAX_WBITS)
+    raw = decoder.decompress(wire, LIMIT + 1)
+    require(len(raw) <= LIMIT and decoder.eof and not decoder.unused_data,
+            "expected one bounded gzip member")
+    require(raw[:40] == struct.pack("<5Q", 1024, 1024, 4096, 128, 32),
+            "wrong proof shape, rank or A leaf count")
+    # 32 A leaves (length + data), index vector, total leaf count, then the root.
+    offset = 40 + 32 * (8 + 1024) + 8 + 32 * 8 + 8
+    root = raw[offset:offset + 32]
+    require(len(root) == 32, "truncated A commitment")
+    return raw, {"proof_sha256": hashlib.sha256(raw).hexdigest(), "root_a": root.hex(),
+                 "wire_bytes": len(wire), "proof_bytes": len(raw)}
+
+
+def verify(raw, reference, work, deadline):
+    proof = work / "share.b64"
+    proof.write_bytes(base64.b64encode(raw))
+    result = subprocess.run(
+        [reference, "--header-hex", HEADER, "--proof-base64-file", proof.name,
+         "--cert-version", "3", "--nbits", NBITS], cwd=work, stdin=subprocess.DEVNULL,
+        capture_output=True, timeout=min(15, remaining(deadline)),
+        env=dict(os.environ, RAYON_NUM_THREADS="2"))
+    require(result.returncode == 0, "pearl-proof-check rejected a submitted proof")
+    report = json.loads(result.stdout)
+    require(report.get("verified") is True and report.get("stage") == "verified"
+            and report.get("upstream_commit") == REFERENCE and report.get("cert_version") == 3
+            and report.get("nbits") == NBITS and report.get("proof_bytes") == len(raw),
+            "unexpected official verifier report")
+
+
+def serve(conn, wallet, deadline):
+    pending = bytearray()
+    ids = set()
+
+    def receive(method):
+        while b"\n" not in pending:
+            conn.settimeout(remaining(deadline))
+            chunk = conn.recv(65536)
+            require(chunk, f"miner disconnected before {method}")
+            pending.extend(chunk)
+            require(len(pending) <= 2 * LIMIT, "oversized loopback frame")
+        line, _, rest = pending.partition(b"\n")
+        pending[:] = rest
+        frame = json.loads(line)
+        request = frame["id"]
+        require(frame.get("jsonrpc") == "2.0" and frame.get("method") == method
+                and type(request) is int and request > 0 and request not in ids,
+                f"unexpected {method} envelope or repeated request ID")
+        ids.add(request)
+        return request, frame["params"]
+
+    def send(**fields):
+        conn.settimeout(remaining(deadline))
+        conn.sendall((json.dumps({"jsonrpc": "2.0", **fields}) + "\n").encode())
+
+    request, auth = receive("mining.authorize")
+    require(auth["wallet"] == wallet and auth["type"] == "v2", "wrong profile or no v2 offer")
+    send(id=request, result=True, type="v2", error=None)
+    send(method="mining.notify", params=JOB)
+    proofs = []
+    for _ in range(2):
+        request, params = receive("mining.submit")
+        require(params["job_id"] == JOB["job_id"], "wrong job_id")
+        encoded = params["plain_proof"].encode("ascii")
+        raw, proof = decode(encoded)
+        if proofs:
+            require(proofs[0][2]["root_a"] != proof["root_a"], "second share repeats the A commitment")
+        proofs.append((encoded, raw, proof))
+        # A local receipt only. Independent verification completes after the miner exits.
+        send(id=request, result=True, error=None)
+    return proofs
+
+
+def run(args, work, deadline):
+    wallet = "fixture-" + secrets.token_hex(8)
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        config = dict(pool_host="127.0.0.1", pool_port=listener.getsockname()[1], tls=False,
+                      wallet=wallet, worker="loopback", backend=args.backend, device=args.device,
+                      rows=1024, cols=1024, journal="test.ledger")
+        (work / "test.json").write_text(json.dumps(config), encoding="ascii")
+        env = dict(os.environ, NEURO_MAX_ATTEMPTS="2", NEURO_MAX_SECONDS=str(args.timeout))
+        miner = subprocess.Popen([args.miner, "--config", "test.json"], cwd=work, env=env,
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                 stderr=subprocess.STDOUT)
+        try:
+            while True:
+                require(miner.poll() is None, "miner exited before connecting")
+                listener.settimeout(min(0.25, remaining(deadline)))
+                try:
+                    conn, _ = listener.accept()
+                    break
+                except socket.timeout:
+                    continue
+            with conn:
+                listener.close()
+                proofs = serve(conn, wallet, deadline)
+                output, _ = miner.communicate(timeout=remaining(deadline))
+            require(miner.returncode == 0, "miner did not exit successfully")
+        finally:
+            if miner.poll() is None:
+                miner.kill()
+                miner.wait(timeout=3)
+            miner.stdout.close()
+    summary = output.decode("utf-8", errors="replace").strip().splitlines()[-1]
+    counters = [int(x) for x in re.findall(r"\d+", summary)]
+    require(len(counters) == 9 and counters[:2] == [1, 2] and counters[3:] == [2, 2, 2, 0, 0, 0],
+            "unexpected final miner counters " + str(counters))
+    require(counters[2] == 16384 if args.backend == "cuda" else 2 <= counters[2] <= 16384,
+            "unexpected scanned tile count")
+    return proofs, dict(backend=args.backend, tiles=counters[2], loopback_acks=2)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--miner", type=Path)
+    source.add_argument("--verify-dir", type=Path)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--reference", type=Path)
+    mode.add_argument("--capture-dir", type=Path)
+    parser.add_argument("--backend", choices=("cpu", "cuda"), default="cpu")
+    parser.add_argument("--device", type=int, default=0)
+    parser.add_argument("--timeout", type=int, default=45)
+    args = parser.parse_args()
+    if not 1 <= args.timeout <= 120 or args.device < 0:
+        parser.error("timeout must be 1..120 seconds and device must be nonnegative")
+    if args.verify_dir and not args.reference:
+        parser.error("--verify-dir requires --reference")
+    if args.reference:
+        args.reference = args.reference.resolve(strict=True)
+    deadline = time.monotonic() + args.timeout
+    with tempfile.TemporaryDirectory(prefix="neuro-loopback-") as directory:
+        work = Path(directory)
+        names = ("share1.b64", "share2.b64")
+        if args.miner:
+            args.miner = args.miner.resolve(strict=True)
+            proofs, result = run(args, work, deadline)
+        else:
+            proofs, result = [], {}
+            for name in names:
+                with (args.verify_dir / name).open("rb") as source_file:
+                    encoded = source_file.read(LIMIT + 1)
+                proofs.append((encoded, *decode(encoded)))
+            require(proofs[0][2]["root_a"] != proofs[1][2]["root_a"], "duplicate A commitment")
+        if args.capture_dir:
+            args.capture_dir.mkdir(parents=True, exist_ok=True)
+            for name, (encoded, _, _) in zip(names, proofs):
+                with (args.capture_dir / name).open("xb") as target:
+                    target.write(encoded)
+            result.update(status="captured", verified=False)
+        else:
+            for _, raw, _ in proofs:
+                verify(raw, args.reference, work, deadline)
+            result.update(status="verified", verified=True, passed=True, upstream_commit=REFERENCE)
+        result.update(size=1024, cert_version=3, gzip=True, pool_acceptance_checked=False,
+                      proofs=[p[2] for p in proofs])
+    print(json.dumps(result))
+
+
+if __name__ == "__main__":
+    main()

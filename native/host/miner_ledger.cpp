@@ -2,13 +2,16 @@
 #include "neuro/miner_ledger.hpp"
 #include "blake3.h"
 
+#include <algorithm>
 #include <array>
 #include <cerrno>
 #include <cstring>
 #include <fstream>
 #include <limits>
+#include <map>
 #include <mutex>
 #include <random>
+#include <set>
 #include <sstream>
 #include <stdexcept>
 #include <vector>
@@ -31,6 +34,9 @@ using Hash = std::array<std::uint8_t, 32>;
 constexpr std::uint64_t max_bytes = 4ull * 1024ull * 1024ull;
 constexpr std::size_t max_jobs = 1024;
 constexpr std::size_t max_open = 1024;
+// Every job kept here can add 64 attempt records to every hot write.
+// Inactive prefixes live in the cold index and return on demand.
+constexpr std::size_t hot_jobs = 8;
 constexpr std::size_t max_unresolved = 64;
 constexpr char magic[] = "NMLEDG01";
 constexpr char domain[] = "neuro/miner-ledger/frame/v1";
@@ -64,6 +70,13 @@ struct JobProgress {
     Hash fingerprint{};
     std::uint64_t next_series = 0;
 };
+// Copy-on-write index pages. The main checkpoint alone selects the committed
+// slot and digest of each page. An interrupted replacement leaves the old slot
+// readable. Job state is partitioned by the first byte of its fingerprint.
+struct PageRef {
+    std::uint8_t slot = 0;
+    Hash digest{};
+};
 struct State {
     std::string scope;
     Seed root{};
@@ -71,6 +84,7 @@ struct State {
     std::uint64_t next_id = 1;
     std::vector<JobProgress> jobs;
     std::vector<Series> open;
+    std::map<std::uint8_t, PageRef> pages;
 };
 
 void put_u8(std::vector<std::uint8_t>& out, std::uint8_t value) { out.push_back(value); }
@@ -261,9 +275,9 @@ AttemptRec& attempt_at(Series& series, std::uint32_t index) {
     return series.attempts[index];
 }
 
-std::vector<std::uint8_t> header_body(const State& state) {
+std::vector<std::uint8_t> header_body(const State& state, bool page = false) {
     std::vector<std::uint8_t> body;
-    put_u8(body, 1);
+    put_u8(body, page ? 3 : state.pages.empty() ? 1 : 2);
     put_u32(body, static_cast<std::uint32_t>(state.scope.size()));
     put_bytes(body, state.scope.data(), state.scope.size());
     put_bytes(body, state.root.data(), state.root.size());
@@ -282,7 +296,10 @@ std::vector<std::uint8_t> header_body(const State& state) {
         put_u32(body, static_cast<std::uint32_t>(series.job_id.size()));
         put_bytes(body, series.job_id.data(), series.job_id.size());
         put_bytes(body, series.seed.data(), series.seed.size());
-        for (const auto& attempt : series.attempts) {
+        const auto count = page ? first_unreserved(series) : series.attempts.size();
+        if (page) put_u8(body, static_cast<std::uint8_t>(count));
+        for (std::size_t i = 0; i < count; ++i) {
+            const auto& attempt = series.attempts[i];
             put_u8(body, attempt.reserved ? 1 : 0);
             put_u8(body, static_cast<std::uint8_t>(attempt.outcome));
             put_u8(body, attempt.intent ? 1 : 0);
@@ -293,10 +310,20 @@ std::vector<std::uint8_t> header_body(const State& state) {
             put_u32(body, static_cast<std::uint32_t>(attempt.request_id));
         }
     }
+    if (!state.pages.empty()) {
+        put_u32(body, static_cast<std::uint32_t>(state.pages.size()));
+        for (const auto& [key, ref] : state.pages) {
+            put_u8(body, key);
+            put_u8(body, ref.slot);
+            put_bytes(body, ref.digest.data(), ref.digest.size());
+        }
+    }
     return body;
 }
 
-void apply_header(State& state, Reader& input) {
+void apply_header(State& state, Reader& input, bool page = false) {
+    const auto tag = input.u8();
+    require(page ? tag == 3 : tag == 1 || tag == 2, "checkpoint header required");
     require(state.scope.empty(), "duplicate header");
     state.scope = input.str();
     require(!state.scope.empty() && state.scope.size() <= 255, "invalid peer scope");
@@ -308,7 +335,7 @@ void apply_header(State& state, Reader& input) {
     state.next_id = input.u64();
     require(state.next_id > 0, "invalid series counter");
     const auto jobs = input.u32();
-    require(jobs <= max_jobs, "job counter capacity exceeded");
+    require(jobs <= (page ? max_bytes / 40 : max_jobs), "job counter capacity exceeded");
     for (std::uint32_t i = 0; i < jobs; ++i) {
         JobProgress job;
         input.bytes(job.fingerprint.data(), job.fingerprint.size());
@@ -316,7 +343,7 @@ void apply_header(State& state, Reader& input) {
         state.jobs.push_back(job);
     }
     const auto open_count = input.u32();
-    require(open_count <= max_open, "too many open series");
+    require(open_count <= (page ? jobs : max_open), "too many open series");
     for (std::uint32_t i = 0; i < open_count; ++i) {
         Series series;
         series.id = input.u64();
@@ -326,7 +353,10 @@ void apply_header(State& state, Reader& input) {
         series.job_id = input.str();
         require(!series.job_id.empty() && series.job_id.size() <= 127, "invalid stored job id");
         input.bytes(series.seed.data(), series.seed.size());
-        for (auto& attempt : series.attempts) {
+        const auto count = page ? input.u8() : series.attempts.size();
+        require(count <= series.attempts.size(), "invalid attempt count");
+        for (std::size_t i = 0; i < count; ++i) {
+            auto& attempt = series.attempts[i];
             const auto reserved = input.u8();
             const auto outcome = input.u8();
             const auto intent = input.u8();
@@ -346,8 +376,20 @@ void apply_header(State& state, Reader& input) {
             const auto request = input.u32();
             require(request <= 0x7fffffffu, "invalid request id");
             attempt.request_id = static_cast<int>(request);
+            if (page) require(terminal(attempt), "unfinished attempt in cold index");
         }
         state.open.push_back(std::move(series));
+    }
+    if (tag == 2) {
+        const auto pages = input.u32();
+        require(pages && pages <= 256, "invalid cold index");
+        for (std::uint32_t i = 0; i < pages; ++i) {
+            const auto key = input.u8();
+            PageRef ref;
+            ref.slot = input.u8();
+            input.bytes(ref.digest.data(), ref.digest.size());
+            require(ref.slot <= 1 && state.pages.emplace(key, ref).second, "invalid cold page");
+        }
     }
     require(input.at == input.size, "header suffix");
 }
@@ -449,7 +491,8 @@ std::vector<std::uint8_t> read_file(const std::filesystem::path& path) {
     auto in = open_handle(path, false);
     require(in.handle != INVALID_HANDLE_VALUE, "cannot read ledger");
     LARGE_INTEGER size{};
-    require(GetFileSizeEx(in.handle, &size) != 0 && size.QuadPart >= 0, "size failed");
+    require(GetFileSizeEx(in.handle, &size) != 0 && size.QuadPart >= 0 &&
+                static_cast<std::uint64_t>(size.QuadPart) <= max_bytes, "invalid ledger size");
     std::vector<std::uint8_t> data(static_cast<std::size_t>(size.QuadPart));
     std::size_t at = 0;
     while (at < data.size()) {
@@ -506,13 +549,14 @@ void replace_file(const std::filesystem::path& temp, const std::filesystem::path
     auto parent = path.parent_path();
     if (parent.empty()) parent = ".";
     OwnedFd dir(::open(parent.c_str(), O_RDONLY | O_CLOEXEC));
-    if (dir.fd >= 0) ::fsync(dir.fd);
+    require(dir.fd >= 0 && ::fsync(dir.fd) == 0, "directory flush failed");
 }
 std::vector<std::uint8_t> read_file(const std::filesystem::path& path) {
     auto in = open_fd(path, false);
     require(in.fd >= 0, "cannot read ledger");
     struct stat st {};
-    require(fstat(in.fd, &st) == 0 && st.st_size >= 0, "size failed");
+    require(fstat(in.fd, &st) == 0 && st.st_size >= 0 &&
+                static_cast<std::uint64_t>(st.st_size) <= max_bytes, "invalid ledger size");
     std::vector<std::uint8_t> data(static_cast<std::size_t>(st.st_size));
     std::size_t at = 0;
     while (at < data.size()) {
@@ -534,6 +578,11 @@ struct MinerLedger::Impl {
     OwnedFd lock;
 #endif
     State state;
+    std::set<int> archived_requests;
+    // Only the most recently published image can cover future attempts.
+    // Zero is not a series id. These fields never go into the journal.
+    std::uint64_t covered_series = 0;
+    std::uint32_t covered_from = 0;
     std::uint64_t frames = 0;
     std::uint64_t bytes = 0;
     bool poisoned = false;
@@ -561,17 +610,22 @@ struct MinerLedger::Impl {
         lock_exclusive(lock.fd);
 #endif
         std::error_code error;
-        const bool exists = std::filesystem::is_regular_file(journal, error);
-        if (!exists) {
+        if (!std::filesystem::exists(journal)) {
+            require(!std::filesystem::exists(index_dir()), "missing checkpoint for cold index");
             state.scope = std::move(scope);
             state.root = make_root(state.scope);
             rewrite();
             return;
         }
+        require(std::filesystem::is_regular_file(journal), "invalid ledger path");
         const auto size = std::filesystem::file_size(journal, error);
         require(!error && size > 0, "empty ledger");
         load(size);
         require(scope == state.scope, "peer scope differs");
+        for (const auto& entry : state.pages) {
+            const auto page = read_page(entry.first);
+            for (const auto& series : page.open) remember_requests(series);
+        }
         if (recover(state)) rewrite();
     }
 
@@ -584,23 +638,121 @@ struct MinerLedger::Impl {
         std::uint32_t length = 0;
         for (int i = 0; i < 4; ++i) length |= static_cast<std::uint32_t>(data[at + i]) << (8 * i);
         at += 4;
-        require(length >= 1 && length <= 1024 * 1024 && data.size() >= at + length + 32, "torn record");
+        require(length >= 1 && length <= max_bytes - 44 && data.size() >= at + length + 32, "torn record");
         require(data.size() == at + length + 32, "event after a checkpoint header is not used");
         const auto* body = data.data() + at;
         Hash expect{};
         std::memcpy(expect.data(), body + length, expect.size());
         require(mix(body, length) == expect, "ledger hash mismatch");
         Reader input{body, length};
-        require(input.u8() == 1, "checkpoint header required");
         apply_header(state, input);
         frames = 1;
         bytes = data.size();
     }
 
-    void rewrite() {
+    std::filesystem::path index_dir() const {
+        auto dir = path;
+        dir += ".cold";
+        return dir;
+    }
+
+    std::filesystem::path page_path(std::uint8_t key, std::uint8_t slot) const {
+        return index_dir() / (std::to_string(key) + "." + std::to_string(slot));
+    }
+
+    State read_page(std::uint8_t key) const {
+        State page;
+        const auto it = state.pages.find(key);
+        if (it == state.pages.end()) return page;
+        const auto& ref = it->second;
+        const auto data = read_file(page_path(key, ref.slot));
+        require(!data.empty() && mix(data.data(), data.size()) == ref.digest, "cold index hash mismatch");
+        Reader input{data.data(), data.size()};
+        apply_header(page, input, true);
+        require(page.scope == state.scope && page.root == state.root &&
+                    page.next_id <= state.next_id && page.connection <= state.connection,
+                "foreign cold index");
+        return page;
+    }
+
+    void remember_requests(const Series& series) {
+        for (const auto& a : series.attempts)
+            if (a.intent && a.connection == state.connection) archived_requests.insert(a.request_id);
+    }
+
+    // Cooling a fingerprint must never hide an active handoff, a running
+    // attempt or an uncertain send. Empty claims and terminal prefixes are safe.
+    bool can_park(const Hash& fp) const {
+        for (const auto& s : state.open) {
+            if (s.fingerprint != fp) continue;
+            const auto prefix = first_unreserved(s);
+            for (std::size_t i = 0; i < s.attempts.size(); ++i)
+                if (i < prefix ? !terminal(s.attempts[i]) : s.attempts[i].reserved) return false;
+        }
+        return true;
+    }
+
+    // Keep an older copy on promotion. A hot record always supersedes the
+    // corresponding archived one until its next eviction replaces that copy.
+    void park_one(const Hash& wanted) {
+        if (state.jobs.size() < hot_jobs && state.open.size() < max_open) return;
+        const auto it = std::find_if(state.jobs.begin(), state.jobs.end(), [&](const JobProgress& job) {
+            return job.fingerprint != wanted && can_park(job.fingerprint);
+        });
+        if (it == state.jobs.end()) return;
+        const auto fp = it->fingerprint;
+        const auto key = fp[0];
+        auto page = read_page(key);
+        page.scope = state.scope;
+        page.root = state.root;
+        page.next_id = state.next_id;
+        page.connection = state.connection;
+        auto old = std::find_if(page.jobs.begin(), page.jobs.end(),
+                                [&](const JobProgress& j) { return j.fingerprint == fp; });
+        if (old == page.jobs.end()) page.jobs.push_back(*it);
+        else *old = *it;
+        const auto same = [&](const Series& s) { return s.fingerprint == fp; };
+        page.open.erase(std::remove_if(page.open.begin(), page.open.end(), same), page.open.end());
+        for (const auto& s : state.open) {
+            if (!same(s)) continue;
+            page.open.push_back(s);
+            remember_requests(s);
+        }
+        const auto data = header_body(page, true);
+        require(data.size() <= max_bytes, "cold page exceeds 4 MiB");
+        std::filesystem::create_directory(index_dir());
+        auto& ref = state.pages[key];
+        const auto slot = static_cast<std::uint8_t>(1 - ref.slot);
+        const auto target = page_path(key, slot);
+        auto temp = target;
+        temp += ".next";
+        write_new_file(temp, data.data(), data.size());
+        replace_file(temp, target);
+        ref = {slot, mix(data.data(), data.size())};
+        state.jobs.erase(it);
+        state.open.erase(std::remove_if(state.open.begin(), state.open.end(), same), state.open.end());
+    }
+
+    void rewrite(std::uint64_t group = 0, std::uint32_t from = 0) {
         if (poisoned) invalid("ledger is poisoned");
+        covered_series = 0;
         drop_settled(state);
-        auto body = header_body(state);
+        std::vector<std::uint8_t> body;
+        if (group) {
+            // Write-ahead reservation only in the snapshot. Recovery already
+            // treats running attempts as consumed, including the unused tail.
+            auto snapshot = state;
+            auto& series = series_at(snapshot, group);
+            for (auto& attempt : series.attempts) {
+                if (!attempt.reserved) {
+                    attempt.reserved = true;
+                    attempt.outcome = AttemptOutcome::running;
+                }
+            }
+            body = header_body(snapshot);
+        } else {
+            body = header_body(state);
+        }
         const Hash hash = mix(body.data(), body.size());
         std::vector<std::uint8_t> record(8 + 4 + body.size() + 32);
         std::memcpy(record.data(), magic, 8);
@@ -618,6 +770,8 @@ struct MinerLedger::Impl {
         }
         frames = 1;
         bytes = record.size();
+        covered_series = group;
+        covered_from = from;
     }
 
     void durable() { rewrite(); }
@@ -631,6 +785,7 @@ std::uint64_t MinerLedger::next_connection() {
     std::lock_guard<std::mutex> lock(impl_->mutex);
     require(impl_->state.connection != std::numeric_limits<std::uint64_t>::max(), "connection epochs exhausted");
     ++impl_->state.connection;
+    impl_->archived_requests.clear();
     impl_->durable();
     return impl_->state.connection;
 }
@@ -641,6 +796,7 @@ std::uint64_t MinerLedger::connection() const {
 
 MinerPlan MinerLedger::claim(const Job& job) {
     std::lock_guard<std::mutex> lock(impl_->mutex);
+    require(!impl_->poisoned, "ledger is poisoned");
     validate_job(job);
     const auto fp = fingerprint(job);
     for (auto& series : impl_->state.open) {
@@ -648,35 +804,72 @@ MinerPlan MinerLedger::claim(const Job& job) {
         const auto index = first_unreserved(series);
         if (index < series.attempts.size()) return {series.id, series.seed, index};
     }
-    require(unresolved_count(impl_->state) < max_unresolved, "unresolved share cap");
-    require(impl_->state.open.size() < max_open, "too many open series");
-    auto& progress = progress_for(impl_->state, fp);
-    require(impl_->state.next_id != std::numeric_limits<std::uint64_t>::max(), "series ids exhausted");
-    Series series;
-    series.id = impl_->state.next_id++;
-    series.job_series = progress.next_series++;
-    series.fingerprint = fp;
-    series.job_id = job.job_id;
-    series.seed = derive_seed(impl_->state.root, fp, series.job_series);
-    const auto plan = MinerPlan{series.id, series.seed, 0};
-    impl_->state.open.push_back(std::move(series));
-    impl_->durable();
-    return plan;
+    auto& state = impl_->state;
+    const bool hot = std::any_of(state.jobs.begin(), state.jobs.end(),
+                                 [&](const JobProgress& j) { return j.fingerprint == fp; });
+    State page;
+    if (!hot) {
+        try { page = impl_->read_page(fp[0]); }
+        catch (...) { impl_->poisoned = true; throw; }
+    }
+    const auto parked = std::find_if(page.open.begin(), page.open.end(),
+                                    [&](const Series& s) { return s.fingerprint == fp; });
+    if (parked == page.open.end()) {
+        require(unresolved_count(state) < max_unresolved, "unresolved share cap");
+        require(state.next_id != std::numeric_limits<std::uint64_t>::max(), "series ids exhausted");
+    }
+    try {
+        if (!hot || state.open.size() == max_open) {
+            impl_->park_one(fp);
+            require(state.open.size() < max_open, "too many open series");
+            if (!hot) {
+                require(state.jobs.size() < max_jobs, "job counter capacity exceeded");
+                for (const auto& j : page.jobs)
+                    if (j.fingerprint == fp) state.jobs.push_back(j);
+                if (parked != page.open.end()) {
+                    state.open.push_back(*parked);
+                    impl_->durable();
+                    return {parked->id, parked->seed, first_unreserved(*parked)};
+                }
+            }
+        }
+        auto& progress = progress_for(state, fp);
+        require(progress.next_series < state.next_id, "invalid series counter");
+        Series series;
+        series.id = state.next_id++;
+        series.job_series = progress.next_series++;
+        series.fingerprint = fp;
+        series.job_id = job.job_id;
+        series.seed = derive_seed(state.root, fp, series.job_series);
+        const auto plan = MinerPlan{series.id, series.seed, 0};
+        state.open.push_back(std::move(series));
+        impl_->durable();
+        return plan;
+    } catch (...) {
+        // A staged page may already exist. Never flip a second time without
+        // reopening the last committed checkpoint and its selected slots.
+        impl_->poisoned = true;
+        throw;
+    }
 }
 
-void MinerLedger::reserve_attempt(std::uint64_t series_id, std::uint32_t index) {
+void MinerLedger::reserve_attempt(std::uint64_t series_id, std::uint32_t index, bool reserve_group) {
     std::lock_guard<std::mutex> lock(impl_->mutex);
+    require(!impl_->poisoned, "ledger is poisoned");
     auto& series = series_at(impl_->state, series_id);
     require(index == first_unreserved(series), "attempt is already consumed, skipped or exhausted");
     auto& attempt = attempt_at(series, index);
     attempt.reserved = true;
     attempt.outcome = AttemptOutcome::running;
-    impl_->durable();
+    if (!reserve_group) impl_->durable();
+    else if (impl_->covered_series != series_id) impl_->rewrite(series_id, index);
 }
 
 void MinerLedger::finish(std::uint64_t series_id, std::uint32_t index, AttemptOutcome outcome) {
     std::lock_guard<std::mutex> lock(impl_->mutex);
-    auto& attempt = attempt_at(series_at(impl_->state, series_id), index);
+    require(!impl_->poisoned, "ledger is poisoned");
+    auto& series = series_at(impl_->state, series_id);
+    auto& attempt = attempt_at(series, index);
     const bool computed = attempt.reserved && attempt.outcome == AttemptOutcome::running &&
                           (outcome == AttemptOutcome::found || outcome == AttemptOutcome::miss ||
                            outcome == AttemptOutcome::cancelled || outcome == AttemptOutcome::error);
@@ -684,6 +877,11 @@ void MinerLedger::finish(std::uint64_t series_id, std::uint32_t index, AttemptOu
                          !attempt.intent && outcome == AttemptOutcome::discarded;
     require(computed || discard, "invalid attempt completion transition");
     attempt.outcome = outcome;
+    if (outcome == AttemptOutcome::miss && impl_->covered_series == series_id &&
+        index >= impl_->covered_from) {
+        if (series_settled(series)) drop_settled(impl_->state);
+        return;
+    }
     impl_->durable();
 }
 
@@ -694,6 +892,7 @@ void MinerLedger::intent(std::uint64_t series_id, std::uint32_t index, std::uint
     auto& attempt = attempt_at(series_at(impl_->state, series_id), index);
     require(attempt.reserved && attempt.outcome == AttemptOutcome::found && !attempt.intent,
             "send requires an unsent found attempt");
+    require(!impl_->archived_requests.count(request_id), "request id was already used in this connection");
     for (const auto& series : impl_->state.open)
         for (const auto& prior : series.attempts)
             require(prior.connection != connection || prior.request_id != request_id,
@@ -742,7 +941,7 @@ void MinerLedger::lose_connection(std::uint64_t connection) {
             }
         }
     }
-    if (changed) impl_->durable();
+    if (changed || impl_->covered_series) impl_->durable();
 }
 
 bool MinerLedger::healthy() const noexcept {

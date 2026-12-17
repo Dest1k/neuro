@@ -7,6 +7,7 @@
 #include "fixtures/pearl_golden.hpp"
 #include "fixtures/proof_golden.hpp"
 
+#include <atomic>
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
@@ -34,7 +35,14 @@ namespace {
 namespace fs = std::filesystem;
 using namespace neuro::host;
 using namespace neuro::wire;
-std::size_t checks = 0;
+std::atomic<std::size_t> checks{0};
+#ifdef _WIN32
+using NativeSocket = SOCKET;
+constexpr NativeSocket bad_socket = INVALID_SOCKET;
+#else
+using NativeSocket = int;
+constexpr NativeSocket bad_socket = -1;
+#endif
 
 void require(bool value, const std::string& message) {
     if (!value) throw std::runtime_error(message);
@@ -42,13 +50,13 @@ void require(bool value, const std::string& message) {
 }
 
 struct Socket {
-    int fd = -1;
-    explicit Socket(int value = -1) : fd(value) {}
+    NativeSocket fd = bad_socket;
+    explicit Socket(NativeSocket value = bad_socket) : fd(value) {}
     Socket(const Socket&) = delete;
     Socket& operator=(const Socket&) = delete;
-    Socket(Socket&& other) noexcept : fd(other.fd) { other.fd = -1; }
+    Socket(Socket&& other) noexcept : fd(other.fd) { other.fd = bad_socket; }
     ~Socket() {
-        if (fd < 0) return;
+        if (fd == bad_socket) return;
 #ifdef _WIN32
         closesocket(fd);
 #else
@@ -61,26 +69,30 @@ struct Listener {
     Socket socket;
     int port = 0;
     Listener() {
-        socket.fd = static_cast<int>(::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP));
-        require(socket.fd >= 0, "listen socket");
+        socket.fd = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+        require(socket.fd != bad_socket, "listen socket");
         sockaddr_in address{};
         address.sin_family = AF_INET;
         address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
         address.sin_port = 0;
         require(::bind(socket.fd, reinterpret_cast<sockaddr*>(&address), sizeof(address)) == 0, "bind");
         require(::listen(socket.fd, 1) == 0, "listen");
+#ifdef _WIN32
+        int length = sizeof(address);
+#else
         socklen_t length = sizeof(address);
+#endif
         require(::getsockname(socket.fd, reinterpret_cast<sockaddr*>(&address), &length) == 0, "port");
         port = ntohs(address.sin_port);
     }
     Socket accept_one() {
-        Socket client(static_cast<int>(::accept(socket.fd, nullptr, nullptr)));
-        require(client.fd >= 0, "accept");
+        Socket client(::accept(socket.fd, nullptr, nullptr));
+        require(client.fd != bad_socket, "accept");
         return client;
     }
 };
 
-void send_all(int fd, const std::string& bytes) {
+void send_all(NativeSocket fd, const std::string& bytes) {
     std::size_t at = 0;
     while (at < bytes.size()) {
 #ifdef _WIN32
@@ -93,7 +105,7 @@ void send_all(int fd, const std::string& bytes) {
     }
 }
 
-std::string read_frame(int fd, std::size_t cap) {
+std::string read_frame(NativeSocket fd, std::size_t cap) {
     std::string data;
     char buffer[8192];
     while (data.find('\n') == std::string::npos) {
@@ -228,6 +240,54 @@ void roundtrip(const std::string& plain, bool gzip, const fs::path& directory, c
     require(peer_result.frame.find("\"method\":\"mining.submit\"") != std::string::npos, "receiver saw a submit");
 }
 
+void receive_and_reconnect() {
+    Listener listener;
+    PoolSession session(SessionConfig{"127.0.0.1", listener.port, false});
+    session.connect();
+    {
+        Socket sender = listener.accept_one();
+        send_all(sender.fd, "first\r\nsecond\npar");
+        require(session.recv_line(1000) == "first", "CRLF frame not received");
+        require(session.recv_line(1000) == "second", "coalesced frame lost");
+        require(!session.recv_line(15), "fragment emitted without LF");
+        send_all(sender.fd, "tial\nstale");
+        require(session.recv_line(1000) == "partial", "partial frame lost after timeout");
+    }
+    bool closed = false;
+    try { (void)session.recv_line(1000); }
+    catch (const std::runtime_error&) { closed = true; }
+    require(closed, "EOF with unfinished bytes must close the session");
+    session.connect();
+    Socket next = listener.accept_one();
+    send_all(next.fd, "fresh\n");
+    require(session.recv_line(1000) == "fresh", "reconnect retained the old partial line");
+    session.close();
+    session.close();
+}
+
+void stalled_send() {
+    Listener listener;
+    PoolSession session(SessionConfig{"127.0.0.1", listener.port, false});
+    session.connect();
+    Socket sink = listener.accept_one();
+    // With no consumer the TCP receive window closes. A separate bounded
+    // watchdog is supplied by the existing CTest timeout.
+    const std::string share(max_outbound_share_bytes - 1, 's');
+    const auto start = std::chrono::steady_clock::now();
+    bool timed_out = false;
+    try {
+        for (int i = 0; i < 32; ++i) session.send_line(share);
+    } catch (const std::runtime_error& error) {
+        timed_out = std::string(error.what()) == "pool send timed out";
+    }
+    require(timed_out, "blocked peer must trigger a send timeout");
+    require(std::chrono::steady_clock::now() - start < std::chrono::seconds(12), "send exceeded budget");
+    bool closed = false;
+    try { (void)session.recv_line(0); }
+    catch (const std::runtime_error&) { closed = true; }
+    require(closed, "send timeout must release the socket");
+}
+
 void cap_cases() {
     Listener inbound;
     std::thread peer([&] {
@@ -292,9 +352,9 @@ int main() {
         WSADATA data{};
         require(WSAStartup(MAKEWORD(2, 2), &data) == 0, "winsock");
 #endif
-        const auto directory = fs::temp_directory_path() / "neuro-pool-session-check";
-        fs::remove_all(directory);
-        fs::create_directory(directory);
+        const auto directory = fs::temp_directory_path() /
+            ("neuro-pool-session-check-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+        require(fs::create_directory(directory), "isolated temporary directory");
         const auto script = directory / "decode.py";
         write_file(script,
                    "import base64, gzip, pathlib, sys\n"
@@ -302,6 +362,8 @@ int main() {
                    "wire = base64.b64decode(pathlib.Path(sys.argv[2]).read_bytes(), validate=True)\n"
                    "raw = gzip.decompress(wire) if sys.argv[3] == 'gzip' else wire\n"
                    "sys.exit(0 if raw == plain else 2)\n");
+        receive_and_reconnect();
+        stalled_send();
         cap_cases();
         const auto plain = one_proof();
         require(plain.size() > max_message_bytes, "fixture proof must exceed the inbound line cap");
@@ -310,7 +372,7 @@ int main() {
         roundtrip(plain, false, directory, script, plain_chars, wire_plain);
         roundtrip(plain, true, directory, script, gzip_chars, wire_gzip);
         fs::remove_all(directory);
-        std::cout << "pool session checks: " << checks
+        std::cout << "pool session checks: " << checks.load()
                   << " plain_b64=" << plain_chars
                   << " gzip_b64=" << wire_gzip
                   << " inbound_cap=" << max_message_bytes

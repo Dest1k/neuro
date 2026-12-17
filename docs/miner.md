@@ -1,41 +1,83 @@
-# Personal miner
+# Personal miner 0.2.0
 
-`neuro-miner` is a separate executable. It reuses the Coordinator, the real
-Rust proof and, when CUDA is enabled, `compute_cuda` on the fed6515 kernel.
-The replay client and `neuro.search_journal.v1` stay unchanged. Production
-state is `MinerLedger` (`neuro/miner-ledger/frame/v1`), a single hashed
-checkpoint. A torn tail fails closed. Spent attempt indexes and an intent
-without a response are not sent again.
+The Windows package starts with start.bat. A launch without --config reads
+%LOCALAPPDATA%\neuro-miner\miner.local.json. All versions use that private
+profile. The release includes the public example, Windows instructions,
+licenses and SHA256SUMS.txt. The package installs no service or autostart.
 
-The work loop is one compute thread and one network thread. The result queue
-holds at most two shares. Intent is durable before the first submit byte.
-A dropped connection marks an unanswered intent uncertain and does not resend
-it. `hs` on submit is 0. The authorize and submit lines follow the donor
-dialect: `mining.authorize`, `mining.notify`, `mining.submit`, and optional
-top-level `type:"v2"`. On a Kryptex host one CLI field `login/worker` is split once into the
-account and the worker. It is not sent as `login/worker.worker`, and a
-second slash or a conflicting worker is refused. The wallet string is then
-the account plus `.worker` when a worker is set and that exact suffix is
-not already present. A dot inside the account is not a worker. Other pools
-do not append and do not split. The separate worker field is still sent. After a v2 response a
-submit gzips the plain proof once. Inbound pool lines stay within 65535
-bytes. One outbound share may be larger: one bounded proof plus a short
-JSON wrapper. Schannel encrypts that share in pieces no larger than
-`cbMaximumMessage`. Matrix shape is local configuration, not a notify field.
+## Pool and display
 
-`configs/miner.example.json` sets 1024×1024 and contains no pool, wallet or
-worker. Observed proof fixtures are 128×128 and 128×256. A live 1024 pool
-share has not been observed. The example is not an approved destination.
+The CLI keeps the selected host, port and TLS setting through retries.
+Windows Schannel uses TLS 1.2 with name, certificate chain and revocation
+checks. The socket budget for connect and handshake is 10 seconds, and a
+complete write gets 5 seconds. System DNS and trust checks can take longer.
+A non-TLS build refuses to open a TLS profile. A timeout does not trigger a
+plaintext downgrade. Inbound lines are limited to 65535 bytes. A larger
+outbound proof can span multiple TLS records.
 
-Windows Schannel verifies the chain and the server name. A Linux build
-without OpenSSL headers refuses TLS instead of skipping that check. Plain
-TCP resolves only the configured host. Loopback replay remains no-DNS.
+A Kryptex profile accepts an account plus a separate worker, or one
+login/worker field. The latter is split once. Empty sides, multiple slashes
+and conflicting workers are rejected. The account receives exactly one
+.worker suffix on the wire and the worker is also sent separately. Other
+hosts use the configured identity directly. Credentials stay out of the
+release. Never copy a live profile into the public example.
 
-The console prints checked attempts per second and tiles per second. Those
-rates are control measurements, not pool hashrate. Root `README.md` stays
-empty. The Windows instruction is `packaging/windows/ИНСТРУКЦИЯ.txt`.
-On Windows, a launch without `--config` reads
-`%LOCALAPPDATA%\neuro-miner\miner.local.json`. That file is not in the
-archive. A relative journal path is stored beside the config, not in the
-version folder. Private `miner.local.json` is gitignored. The package does
-not register autostart and does not replace another miner.
+The Windows console uses an alternate screen, recalculates its layout after
+resize and updates changed rows. P toggles the compute gate and releases
+CUDA working buffers during a pause. Q and Ctrl+C request shutdown. A
+noninteractive run prints periodic plain text. Optional system NVML readings
+describe the entire CUDA device, matched by PCI bus. Missing readings are
+omitted.
+
+The display uses checked tiles over a rolling interval of about 10 seconds.
+For Pearl the CPPminer convention in cp_api.h and cp_pp_mac_rate_from_tiles
+counts one INT8 multiply-accumulate per H. Each 8 × 16 × 4096 tile contributes
+524288 operations. A completed 1024 × 1024 CUDA grid contributes 8192 tiles.
+Cancelled work is excluded. On CUDA a submit reports the measured process
+average in H/s after a second, otherwise hs is zero. Pool credit is counted
+only on a matching accepted response. The speed estimate alone establishes
+no pool credit.
+
+Kryptex pdiff is computed for display as 2^224 / (target + 1) using the
+unscaled big-endian target. Mean seconds per share are approximately
+pdiff × 2^32 / (H/s). Each incoming job supplies the actual bound for the
+proof. A mean time is a statistical estimate, with no countdown or guarantee.
+
+## Recovery
+
+One compute thread and one network thread share a bounded queue. At the end
+of a series the compute thread waits for queued finds to be committed before
+retiring the seed. It can start the next series while responses are pending.
+The intent is durable before the first send byte and the terminal response
+is durable before the accepted count advances. A disconnect invalidates work.
+The first job and each response have separate timeouts. A missing ACK stays
+uncertain and is never resubmitted. Shutdown briefly drains late responses.
+
+MinerLedger is separate from the replay SearchJournal. Each hostname needs
+its own journal. Relative paths resolve beside the private config. The CUDA
+CLI durably reserves the rest of a sequential 64-attempt series before
+computing. Misses within this covered prefix need no extra write. Finds,
+intents, responses and disconnects save exact state. After an abrupt stop,
+recovery can skip up to 63 unstarted slots to preserve single use.
+
+To limit checkpoint growth, inactive progress moves to hashed pages under
+the sibling .cold directory. The active checkpoint selects the committed
+page slot. The next update writes the inactive slot first. A missing or
+corrupt selected page stops the miner. Back up the journal and .cold together
+only with the writer closed. Version 0.2 reads 0.1 journals. After a spill,
+0.1 cannot read that new checkpoint. Preserve separate older profiles and
+journals for rollback. Never truncate a journal to repeat work.
+
+## Validation
+
+Build with proof support and run CTest, tools/replay_pool.py and
+tools/replay_recovery.py. The independent 1024 × 1024 check is
+tools/test_miner_loopback.py --miner PATH --reference PATH --backend cpu.
+For a bounded owner-GPU test use --backend cuda --device 0 under the
+exclusive GPU lease. To check a Windows capture on Linux, replace
+--reference with --capture-dir DIR, transfer share1.b64 and share2.b64
+from that directory, then run with --verify-dir DIR --reference PATH.
+The fixture uses a temporary loopback identity, synthetic target, gzip v2
+and two distinct proofs from the same job. A capture requires verification
+with the separately pinned pearl-proof-check executable. Neither a capture
+nor a loopback ACK establishes acceptance by a live pool.

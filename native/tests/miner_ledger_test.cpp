@@ -121,7 +121,226 @@ void long_run_stays_bounded(const fs::path& path) {
     require(again.bytes() < 4ull * 1024ull * 1024ull, "reopen stays under 4 MiB");
 }
 
+void grouped_writes(const fs::path& path, bool grouped) {
+    MinerLedger ledger(path, "miner-test");
+    const auto plan = ledger.claim(job());
+    // Every replacement creates a new file. Give the previous checkpoint an
+    // old timestamp to count publications even on coarse-resolution volumes.
+    const auto old = fs::last_write_time(path) - std::chrono::hours(24);
+    std::size_t writes = 0;
+    const auto observe = [&](const auto& operation) {
+        fs::last_write_time(path, old);
+        const auto mark = fs::last_write_time(path);
+        operation();
+        if (fs::last_write_time(path) != mark) ++writes;
+    };
+    for (std::uint32_t i = 0; i < 64; ++i) {
+        const auto live = ledger.claim(job());
+        require(live.series == plan.series && live.index == i, "reservation changed live prefix");
+        observe([&] { ledger.reserve_attempt(plan.series, i, grouped); });
+        observe([&] { ledger.finish(plan.series, i, AttemptOutcome::miss); });
+    }
+    require(writes == (grouped ? 1u : 128u), "unexpected number of checkpoint replacements");
+    const auto next = ledger.claim(job());
+    require(next.series != plan.series && next.index == 0 && next.seed != plan.seed, "group rollover");
+}
+
+void group_restart(const fs::path& path, bool clean) {
+    MinerPlan plan{};
+    {
+        MinerLedger ledger(path, "miner-test");
+        const auto epoch = ledger.next_connection();
+        plan = ledger.claim(job());
+        for (std::uint32_t i = 0; i < 7; ++i) {
+            ledger.reserve_attempt(plan.series, i, true);
+            ledger.finish(plan.series, i, AttemptOutcome::miss);
+        }
+        require(ledger.claim(job()).index == 7, "group changed the current search");
+        rejects([&] { ledger.reserve_attempt(plan.series, 6, true); }, "duplicate in group");
+        rejects([&] { ledger.reserve_attempt(plan.series, 8, true); }, "gap in group");
+        if (clean) ledger.lose_connection(epoch);
+        // Otherwise simulate process loss by reopening only the durable image.
+    }
+    MinerLedger again(path, "miner-test");
+    const auto next = again.claim(job());
+    if (clean)
+        require(next.series == plan.series && next.seed == plan.seed && next.index == 7,
+                "clean disconnect skipped unspent attempts");
+    else
+        require(next.series != plan.series && next.seed != plan.seed && next.index == 0,
+                "crash reused reserved tail");
+    rejects([&] { again.reserve_attempt(plan.series, 6, true); }, "spent attempt after group restart");
+}
+
+void group_transitions(const fs::path& path) {
+    MinerLedger ledger(path, "miner-test");
+    const auto epoch = ledger.next_connection();
+    const auto plan = ledger.claim(job());
+    const auto id = plan.series;
+    const auto copy = fs::path(path.string() + ".image");
+    const auto check_image = [&](std::uint32_t expected, int unknown) {
+        fs::copy_file(path, copy, fs::copy_options::overwrite_existing);
+        MinerLedger image(copy, "miner-test");
+        const auto next = image.claim(job());
+        require(next.series == id && next.seed == plan.seed && next.index == expected, "wrong durable prefix");
+        require(image.report_json().find("\"uncertain\":" + std::to_string(unknown)) != std::string::npos,
+                "wrong durable send status");
+    };
+    ledger.reserve_attempt(id, 0, true);
+    ledger.finish(id, 0, AttemptOutcome::found);
+    check_image(1, 0);
+    ledger.reserve_attempt(id, 1, true);
+    ledger.intent(id, 0, epoch, 2);
+    check_image(2, 1);
+    ledger.finish(id, 1, AttemptOutcome::miss);
+    ledger.reserve_attempt(id, 2, true);
+    ledger.response(id, 0, epoch, 2, true);
+    check_image(3, 0);
+    ledger.finish(id, 2, AttemptOutcome::miss);
+    ledger.reserve_attempt(id, 3, true);
+    // A previous ACK superseded the old group, so this reserve must again
+    // cover the entire tail before the worker gets permission to compute.
+    fs::copy_file(path, copy, fs::copy_options::overwrite_existing);
+    {
+        MinerLedger image(copy, "miner-test");
+        require(image.claim(job()).series != id, "ACK left invalid reservation coverage");
+    }
+    ledger.finish(id, 3, AttemptOutcome::cancelled);
+    check_image(4, 0);
+    ledger.reserve_attempt(id, 4, true);
+    ledger.finish(id, 4, AttemptOutcome::error);
+    check_image(5, 0);
+    ledger.reserve_attempt(id, 5, true);
+    ledger.finish(id, 5, AttemptOutcome::found);
+    ledger.reserve_attempt(id, 6, true);
+    ledger.finish(id, 5, AttemptOutcome::discarded);
+    check_image(7, 0);
+    ledger.finish(id, 6, AttemptOutcome::found);
+    ledger.intent(id, 6, epoch, 3);
+    ledger.reserve_attempt(id, 7, true);
+    ledger.uncertain(id, 6);
+    check_image(8, 1);
+    ledger.finish(id, 7, AttemptOutcome::found);
+    ledger.intent(id, 7, epoch, 4);
+    ledger.reserve_attempt(id, 8, true);
+    ledger.finish(id, 8, AttemptOutcome::miss);
+    ledger.lose_connection(epoch);
+    check_image(9, 2);
+    rejects([&] { ledger.response(id, 7, epoch, 4, false); }, "late ACK on closed group");
+    ledger.reserve_attempt(id, 9, true);
+    ledger.finish(id, 9, AttemptOutcome::miss);
+    ledger.reserve_attempt(id, 10);
+    check_image(11, 2);
+}
+
+void churn(const fs::path& path) {
+    MinerPlan a{}, pending{}, completed{};
+    {
+        MinerLedger ledger(path, "miner-test");
+        const auto connection = ledger.next_connection();
+        a = ledger.claim(job());
+        ledger.reserve_attempt(a.series, 0);
+        ledger.finish(a.series, 0, AttemptOutcome::cancelled);
+        pending = ledger.claim(job("pending"));
+        ledger.reserve_attempt(pending.series, 0);
+        ledger.finish(pending.series, 0, AttemptOutcome::found);
+        ledger.intent(pending.series, 0, connection, 5);
+        const auto ack = ledger.claim(job("ack"));
+        ledger.reserve_attempt(ack.series, 0);
+        ledger.finish(ack.series, 0, AttemptOutcome::found);
+        ledger.intent(ack.series, 0, connection, 6);
+        ledger.response(ack.series, 0, connection, 6, true);
+        completed = ledger.claim(job("closed"));
+        for (std::uint32_t i = 0; i < 64; ++i) {
+            ledger.reserve_attempt(completed.series, i);
+            ledger.finish(completed.series, i, AttemptOutcome::miss);
+        }
+        for (int i = 0; i < 1050; ++i) {
+            const auto plan = ledger.claim(job("obsolete-" + std::to_string(i)));
+            ledger.reserve_attempt(plan.series, 0);
+            ledger.finish(plan.series, 0, AttemptOutcome::cancelled);
+        }
+        require(ledger.bytes() < 256 * 1024, "inactive jobs grew the hot checkpoint");
+        require(ledger.report_json().find("\"uncertain\":1") != std::string::npos, "lost pending share");
+        const auto next = ledger.claim(job());
+        require(next.series == a.series && next.seed == a.seed && next.index == 1, "cold job after churn");
+        ledger.reserve_attempt(a.series, 1);
+        ledger.finish(a.series, 1, AttemptOutcome::miss);
+    }
+    {
+        MinerLedger ledger(path, "miner-test");
+        const auto next = ledger.claim(job());
+        require(next.series == a.series && next.index == 2, "stale page overrode hot checkpoint");
+        for (int i = 0; i < 80; ++i) (void)ledger.claim(job("empty-" + std::to_string(i)));
+    }
+    MinerLedger ledger(path, "miner-test");
+    auto other_transport = job();
+    other_transport.gzip = false;
+    ++other_transport.connection;
+    const auto next = ledger.claim(other_transport);
+    require(next.series == a.series && next.seed == a.seed && next.index == 2, "cold restart prefix");
+    rejects([&] { ledger.reserve_attempt(a.series, 1); }, "reusing archived prefix");
+    ledger.reserve_attempt(a.series, 2);
+    ledger.finish(a.series, 2, AttemptOutcome::found);
+    rejects([&] { ledger.intent(a.series, 2, ledger.connection(), 6); }, "archived request id");
+    ledger.finish(a.series, 2, AttemptOutcome::discarded);
+    const auto resumed = ledger.claim(job("pending"));
+    require(resumed.series == pending.series && resumed.index == 1, "lost uncertain prefix");
+    rejects([&] { ledger.response(pending.series, 0, ledger.connection(), 5, true); }, "stale ACK");
+    const auto fresh = ledger.claim(job("closed"));
+    require(fresh.index == 0 && fresh.seed != completed.seed && fresh.series != completed.series,
+            "completed archived series repeated");
+}
+
+void interrupted_spill(const fs::path& path) {
+    const auto directory = fs::path(path.string() + ".cold");
+    MinerPlan a{};
+    {
+        MinerLedger ledger(path, "miner-test");
+        a = ledger.claim(job());
+        ledger.reserve_attempt(a.series, 0);
+        ledger.finish(a.series, 0, AttemptOutcome::cancelled);
+        for (int i = 1; i < 8; ++i) (void)ledger.claim(job("fill-" + std::to_string(i)));
+        // Block main publication after the inactive page has been written.
+        fs::create_directory(path.string() + ".next");
+        rejects([&] { ledger.claim(job("overflow")); }, "failed checkpoint replacement");
+        require(!ledger.healthy(), "writer kept running after spill failure");
+        require(!fs::is_empty(directory), "expected staged cold page");
+    }
+    fs::remove(path.string() + ".next");
+    {
+        MinerLedger ledger(path, "miner-test");
+        const auto next = ledger.claim(job());
+        require(next.series == a.series && next.seed == a.seed && next.index == 1, "interrupted spill");
+        (void)ledger.claim(job("overflow"));
+    }
+    const auto page = fs::directory_iterator(directory)->path();
+    fs::rename(page, directory / "saved");
+    rejects([&] { MinerLedger ledger(path, "miner-test"); }, "missing cold page");
+    fs::rename(directory / "saved", page);
+    { std::ofstream out(page, std::ios::binary | std::ios::app); out << "x"; }
+    rejects([&] { MinerLedger ledger(path, "miner-test"); }, "corrupt cold page");
+}
+
+void large_legacy_checkpoint(const fs::path& path) {
+    // Pinned attempts keep the original v1 layout, including above 1 MiB.
+    {
+        MinerLedger ledger(path, "miner-test");
+        for (int i = 0; i < 840; ++i) {
+            const auto plan = ledger.claim(job("live-" + std::to_string(i)));
+            ledger.reserve_attempt(plan.series, 0);
+        }
+        require(ledger.bytes() > 1024 * 1024, "large v1 checkpoint not exercised");
+    }
+    MinerLedger ledger(path, "miner-test");
+    require(ledger.claim(job("live-0")).index == 1 && ledger.claim(job("live-839")).index == 1,
+            "large v1 checkpoint lost interrupted prefix");
+}
+
 void failures(const fs::path& dir) {
+    const auto oversized = dir / "oversized.ledger";
+    { std::ofstream file(oversized, std::ios::binary); file.seekp(4 * 1024 * 1024); file.put(0); }
+    rejects([&] { MinerLedger ledger(oversized, "miner-test"); }, "oversized checkpoint");
     const auto empty = dir / "empty.ledger";
     { std::ofstream file(empty, std::ios::binary); file << ""; }
     rejects([&] { MinerLedger ledger(empty, "miner-test"); }, "empty ledger");
@@ -152,6 +371,14 @@ int main() {
         uncertain_is_not_resubmitted(dir.root / "uncertain.ledger");
         failures(dir.root);
         long_run_stays_bounded(dir.root / "long.ledger");
+        grouped_writes(dir.root / "plain-writes.ledger", false);
+        grouped_writes(dir.root / "group-writes.ledger", true);
+        group_restart(dir.root / "clean.ledger", true);
+        group_restart(dir.root / "crash.ledger", false);
+        group_transitions(dir.root / "group-transitions.ledger");
+        churn(dir.root / "churn.ledger");
+        interrupted_spill(dir.root / "interrupt.ledger");
+        large_legacy_checkpoint(dir.root / "large.ledger");
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
         return 1;

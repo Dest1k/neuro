@@ -2,6 +2,7 @@
 #include "neuro/pool_session.hpp"
 #include "neuro/pool_wire.hpp"
 
+#include <chrono>
 #include <cstring>
 #include <stdexcept>
 #include <utility>
@@ -22,7 +23,7 @@
 #include <wincrypt.h>
 #else
 #include <cerrno>
-#include <cstring>
+#include <fcntl.h>
 #include <netdb.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
@@ -58,28 +59,6 @@ std::wstring wide_host(const std::string& host) {
     return out;
 }
 
-void send_all(SOCKET sock, const char* data, std::size_t size) {
-    while (size) {
-        const int wrote = ::send(sock, data, static_cast<int>(size), 0);
-        if (wrote <= 0) failed("pool connection lost");
-        data += wrote;
-        size -= static_cast<std::size_t>(wrote);
-    }
-}
-
-bool wait_read(SOCKET sock, int timeout_ms) {
-    fd_set read;
-    FD_ZERO(&read);
-    FD_SET(sock, &read);
-    timeval tv{};
-    tv.tv_sec = timeout_ms / 1000;
-    tv.tv_usec = (timeout_ms % 1000) * 1000;
-    const int ready = ::select(0, &read, nullptr, nullptr, &tv);
-    if (ready == 0) return false;
-    if (ready < 0) failed("pool connection lost");
-    return true;
-}
-
 void verify_server(PCCERT_CONTEXT cert, const std::wstring& host) {
     if (!cert) failed("tls peer certificate is missing");
     CERT_CHAIN_PARA para{};
@@ -92,9 +71,8 @@ void verify_server(PCCERT_CONTEXT cert, const std::wstring& host) {
         PCCERT_CHAIN_CONTEXT chain;
         ~ChainGuard() { if (chain) CertFreeCertificateChain(chain); }
     } guard{chain};
-    auto mask = chain->TrustStatus.dwErrorStatus;
-    mask &= ~(CERT_TRUST_REVOCATION_STATUS_UNKNOWN | CERT_TRUST_IS_OFFLINE_REVOCATION);
-    if (mask != 0) failed("tls certificate is not trusted");
+    if (chain->TrustStatus.dwErrorStatus != CERT_TRUST_NO_ERROR)
+        failed("tls certificate is not trusted");
     CERT_CHAIN_POLICY_PARA policy{};
     policy.cbSize = sizeof(policy);
     HTTPSPolicyCallbackData ssl{};
@@ -106,26 +84,124 @@ void verify_server(PCCERT_CONTEXT cert, const std::wstring& host) {
     status.cbSize = sizeof(status);
     if (!CertVerifyCertificateChainPolicy(CERT_CHAIN_POLICY_SSL, chain, &policy, &status))
         failed("tls hostname check failed");
-    const auto error = status.dwError;
-    const bool revocation_unknown = error == CRYPT_E_NO_REVOCATION_CHECK ||
-                                    error == CRYPT_E_REVOCATION_OFFLINE ||
-                                    error == CERT_E_REVOCATION_FAILURE;
-    if (error != ERROR_SUCCESS && !revocation_unknown) failed("tls hostname check failed");
+    if (status.dwError != ERROR_SUCCESS) failed("tls hostname check failed");
+}
+using Socket = SOCKET;
+constexpr Socket invalid_socket = INVALID_SOCKET;
+void close_socket(Socket fd) { ::closesocket(fd); }
+bool set_nonblocking(Socket fd) {
+    u_long enabled = 1;
+    return ::ioctlsocket(fd, FIONBIO, &enabled) == 0;
+}
+bool would_block() {
+    const auto error = WSAGetLastError();
+    return error == WSAEWOULDBLOCK || error == WSAEINPROGRESS || error == WSAEINTR;
 }
 #else
-void send_all(int fd, const char* data, std::size_t size) {
-    while (size) {
-        const auto wrote = ::send(fd, data, size, MSG_NOSIGNAL);
-        if (wrote < 0) {
-            if (errno == EINTR) continue;
-            failed("pool connection lost");
+using Socket = int;
+constexpr Socket invalid_socket = -1;
+void close_socket(Socket fd) { ::close(fd); }
+bool set_nonblocking(Socket fd) {
+    const int flags = ::fcntl(fd, F_GETFL);
+    return flags >= 0 && ::fcntl(fd, F_SETFL, flags | O_NONBLOCK) == 0;
+}
+bool would_block() {
+    return errno == EAGAIN || errno == EWOULDBLOCK || errno == EINPROGRESS || errno == EINTR;
+}
+#endif
+
+using Clock = std::chrono::steady_clock;
+using Deadline = Clock::time_point;
+using namespace std::chrono_literals;
+
+// One absolute deadline for the entire operation, including short writes and
+// fragmented handshake records. A zero-timeout receive still polls once.
+bool ready(Socket fd, bool writing, Deadline until) {
+    for (;;) {
+        const auto left = std::chrono::ceil<std::chrono::milliseconds>(until - Clock::now());
+        const int ms = left.count() > 0 ? static_cast<int>(left.count()) : 0;
+#ifdef _WIN32
+        fd_set io, errors;
+        FD_ZERO(&io);
+        FD_ZERO(&errors);
+        FD_SET(fd, &io);
+        FD_SET(fd, &errors);
+        timeval tv{ms / 1000, (ms % 1000) * 1000};
+        const auto result = ::select(0, writing ? nullptr : &io, writing ? &io : nullptr, &errors, &tv);
+        if (result == SOCKET_ERROR && WSAGetLastError() == WSAEINTR) continue;
+#else
+        pollfd io{fd, static_cast<short>(writing ? POLLOUT : POLLIN), 0};
+        const auto result = ::poll(&io, 1, ms);
+        if (result < 0 && errno == EINTR) continue;
+#endif
+        if (result < 0) failed("pool socket wait failed");
+        return result > 0;
+    }
+}
+
+Socket open_socket(const SessionConfig& config, Deadline until) {
+#ifdef _WIN32
+    (void)wsa();
+#endif
+    addrinfo hints{};
+    hints.ai_socktype = SOCK_STREAM;
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_protocol = IPPROTO_TCP;
+    addrinfo* result = nullptr;
+    const auto port = std::to_string(config.port);
+    if (::getaddrinfo(config.host.c_str(), port.c_str(), &hints, &result) != 0)
+        failed("pool name did not resolve");
+    struct Guard {
+        addrinfo* p;
+        ~Guard() { if (p) ::freeaddrinfo(p); }
+    } guard{result};
+    for (auto* it = result; it; it = it->ai_next) {
+        if (Clock::now() >= until) failed("pool connect timed out");
+        struct Candidate {
+            Socket fd;
+            ~Candidate() { if (fd != invalid_socket) close_socket(fd); }
+        } candidate{::socket(it->ai_family, it->ai_socktype, it->ai_protocol)};
+        const auto fd = candidate.fd;
+        if (fd == invalid_socket || !set_nonblocking(fd)) continue;
+        if (::connect(fd, it->ai_addr, static_cast<int>(it->ai_addrlen)) != 0) {
+            if (!would_block()) continue;
+            const auto deadline = it->ai_next ? std::min(until, Clock::now() + 3s) : until;
+            if (!ready(fd, true, deadline)) continue;
+            int error = 0;
+#ifdef _WIN32
+            int length = sizeof(error);
+#else
+            socklen_t length = sizeof(error);
+#endif
+            if (::getsockopt(fd, SOL_SOCKET, SO_ERROR, reinterpret_cast<char*>(&error), &length) != 0 ||
+                error != 0) continue;
         }
-        if (wrote == 0) failed("pool connection lost");
+        const int one = 1;
+        ::setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&one), sizeof(one));
+        ::setsockopt(fd, SOL_SOCKET, SO_KEEPALIVE, reinterpret_cast<const char*>(&one), sizeof(one));
+        candidate.fd = invalid_socket;
+        return fd;
+    }
+    failed(Clock::now() >= until ? "pool connect timed out" : "pool connection failed");
+}
+
+void send_all(Socket fd, const char* data, std::size_t size, Deadline until) {
+    while (size) {
+        if (Clock::now() >= until) failed("pool send timed out");
+#ifdef _WIN32
+        const int wrote = ::send(fd, data, static_cast<int>(size), 0);
+#else
+        const auto wrote = ::send(fd, data, size, MSG_NOSIGNAL);
+#endif
+        if (wrote < 0 && would_block()) {
+            if (!ready(fd, true, until)) failed("pool send timed out");
+            continue;
+        }
+        if (wrote <= 0) failed("pool connection lost");
         data += wrote;
         size -= static_cast<std::size_t>(wrote);
     }
 }
-#endif
 
 std::optional<std::string> take_line(std::string& buffer) {
     const auto pos = buffer.find('\n');
@@ -144,8 +220,8 @@ std::optional<std::string> take_line(std::string& buffer) {
 struct PoolSession::Impl {
     SessionConfig config;
     std::string plain;
+    Socket sock = invalid_socket;
 #ifdef _WIN32
-    SOCKET sock = INVALID_SOCKET;
     bool tls = false;
     CredHandle cred{};
     CtxtHandle ctx{};
@@ -155,8 +231,6 @@ struct PoolSession::Impl {
     SecPkgContext_StreamSizes sizes{};
     std::vector<char> encrypted;
     std::wstring host_wide;
-#else
-    int fd = -1;
 #endif
 
     explicit Impl(SessionConfig value) : config(std::move(value)) {}
@@ -174,62 +248,25 @@ struct PoolSession::Impl {
         }
         sizes_ready = false;
         encrypted.clear();
-        if (sock != INVALID_SOCKET) {
-            ::closesocket(sock);
-            sock = INVALID_SOCKET;
-        }
-#else
-        if (fd >= 0) {
-            ::close(fd);
-            fd = -1;
-        }
-#endif
-        plain.clear();
-#ifdef _WIN32
         tls = false;
 #endif
+        if (sock != invalid_socket) {
+            close_socket(sock);
+            sock = invalid_socket;
+        }
+        plain.clear();
     }
 
 #ifdef _WIN32
-    void tcp_connect() {
-        (void)wsa();
-        if (config.host.empty() || config.port <= 0 || config.port > 65535) failed("pool endpoint is incomplete");
-        addrinfo hints{};
-        hints.ai_socktype = SOCK_STREAM;
-        hints.ai_family = AF_UNSPEC;
-        hints.ai_protocol = IPPROTO_TCP;
-        addrinfo* result = nullptr;
-        const auto port = std::to_string(config.port);
-        if (getaddrinfo(config.host.c_str(), port.c_str(), &hints, &result) != 0)
-            failed("pool name did not resolve");
-        struct Guard {
-            addrinfo* p;
-            ~Guard() { if (p) freeaddrinfo(p); }
-        } guard{result};
-        SOCKET opened = INVALID_SOCKET;
-        for (auto* it = result; it; it = it->ai_next) {
-            opened = ::socket(it->ai_family, it->ai_socktype, it->ai_protocol);
-            if (opened == INVALID_SOCKET) continue;
-            if (::connect(opened, it->ai_addr, static_cast<int>(it->ai_addrlen)) == 0) break;
-            ::closesocket(opened);
-            opened = INVALID_SOCKET;
-        }
-        if (opened == INVALID_SOCKET) failed("pool connection failed");
-        BOOL one = TRUE;
-        ::setsockopt(opened, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&one), sizeof(one));
-        sock = opened;
-    }
-
-    void handshake() {
+    void handshake(Deadline until) {
         host_wide = wide_host(config.host);
         SCHANNEL_CRED cred_data{};
         cred_data.dwVersion = SCHANNEL_CRED_VERSION;
         cred_data.dwFlags = SCH_CRED_AUTO_CRED_VALIDATION | SCH_CRED_NO_DEFAULT_CREDS |
-                            SCH_CRED_IGNORE_NO_REVOCATION_CHECK | SCH_CRED_IGNORE_REVOCATION_OFFLINE;
+                            SCH_CRED_REVOCATION_CHECK_CHAIN_EXCLUDE_ROOT | SCH_USE_STRONG_CRYPTO;
+        // SCHANNEL_CRED is the legacy API. The target pool supports TLS 1.2.
+        // Do not request TLS 1.3 without a SCH_CREDENTIALS post-handshake path.
         cred_data.grbitEnabledProtocols = SP_PROT_TLS1_2_CLIENT;
-#ifdef SP_PROT_TLS1_3_CLIENT
-        cred_data.grbitEnabledProtocols |= SP_PROT_TLS1_3_CLIENT;
-#endif
         if (AcquireCredentialsHandleW(nullptr, const_cast<wchar_t*>(UNISP_NAME_W), SECPKG_CRED_OUTBOUND,
                                       nullptr, &cred_data, nullptr, nullptr, &cred, nullptr) != SEC_E_OK)
             failed("tls credentials were not acquired");
@@ -240,7 +277,12 @@ struct PoolSession::Impl {
         SECURITY_STATUS status = SEC_I_CONTINUE_NEEDED;
         bool first = true;
         while (status == SEC_I_CONTINUE_NEEDED || status == SEC_E_INCOMPLETE_MESSAGE) {
+            if (Clock::now() >= until) failed("tls handshake timed out");
             SecBuffer out{};
+            struct OutputGuard {
+                SecBuffer& buffer;
+                ~OutputGuard() { if (buffer.pvBuffer) FreeContextBuffer(buffer.pvBuffer); }
+            } output_guard{out};
             out.BufferType = SECBUFFER_TOKEN;
             SecBufferDesc out_desc{SECBUFFER_VERSION, 1, &out};
             if (first) {
@@ -250,10 +292,12 @@ struct PoolSession::Impl {
                 first = false;
             } else {
                 if (encrypted.empty() || status == SEC_E_INCOMPLETE_MESSAGE) {
-                    if (!wait_read(sock, 10000)) failed("tls handshake timed out");
+                    if (!ready(sock, false, until)) failed("tls handshake timed out");
                     char tmp[4096];
                     const int got = ::recv(sock, tmp, sizeof(tmp), 0);
+                    if (got < 0 && would_block()) continue;
                     if (got <= 0) failed("tls handshake failed");
+                    if (encrypted.size() + got > 256u * 1024u) failed("tls handshake exceeds buffer");
                     encrypted.insert(encrypted.end(), tmp, tmp + got);
                 }
                 SecBuffer input[2]{};
@@ -263,7 +307,7 @@ struct PoolSession::Impl {
                 input[1].BufferType = SECBUFFER_EMPTY;
                 SecBufferDesc in_desc{SECBUFFER_VERSION, 2, input};
                 status = InitializeSecurityContextW(&cred, &ctx, const_cast<wchar_t*>(host_wide.c_str()), request,
-                                                    0, 0, &in_desc, 0, nullptr, &out_desc, &attrs, nullptr);
+                                                    0, 0, &in_desc, 0, &ctx, &out_desc, &attrs, nullptr);
                 if (status == SEC_E_INCOMPLETE_MESSAGE) continue;
                 if (input[1].BufferType == SECBUFFER_EXTRA && input[1].cbBuffer > 0 &&
                     input[1].cbBuffer <= encrypted.size()) {
@@ -273,8 +317,7 @@ struct PoolSession::Impl {
                 }
             }
             if (out.cbBuffer && out.pvBuffer) {
-                send_all(sock, static_cast<const char*>(out.pvBuffer), out.cbBuffer);
-                FreeContextBuffer(out.pvBuffer);
+                send_all(sock, static_cast<const char*>(out.pvBuffer), out.cbBuffer, until);
             }
             if (status == SEC_E_OK || status == SEC_I_CONTINUE_NEEDED) continue;
             if (status != SEC_E_INCOMPLETE_MESSAGE) failed("tls handshake failed");
@@ -290,10 +333,11 @@ struct PoolSession::Impl {
         verify_server(cert, host_wide);
         if (QueryContextAttributesW(&ctx, SECPKG_ATTR_STREAM_SIZES, &sizes) != SEC_E_OK)
             failed("tls stream sizes are unavailable");
+        if (Clock::now() >= until) failed("tls handshake timed out");
         sizes_ready = true;
     }
 
-    void encrypt_send(std::string_view payload) {
+    void encrypt_send(std::string_view payload, Deadline until) {
         if (!sizes_ready || sizes.cbMaximumMessage == 0 || sizes.cbMaximumMessage > 1024u * 1024u)
             failed("tls stream sizes are unavailable");
         const auto pieces = tls_record_pieces(payload.size(), sizes.cbMaximumMessage);
@@ -312,7 +356,7 @@ struct PoolSession::Impl {
             if (EncryptMessage(&ctx, 0, &desc, 0) != SEC_E_OK) failed("tls send failed");
             const std::size_t used = buffers[0].cbBuffer + buffers[1].cbBuffer + buffers[2].cbBuffer;
             if (used == 0 || used > total) failed("tls send failed");
-            send_all(sock, message.data(), used);
+            send_all(sock, message.data(), used, until);
             offset += piece;
         }
     }
@@ -329,121 +373,96 @@ struct PoolSession::Impl {
         if (status == SEC_E_INCOMPLETE_MESSAGE) return false;
         if (status == SEC_I_RENEGOTIATE) failed("tls renegotiation refused");
         if (status != SEC_E_OK) failed("tls receive failed");
-        std::string extra;
+        std::size_t extra = 0;
         for (const auto& buffer : buffers) {
             if (buffer.BufferType == SECBUFFER_DATA && buffer.pvBuffer && buffer.cbBuffer)
                 plain.append(static_cast<const char*>(buffer.pvBuffer), buffer.cbBuffer);
-            else if (buffer.BufferType == SECBUFFER_EXTRA && buffer.pvBuffer && buffer.cbBuffer)
-                extra.assign(static_cast<const char*>(buffer.pvBuffer), buffer.cbBuffer);
+            else if (buffer.BufferType == SECBUFFER_EXTRA)
+                extra = buffer.cbBuffer;
         }
-        encrypted.assign(extra.begin(), extra.end());
+        // Schannel reports a count of trailing bytes. Preserve the tail even
+        // if the provider does not populate pvBuffer for SECBUFFER_EXTRA.
+        if (extra >= encrypted.size()) failed("tls receive made no progress");
+        encrypted.erase(encrypted.begin(), encrypted.end() - extra);
         return true;
     }
 #endif
 
     void connect() {
         close();
-        if (config.host.empty() || config.port <= 0 || config.port > 65535) failed("pool endpoint is incomplete");
-#ifdef _WIN32
-        tcp_connect();
-        if (config.tls) {
-            tls = true;
-            handshake();
-        }
-#else
+        if (config.host.empty() || config.host.size() > 253 || config.host.find('\0') != std::string::npos ||
+            config.port <= 0 || config.port > 65535) failed("pool endpoint is incomplete");
+#ifndef _WIN32
         if (config.tls)
             failed("TLS is not linked in this build; refusing to skip certificate verification");
-        addrinfo hints{};
-        hints.ai_socktype = SOCK_STREAM;
-        hints.ai_family = AF_UNSPEC;
-        hints.ai_protocol = IPPROTO_TCP;
-        addrinfo* result = nullptr;
-        const auto port = std::to_string(config.port);
-        if (getaddrinfo(config.host.c_str(), port.c_str(), &hints, &result) != 0)
-            failed("pool name did not resolve");
-        struct Guard {
-            addrinfo* p;
-            ~Guard() { if (p) freeaddrinfo(p); }
-        } guard{result};
-        int opened = -1;
-        for (auto* it = result; it; it = it->ai_next) {
-            opened = ::socket(it->ai_family, it->ai_socktype, it->ai_protocol);
-            if (opened < 0) continue;
-            if (::connect(opened, it->ai_addr, it->ai_addrlen) == 0) break;
-            ::close(opened);
-            opened = -1;
+#endif
+        const auto deadline = Clock::now() + 10s;
+        sock = open_socket(config, deadline);
+#ifdef _WIN32
+        if (config.tls) {
+            tls = true;
+            handshake(deadline);
         }
-        if (opened < 0) failed("pool connection failed");
-        const int one = 1;
-        ::setsockopt(opened, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
-        fd = opened;
 #endif
     }
 
     void send_line(std::string_view line) {
-#ifdef _WIN32
-        if (sock == INVALID_SOCKET) failed("pool connection lost");
-#else
-        if (fd < 0) failed("pool connection lost");
-#endif
+        if (sock == invalid_socket) failed("pool connection lost");
+        const auto deadline = Clock::now() + 5s;
         std::string payload(line);
         if (payload.empty() || payload.back() != '\n') payload.push_back('\n');
-        // Authorize is small. A share may carry one proof above the inbound cap.
         if (payload.size() > max_outbound_share_bytes) failed("outbound share exceeds the proof bound");
 #ifdef _WIN32
-        if (tls) encrypt_send(payload);
-        else send_all(sock, payload.data(), payload.size());
-#else
-        send_all(fd, payload.data(), payload.size());
+        if (tls) return encrypt_send(payload, deadline);
 #endif
+        send_all(sock, payload.data(), payload.size(), deadline);
     }
 
     std::optional<std::string> recv_line(int timeout_ms) {
-        if (auto existing = take_line(plain)) return existing;
-#ifdef _WIN32
-        if (sock == INVALID_SOCKET) failed("pool connection lost");
-        if (tls && decrypt_available()) {
+        if (sock == invalid_socket) failed("pool connection lost");
+        const auto deadline = Clock::now() + std::chrono::milliseconds(std::max(timeout_ms, 0));
+        bool polled = false;
+        for (;;) {
             if (auto line = take_line(plain)) return line;
-        }
-        if (!wait_read(sock, timeout_ms < 0 ? 0 : timeout_ms)) return std::nullopt;
-        char tmp[4096];
-        const int got = ::recv(sock, tmp, sizeof(tmp), 0);
-        if (got <= 0) failed("pool connection lost");
-        if (tls) {
-            encrypted.insert(encrypted.end(), tmp, tmp + got);
-            while (decrypt_available()) {
-                if (auto line = take_line(plain)) return line;
-            }
-            return std::nullopt;
-        }
-        plain.append(tmp, tmp + got);
-#else
-        if (fd < 0) failed("pool connection lost");
-        pollfd pfd{};
-        pfd.fd = fd;
-        pfd.events = POLLIN;
-        const int ready = ::poll(&pfd, 1, timeout_ms);
-        if (ready == 0) return std::nullopt;
-        if (ready < 0) {
-            if (errno == EINTR) return std::nullopt;
-            failed("pool connection lost");
-        }
-        char tmp[4096];
-        const auto got = ::recv(fd, tmp, sizeof(tmp), 0);
-        if (got <= 0) failed("pool connection lost");
-        plain.append(tmp, tmp + got);
+#ifdef _WIN32
+            // A single read can contain an ACK, part of a notify and further
+            // complete TLS records. Never wait for new traffic to finish them.
+            if (tls && decrypt_available()) continue;
 #endif
-        if (auto line = take_line(plain)) return line;
-        return std::nullopt;
+            if (polled && Clock::now() >= deadline) return std::nullopt;
+            if (!ready(sock, false, deadline)) return std::nullopt;
+            polled = true;
+            char tmp[16384];
+            const auto got = ::recv(sock, tmp, sizeof(tmp), 0);
+            if (got < 0 && would_block()) continue;
+            if (got <= 0) failed("pool connection lost");
+#ifdef _WIN32
+            if (tls) {
+                if (encrypted.size() + got > 64u * 1024u) failed("tls record exceeds buffer");
+                encrypted.insert(encrypted.end(), tmp, tmp + got);
+                continue;
+            }
+#endif
+            plain.append(tmp, static_cast<std::size_t>(got));
+        }
     }
 };
 
 PoolSession::PoolSession(SessionConfig config) : impl_(std::make_unique<Impl>(std::move(config))) {}
 PoolSession::~PoolSession() = default;
-void PoolSession::connect() { impl_->connect(); }
+void PoolSession::connect() {
+    try { impl_->connect(); }
+    catch (...) { close(); throw; }
+}
 void PoolSession::close() noexcept { impl_->close(); }
-void PoolSession::send_line(std::string_view line) { impl_->send_line(line); }
-std::optional<std::string> PoolSession::recv_line(int timeout_ms) { return impl_->recv_line(timeout_ms); }
+void PoolSession::send_line(std::string_view line) {
+    try { impl_->send_line(line); }
+    catch (...) { close(); throw; }
+}
+std::optional<std::string> PoolSession::recv_line(int timeout_ms) {
+    try { return impl_->recv_line(timeout_ms); }
+    catch (...) { close(); throw; }
+}
 bool PoolSession::tls_linked() noexcept {
 #ifdef _WIN32
     return true;

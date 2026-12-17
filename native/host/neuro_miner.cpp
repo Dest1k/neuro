@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "neuro/miner_engine.hpp"
+#include "neuro/miner_console.hpp"
+#include "neuro/compute_suspend.hpp"
 #include "neuro/fullk.hpp"
 
 #ifdef NEURO_MINER_CUDA
@@ -26,16 +28,16 @@
 #endif
 
 namespace {
-std::atomic<bool>* g_stop = nullptr;
+std::atomic<bool> stop{false};
 
 #ifdef _WIN32
 BOOL WINAPI console_stop(DWORD) {
-    if (g_stop) g_stop->store(true);
+    stop.store(true);
     return TRUE;
 }
 #endif
 void on_signal(int) {
-    if (g_stop) g_stop->store(true);
+    stop.store(true);
 }
 
 struct Config {
@@ -54,9 +56,10 @@ struct Config {
     std::string journal = "neuro-miner.ledger";
 };
 
-void fail(const std::string& message) {
+struct InvalidConfig {};
+[[noreturn]] void fail(const std::string& message) {
     std::cerr << message << '\n';
-    std::exit(2);
+    throw InvalidConfig{};
 }
 
 struct Cursor {
@@ -241,17 +244,13 @@ void print_usage() {
 const char* arg_value(int argc, char** argv, int& index) {
     const std::string text = argv[index];
     const auto eq = text.find('=');
-    if (eq != std::string::npos) return text.c_str() + eq + 1;
+    if (eq != std::string::npos) return argv[index] + eq + 1;
     if (index + 1 >= argc) fail("Параметру не хватает значения.");
     return argv[++index];
 }
 } // namespace
 
-int main(int argc, char** argv) {
-#ifdef _WIN32
-    SetConsoleOutputCP(65001);
-    SetConsoleCP(65001);
-#endif
+int run(int argc, char** argv) {
     std::string config_path;
     int device_override = -1;
     bool force_cpu = false;
@@ -275,12 +274,15 @@ int main(int argc, char** argv) {
         }
     }
     Config config = load_config(config_path);
+    if (config.journal.empty()) fail("Не задан путь журнала.");
     if (!absolute_path(config.journal)) {
         const auto dir = parent_dir(config_path);
         if (!dir.empty()) config.journal = join_path(dir, config.journal);
     }
     if (device_override >= 0) config.device = device_override;
     if (force_cpu) config.backend = "cpu";
+    if (!config.saw_wallet || config.wallet.empty())
+        config.wallet = env_or_empty(config.wallet_env);
     try {
         const auto identity = neuro::host::kryptex_identity(config.pool_host, config.wallet, config.worker);
         config.wallet = identity.login;
@@ -291,13 +293,8 @@ int main(int argc, char** argv) {
     if (config.pool_host.empty()) fail("Не задан адрес пула.");
     if (config.pool_port < 1 || config.pool_port > 65535) fail("Не задан порт пула.");
     if (config.worker.empty()) fail("Не задан воркер.");
-    if (!config.saw_wallet || config.wallet.empty()) {
-        config.wallet = env_or_empty(config.wallet_env);
-        config.saw_wallet = !config.wallet.empty();
-    }
     if (config.wallet.empty()) fail("Не задан кошелёк. Положите его в переменную среды, не в общий архив.");
     if (config.backend != "cuda" && config.backend != "cpu") fail("backend должен быть cuda или cpu.");
-    if (config.journal.empty()) fail("Не задан путь журнала.");
     if (config.rows < 128 || config.cols < 128 || config.rows > 1024 || config.cols > 1024 ||
         config.rows % 128 != 0 || config.cols % 128 != 0)
         fail("Размер матрицы должен быть кратен 128, от 128 до 1024. Рабочий размер в образце — 1024.");
@@ -313,7 +310,8 @@ int main(int argc, char** argv) {
     if (config.tls && !neuro::wire::PoolSession::tls_linked())
         fail("В этой сборке нет TLS с проверкой сертификата. Windows-пакет проверяет имя сервера.");
 
-    std::string device_label = std::to_string(config.device);
+    std::string device_label = use_cuda ? "GPU " + std::to_string(config.device) : "CPU";
+    std::string pci;
 #ifdef NEURO_MINER_CUDA
     if (use_cuda) {
         try {
@@ -321,6 +319,7 @@ int main(int argc, char** argv) {
             if (config.device < 0 || config.device >= count) fail("Нет такого GPU.");
             device_label += " ";
             device_label += neuro::host::cuda_device_name(config.device);
+            pci = neuro::host::cuda_pci_bus(config.device);
         } catch (const std::exception&) {
             fail("Не удалось опросить GPU.");
         }
@@ -336,16 +335,15 @@ int main(int argc, char** argv) {
     options.worker = config.worker;
     options.password = password;
     options.defer_a_noise = use_cuda;
+    options.reserve_group = use_cuda;
     options.agent = "neuro-miner";
-    if (options.max_attempts == 0) options.max_attempts = bounded_env("NEURO_MAX_ATTEMPTS", 100000);
+    options.max_attempts = bounded_env("NEURO_MAX_ATTEMPTS", 100000);
     const int max_seconds = bounded_env("NEURO_MAX_SECONDS", 120);
     neuro::wire::SessionConfig session;
     session.host = config.pool_host;
     session.port = config.pool_port;
     session.tls = config.tls;
 
-    std::atomic<bool> stop{false};
-    g_stop = &stop;
     std::signal(SIGINT, on_signal);
     std::signal(SIGTERM, on_signal);
 #ifdef _WIN32
@@ -365,61 +363,56 @@ int main(int argc, char** argv) {
         return neuro::fullk::reference(input);
     };
 
-    std::cout << "neuro-miner\n"
-              << "Устройство: " << device_label << "\n"
-              << "Бэкенд: " << (use_cuda ? "cuda" : "cpu") << "\n"
-              << "Размер: " << config.rows << "x" << config.cols
-              << " (это размер работы, не размер пробного доказательства 128)\n"
-              << "Скорость ниже — проверенные попытки и тайлы, не хешрейт пула.\n"
-              << "Ctrl+C завершает текущую попытку и выходит.\n";
-
+    const neuro::ui::Display display{
+        config.pool_host + ":" + std::to_string(config.pool_port), device_label, pci,
+        config.tls, config.rows, config.cols};
     std::thread worker([&] {
         neuro::host::run_miner(coordinator, ledger, pool, compute, options, stop, stats);
+        stop.store(true);
     });
-    auto last = std::chrono::steady_clock::now();
-    const auto started = last;
-    auto last_attempts = stats.attempts.load();
-    auto last_tiles = stats.tiles.load();
-    while (!stop.load()) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(1000));
-        if (max_seconds > 0 &&
-            std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - started).count() >=
-                max_seconds)
-            stop.store(true);
-        if (options.max_attempts > 0 &&
-            stats.attempts.load() >= static_cast<std::uint64_t>(options.max_attempts))
-            stop.store(true);
-        if (stop.load()) break;
-        const auto now = std::chrono::steady_clock::now();
-        const auto attempts = stats.attempts.load();
-        const auto tiles = stats.tiles.load();
-        const double seconds = std::chrono::duration<double>(now - last).count();
-        const double attempt_rate = seconds > 0 ? static_cast<double>(attempts - last_attempts) / seconds : 0;
-        const double tile_rate = seconds > 0 ? static_cast<double>(tiles - last_tiles) / seconds : 0;
-        last = now;
-        last_attempts = attempts;
-        last_tiles = tiles;
-        std::string phase, job, error;
-        {
-            std::lock_guard<std::mutex> lock(stats.text_mu);
-            phase = stats.phase;
-            job = stats.job_id;
-            error = stats.last_error;
-        }
-        std::cout << phase << " | задача " << (job.empty() ? "-" : job)
-                  << " | " << attempt_rate << " попыток/с | " << tile_rate << " тайлов/с"
-                  << " | принято " << stats.accepted.load()
-                  << " | отклонено " << stats.rejected.load()
-                  << " | устарело " << stats.stale.load()
-                  << " | неизвестно " << stats.unknown.load();
-        if (!error.empty()) std::cout << " | " << error;
-        std::cout << '\n';
+    try {
+        neuro::ui::run_console(display, stats, stop, max_seconds, options.max_attempts);
+    } catch (...) {
+        stop.store(true);
+        neuro::host::resume_compute();
+        worker.join();
+        throw;
     }
+    neuro::host::resume_compute();
     worker.join();
-    std::cout << "Останов. Попыток " << stats.attempts.load()
-              << ", принято " << stats.accepted.load()
-              << ", отклонено " << stats.rejected.load()
-              << ", устарело " << stats.stale.load()
-              << ", неизвестно " << stats.unknown.load() << ".\n";
+    std::cout << "Сеанс завершён. Заданий " << stats.jobs.load()
+              << ", попыток " << stats.attempts.load() << ", тайлов " << stats.tiles.load()
+              << ", найдено " << stats.found.load() << ", отправлено " << stats.submits.load()
+              << ", принято " << stats.accepted.load() << ", отклонено " << stats.rejected.load()
+              << ", устарело " << stats.stale.load() << ", без ответа " << stats.unknown.load() << ".\n";
+    if (stats.fatal.load()) {
+        for (auto& ch : stats.last_error) if (ch < 32 || ch > 126) ch = '?';
+        std::cerr << "Вычисления остановлены. " << stats.last_error << '\n';
+        return 1;
+    }
     return 0;
+}
+
+int main(int argc, char** argv) {
+#ifdef _WIN32
+    const auto previous = GetConsoleOutputCP();
+    if (previous) SetConsoleOutputCP(CP_UTF8);
+#endif
+    int result = 2;
+    try {
+        result = run(argc, argv);
+    } catch (const InvalidConfig&) {
+        result = 2;
+    } catch (const std::exception& e) {
+        const std::string error = e.what();
+        if (error.rfind("miner ledger:", 0) == 0)
+            std::cerr << "Не удалось открыть журнал. Проверьте, не запущена ли другая копия. "
+                      << "Сохраните журнал и его каталог .cold.\n" << error << '\n';
+        else
+            std::cerr << "Запуск прерван. Проверьте конфигурацию и доступ к файлам.\n";
+    }
+#ifdef _WIN32
+    if (previous) SetConsoleOutputCP(previous);
+#endif
+    return result;
 }

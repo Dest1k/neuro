@@ -21,11 +21,14 @@ struct EngineOptions {
     int reconnect_max_ms = 30000;
     int result_queue_cap = 2;
     bool defer_a_noise = false;
+    bool reserve_group = false;
     std::string pool_host;
     std::string wallet;
     std::string worker;
     std::string password = "x";
     std::string agent = "neuro-miner";
+    int first_job_timeout_ms = 30000;
+    int ack_timeout_ms = 15000;
 };
 
 struct EngineStats {
@@ -34,21 +37,28 @@ struct EngineStats {
     std::atomic<std::uint64_t> found{0};
     std::atomic<std::uint64_t> accepted{0};
     std::atomic<std::uint64_t> rejected{0};
-    std::atomic<std::uint64_t> stale{0};
+    std::atomic<std::uint64_t> stale{0};     // Local discard after a verified find.
+    std::atomic<std::uint64_t> cancelled{0}; // Superseded before completion.
     std::atomic<std::uint64_t> unknown{0};
     std::atomic<std::uint64_t> connections{0};
     std::atomic<std::uint64_t> submits{0};
     std::atomic<std::uint64_t> tiles{0};
     std::atomic<std::uint64_t> duplicates{0};
     std::atomic<std::uint64_t> jobs{0};
+    std::atomic<std::uint64_t> unmatched_responses{0};
+    std::atomic<std::uint64_t> errors{0};
+    std::atomic<bool> fatal{false};
+    std::atomic<int> retry_ms{0};
     std::mutex text_mu;
+    double difficulty = 0;
     std::string job_id;
     std::string phase;
     std::string last_error;
 };
 
 // One compute thread and one network thread. Compute does not wait for the
-// previous share response. A full result queue is the only backpressure.
+// previous share response. At a series boundary the network thread must
+// commit any queued finds before the coordinator retires that series seed.
 // Intent is durable before the first send byte. A lost response stays unknown
 // and is not sent again. Duplicate publish of the same job keeps its ticket.
 void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTransport& pool,
@@ -73,8 +83,8 @@ std::string kryptex_authorize_wallet(std::string_view host, std::string_view wal
                                      std::string_view worker);
 
 // Donor mining.submit. plain_proof_b64 is the raw proof. gzip true applies
-// proof_wire_payload once. hs is the unmeasured value 0.
+// proof_wire_payload once. Use zero until a rate can be measured.
 std::string submit_message(int id, std::string_view job_id, std::string_view plain_proof_b64,
-                           bool gzip);
+                           bool gzip, std::uint64_t hashes_per_second = 0);
 
 } // namespace neuro::host
