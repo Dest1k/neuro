@@ -121,10 +121,10 @@ class PanelTests(unittest.TestCase):
         with patch.object(rate.time, "perf_counter", side_effect=[10., 15.]), self.assertRaises(RuntimeError):
             rate.measure(__file__, 5, 0, 5120, rows=1536, compact=True, batch=True)
 
-    def test_batch_rollover_and_unmodified_checker_contract(self):
+    def test_batch_rollover_and_reclaim_checker_contract(self):
         def replay(conn, wallet, deadline, state, cols, rows, *, count, receipt_ms):
-            self.assertEqual(count, 66)
-            self.assertIsNone(state)
+            self.assertEqual(count, expected)
+            self.assertEqual(state is not None, reclaim)
             frames = [dict(method="mining.authorize", params=dict(wallet=wallet, type="v2"))]
             for i in range(1, count + 1):
                 params = dict(job_id=loop.JOB["job_id"], plain_proof=capture(rows, cols, i).decode())
@@ -132,9 +132,22 @@ class PanelTests(unittest.TestCase):
             conn.recv.side_effect = [(json.dumps(dict(frame, jsonrpc="2.0", id=i)) + "\n").encode()
                                      for i, frame in enumerate(frames, 1)]
             times = [10_000_000_000 + i * 1_250_000 for i in range(count + 1)]
-            with patch.object(loop.time, "perf_counter_ns", side_effect=times):
+
+            def paused(readers, writers, errors, timeout):
+                self.assertEqual(readers, [conn])
+                self.assertEqual(conn.sendall.call_count, 3)  # Auth, job, first ACK.
+                self.assertEqual(state.read_text().split()[2:], ["2", "0", "1"])
+                return [], [], []
+
+            with (patch.object(loop.time, "perf_counter_ns", side_effect=times),
+                  patch("select.select", side_effect=paused) as wait):
                 proofs = self.serve_frames(conn, wallet, deadline, state, cols, rows,
                                            count=count, receipt_ms=receipt_ms)
+            if reclaim:
+                wait.assert_called_once()
+                self.assertEqual(state.read_text().split()[2:], ["3", "1000", "0"])
+            else:
+                wait.assert_not_called()
             self.assertEqual(conn.sendall.call_count, count + 2)
             return proofs
 
@@ -150,14 +163,18 @@ class PanelTests(unittest.TestCase):
             return SimpleNamespace(returncode=0, stdout=json.dumps(report))
 
         self.served.side_effect = replay
-        for height, width, flags in ((1024, 8192, ["--cols", 8192]),
-                                     (1024, 8192, ["--wide", "--cols", 8192]),
-                                     (1536, 5120, ["--compact"]),
-                                     (1536, 5120, ["--rows", 1536, "--cols", 5120])):
-            with self.subTest(flags=flags), patch("subprocess.run", side_effect=checker) as verify:
-                target = self.work / flags[0]
-                result = self.run_cli(loop, "--miner", __file__, "--backend", "cuda", "--batch",
-                                      "--rollover", "--capture-dir", target, *flags)
+        for height, width, flags, reclaim in ((1024, 8192, ["--cols", 8192], False),
+                                              (1024, 8192, ["--wide", "--cols", 8192], False),
+                                              (1536, 5120, ["--compact"], False),
+                                              (1536, 5120, ["--rows", 1536, "--cols", 5120], False),
+                                              (1536, 5120, ["--compact"], True),
+                                              (1536, 5120, ["--rows", 1536, "--cols", 5120], True)):
+            expected = 2 if reclaim else 66
+            mode = ["--reclaim"] if reclaim else ["--batch", "--rollover"]
+            with self.subTest(flags=flags, mode=mode), patch("subprocess.run", side_effect=checker) as verify:
+                target = self.work / (flags[0] + mode[0])
+                result = self.run_cli(loop, "--miner", __file__, "--backend", "cuda",
+                                      "--capture-dir", target, *mode, *flags)
                 self.assertEqual(self.profile["journal"], "test.ledger")
                 preset = "--wide" in flags or "--compact" in flags
                 self.assertEqual((self.profile["rows"], self.profile["cols"]),
@@ -165,21 +182,23 @@ class PanelTests(unittest.TestCase):
                 command = self.spawn.call_args.args[0]
                 self.assertEqual("--compact" in command, "--compact" in flags)
                 self.assertEqual("--wide" in command, "--wide" in flags)
-                self.assertEqual(command.count("--batch"), 1)
-                self.assertNotIn("--inference-state", command)
-                self.assertNotIn("--release-context", command)
-                self.assertTrue(result["batch"])
-                self.assertEqual(result["loopback_acks"], 66)
-                self.assertEqual(result["receipt_ms"], [1.25 * i for i in range(1, 67)])
-                self.assertEqual(result["tiles"], 66 * height * width // 128)
+                self.assertEqual(command.count("--batch"), int(not reclaim))
+                self.assertEqual(command.count("--inference-state"), int(reclaim))
+                self.assertEqual(command.count("--release-context"), int(reclaim))
+                if reclaim:
+                    self.assertEqual(command[command.index("--inference-state") + 1], self.served.call_args.args[3])
+                self.assertEqual(result["batch"], not reclaim)
+                self.assertEqual(result["loopback_acks"], expected)
+                self.assertEqual(result["receipt_ms"], [1.25 * i for i in range(1, expected + 1)])
+                self.assertEqual(result["tiles"], expected * height * width // 128)
                 self.assertFalse(result["verified"])
                 verify.assert_not_called()
                 checked = self.run_cli(loop, "--verify-dir", target, "--reference", __file__,
-                                       "--rows", height, "--cols", width, "--rollover")
+                                       "--rows", height, "--cols", width, *([] if reclaim else ["--rollover"]))
                 self.assertTrue(checked["passed"])
                 self.assertEqual(checked["proofs"], result["proofs"])
                 self.assertNotIn("receipt_ms", checked)
-                self.assertEqual(verify.call_count, 66)
+                self.assertEqual(verify.call_count, expected)
 
     def test_invalid_compact_combinations_before_launch(self):
         for module, extra in ((rate, []), (loop, ["--backend", "cuda", "--capture-dir", self.work])):
@@ -188,9 +207,14 @@ class PanelTests(unittest.TestCase):
                           ["--rows", 1536, "--cols", 8192, "--batch"], ["--cols", 5120, "--batch"]):
                 with self.subTest(flags=flags), self.assertRaises(SystemExit), redirect_stderr(io.StringIO()):
                     self.run_cli(module, "--miner", __file__, *extra, *flags)
-        for flags in (["--backend", "cpu"], ["--backend", "cuda", "--reclaim"]):
-            with self.assertRaises(SystemExit), redirect_stderr(io.StringIO()):
-                self.run_cli(loop, "--miner", __file__, "--capture-dir", self.work, "--compact", "--batch", *flags)
+        for panel in (["--compact"], ["--rows", 1536, "--cols", 5120]):
+            for backend, flags in (("cpu", ["--batch"]), ("cpu", ["--reclaim"]),
+                                   ("cuda", ["--reclaim", "--batch"]), ("cuda", ["--reclaim", "--rollover"]),
+                                   ("cuda", ["--reclaim", "--wide"])):
+                with (self.subTest(panel=panel, backend=backend, flags=flags),
+                      self.assertRaises(SystemExit), redirect_stderr(io.StringIO())):
+                    self.run_cli(loop, "--miner", __file__, "--capture-dir", self.work,
+                                 "--backend", backend, *panel, *flags)
         self.socket.assert_not_called()
         self.spawn.assert_not_called()
         for rows, cols in ((1024, 5120), (1536, 8192)):

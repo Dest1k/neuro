@@ -52,9 +52,9 @@ Close the existing worker. With the usual 1024² CUDA profile, run
 `start-compact.bat` or `neuro-miner.exe --compact --batch`. The
 override leaves the personal file untouched and appends `.compact1536`
 to its journal path. An explicitly configured 1536×5120 profile uses
-`--batch` and its own configured journal. Neither mode accepts an
-inference controller. Use the ordinary controlled launcher instead
-on a shared card. For rollback, press Q, wait for exit and launch
+`--batch` and its own configured journal. Batch mode rejects an inference controller. From test.20, use the
+[controlled compact launcher](controlled-compact.md) on a shared card
+for one attempt at a time. For rollback, press Q, wait for exit and launch
 the previous version with its previous profile and journal.
 
 ## Reproduction on a dedicated GPU

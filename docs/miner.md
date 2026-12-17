@@ -10,7 +10,7 @@ and 8 attempts respectively. [Test.12](compact-checkpoint.md) also
 overlaps compact journal writes with GPU work. Each retains its own
 search state in the profile directory. A crash can skip up to 512
 reserved attempts. Use Q to save the exact position. When sharing a GPU with
-a model, use [Inference First](#inference-first) instead.
+a model, use [Inference First](#inference-first) with single attempts.
 
 
 The Windows package starts with start.bat. A launch without --config reads
@@ -108,8 +108,17 @@ python -I -B tools\inference_control.py --engine vllm --url http://127.0.0.1:800
 start-inference.bat
 ```
 
-The second command runs in the other terminal. The miner reads a local state
-file and never needs the inference API key. For protected metrics use
+The second command runs in the other terminal. With a 1024² CUDA
+profile, test.20 also offers `start-inference-compact.bat` for a single
+1536×5120 attempt at a time. This uses the same .compact1536 journal
+as the dedicated launcher. Close the previous worker first. An abrupt
+exit may skip up to 64 reserved attempts in controlled mode and up to
+512 in standalone batch mode. Clean exit persists the exact
+position. Use the original launcher to return to shorter attempts.
+The larger panel can increase the delay to drain a call in progress.
+See [controller replay](controlled-compact.md) for the scope of testing.
+
+The miner reads a local state file and never needs the inference API key. For protected metrics use
 `--token-env NAME` in the controller environment only. Without explicit
 `--allow-remote`, scraping is limited to loopback. Off-host bearer authentication
 requires HTTPS, an IP literal and a matching certificate. Redirects are rejected.
@@ -135,10 +144,10 @@ python -I -B tools\neuro_fleet.py --miner neuro-miner.exe --config "%LOCALAPPDAT
 The compact journals end in `.compact1536.gpu0` and `.compact1536.gpu1`.
 The wide mode uses `.wide8192.gpuN`. Explicit 1024×8192 or 1536×5120
 profiles need only `--standalone --batch` and add just `.gpuN`. With
-a controller use the default or `--wide` alone. There is one attempt
-per grant. The launcher rejects `--batch` with a state file or context
-release before starting workers. Test.9 does not change the default
-or modify existing profiles. See [the four-GPU measurements](fleet-window.md)
+a controller, use the default profile, `--compact` or `--wide`. Each attempt
+passes an individual admission check. The launcher rejects `--batch` with a
+state file or context release before starting workers. The original
+profile and defaults stay unchanged. See [the four-GPU measurements](fleet-window.md)
 for the scope of the physical tests and limitations.
 
 ### Latency and memory

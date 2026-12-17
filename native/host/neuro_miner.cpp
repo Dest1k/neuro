@@ -247,7 +247,8 @@ void print_usage() {
         << "Образец miner.example.json не содержит пула и кошелька.\n"
         << "--wide                   CUDA 1024×8192 для профиля 1024×1024, отдельный журнал.\n"
         << "--batch                  Без инференса. До 8 попыток при 1024×8192, до 32 при 1536×5120.\n"
-        << "--compact --batch        CUDA 1536×5120 для профиля 1024×1024, отдельный журнал.\n"
+        << "--compact                CUDA 1536×5120 для профиля 1024×1024, отдельный журнал.\n"
+        << "                         С --inference-state одна попытка за раз, без него нужен --batch.\n"
         << "--progress               Счётчики NPROG1 для локальных замеров каждые 50 мс.\n"
         << "--inference-state FILE   Динамический приоритет инференса. Без свежего сигнала пауза.\n"
         << "--release-context        Выгружать контекст CUDA при длительной паузе инференса.\n"
@@ -318,8 +319,9 @@ int run(int argc, char** argv) {
     if (device_override >= 0) config.device = device_override;
     if (force_cpu) config.backend = "cpu";
     if (compact) {
-        if (wide || !batch || config.backend != "cuda" || config.rows != 1024 || config.cols != 1024)
-            fail("--compact требует --batch и исходного профиля CUDA 1024×1024 без --wide.");
+        if (wide || (!batch && inference_path.empty()) || config.backend != "cuda" ||
+            config.rows != 1024 || config.cols != 1024)
+            fail("--compact требует --batch или --inference-state и исходного профиля CUDA 1024×1024 без --wide.");
         config.rows = 1536;
         config.cols = 5120;
         config.journal += ".compact1536";
@@ -351,7 +353,7 @@ int run(int argc, char** argv) {
                                      config.cols > neuro::fullk::max_dimension)))
         fail("Допустимы размеры от 128 до 1024 с шагом 128. На CUDA при 1024 строках дополнительно доступны "
              "2048, 4096, 8192 и 16384 столбцов, а при 8192 столбцах — 2048, 4096 и 8192 строк. "
-             "В режиме --batch также доступен размер 1536×5120.");
+             "С --batch или --inference-state также доступен размер 1536×5120.");
     std::string password = "x";
     if (!config.password_env.empty()) {
         const auto value = env_or_empty(config.password_env);
@@ -359,8 +361,10 @@ int run(int argc, char** argv) {
     }
     const bool use_cuda = config.backend == "cuda";
     const neuro::fullk::Shape panel{config.rows, config.cols};
-    if (neuro::fullk::compact_panel(panel) && !batch)
-        fail("Для размера 1536×5120 нужен --batch.");
+    // A controlled compact worker goes through the single-attempt gate.
+    // Never queue a standalone group behind a revocable inference grant.
+    if (neuro::fullk::compact_panel(panel) && !batch && inference_path.empty())
+        fail("Для размера 1536×5120 нужен --batch или --inference-state.");
     if (batch && (!use_cuda || !inference_path.empty() || release_context ||
                   !neuro::fullk::batch_panel(panel)))
         fail("--batch требует CUDA 1024×8192 или 1536×5120 без --inference-state и --release-context.");

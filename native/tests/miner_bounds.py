@@ -37,6 +37,9 @@ def check(exe):
 
         for args in (["--compact"], ["--compact", "--wide", "--batch"],
                      ["--compact", "--batch", "--cpu"],
+                     ["--compact", "--inference-state", "probe.state", "--cpu"],
+                     ["--compact", "--inference-state", "probe.state", "--wide"],
+                     ["--compact", "--release-context"],
                      ["--compact", "--batch", "--release-context"],
                      ["--compact", "--batch", "--inference-state", "probe.state"]):
             run = subprocess.run([exe, "--config", str(profile), *args], cwd=work, env=env,
@@ -50,7 +53,7 @@ def check(exe):
         run = subprocess.run([exe, "--config", str(profile)], cwd=work, env=env,
                              stdin=subprocess.DEVNULL, capture_output=True, timeout=4)
         if run.returncode != 2 or b"--batch" not in run.stderr or list(Path(work).iterdir()) != [profile]:
-            raise RuntimeError("compact dimensions must require explicit batching")
+            raise RuntimeError("compact dimensions must require a gate or explicit batching")
 
 
 if __name__ == "__main__":

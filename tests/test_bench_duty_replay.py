@@ -27,6 +27,22 @@ class GrantReplay(unittest.TestCase):
         self.assertEqual([x["partial"] for x in result], [1, 1, 1])
         self.assertTrue(all(x["hold"] == 0 and x["resume"] > 0 for x in result))
 
+    def test_panel_work(self):
+        count = self.rows[-1][1]
+        for panel, tiles in (("square", 8192), ("compact", 61440), ("wide", 65536)):
+            with self.subTest(panel=panel):
+                rows = [f"NPROG1 {t*1_000_000} {n*tiles} {g}" for t, n, g in self.rows]
+                rows.append(f"1 {count} {count*tiles} 0 0 0 0 0 0")
+                result = replay.analyze("\n".join(rows).encode(), 24, 0, self.windows, self.end, panel)
+                self.assertEqual(result["total"], count)
+                self.assertAlmostEqual(result["resume_tmac_s"], 20*tiles*524288/1e12)
+                self.assertGreater(result["partial_tmac_s"], 0)
+                for bad in (1, -tiles, (count+1)*tiles):
+                    corrupted = rows.copy()
+                    corrupted[0] = f"NPROG1 0 {bad} 1000"
+                    with self.assertRaises(ValueError):
+                        replay.analyze("\n".join(corrupted).encode(), 24, 0, self.windows, self.end, panel)
+
     def test_bad_grant(self):
         for stamp in (3500, 5000, 7400, 18500):
             rows = [(t, n, 0 if duty else 1) if stamp == t else (t, n, duty)

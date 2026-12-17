@@ -156,7 +156,10 @@ def valid_mode(args):
         return not (args.wide or compact or batch or args.reclaim)
     if args.wide and shape != WIDE or compact and shape != COMPACT:
         return False
-    if shape == COMPACT and not batch:
+    if shape == COMPACT and not (batch or args.reclaim):
+        return False
+    # The reclaim peer grants two attempts and does not refresh the final permit.
+    if args.reclaim and getattr(args, "rollover", False):
         return False
     if batch and (shape not in (WIDE, COMPACT) or args.reclaim):
         return False
@@ -239,14 +242,16 @@ def main():
     mode.add_argument("--capture-dir", type=Path)
     parser.add_argument("--backend", choices=("cpu", "cuda"), default="cpu")
     parser.add_argument("--wide", action="store_true", help="test --wide on a 1024 square profile")
-    parser.add_argument("--compact", action="store_true", help="test 1536x5120 from a square profile with --batch")
+    parser.add_argument("--compact", action="store_true",
+                        help="test 1536x5120 from a square profile with --batch or --reclaim")
     parser.add_argument("--batch", action="store_true", help="batch standalone CUDA 1024x8192 or 1536x5120 attempts")
     parser.add_argument("--rows", type=int, choices=HEIGHTS)
     parser.add_argument("--cols", type=int, choices=WIDTHS)
     parser.add_argument("--device", type=int, default=0)
     parser.add_argument("--rollover", action="store_true",
                         help="exercise one complete 64-attempt series and two attempts with a new seed")
-    parser.add_argument("--reclaim", action="store_true", help="drop worker CUDA context between proofs")
+    parser.add_argument("--reclaim", action="store_true",
+                        help="drop worker CUDA context between two proofs without --batch or --rollover")
     parser.add_argument("--timeout", type=int, default=45)
     args = parser.parse_args()
     if not 1 <= args.timeout <= 120 or args.device < 0:
@@ -254,7 +259,8 @@ def main():
     args.rows = args.rows or (COMPACT[0] if args.compact else 1024)
     args.cols = args.cols or (COMPACT[1] if args.compact else 1024)
     if not valid_mode(args):
-        parser.error("unsupported mode or shape. 1536x5120 mining needs CUDA --batch without --wide or --reclaim")
+        parser.error("unsupported mode or shape. 1536x5120 mining needs CUDA with either --batch or --reclaim. "
+                     "--reclaim excludes --batch and --rollover")
     if args.verify_dir and not args.reference:
         parser.error("--verify-dir requires --reference")
     if args.reference:

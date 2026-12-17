@@ -294,7 +294,9 @@ def miner_report(output, elapsed, cols=1024, rows=1024):
                 rolling_samples=samples)
 
 
-def alongside(args, torch, step, policy, deadline):
+def alongside(args, torch, step, policy, deadline, *, compact=False):
+    if compact and (policy is None or args.cols != 1024):
+        raise ValueError("compact requires a controlled 1024 square profile")
     with tempfile.TemporaryDirectory(prefix="neuro-bench-") as directory, \
             socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
         work = Path(directory)
@@ -306,6 +308,8 @@ def alongside(args, torch, step, policy, deadline):
                        rows=1024, cols=args.cols, journal="test.ledger")
         (work / "test.json").write_text(json.dumps(profile), encoding="ascii")
         cmd = [args.miner, "--config", "test.json"]
+        if compact:
+            cmd.append("--compact")
         state = work / "state.txt"
         if policy is not None:
             cmd += ["--inference-state", state.name]
@@ -338,7 +342,8 @@ def alongside(args, torch, step, policy, deadline):
                 if proc.poll() is None:
                     proc.kill()
                     proc.wait(timeout=2)
-        result["miner"] = miner_report(output, ended - sent, args.cols)
+        rows, cols = (1536, 5120) if compact else (1024, args.cols)
+        result["miner"] = miner_report(output, ended - sent, rows=rows, cols=cols)
         result["miner"]["startup_seconds"] = sent - started
         if control:
             result["control"] = control.report()

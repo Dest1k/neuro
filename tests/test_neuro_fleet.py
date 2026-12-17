@@ -162,13 +162,42 @@ class FleetTests(unittest.TestCase):
             self.assertEqual(record["state"], template.format(device=device))
             self.assertFalse(record["release"])
 
+    def test_controlled_compact_forwards_single_attempts_and_optional_reclaim(self):
+        cases = (
+            ({}, ["--compact"], False),
+            ({"rows": 1024, "cols": 1024}, ["--compact"], True),
+            ({"rows": 1536, "cols": 5120}, [], False),
+            ({"rows": 1536, "cols": 5120}, [], True),
+        )
+        for i, (profile, flags, release) in enumerate(cases):
+            with self.subTest(profile=profile, release=release):
+                first, second = 2 * i, 2 * i + 1
+                self.extra = dict(leader=first, expected=[first, second], exit=0, **profile)
+                state = str(self.root / ("gpu-{device}.state" if flags else "shared.state"))
+                reclaim = ["--release-context"] if release else []
+                self.assertEqual(self.invoke(f"{first},{second}", "--state", state, *flags, *reclaim), 0)
+                for device in (first, second):
+                    record = self.record(device)
+                    self.assertEqual(record["panel"], flags)
+                    self.assertEqual(record["state"], state.format(device=device))
+                    self.assertEqual(record["release"], release)
+                original = json.dumps({"wallet": "sensitive-example", "backend": "cuda", **self.extra})
+                self.assertTrue(self.profile.read_text(encoding="utf-8") == original, "profile changed")
+
     def test_incompatible_panels_rejected_before_launch(self):
         cases = (
             ({}, ("--standalone", "--compact")),
             ({}, ("--standalone", "--compact", "--wide", "--batch")),
             ({}, ("--standalone", "--batch")),
             ({}, ("--state", "shared", "--batch", "--wide")),
+            ({}, ("--state", "shared", "--compact", "--batch")),
             ({}, ("--state", "shared", "--compact", "--batch", "--release-context")),
+            ({}, ("--state", "shared", "--compact", "--wide")),
+            ({}, ("--standalone", "--compact", "--batch", "--release-context")),
+            ({"backend": "cpu"}, ("--state", "shared", "--compact")),
+            ({"cols": 8192}, ("--state", "shared", "--compact")),
+            ({"rows": 1536, "cols": 5120}, ("--state", "shared", "--compact")),
+            ({"rows": 1536.0, "cols": 5120}, ("--state", "shared")),
             ({}, ("--standalone", "--wide", "--batch", "--release-context")),
             ({"backend": "cpu"}, ("--standalone", "--compact", "--batch")),
             ({"cols": 8192}, ("--standalone", "--wide")),

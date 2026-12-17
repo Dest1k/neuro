@@ -1,4 +1,4 @@
-"""Replay a recorded duty schedule on a standalone GPU worker under a lease."""
+"""Replay recorded inference grants on one CUDA worker under an exclusive lease."""
 import argparse
 from bisect import bisect_right
 import json
@@ -72,14 +72,34 @@ def summarize(rows, windows, end):
         phases.append(dict(hold=held[-1][1] - held[0][1],
                            partial=work[-1][1] - held[-1][1],
                            sampled_ms=round(work[-1][0] - partial, 1),
-                           resume=full[-1][1] - full[0][1]))
+                           resume=full[-1][1] - full[0][1],
+                           resume_ms=round(full[-1][0] - full[0][0], 3)))
     lost = interval(end + 600, end + 1300, -1, -1)
     if lost[0][1] != lost[-1][1] or not any(p['partial'] for p in phases):
         raise ValueError("failed signal expiry or no partial work")
     return phases
 
 
-def measure(exe, device):
+def analyze(output, elapsed, start, windows, end, panel):
+    height, width = {"square": (1024, 1024), "wide": (1024, 8192), "compact": (1536, 5120)}[panel]
+    report = miner_report(output, elapsed, rows=height, cols=width)
+    tiles_per_attempt = height * width // 128
+    rows = []
+    for line in output.splitlines():
+        if line.startswith(b"NPROG1 "):
+            t, tiles, grant = map(int, line.split()[1:])
+            if tiles < 0 or tiles > report["checked_tiles"] or tiles % tiles_per_attempt:
+                raise ValueError("progress does not match the panel")
+            rows.append(((t - start) / 1e6, tiles // tiles_per_attempt, grant))
+    phases = summarize(rows, windows, end)
+    mac = height * width * 4096
+    def rate(phase, time_key):
+        return sum(p[phase] for p in phases) * mac / sum(p[time_key] for p in phases) / 1e9
+    return dict(panel=panel, total=report["attempts"], windows=phases, expired=True,
+                partial_tmac_s=rate("partial", "sampled_ms"), resume_tmac_s=rate("resume", "resume_ms"))
+
+
+def measure(exe, device, panel="square"):
     transitions, windows, end = plan()
     with tempfile.TemporaryDirectory(prefix="neuro-duty-") as directory, \
             socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
@@ -93,6 +113,10 @@ def measure(exe, device):
         (root / "profile.json").write_text(json.dumps(profile), encoding="ascii")
         cmd = [Path(exe).resolve(strict=True), "--config", "profile.json",
                "--inference-state", "duty.txt", "--progress"]
+        if panel in ("wide", "compact"):
+            cmd.append("--" + panel)
+        elif panel != "square":
+            raise ValueError("unsupported panel")
         env = dict(os.environ, NEURO_MAX_ATTEMPTS="", NEURO_MAX_SECONDS="24")
         with Writer(root / "duty.txt").owned() as writer, (root / "run.log").open("w+b") as log, \
                 subprocess.Popen(cmd, cwd=root, env=env, stdin=subprocess.DEVNULL,
@@ -119,20 +143,20 @@ def measure(exe, device):
                 raise RuntimeError("unclean worker exit")
             log.seek(0)
             output = log.read()
-        report = miner_report(output, elapsed)
-        rows = []
-        for line in output.splitlines():
-            if line.startswith(b"NPROG1 "):
-                t, tiles, grant = map(int, line.split()[1:])
-                rows.append(((t - start) / 1e6, tiles // 8192, grant))
-        return dict(total=report["attempts"], windows=summarize(rows, windows, end), expired=True)
+        suffix = {"compact": ".compact1536", "wide": ".wide8192", "square": ""}[panel]
+        if (json.loads((root / "profile.json").read_text(encoding="ascii")) != profile
+                or (root / ("job.ledger" + suffix)).stat().st_size <= 0
+                or suffix and (root / "job.ledger").exists()):
+            raise RuntimeError("unexpected journal or profile change")
+        return analyze(output, elapsed, start, windows, end, panel)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--miner", required=True, type=Path)
     parser.add_argument("--device", type=int, default=0)
+    parser.add_argument("--panel", choices=("square", "wide", "compact"), default="square")
     args = parser.parse_args()
     if args.device < 0:
         parser.error("device must be nonnegative")
-    print(json.dumps(measure(args.miner, args.device)))
+    print(json.dumps(measure(args.miner, args.device, args.panel)))

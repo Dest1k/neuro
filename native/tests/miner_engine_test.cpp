@@ -641,6 +641,68 @@ neuro::fullk::Result deferred_hit(const neuro::fullk::Input& input) {
     return result;
 }
 
+void controlled_compact(const fs::path& path) {
+    // One callback per attempt with only the current seed reserved on
+    // disk. Revoke the grant from inside the first callback.
+    const auto notification = notify("controlled", miss_target());
+    const auto before = fs::path(path.string() + ".during");
+    const auto signal = fs::path(path.string() + ".signal");
+    ScriptPool pool;
+    pool.push(notification);
+    Coordinator coordinator;
+    MinerLedger ledger(path, "controlled");
+    EngineStats stats;
+    auto opt = options();
+    opt.shape = {1536, 5120};
+    opt.defer_a_noise = opt.reserve_group = true;
+    opt.max_attempts = 2;
+    InferenceGate gate(signal, stats.inference_duty);
+    opt.gate = &gate;
+    std::atomic<bool> stop{false};
+    const auto publish = [&](int seq, int rate) {
+        using namespace std::chrono;
+        const auto ms = duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count();
+        std::ofstream out(signal, std::ios::binary | std::ios::trunc);
+        out << "NIF1 " << ms << ' ' << seq << ' ' << rate << " 0\n";
+        out.close();
+        if (!out) throw std::runtime_error("controlled permit write failed");
+    };
+    int calls = 0;
+    Compute one = [&](const neuro::fullk::Input& input) {
+        if (input.signal_attempt != static_cast<unsigned>(calls) ||
+            input.signal_rows.size() != static_cast<unsigned>(calls + 1) ||
+            report_field(ledger.report_json(), "controlled", "next") != calls + 1)
+            throw std::runtime_error("controlled compact not a single reserved panel");
+        if (++calls == 1) {
+            fs::copy_file(path, before);
+            publish(2, 0);
+            std::this_thread::sleep_for(std::chrono::milliseconds(8));
+        }
+        return miss_result(input);
+    };
+    std::thread worker([&] { run_miner(coordinator, ledger, pool, one, opt, stop, stats); });
+    StopJoin join{stop, worker};
+    require(wait_until([&] { return stats.jobs > 0; }, 5000), "controlled missing job");
+    require(stats.attempts == 0, "work before initial grant");
+    publish(1, 1000);
+    require(wait_until([&] { return stats.inference_duty == 0 || stats.fatal; }, 4000) &&
+                !stats.fatal && stats.attempts == 1 && stats.misses == 1, "failed to honor compact hold");
+    publish(3, 1000);
+    require(wait_until([&] { return stats.attempts == 2 || stats.fatal; }, 4000), "compact did not resume");
+    stop.store(true);
+    worker.join();
+    require(!stats.fatal && calls == 2 && stats.misses == 2 && !stats.cancelled &&
+                stats.tiles == 2 * neuro::fullk::tile_count(opt.shape), "incorrect compact work accounting");
+    auto job = parse_message(notification).job;
+    job.shape = opt.shape;
+    const auto stopped = fs::path(path.string() + ".stopped");
+    fs::copy_file(path, stopped);
+    const auto crash = MinerLedger(before, "controlled").claim(job);
+    const auto clean = MinerLedger(stopped, "controlled").claim(job);
+    require(crash.series == 2 && crash.index == 0 && clean.series == 1 && clean.index == 2,
+            "controlled compact lost the disk window or the exact clean prefix");
+}
+
 void batch_guards(const fs::path& path) {
     ScriptPool pool;
     Coordinator coordinator;
@@ -1266,6 +1328,7 @@ int main() {
         slash_reaches_authorize(dir.root / "slash.ledger");
         lost_ack_is_not_resent(dir.root / "proof.ledger");
         delayed_share_at_rollover(dir.root / "boundary.ledger");
+        controlled_compact(dir.root / "controlled.ledger");
         batch_guards(dir.root / "batch-guards.ledger");
         static_assert(batch_capacity({1024, 8192}) == 8 && batch_capacity({1536, 5120}) == 32);
         batch_prefix(dir.root / "batch-prefix.ledger", 8, {8, 8, 8, 8, 8, 8, 8, 3, 8, 1});
