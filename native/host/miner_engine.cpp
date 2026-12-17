@@ -286,7 +286,10 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
                         std::unique_lock<std::mutex> lock(work_mu);
                         wait_for_work(lock, [&] { return queue.size() < queue_cap; });
                         if (queue.size() < queue_cap) {
+                            const bool first = queue.empty();
                             queue.push_back(Item{result, plan.series, index});
+                            lock.unlock();
+                            if (first) pool.wake_receive();
                         } else {
                             lock.unlock();
                             ledger.finish(plan.series, index, AttemptOutcome::discarded);

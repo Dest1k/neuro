@@ -16,6 +16,7 @@
 #include <filesystem>
 #include <future>
 #include <iostream>
+#include <thread>
 
 namespace {
 using namespace std::chrono_literals;
@@ -133,6 +134,7 @@ void exchange(SSL_CTX* ctx, const std::string& host, bool success) {
         const std::string reply = std::string(50000, 't') + "\r\nnext\n";
         check(SSL_write(ssl.get(), reply.data(), static_cast<int>(reply.size())) ==
               static_cast<int>(reply.size()), "multi-record response");
+        check(receive(6) == "close\n", "send after buffered frame");
         SSL_shutdown(ssl.get());
     }, [&](PoolSession& session) {
         if (!success) {
@@ -145,11 +147,32 @@ void exchange(SSL_CTX* ctx, const std::string& host, bool success) {
             check(false, "client socket survived failed handshake");
         }
         session.connect();
+        // The outstanding wake belongs to the reader even across a multi-record write.
+        session.wake_receive();
         session.send_line(proof);
-        check(!session.recv_line(60), "partial line returned before newline");
+        using Clock = std::chrono::steady_clock;
+        const auto start = Clock::now();
+        check(!session.recv_line(2000) && Clock::now() - start < 1s, "TLS lost wake before receive");
+        const auto idle = Clock::now();
+        check(!session.recv_line(60) && Clock::now() - idle >= 30ms,
+              "consumed TLS wake kept receive ready or returned a fragment");
+        auto signal = std::async(std::launch::async, [&session] {
+            std::this_thread::sleep_for(40ms);
+            const auto sent = Clock::now();
+            session.wake_receive();
+            return sent;
+        });
+        const auto line = session.recv_line(2000);
+        const auto returned = Clock::now();
+        const auto sent = signal.get();
+        check(!line && sent <= returned && returned - sent < 1s, "TLS wake missed a waiting receive");
         session.send_line("more");
         check(session.recv_line(2500) == "partial" + std::string(50000, 't'), "fragment lost");
-        check(session.recv_line(0) == "next", "buffered line lost");
+        session.wake_receive();
+        check(session.recv_line(0) == "next", "TLS wake took priority over a buffered line");
+        // The buffered read may have left the wake pending. Consume it before the EOF check.
+        check(!session.recv_line(60), "unexpected extra TLS frame");
+        session.send_line("close");
         try { (void)session.recv_line(2000); }
         catch (const std::runtime_error&) { return; }
         check(false, "TLS EOF reported as idle");

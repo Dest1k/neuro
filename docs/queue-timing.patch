@@ -1,0 +1,51 @@
+--- a/native/host/miner_engine.cpp
++++ b/native/host/miner_engine.cpp
+@@ -9,4 +9,5 @@
+ #include <chrono>
+ #include <cmath>
++#include <cstdio>
+ #include <condition_variable>
+ #include <cctype>
+@@ -79,4 +80,5 @@
+     std::uint64_t series = 0;
+     std::uint32_t index = 0;
++    Clock::time_point queued_at = Clock::now();
+ };
+ struct Pending {
+@@ -194,4 +196,5 @@
+     };
+
++    long long blocked_us = 0, waits = 0;
+     std::thread compute_thread([&] {
+         std::uint64_t aligned = 0;
+@@ -242,8 +245,15 @@
+                     // the intent. ACKs need only the ledger, not the old seed.
+                     std::unique_lock<std::mutex> lock(work_mu);
++                    const bool queued = rollover && !queue.empty();
++                    const auto began = queued ? Clock::now() : Clock::time_point{};
+                     wait_for_work(lock, [&] {
+                         return (rollover ? queue.empty() : queue.size() < queue_cap) ||
+                                !live.have || live.generation != ticket.generation;
+                     });
++                    if (queued) {
++                        ++waits;
++                        blocked_us += std::chrono::duration_cast<std::chrono::microseconds>(
++                            Clock::now() - began).count();
++                    }
+                     if (stop.load()) break;
+                     if (options.scan_batch) {
+@@ -538,5 +548,8 @@
+                             pending.push_back({request, item.series, item.index,
+                                                Clock::now() + Milliseconds(options.ack_timeout_ms)});
++                            const long long queued_us = std::chrono::duration_cast<std::chrono::microseconds>(
++                                Clock::now() - item.queued_at).count();
+                             pool.send_line(payload);
++                            std::fprintf(stderr, "Q %d %lld\n", request, queued_us);
+                             ++stats.submits;
+                         } else {
+@@ -597,4 +610,5 @@
+     compute_thread.join();
+     network_thread.join();
++    std::fprintf(stderr, "B %lld %lld\n", waits, blocked_us);
+     // A disconnect during shutdown can leave unsent finds in the queue.
+     // If persistence itself failed, let the next verified reopen recover.

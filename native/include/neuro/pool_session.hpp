@@ -45,7 +45,11 @@ public:
     virtual void connect() = 0;
     virtual void close() noexcept = 0;
     virtual void send_line(std::string_view line) = 0;
-    // nullopt is a timeout. A lost connection throws.
+    // A compute thread may signal while connected or reconnecting. This
+    // interrupts only a read wait, never a handshake or write. Transports
+    // without an interrupt retain the bounded receive timeout.
+    virtual void wake_receive() noexcept {}
+    // nullopt means timeout or local wake. A lost connection throws.
     virtual std::optional<std::string> recv_line(int timeout_ms) = 0;
 };
 
@@ -59,6 +63,7 @@ public:
     void connect() override;
     void close() noexcept override;
     void send_line(std::string_view line) override;
+    void wake_receive() noexcept override;
     std::optional<std::string> recv_line(int timeout_ms) override;
     static bool tls_linked() noexcept;
 

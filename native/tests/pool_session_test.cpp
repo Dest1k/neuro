@@ -12,6 +12,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -265,6 +266,41 @@ void receive_and_reconnect() {
     session.close();
 }
 
+void receive_wakeup() {
+    using namespace std::chrono_literals;
+    using Clock = std::chrono::steady_clock;
+    Listener listener;
+    PoolSession session(SessionConfig{"127.0.0.1", listener.port, false});
+    static_assert(noexcept(session.wake_receive()));
+    session.connect();
+    Socket sender = listener.accept_one();
+
+    // Queue insertion can race the gap between checking the queue and waiting.
+    session.wake_receive();
+    const auto start = Clock::now();
+    require(!session.recv_line(4000) && Clock::now() - start < 2s, "wake before receive was lost");
+    send_all(sender.fd, "par");
+    const auto idle = Clock::now();
+    require(!session.recv_line(60) && Clock::now() - idle >= 30ms,
+            "consumed wake kept receive ready or returned a fragment");
+
+    auto signal = std::async(std::launch::async, [&session] {
+        std::this_thread::sleep_for(40ms);
+        const auto sent = Clock::now();
+        session.wake_receive();
+        return sent;
+    });
+    const auto line = session.recv_line(4000);
+    const auto returned = Clock::now();
+    const auto sent = signal.get();
+    require(!line && sent <= returned && returned - sent < 2s, "wake missed a waiting receive");
+
+    send_all(sender.fd, "tial\nnotify\n");
+    require(session.recv_line(1000) == "partial", "wake lost a fragment");
+    session.wake_receive();
+    require(session.recv_line(1000) == "notify", "wake took priority over a complete frame");
+}
+
 void stalled_send() {
     Listener listener;
     PoolSession session(SessionConfig{"127.0.0.1", listener.port, false});
@@ -363,6 +399,7 @@ int main() {
                    "raw = gzip.decompress(wire) if sys.argv[3] == 'gzip' else wire\n"
                    "sys.exit(0 if raw == plain else 2)\n");
         receive_and_reconnect();
+        receive_wakeup();
         stalled_send();
         cap_cases();
         const auto plain = one_proof();

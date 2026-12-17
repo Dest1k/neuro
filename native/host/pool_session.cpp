@@ -201,6 +201,107 @@ bool ready(Socket fd, bool writing, Deadline until) {
     }
 }
 
+// Owned by the session, not a connection. The compute thread can signal
+// while the network thread is reconnecting without touching a socket, TLS
+// object or replaceable handle. A signal is a hint to recheck the queue.
+class ReceiveWake {
+#ifdef _WIN32
+    WSAEVENT network_ = WSA_INVALID_EVENT;
+    HANDLE queued_ = nullptr;
+#else
+    int pipe_[2]{-1, -1};
+#endif
+public:
+    ReceiveWake() {
+#ifdef _WIN32
+        (void)wsa();
+        network_ = WSACreateEvent();
+        if (network_ == WSA_INVALID_EVENT) failed("pool read event allocation failed");
+        queued_ = CreateEventW(nullptr, FALSE, FALSE, nullptr); // auto reset
+        if (!queued_) {
+            WSACloseEvent(network_);
+            failed("pool queue event allocation failed");
+        }
+#else
+#ifdef __linux__
+        if (::pipe2(pipe_, O_CLOEXEC | O_NONBLOCK) != 0) failed("pool wake pipe failed");
+#else
+        if (::pipe(pipe_) != 0) failed("pool wake pipe failed");
+        for (auto fd : pipe_) {
+            if (!set_nonblocking(fd) || ::fcntl(fd, F_SETFD, FD_CLOEXEC) < 0) {
+                ::close(pipe_[0]);
+                ::close(pipe_[1]);
+                failed("pool wake pipe setup failed");
+            }
+        }
+#endif
+#endif
+    }
+
+    ~ReceiveWake() {
+#ifdef _WIN32
+        CloseHandle(queued_);
+        WSACloseEvent(network_);
+#else
+        ::close(pipe_[0]);
+        ::close(pipe_[1]);
+#endif
+    }
+    ReceiveWake(const ReceiveWake&) = delete;
+    ReceiveWake& operator=(const ReceiveWake&) = delete;
+
+#ifdef _WIN32
+    void attach(Socket sock) {
+        if (!WSAResetEvent(network_) ||
+            WSAEventSelect(sock, network_, FD_READ | FD_CLOSE) == SOCKET_ERROR)
+            failed("pool read notification setup failed");
+    }
+#endif
+
+    void signal() const noexcept {
+#ifdef _WIN32
+        SetEvent(queued_);
+#else
+        // A full pipe already has a pending wake. Never block the producer.
+        const char byte = 1;
+        while (::write(pipe_[1], &byte, 1) < 0 && errno == EINTR) {}
+#endif
+    }
+
+    bool readable(Socket sock, Deadline until) const {
+        for (;;) {
+            const auto left = std::chrono::ceil<std::chrono::milliseconds>(until - Clock::now());
+            const int ms = left.count() > 0 ? static_cast<int>(left.count()) : 0;
+#ifdef _WIN32
+            // The first ready handle wins. Leave the local wake pending if
+            // only a fragment arrived, so the next wait cannot sleep on it.
+            HANDLE events[]{network_, queued_};
+            const DWORD result = WaitForMultipleObjects(2, events, FALSE, static_cast<DWORD>(ms));
+            if (result == WAIT_TIMEOUT || result == WAIT_OBJECT_0 + 1) return false;
+            if (result != WAIT_OBJECT_0) failed("pool read wait failed");
+            WSANETWORKEVENTS changes{};
+            if (WSAEnumNetworkEvents(sock, network_, &changes) == SOCKET_ERROR)
+                failed("pool read event failed");
+            return true;
+#else
+            pollfd io[]{{sock, POLLIN, 0}, {pipe_[0], POLLIN, 0}};
+            const auto result = ::poll(io, 2, ms);
+            if (result < 0 && errno == EINTR) {
+                if (Clock::now() >= until) return false;
+                continue;
+            }
+            if (result < 0) failed("pool read wait failed");
+            if (io[0].revents) return true;
+            if (io[1].revents) {
+                char bytes[256];
+                while (::read(pipe_[0], bytes, sizeof(bytes)) < 0 && errno == EINTR) {}
+            }
+            return false;
+#endif
+        }
+    }
+};
+
 Socket open_socket(const SessionConfig& config, Deadline until) {
 #ifdef _WIN32
     (void)wsa();
@@ -281,6 +382,7 @@ std::optional<std::string> take_line(std::string& buffer) {
 
 struct PoolSession::Impl {
     SessionConfig config;
+    ReceiveWake wake;
     std::string plain;
     Socket sock = invalid_socket;
 #ifdef _WIN32
@@ -456,14 +558,16 @@ struct PoolSession::Impl {
 #elif defined(NEURO_OPENSSL)
     // Call before any other OpenSSL operation on the same thread. A read
     // can require writing to the wire, and a write can require reading.
-    bool wait_tls(int result, Deadline until) {
+    bool wait_tls(int result, Deadline until, bool receiving = false) {
         const auto error = SSL_get_error(ssl.get(), result);
         if (error != SSL_ERROR_WANT_READ && error != SSL_ERROR_WANT_WRITE) {
             if (SSL_get_verify_result(ssl.get()) != X509_V_OK)
                 failed("tls certificate chain or server name rejected");
             failed("tls protocol failure or connection lost");
         }
-        return Clock::now() < until && ready(sock, error == SSL_ERROR_WANT_WRITE, until);
+        if (Clock::now() >= until) return false;
+        if (receiving && error == SSL_ERROR_WANT_READ) return wake.readable(sock, until);
+        return ready(sock, error == SSL_ERROR_WANT_WRITE, until);
     }
 
     void handshake(Deadline until) {
@@ -518,7 +622,7 @@ struct PoolSession::Impl {
                 if (!count) failed("empty tls read");
                 plain.append(tls_input, count);
                 if (Clock::now() >= until) return take_line(plain);
-            } else if (!wait_tls(result, until)) {
+            } else if (!wait_tls(result, until, true)) {
                 return std::nullopt;
             }
         }
@@ -540,6 +644,7 @@ struct PoolSession::Impl {
             tls = true;
             handshake(deadline);
         }
+        wake.attach(sock);
 #elif defined(NEURO_OPENSSL)
         if (config.tls) handshake(deadline);
 #endif
@@ -574,7 +679,7 @@ struct PoolSession::Impl {
             if (tls && decrypt_available()) continue;
 #endif
             if (polled && Clock::now() >= deadline) return std::nullopt;
-            if (!ready(sock, false, deadline)) return std::nullopt;
+            if (!wake.readable(sock, deadline)) return std::nullopt;
             polled = true;
             char tmp[16384];
             const auto got = ::recv(sock, tmp, sizeof(tmp), 0);
@@ -603,6 +708,7 @@ void PoolSession::send_line(std::string_view line) {
     try { impl_->send_line(line); }
     catch (...) { close(); throw; }
 }
+void PoolSession::wake_receive() noexcept { impl_->wake.signal(); }
 std::optional<std::string> PoolSession::recv_line(int timeout_ms) {
     try { return impl_->recv_line(timeout_ms); }
     catch (...) { close(); throw; }

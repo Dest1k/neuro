@@ -108,10 +108,17 @@ public:
             cv_.wait_for(lock, std::chrono::seconds(5), [&] { return !hold_idle_; });
             return std::nullopt;
         }
-        if (inbound_.empty())
-            cv_.wait_for(lock, std::chrono::milliseconds(timeout_ms < 0 ? 0 : timeout_ms), [&] {
-                return !inbound_.empty() || !up_ || fail_receives_ > 0;
+        if (inbound_.empty() && timeout_ms > 0) {
+            receiving_ = true;
+            cv_.notify_all();
+            const bool signalled = cv_.wait_for(lock, std::chrono::milliseconds(timeout_ms), [&] {
+                return wake_ || !inbound_.empty() || !up_ || fail_receives_ > 0;
             });
+            receiving_ = false;
+            if (probe_ == Probe::armed)
+                probe_ = signalled && wake_ && inbound_.empty() ? Probe::woken : Probe::failed;
+        }
+        wake_ = false;
         if (!up_) throw std::runtime_error("pool connection lost");
         if (fail_receives_ > 0) {
             --fail_receives_;
@@ -121,6 +128,22 @@ public:
         auto next = std::move(inbound_.front());
         inbound_.pop_front();
         return next;
+    }
+    void wake_receive() noexcept override {
+        std::lock_guard<std::mutex> lock(mu_);
+        wake_ = true;
+        cv_.notify_all();
+    }
+    bool arm_receive_probe() {
+        std::unique_lock<std::mutex> lock(mu_);
+        if (!cv_.wait_for(lock, std::chrono::seconds(5), [&] { return receiving_ && !wake_; }))
+            return false;
+        probe_ = Probe::armed;
+        return true;
+    }
+    bool receive_woken() {
+        std::lock_guard<std::mutex> lock(mu_);
+        return probe_ == Probe::woken;
     }
     void push(std::string line) {
         std::lock_guard<std::mutex> lock(mu_);
@@ -181,6 +204,10 @@ public:
     }
 
 private:
+    enum class Probe { off, armed, woken, failed };
+    Probe probe_ = Probe::off;
+    bool receiving_ = false;
+    bool wake_ = false;
     std::mutex mu_;
     std::condition_variable cv_;
     std::deque<std::string> inbound_;
@@ -753,10 +780,11 @@ void batch_hits(const fs::path& path, bool fail_last) {
 void batch_early_submit(const fs::path& path, bool fail_later) {
     ScriptPool pool;
     pool.push(notify("early", easy_target()));
-    pool.hold_idle(true);
+    pool.hold_idle(fail_later);
     Coordinator coordinator;
     MinerLedger ledger(path, "early");
     auto opt = options();
+    if (!fail_later) opt.recv_timeout_ms = 1000;
     opt.defer_a_noise = opt.reserve_group = true;
     opt.max_attempts = opt.result_queue_cap = fail_later ? 4 : 2;
     std::atomic<bool> stop{false};
@@ -775,7 +803,12 @@ void batch_early_submit(const fs::path& path, bool fail_later) {
             second.pass(); // StopJoin also releases this gate on any failed assertion.
         }
         if (fail_later && input.signal_attempt == 2) throw std::runtime_error("late replay fault");
-        return deferred_hit(input);
+        auto result = deferred_hit(input);
+        // Publish the first hit while the consumer is inside a blocking receive.
+        // The second replay stays gated until the first intent and ACK are checked.
+        if (!fail_later && input.signal_attempt == 0 && !pool.arm_receive_probe())
+            throw std::runtime_error("network thread never entered a blocking receive");
+        return result;
     };
     std::thread worker([&] { run_miner(coordinator, ledger, pool, compute, opt, stop, stats); });
     StopJoin join{stop, worker, &second};
@@ -794,6 +827,8 @@ void batch_early_submit(const fs::path& path, bool fail_later) {
     require(wait_until([&] { return stats.submits == 1 || stop.load(); }, 5000) &&
                 !stop.load() && pool.count_method("mining.submit") == 1 && pool.submit_has("\"id\":2,"),
             "first submit waited for the second replay");
+    if (!fail_later)
+        require(pool.receive_woken(), "first share waited for a receive timeout or incoming data");
     check_checkpoint(1);
     pool.push("{\"id\":2,\"result\":true}");
     require(wait_until([&] { return stats.accepted == 1 || stop.load(); }, 5000) &&
@@ -811,6 +846,7 @@ void batch_early_submit(const fs::path& path, bool fail_later) {
     require(wait_until([&] { return stats.accepted == 2 || stats.fatal; }, 5000) && stats.accepted == 2,
             "second ACK was lost during the drain");
     stop.store(true);
+    pool.wake_receive();
     worker.join();
     require(stats.fatal == fail_later && stats.errors == (fail_later ? 1u : 0u) &&
                 (!fail_later || stats.last_error.find("late replay fault") != std::string::npos) &&
