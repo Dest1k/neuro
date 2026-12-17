@@ -456,12 +456,13 @@ int run(int argc, char** argv) {
             const auto download = input.device_jackpot ? TranscriptDownload::winner : TranscriptDownload::full;
             if (timing && profile.sample) {
                 neuro::host::CudaSample sample{};
-                auto output = neuro::host::compute_cuda(input, config.device, download, &sample);
+                auto output = neuro::host::compute_cuda(input, config.device, download, &sample, &profile.issue);
                 profile.sample_us = {sample.initial_us, sample.fullk_us, sample.scan_us,
                                      sample.index_us, sample.winner_us};
                 return output;
             }
-            return neuro::host::compute_cuda(input, config.device, download);
+            return neuro::host::compute_cuda(input, config.device, download, nullptr,
+                                              timing ? &profile.issue : nullptr);
         }
 #else
         (void)use_cuda;

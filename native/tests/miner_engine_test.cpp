@@ -733,7 +733,7 @@ void drain_events(const fs::path& path, DrainResult result) {
                 && timing.groups[5].gaps == 1 && timing.groups[0].count == 1
                 && timing.groups[0].gaps == 0, "wrong sample or gap count");
         require(timing.groups[5].ns[AttemptProfile::submitted] >= 10000000 &&
-                report.str().find("NSTEP1 5 1 ") != std::string::npos, "lost blocked callback timing");
+                report.str().find("NSTEP2 5 1 ") != std::string::npos, "lost blocked callback timing");
         for (const auto& group : timing.groups)
             for (const auto ns : group.ns) require(ns >= 0, "negative controlled stage duration");
     } else {

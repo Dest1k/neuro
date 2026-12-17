@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "neuro/mining_cuda.hpp"
+#include "neuro/attempt_profile.hpp"
 #include "neuro/mining_job.hpp"
 #include "neuro/compute_suspend.hpp"
 #include "neuro/fullk_cuda.cuh"
@@ -217,18 +218,23 @@ public:
 
 // winner is already allocated. The caller has the CUDA mutex and has set the device.
 int read_jackpot_index(Resident& resident, int tiles, const std::uint8_t seed[32],
-                       const std::uint8_t bound[32], SampleEvents* events = nullptr) {
+                       const std::uint8_t bound[32], SampleEvents* events = nullptr,
+                       HostSubmission* issue = nullptr) {
     unsigned index = 0xffffffffu;
+    if (issue) issue->mark(HostSubmission::scan);
     DrainOnError drain{resident.stream};
     check(cudaMemsetAsync(resident.jackpot, 0xff, sizeof(unsigned), resident.stream),
           "clear jackpot index");
     check(launch_jackpot_scan(resident.transcript, tiles, seed, bound, resident.jackpot, resident.stream),
           "launch jackpot scan");
     if (events) events->record(3);
+    if (issue) issue->mark(HostSubmission::copy);
     check(cudaMemcpyAsync(&index, resident.jackpot, sizeof(index), cudaMemcpyDeviceToHost, resident.stream),
           "download jackpot index");
+    if (issue) issue->mark(HostSubmission::sync);
     if (events) events->record(4);
     check(cudaStreamSynchronize(resident.stream), "complete jackpot scan");
+    if (issue) issue->mark(HostSubmission::done);
     if (index == 0xffffffffu) return -1;
     if (index >= static_cast<unsigned>(tiles))
         throw std::runtime_error("device jackpot index is outside the tile grid");
@@ -533,8 +539,8 @@ std::vector<int> scan_cuda_batch(std::uint32_t count, const NextPanel& next, int
 }
 
 fullk::Result compute_cuda(const fullk::Input& input, int device, TranscriptDownload download,
-                           CudaSample* sample) {
-    if (sample && download != TranscriptDownload::winner)
+                           CudaSample* sample, HostSubmission* issue) {
+    if ((sample || issue) && download != TranscriptDownload::winner)
         throw std::invalid_argument("CUDA attempt timing requires winning transcript mode");
     if (download != TranscriptDownload::full &&
         (download != TranscriptDownload::winner || !input.device_jackpot))
@@ -558,11 +564,12 @@ fullk::Result compute_cuda(const fullk::Input& input, int device, TranscriptDown
     auto* events = sample ? &timing.emplace(resident.stream) : nullptr;
     DrainOnError drain{resident.stream};
     if (events) events->start();
+    if (issue) issue->mark(HostSubmission::panel);
     enqueue_panel(resident, input, uploads, nullptr, nullptr, events);
     if (input.device_jackpot) {
         const int tiles = static_cast<int>(transcript_count / fullk::milestones);
         const int index = read_jackpot_index(resident, tiles, input.a_noise_seed.data(),
-                                              input.jackpot_bound.data(), events);
+                                              input.jackpot_bound.data(), events, issue);
         output.jackpot_evaluated = true;
         if (index < 0) {
             output.jackpot_hit = false;

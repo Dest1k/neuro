@@ -201,7 +201,8 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
         std::uint64_t aligned = 0;
         const std::function<bool()> allow_launch = [&] {
             if (profile) profile->mark(AttemptProfile::ready);
-            return !stop.load() && (!options.gate || options.gate->admit_prepared());
+            return !stop.load() &&
+                   (!options.gate || options.gate->admit_prepared(profile ? &profile->read_ns : nullptr));
         };
         try {
             // Admission is rechecked after preparation. Start accounting

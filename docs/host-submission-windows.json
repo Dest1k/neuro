@@ -1,0 +1,472 @@
+{
+  "gpu": "RTX 5080 Laptop",
+  "driver": "617.14",
+  "exe_sha256": "eb5e78e85d739563fc3e298ac0ddee2579ea72eaf4a3b602ec5730900787ac77",
+  "samples": [
+    {
+      "mode": "G",
+      "attempts": 29648,
+      "steady_attempts": 22316,
+      "steady_s": 11.962055,
+      "steady_TMACs": 60.09408,
+      "sensor_span_s": 16.15208,
+      "mean_MHz": 1747,
+      "mean_W": 79.54,
+      "integrated_J": 1284.795,
+      "temp_C": [
+        51,
+        63
+      ],
+      "event_masks": {
+        "4": 77,
+        "1024": 3
+      }
+    },
+    {
+      "mode": "T",
+      "attempts": 28802,
+      "steady_attempts": 21670,
+      "steady_s": 11.9470451,
+      "steady_TMACs": 58.4278,
+      "sensor_span_s": 15.94492,
+      "mean_MHz": 1725,
+      "mean_W": 79.74,
+      "integrated_J": 1271.467,
+      "temp_C": [
+        63,
+        64
+      ],
+      "event_masks": {
+        "4": 79
+      },
+      "timing": {
+        "warmup_attempts": 256,
+        "stride": 61,
+        "measured": 28546,
+        "event_samples": 468,
+        "groups": [
+          {
+            "count": 27639,
+            "hit": false,
+            "rollover": false,
+            "events": false,
+            "mean_host_us": {
+              "wait": 0.10417164152103911,
+              "claim_reserve": 1.784359057853034,
+              "prepare": 15.18835341365462,
+              "admission": 39.957650421505846,
+              "callback": 459.09678353051845,
+              "postcheck": 1.4061434928904808,
+              "finish": 0.8959332826802706
+            },
+            "gap_count": 27638,
+            "mean_gap_us": 87.73270135320935,
+            "mean_stream_us": null,
+            "mean_issue_us": {
+              "read_frame": 39.353818879120084,
+              "enqueue_panel": 15.694486052317377,
+              "enqueue_scan": 3.691436014327581,
+              "copy_index": 434.73368790477224,
+              "sync_index": 2.3222982018162743
+            }
+          },
+          {
+            "count": 439,
+            "hit": false,
+            "rollover": true,
+            "events": false,
+            "mean_host_us": {
+              "wait": 0.10683371298405467,
+              "claim_reserve": 1506.684965831435,
+              "prepare": 289.44350797266515,
+              "admission": 41.01366742596811,
+              "callback": 520.190888382688,
+              "postcheck": 2.3585421412300684,
+              "finish": 1.2455580865603644
+            },
+            "gap_count": 439,
+            "mean_gap_us": 74.85489749430525,
+            "mean_stream_us": null,
+            "mean_issue_us": {
+              "read_frame": 39.97061503416857,
+              "enqueue_panel": 24.67653758542141,
+              "enqueue_scan": 4.489293849658314,
+              "copy_index": 479.55580865603645,
+              "sync_index": 4.255125284738041
+            }
+          },
+          {
+            "count": 460,
+            "hit": false,
+            "rollover": false,
+            "events": true,
+            "mean_host_us": {
+              "wait": 0.1076086956521739,
+              "claim_reserve": 1.8169565217391306,
+              "prepare": 15.150869565217391,
+              "admission": 40.595217391304345,
+              "callback": 567.601304347826,
+              "postcheck": 1.3045652173913043,
+              "finish": 0.9508695652173913
+            },
+            "gap_count": 460,
+            "mean_gap_us": 87.37304347826087,
+            "mean_stream_us": {
+              "upload_noise": 20.090017391304347,
+              "fullk": 317.5590260869565,
+              "scan": 17.38775652173913,
+              "read_index": 85.5576347826087,
+              "winner": 0.0
+            },
+            "mean_issue_us": {
+              "read_frame": 39.98391304347826,
+              "enqueue_panel": 17.178478260869564,
+              "enqueue_scan": 4.466086956521739,
+              "copy_index": 443.8189130434783,
+              "sync_index": 79.63521739130435
+            }
+          },
+          {
+            "count": 8,
+            "hit": false,
+            "rollover": true,
+            "events": true,
+            "mean_host_us": {
+              "wait": 0.0875,
+              "claim_reserve": 1962.925,
+              "prepare": 261.15,
+              "admission": 43.825,
+              "callback": 642.475,
+              "postcheck": 2.1625,
+              "finish": 1.2625
+            },
+            "gap_count": 8,
+            "mean_gap_us": 80.8625,
+            "mean_stream_us": {
+              "upload_noise": 40.384,
+              "fullk": 320.856,
+              "scan": 16.896,
+              "read_index": 105.26,
+              "winner": 0.0
+            },
+            "mean_issue_us": {
+              "read_frame": 42.8625,
+              "enqueue_panel": 22.4875,
+              "enqueue_scan": 4.8625,
+              "copy_index": 479.3375,
+              "sync_index": 103.6875
+            }
+          }
+        ]
+      }
+    },
+    {
+      "mode": "T",
+      "attempts": 28083,
+      "steady_attempts": 21237,
+      "steady_s": 11.9594442,
+      "steady_TMACs": 57.20096,
+      "sensor_span_s": 16.15994,
+      "mean_MHz": 1766,
+      "mean_W": 80.75,
+      "integrated_J": 1304.909,
+      "temp_C": [
+        64,
+        67
+      ],
+      "event_masks": {
+        "4": 80
+      },
+      "timing": {
+        "warmup_attempts": 256,
+        "stride": 61,
+        "measured": 27827,
+        "event_samples": 457,
+        "groups": [
+          {
+            "count": 26943,
+            "hit": false,
+            "rollover": false,
+            "events": false,
+            "mean_host_us": {
+              "wait": 0.1201981961919608,
+              "claim_reserve": 2.0226663697435328,
+              "prepare": 17.49151913298445,
+              "admission": 45.112144156181564,
+              "callback": 464.81173217533313,
+              "postcheck": 1.5495082210592732,
+              "finish": 1.0488735478602977
+            },
+            "gap_count": 26942,
+            "mean_gap_us": 97.37191002895108,
+            "mean_stream_us": null,
+            "mean_issue_us": {
+              "read_frame": 44.41551794529191,
+              "enqueue_panel": 17.72517908176521,
+              "enqueue_scan": 4.163741973796534,
+              "copy_index": 437.39733140333294,
+              "sync_index": 2.5341201796384962
+            }
+          },
+          {
+            "count": 427,
+            "hit": false,
+            "rollover": true,
+            "events": false,
+            "mean_host_us": {
+              "wait": 0.11311475409836065,
+              "claim_reserve": 1643.0585480093678,
+              "prepare": 278.983606557377,
+              "admission": 41.84566744730679,
+              "callback": 520.8163934426229,
+              "postcheck": 2.553864168618267,
+              "finish": 1.4662763466042155
+            },
+            "gap_count": 427,
+            "mean_gap_us": 85.56088992974239,
+            "mean_stream_us": null,
+            "mean_issue_us": {
+              "read_frame": 40.80421545667447,
+              "enqueue_panel": 25.15854800936768,
+              "enqueue_scan": 4.772131147540984,
+              "copy_index": 478.5257611241218,
+              "sync_index": 4.753395784543325
+            }
+          },
+          {
+            "count": 449,
+            "hit": false,
+            "rollover": false,
+            "events": true,
+            "mean_host_us": {
+              "wait": 0.11403118040089087,
+              "claim_reserve": 1.998218262806236,
+              "prepare": 17.172160356347437,
+              "admission": 44.001336302895325,
+              "callback": 573.4596881959911,
+              "postcheck": 1.4233853006681516,
+              "finish": 1.1071269487750557
+            },
+            "gap_count": 449,
+            "mean_gap_us": 97.64699331848551,
+            "mean_stream_us": {
+              "upload_noise": 20.16905122494432,
+              "fullk": 317.9743786191537,
+              "scan": 17.5165434298441,
+              "read_index": 84.27289086859687,
+              "winner": 0.0
+            },
+            "mean_issue_us": {
+              "read_frame": 43.32694877505568,
+              "enqueue_panel": 19.017149220489976,
+              "enqueue_scan": 5.0086859688195995,
+              "copy_index": 445.456570155902,
+              "sync_index": 81.52516703786192
+            }
+          },
+          {
+            "count": 8,
+            "hit": false,
+            "rollover": true,
+            "events": true,
+            "mean_host_us": {
+              "wait": 0.125,
+              "claim_reserve": 1598.2625,
+              "prepare": 259.7625,
+              "admission": 35.425,
+              "callback": 644.225,
+              "postcheck": 2.25,
+              "finish": 1.4
+            },
+            "gap_count": 8,
+            "mean_gap_us": 83.3125,
+            "mean_stream_us": {
+              "upload_noise": 39.152,
+              "fullk": 314.08,
+              "scan": 17.396,
+              "read_index": 111.156,
+              "winner": 0.0
+            },
+            "mean_issue_us": {
+              "read_frame": 34.575,
+              "enqueue_panel": 20.725,
+              "enqueue_scan": 4.6125,
+              "copy_index": 466.4,
+              "sync_index": 123.2
+            }
+          }
+        ]
+      }
+    },
+    {
+      "mode": "G",
+      "attempts": 26435,
+      "steady_attempts": 20645,
+      "steady_s": 11.9335533,
+      "steady_TMACs": 55.72707,
+      "sensor_span_s": 16.12821,
+      "mean_MHz": 1676,
+      "mean_W": 77.82,
+      "integrated_J": 1255.068,
+      "temp_C": [
+        67,
+        69
+      ],
+      "event_masks": {
+        "4": 80
+      }
+    }
+  ],
+  "proof_window": {
+    "duration_s": 32,
+    "subject": "local target",
+    "in_window": 31,
+    "ack_including_tail": 33,
+    "timing": {
+      "warmup_attempts": 256,
+      "stride": 61,
+      "measured": 63730,
+      "event_samples": 1045,
+      "groups": [
+        {
+          "count": 61673,
+          "hit": false,
+          "rollover": false,
+          "events": false,
+          "mean_host_us": {
+            "wait": 0.12030223922948455,
+            "claim_reserve": 3.8600181602970505,
+            "prepare": 13.659058258881519,
+            "admission": 34.51771439689978,
+            "callback": 455.80579021614,
+            "postcheck": 1.4699284938303634,
+            "finish": 1.7631556759035558
+          },
+          "gap_count": 61672,
+          "mean_gap_us": 79.53546504086134,
+          "mean_stream_us": null,
+          "mean_issue_us": {
+            "read_frame": 33.89012533847875,
+            "enqueue_panel": 15.080568482155886,
+            "enqueue_scan": 3.4537301574432897,
+            "copy_index": 432.1894491917046,
+            "sync_index": 2.4122273928623543
+          }
+        },
+        {
+          "count": 979,
+          "hit": false,
+          "rollover": true,
+          "events": false,
+          "mean_host_us": {
+            "wait": 0.12145045965270684,
+            "claim_reserve": 1351.976813074566,
+            "prepare": 282.0629213483146,
+            "admission": 31.68937691521961,
+            "callback": 509.4178753830439,
+            "postcheck": 1.7099080694586313,
+            "finish": 3.862410623084781
+          },
+          "gap_count": 979,
+          "mean_gap_us": 61.4050051072523,
+          "mean_stream_us": null,
+          "mean_issue_us": {
+            "read_frame": 30.821756894790603,
+            "enqueue_panel": 20.62696629213483,
+            "enqueue_scan": 3.998978549540347,
+            "copy_index": 476.0450459652707,
+            "sync_index": 3.058120531154239
+          }
+        },
+        {
+          "count": 33,
+          "hit": true,
+          "rollover": false,
+          "events": false,
+          "mean_host_us": {
+            "wait": 0.09090909090909091,
+            "claim_reserve": 1.6666666666666667,
+            "prepare": 13.203030303030303,
+            "admission": 34.154545454545456,
+            "callback": 562.1333333333333,
+            "postcheck": 9023.212121212122,
+            "finish": 1373.0030303030303
+          },
+          "gap_count": 33,
+          "mean_gap_us": 13604.421212121213,
+          "mean_stream_us": null,
+          "mean_issue_us": {
+            "read_frame": 33.57878787878788,
+            "enqueue_panel": 14.021212121212121,
+            "enqueue_scan": 3.321212121212121,
+            "copy_index": 421.9878787878788,
+            "sync_index": 1.8848484848484848
+          }
+        },
+        {
+          "count": 1028,
+          "hit": false,
+          "rollover": false,
+          "events": true,
+          "mean_host_us": {
+            "wait": 0.09834630350194552,
+            "claim_reserve": 2.563229571984436,
+            "prepare": 13.663229571984434,
+            "admission": 34.86663424124514,
+            "callback": 562.3711089494163,
+            "postcheck": 1.3334630350194552,
+            "finish": 0.9071984435797665
+          },
+          "gap_count": 1028,
+          "mean_gap_us": 77.0807392996109,
+          "mean_stream_us": {
+            "upload_noise": 20.171673151750973,
+            "fullk": 317.99072470817123,
+            "scan": 17.37182879377432,
+            "read_index": 83.43769649805448,
+            "winner": 0.0
+          },
+          "mean_issue_us": {
+            "read_frame": 34.18385214007782,
+            "enqueue_panel": 16.63842412451362,
+            "enqueue_scan": 4.193385214007782,
+            "copy_index": 440.8648832684825,
+            "sync_index": 81.49406614785993
+          }
+        },
+        {
+          "count": 17,
+          "hit": false,
+          "rollover": true,
+          "events": true,
+          "mean_host_us": {
+            "wait": 0.08823529411764706,
+            "claim_reserve": 1371.3941176470587,
+            "prepare": 263.6058823529412,
+            "admission": 31.3,
+            "callback": 627.0117647058825,
+            "postcheck": 1.423529411764706,
+            "finish": 0.8294117647058823
+          },
+          "gap_count": 17,
+          "mean_gap_us": 48.86470588235294,
+          "mean_stream_us": {
+            "upload_noise": 47.36,
+            "fullk": 324.4498823529412,
+            "scan": 17.50964705882353,
+            "read_index": 92.6795294117647,
+            "winner": 0.0
+          },
+          "mean_issue_us": {
+            "read_frame": 30.476470588235294,
+            "enqueue_panel": 19.47058823529412,
+            "enqueue_scan": 4.329411764705882,
+            "copy_index": 489.7235294117647,
+            "sync_index": 90.18235294117648
+          }
+        }
+      ]
+    },
+    "verifier_report_sha256": "c5d92d2553570b25db03c60e51a0dc499142d1860cdecbf4a90746b92a1e6096"
+  }
+}

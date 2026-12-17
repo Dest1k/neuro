@@ -129,14 +129,16 @@ void DutyTimer::update(Clock::time_point now, int permille) {
     rate = permille;
 }
 
-void InferenceGate::refresh(Clock::time_point now) {
+void InferenceGate::refresh(Clock::time_point now, std::int64_t* read_ns) {
     if (now < poll) return;
     if (events && current.submit)
         throw std::logic_error("cannot acknowledge an unfinished compute");
     const auto previous = heartbeat.sequence();
     const bool paused = grant.permille <= 0;
+    const auto before_read = read_ns ? Clock::now() : Clock::time_point{};
     const auto frame = read_frame(path);
     now = Clock::now();
+    if (read_ns) *read_ns = duration_cast<nanoseconds>(now - before_read).count();
     grant = heartbeat.accept(frame, duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count(),
                              duration_cast<milliseconds>(now.time_since_epoch()).count());
     const bool new_hold = events && grant.permille == 0 && heartbeat.sequence() != previous;
@@ -191,11 +193,12 @@ bool InferenceGate::permitted() {
     return grant.permille > 0;
 }
 
-bool InferenceGate::admit_prepared() {
+bool InferenceGate::admit_prepared(std::int64_t* read_ns) {
     // Polling may be cached while waiting. The final check must observe
     // revocation during preparation even when drain reporting is disabled.
     poll = {};
-    if (!permitted()) return false;
+    refresh(Clock::now(), read_ns);
+    if (grant.permille <= 0) return false;
     if (events) current.admitted = ns(Clock::now());
     return true;
 }

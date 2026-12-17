@@ -13,6 +13,7 @@ enum class TranscriptDownload { full, winner };
 // GPU stream intervals in microseconds. The initial interval includes uploads
 // and noise preparation, scan includes the index clear. The winner interval
 // spans the host decision after index readback and is zero on a miss.
+struct HostSubmission;
 struct CudaSample {
     double initial_us = 0, fullk_us = 0, scan_us = 0, index_us = 0, winner_us = 0;
 };
@@ -43,7 +44,7 @@ struct CudaSample {
 // client that links it still requires the proof library.
 fullk::Result compute_cuda(const fullk::Input& input, int device,
                            TranscriptDownload download = TranscriptDownload::full,
-                           CudaSample* sample = nullptr);
+                           CudaSample* sample = nullptr, HostSubmission* issue = nullptr);
 // Standalone only. One stream, up to 32 compact or 8 wide panels and one readback.
 // Entries are row-major tile indices, -1 for no hit. A hit is replayed with
 // compute_cuda and checked by the Coordinator before it can become a share.

@@ -1,4 +1,4 @@
-"""NSTEP1 parser tests using synthetic aggregate records."""
+"""NSTEP parser tests using synthetic aggregate records."""
 from pathlib import Path
 import sys
 import unittest
@@ -23,6 +23,23 @@ class ProfileTests(unittest.TestCase):
         self.assertTrue(hit["hit"])
         self.assertEqual(first["mean_stream_us"]["fullk"], 350)
         self.assertTrue(first["rollover"])
+
+    def test_submission_is_nested_and_all_rows_use_one_version(self):
+        def extend(row, spans):
+            return row.replace(b"NSTEP1", b"NSTEP2").rstrip() + b" " + spans + b"\n"
+
+        a = extend(self.plain, b"3 295 118 5900 59")
+        b = extend(self.gpu, b"4 1 1 2 1")
+        c = extend(self.hit, b"0 1 1 0 0")
+        r = timings(a + b + c, 317)
+        self.assertAlmostEqual(r["groups"][0]["mean_issue_us"]["copy_index"], .1)
+        self.assertAlmostEqual(r["groups"][-1]["mean_issue_us"]["read_frame"], .004)
+        self.assertEqual(r["groups"][-1]["mean_stream_us"]["fullk"], 350)
+        for bad in (self.gpu, extend(self.gpu, b"5 1 1 2 1"), extend(self.gpu, b"0 1 1 1 3"),
+                    extend(self.gpu, b"4 1 1 2"), extend(self.gpu, b"0 0 0 0 0"),
+                    extend(self.gpu, b"0 0 0 1 -1")):
+            with self.assertRaises(ValueError):
+                timings(a + bad + c, 317)
 
     def test_check_denominators_and_malformed_telemetry(self):
         for row in (b"", self.gpu + self.gpu, self.gpu.replace(b" 5 1 ", b" 1 1 "),

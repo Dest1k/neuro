@@ -56,7 +56,7 @@ public:
     bool wait(const std::atomic<bool>& stop);
     bool permitted();
     // Final admission after CPU preparation, then synchronous callback entry.
-    bool admit_prepared();
+    bool admit_prepared(std::int64_t* read_ns = nullptr);
     Clock::time_point begin_compute();
     // Keep heartbeat expiry, displayed duty and opt-in reclamation live
     // while no launch is being considered, including during a manual pause.
@@ -83,7 +83,7 @@ private:
 #ifdef _WIN32
     void* timer = nullptr;
 #endif
-    void refresh(Clock::time_point now);
+    void refresh(Clock::time_point now, std::int64_t* read_ns = nullptr);
     void rest(Clock::duration duration);
 };
 
