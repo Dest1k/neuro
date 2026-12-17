@@ -113,3 +113,68 @@ The build passed 25 Linux and 13 Windows CTest cases and 107 Python
 checks. The independent official checker accepted 66 of 66 local proofs
 on each of the compact and wide batch paths and two per nonbatch
 context-reclamation test. Those checks use separate jobs.
+
+### Reproducing the paired decoder run
+
+Save this as a script in a scratch copy of the release root containing `tools/` and run
+`python -IB paired.py OLD_EXE NEW_EXE` with that GPU's existing lease
+and a bounded process supervisor. Use a CUDA-enabled PyTorch install.
+The inputs are generated locally. Both arguments must be trusted NEURO
+executables.
+
+```python
+import json
+from pathlib import Path
+import sys
+from types import SimpleNamespace
+import torch
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "tools"))
+import bench_inference as bench
+from inference_control import Policy
+
+deadline = bench.CLOCK() + 100
+torch.cuda.set_device(0)
+args = SimpleNamespace(batch=2, device=0, prompt=1024, decode=640,
+                       gap_ms=0, cols=1024, seconds=12)
+miners = {12: Path(sys.argv[1]).resolve(strict=True),
+          13: Path(sys.argv[2]).resolve(strict=True)}
+limits = None
+with torch.inference_mode():
+    step = bench.build_step(torch, args)
+    for _ in range(2):
+        step(0)
+        for t in range(args.prompt, args.prompt + 32):
+            step(t)
+    for build in (0, 13, 12, 12, 13, 0):
+        if build == 0:
+            row = bench.measure(args, torch, step, bench.CLOCK() + args.seconds)
+            if limits is None:
+                limits = dict(ttft_ms=row["ttft_ms"]["p95"] * 1.25,
+                              itl_ms=row["itl_ms"]["mean"] * 1.12)
+        else:
+            args.miner = miners[build]
+            row = bench.alongside(args, torch, step, Policy(**limits), deadline)
+        print(json.dumps([build, row], allow_nan=False), flush=True)
+```
+
+## Standalone pool check
+
+On the RTX 5080 Laptop GPU the packaged Windows test.13 executable
+(`fecaab6f513a7df0381112971fb95a6fb8bbd3239cd0c94bf2707c5e1eaaf7b7`)
+ran `start-compact.bat` under the GPU lease with the owner's local
+Kryptex EU profile and `NEURO_MAX_SECONDS=118`. This was a separate run
+without an inference controller or decoder. The process exited with
+code 0 before its watchdog deadline and the prior stopped state of
+SRBMiner was preserved.
+
+| Trial | Jobs | Attempts | Tiles | Found | Sent | Accepted | Rejected | Stale | Lost | Timer TH/s |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 7 | 271008 | 16650731520 | 2 | 2 | 2 | 0 | 0 | 0 | 73.981 |
+
+Each compact 1536 × 5120 attempt completes 61,440 tiles at 524,288
+MACs per tile. The same total divided by the 120.643 s launcher lifetime
+gives 72.360 trillion MAC/s. These are arithmetic rates. Two accepted
+shares confirm the live path but cannot establish parity with SRBMiner.
+See the [matched proof counts](compact-checkpoint.md) for the comparison
+on the preceding build.
