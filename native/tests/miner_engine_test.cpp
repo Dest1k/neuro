@@ -71,6 +71,8 @@ std::string notify(const std::string& job, const std::string& target) {
            "\",\"header\":\"" + header_hex() + "\",\"target\":\"" + target + "\",\"cert_version\":3}}";
 }
 
+enum class SubmitBurst { normal, replace, traffic };
+
 class ScriptPool final : public PoolTransport {
 public:
     void connect() override {
@@ -95,6 +97,24 @@ public:
         } else if (fail_submit_) {
             fail_submit_ = false;
             throw std::runtime_error("send interrupted");
+        } else if (next_ack_) {
+            const auto id = std::to_string(next_ack_++);
+            if (text.find("\"method\":\"mining.submit\"") == std::string::npos ||
+                text.find("\"id\":" + id + ",") == std::string::npos)
+                throw std::runtime_error("unexpected scripted submission");
+            inbound_.push_back("{\"id\":" + id + ",\"result\":true}");
+            // Simulate a burst longer than one window of outstanding requests.
+            if (traffic_ && id == "2") {
+                for (int i = 0; i < 64; ++i)
+                    inbound_.push_back(R"({"id":null,"method":"mining.set_difficulty","params":[1000000]})");
+            }
+            if (traffic_ && id == "3") remaining_at_second_ = inbound_.size() - 1;
+            // Both frames are readable before control returns to the miner.
+            if (!replacement_.empty()) {
+                inbound_.push_back(replacement_);
+                replacement_.clear();
+            }
+            cv_.notify_all();
         }
     }
     std::optional<std::string> recv_line(int timeout_ms) override {
@@ -104,8 +124,11 @@ public:
             --fail_receives_;
             throw std::runtime_error("connection lost");
         }
-        if (inbound_.empty() && hold_idle_) {
+        if (inbound_.empty() && hold_idle_ && timeout_ms > 0) {
+            held_ = true;
+            cv_.notify_all();
             cv_.wait_for(lock, std::chrono::seconds(5), [&] { return !hold_idle_; });
+            held_ = false;
             return std::nullopt;
         }
         if (inbound_.empty() && timeout_ms > 0) {
@@ -159,6 +182,21 @@ public:
         std::lock_guard<std::mutex> lock(mu_);
         hold_idle_ = hold;
         cv_.notify_all();
+    }
+    bool wait_for_held_receive() {
+        std::unique_lock<std::mutex> lock(mu_);
+        return cv_.wait_for(lock, std::chrono::seconds(5), [&] { return held_; });
+    }
+    bool interleaved() {
+        std::lock_guard<std::mutex> lock(mu_);
+        // One ACK and 32 of 64 difficulty frames fit the 33-frame budget.
+        return remaining_at_second_ == 32;
+    }
+    void acknowledge_submits(SubmitBurst burst) {
+        std::lock_guard<std::mutex> lock(mu_);
+        next_ack_ = 2;
+        traffic_ = burst == SubmitBurst::traffic;
+        if (burst == SubmitBurst::replace) replacement_ = notify("replacement", miss_target());
     }
     void fail_submit_once() {
         std::lock_guard<std::mutex> lock(mu_);
@@ -215,6 +253,11 @@ private:
     bool up_ = false;
     int fail_receives_ = 0;
     bool hold_idle_ = false;
+    bool held_ = false;
+    bool traffic_ = false;
+    std::size_t remaining_at_second_ = 0;
+    int next_ack_ = 0;
+    std::string replacement_;
     bool fail_submit_ = false;
 };
 
@@ -737,10 +780,12 @@ void batch_before_wait(const fs::path& path, int limit) {
             "pre-wait renewal failed to separate crash coverage from the live prefix");
 }
 
-void batch_hits(const fs::path& path, bool fail_last) {
+void batch_hits(const fs::path& path, bool fail_last, SubmitBurst burst = SubmitBurst::normal) {
+    const bool replace_after_ack = burst == SubmitBurst::replace;
     ScriptPool pool;
     pool.push(notify("all-hits", easy_target()));
     pool.hold_idle(true);
+    pool.acknowledge_submits(burst);
     Coordinator coordinator;
     MinerLedger ledger(path, "batch-hits");
     auto opt = options();
@@ -752,6 +797,7 @@ void batch_hits(const fs::path& path, bool fail_last) {
     opt.scan_batch = [&](std::uint32_t count, const NextPanel& next, const std::function<void()>&) {
         ++scans;
         if (count != 3) throw std::runtime_error("batch exceeds available queue capacity");
+        if (!pool.wait_for_held_receive()) throw std::runtime_error("receiver did not wait for batch");
         for (std::uint32_t i = 0; i < count; ++i)
             if (!next()) throw std::runtime_error("missing batch hit panel");
         return std::vector<int>(count, 0);
@@ -766,15 +812,21 @@ void batch_hits(const fs::path& path, bool fail_last) {
     const bool overflow = wait_until([&] { return scans > 1; }, 80);
     stop.store(true);
     const unsigned found = fail_last ? 2 : 3;
-    for (unsigned id = 2; id < 2 + found; ++id)
-        pool.push("{\"id\":" + std::to_string(id) + ",\"result\":true}");
+    const bool queued = pool.count_method("mining.submit") == 0;
     pool.hold_idle(false);
     worker.join();
-    require(ready && !overflow && scans == 1 && stats.found == found && stats.attempts == found &&
-                stats.tiles == found * neuro::fullk::tile_count(opt.shape) && stats.accepted == found &&
-                stats.submits == found && !stats.unknown && !stats.stale && stats.fatal == fail_last &&
-                report_field(ledger.report_json(), "all-hits", "next") == 3,
-            "verified finds must drain once each on stop or a later replay error");
+    if (burst == SubmitBurst::traffic)
+        require(pool.interleaved(), "input burst must neither monopolize reads nor be ignored");
+    const unsigned sent = replace_after_ack ? 1 : found;
+    const auto report = ledger.report_json();
+    require(ready && queued && !overflow && scans == 1 && stats.found == found && stats.attempts == found &&
+                stats.tiles == found * neuro::fullk::tile_count(opt.shape) && stats.accepted == sent &&
+                stats.submits == sent && pool.count_method("mining.submit") == static_cast<int>(sent) &&
+                stats.jobs == (replace_after_ack ? 2u : 1u) && stats.stale == found - sent &&
+                !stats.unknown && !stats.rejected && !stats.unmatched_responses && stats.fatal == fail_last &&
+                report_field(report, "all-hits", "next") == 3 && report_field(report, "all-hits", "uncertain") == 0,
+            replace_after_ack ? "queued old shares escaped past a replacement already readable after the ACK"
+                              : "verified finds must drain once each on stop or a later replay error");
 }
 
 void batch_early_submit(const fs::path& path, bool fail_later) {
@@ -1224,6 +1276,8 @@ int main() {
         batch_before_wait(dir.root / "batch-unlimited.ledger", 0);
         batch_hits(dir.root / "batch-hits.ledger", false);
         batch_hits(dir.root / "batch-hit-error.ledger", true);
+        batch_hits(dir.root / "batch-ack-notify.ledger", false, SubmitBurst::replace);
+        batch_hits(dir.root / "batch-traffic.ledger", false, SubmitBurst::traffic);
         batch_early_submit(dir.root / "batch-early.ledger", false);
         batch_early_submit(dir.root / "batch-early-error.ledger", true);
         batch_invalid_tail(dir.root / "batch-invalid-tail.ledger");

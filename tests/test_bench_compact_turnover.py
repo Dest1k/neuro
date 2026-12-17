@@ -20,12 +20,14 @@ class Peer:
                                params=dict(job_id=f"job-{index}", plain_proof=str(request))))
         self.messages = b"".join(json.dumps(f).encode() + b"\n" for f in frames)
         self.replies = []
+        self.writes = []
 
     def makefile(self, mode):
         return io.BytesIO(self.messages)
 
     def sendall(self, line):
-        self.replies.append(json.loads(line))
+        self.writes.append([json.loads(data) for data in line.splitlines()])
+        self.replies.extend(self.writes[-1])
 
     def settimeout(self, seconds):
         pass
@@ -38,12 +40,12 @@ class TurnoverTest(unittest.TestCase):
         self.folder = Path(tmp.name)
         self.order = [i for i in range(4) for _ in range(4)]
 
-    def drive(self, peer):
+    def drive(self, peer, *, ack_first=False):
         def decode(data, cols, rows):
             self.assertEqual((cols, rows), (5120, 1536))
             return b"", {"root_a": data}
         with patch.object(bench.loop, "decode", decode):
-            return bench.serve(peer, self.folder, time.monotonic() + 5)
+            return bench.serve(peer, self.folder, time.monotonic() + 5, ack_first=ack_first)
 
     def test_change_before_ack_and_inflight(self):
         peer = Peer(self.order)
@@ -55,6 +57,16 @@ class TurnoverTest(unittest.TestCase):
             pos = next(p for p, frame in enumerate(peer.replies) if frame.get("id") == 4 + 4*i)
             self.assertEqual(peer.replies[pos-1]["params"], bench.job(i+1))
             self.assertEqual(peer.replies[pos+1]["id"], 5 + 4*i)
+
+    def test_ack_and_replacement_in_one_write(self):
+        peer = Peer(self.order)
+        self.assertEqual(self.drive(peer, ack_first=True), self.order)
+        double = [frames for frames in peer.writes if len(frames) > 1]
+        self.assertEqual(len(double), 4)
+        for i, (ack, replacement) in enumerate(double):
+            self.assertEqual(ack["id"], 4 + 4*i)
+            self.assertTrue(ack["result"])
+            self.assertEqual(replacement["params"], bench.job(i+1))
 
     def test_older_after_newer(self):
         with self.assertRaisesRegex(ValueError, "out-of-order"):

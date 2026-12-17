@@ -53,10 +53,11 @@ def check_counts(counters, order):
             f"unexpected counters {counters}")
 
 
-def serve(conn, folder, deadline):
-    def send(**fields):
+def serve(conn, folder, deadline, *, ack_first=False):
+    def send(*frames):
         conn.settimeout(loop.remaining(deadline))
-        conn.sendall((json.dumps(dict(jsonrpc="2.0", **fields)) + "\n").encode("ascii"))
+        payload = "".join(json.dumps(dict(jsonrpc="2.0", **fields)) + "\n" for fields in frames)
+        conn.sendall(payload.encode("ascii"))
 
     conn.settimeout(loop.remaining(deadline))
     with conn.makefile("rb") as wire:
@@ -65,9 +66,9 @@ def serve(conn, folder, deadline):
                 auth["params"]["wallet"].startswith(trial.WALLET) and
                 auth["params"]["type"] == "v2", "unexpected local miner")
         ids = {auth["id"]}
-        send(id=auth["id"], result=True, type="v2", error=None)
+        send(dict(id=auth["id"], result=True, type="v2", error=None))
         active = 0
-        send(method="mining.notify", params=job(active))
+        send(dict(method="mining.notify", params=job(active)))
         order, roots = [], set()
         names = {job(i)["job_id"]: i for i in range(JOBS)}
         while True:
@@ -93,16 +94,21 @@ def serve(conn, folder, deadline):
             with (folder / f"{len(order)}.b64").open("xb") as out:
                 out.write(encoded)
             order.append(index)
-            # Replace the job before acknowledging an outstanding submission.
+            response = dict(id=request, result=True, error=None)
             if index == active and order.count(index) == CUT:
                 active += 1
-                send(method="mining.notify", params=job(active))
-            send(id=request, result=True, error=None)
+                replacement = dict(method="mining.notify", params=job(active))
+                if ack_first:
+                    # Same write, in wire order. TCP can still fragment it.
+                    send(response, replacement)
+                    continue
+                send(replacement)
+            send(response)
     check_order(order)
     return order
 
 
-def capture(exe, folder):
+def capture(exe, folder, *, ack_first=False):
     deadline = time.monotonic() + 30
     folder.mkdir(mode=0o700)
     env = dict(os.environ, NEURO_MAX_ATTEMPTS="", NEURO_MAX_SECONDS="10")
@@ -116,7 +122,7 @@ def capture(exe, folder):
             try:
                 with listener.accept()[0] as link:
                     listener.close()
-                    order = serve(link, folder, deadline)
+                    order = serve(link, folder, deadline, ack_first=ack_first)
                 output, _ = proc.communicate(timeout=loop.remaining(deadline))
                 require(proc.returncode == 0, "miner failed")
             finally:
@@ -127,7 +133,8 @@ def capture(exe, folder):
     counters = list(map(int, re.findall(rb"\d+", lines[-1]))) if lines else []
     check_counts(counters, order)
     (folder / "order.json").write_text(json.dumps(order), encoding="ascii")
-    return dict(verified=False, counters=counters, counts=[order.count(i) for i in range(JOBS)])
+    return dict(verified=False, ack_first=ack_first, counters=counters,
+                counts=[order.count(i) for i in range(JOBS)])
 
 
 def read(path, limit):
@@ -160,6 +167,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--folder", required=True, type=Path)
     parser.add_argument("--sha256")
+    parser.add_argument("--ack-first", action="store_true",
+                        help="send the third ACK and the replacement together, in that order")
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--miner", type=Path)
     group.add_argument("--reference", type=Path)
@@ -167,8 +176,10 @@ def main():
     if args.miner:
         exe = args.miner.resolve(strict=True)
         require(hashlib.sha256(exe.read_bytes()).hexdigest() == args.sha256, "miner checksum required")
-        result = capture(exe, args.folder)
+        result = capture(exe, args.folder, ack_first=args.ack_first)
     else:
+        if args.ack_first:
+            parser.error("--ack-first only applies during capture")
         result = verify(args.folder, args.reference.resolve(strict=True))
     print(json.dumps(dict(result, pool_acceptance_checked=False)))
 

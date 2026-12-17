@@ -449,6 +449,28 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
             const auto remain = std::chrono::ceil<Milliseconds>(deadline - Clock::now()).count();
             return static_cast<int>(std::clamp<Milliseconds::rep>(remain, 1, std::max(1, options.recv_timeout_ms)));
         };
+        const auto receive = [&](const std::string& line) {
+            auto message = wire::parse_message(line, confirmed);
+            if (message.kind == wire::MessageKind::difficulty) {
+                if (message.difficulty > 0) confirmed = message.difficulty;
+            } else if (message.kind == wire::MessageKind::notify) {
+                publish_job(message);
+            } else if (message.kind == wire::MessageKind::response) {
+                const auto found = std::find_if(pending.begin(), pending.end(), [&](const Pending& entry) {
+                    return entry.request == message.response.id;
+                });
+                if (found == pending.end()) {
+                    ++stats.unmatched_responses;
+                } else {
+                    persist([&] { ledger.response(found->series, found->index, epoch, found->request,
+                                                  message.response.accepted); });
+                    if (message.response.accepted) ++stats.accepted;
+                    else ++stats.rejected;
+                    pending.erase(found);
+                }
+            }
+        };
+        std::size_t ready_reads = 0;
         try {
             pending.reserve(max_pending);
             auto drain_until = Clock::time_point::max();
@@ -470,6 +492,7 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
                         epoch = persist([&] { return ledger.next_connection(); });
                         pool.connect();
                         connected = true;
+                        ready_reads = 0;
                         confirmed.reset();
                         have_job = gzip = false;
                         next_request = 2;
@@ -507,66 +530,60 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
 
                     // Keep the front item visible to the series barrier until
                     // commit has completed. No socket I/O under either mutex.
-                    bool handled = false;
+                    bool can_submit = false;
                     Item item;
                     {
                         std::lock_guard<std::mutex> lock(work_mu);
                         if (!queue.empty() && pending.size() < max_pending) {
                             item = queue.front();
-                            handled = true;
+                            can_submit = true;
                         }
                     }
-                    if (handled) {
-                        if (next_request == std::numeric_limits<int>::max())
-                            throw std::runtime_error("new connection required for request id rollover");
-                        const int request = next_request++;
-                        std::string payload;
-                        const bool committed = coordinator.commit(item.result, [&](const Share& share) {
-                            if (!share.ticket.job || share.ticket.job->connection != epoch) return false;
-                            payload = submit_line(request, share, gzip, measured_hs());
-                            persist([&] { ledger.intent(item.series, item.index, epoch, request); });
-                            return true;
-                        });
-                        {
-                            std::lock_guard<std::mutex> lock(work_mu);
-                            queue.pop_front();
-                        }
-                        work_cv.notify_all();
-                        if (committed) {
-                            // Even a throwing send can have delivered part or all
-                            // of the frame. Disconnect accounts for it exactly once.
-                            pending.push_back({request, item.series, item.index,
-                                               Clock::now() + Milliseconds(options.ack_timeout_ms)});
-                            pool.send_line(payload);
-                            ++stats.submits;
-                        } else {
-                            persist([&] { ledger.finish(item.series, item.index, AttemptOutcome::discarded); });
-                            ++stats.stale;
+                    // An ACK and its replacement job can share the input buffer.
+                    // Give that burst priority over the next queued proof. Check
+                    // deadlines between frames and bound reads under continuous
+                    // traffic to one full ACK window plus a notification.
+                    if (!can_submit) {
+                        ready_reads = 0;
+                        int timeout = std::max(1, options.recv_timeout_ms);
+                        if (!have_job) timeout = read_timeout(first_job_deadline);
+                        if (!pending.empty()) timeout = std::min(timeout, read_timeout(pending.front().deadline));
+                        if (auto line = pool.recv_line(timeout)) receive(*line);
+                        continue;
+                    }
+                    if (ready_reads < max_pending + 1) {
+                        if (auto line = pool.recv_line(0)) {
+                            ++ready_reads;
+                            receive(*line);
+                            continue;
                         }
                     }
-                    int timeout = std::max(1, options.recv_timeout_ms);
-                    if (!have_job) timeout = read_timeout(first_job_deadline);
-                    if (!pending.empty()) timeout = std::min(timeout, read_timeout(pending.front().deadline));
-                    auto line = pool.recv_line(handled ? 0 : timeout);
-                    if (!line) continue;
-                    auto message = wire::parse_message(*line, confirmed);
-                    if (message.kind == wire::MessageKind::difficulty) {
-                        if (message.difficulty > 0) confirmed = message.difficulty;
-                    } else if (message.kind == wire::MessageKind::notify) {
-                        publish_job(message);
-                    } else if (message.kind == wire::MessageKind::response) {
-                        const auto found = std::find_if(pending.begin(), pending.end(), [&](const Pending& entry) {
-                            return entry.request == message.response.id;
-                        });
-                        if (found == pending.end()) {
-                            ++stats.unmatched_responses;
-                        } else {
-                            persist([&] { ledger.response(found->series, found->index, epoch, found->request,
-                                                          message.response.accepted); });
-                            if (message.response.accepted) ++stats.accepted;
-                            else ++stats.rejected;
-                            pending.erase(found);
-                        }
+                    ready_reads = 0;
+                    if (next_request == std::numeric_limits<int>::max())
+                        throw std::runtime_error("new connection required for request id rollover");
+                    const int request = next_request++;
+                    std::string payload;
+                    const bool committed = coordinator.commit(item.result, [&](const Share& share) {
+                        if (!share.ticket.job || share.ticket.job->connection != epoch) return false;
+                        payload = submit_line(request, share, gzip, measured_hs());
+                        persist([&] { ledger.intent(item.series, item.index, epoch, request); });
+                        return true;
+                    });
+                    {
+                        std::lock_guard<std::mutex> lock(work_mu);
+                        queue.pop_front();
+                    }
+                    work_cv.notify_all();
+                    if (committed) {
+                        // Even a throwing send can have delivered part or all
+                        // of the frame. Disconnect accounts for it exactly once.
+                        pending.push_back({request, item.series, item.index,
+                                           Clock::now() + Milliseconds(options.ack_timeout_ms)});
+                        pool.send_line(payload);
+                        ++stats.submits;
+                    } else {
+                        persist([&] { ledger.finish(item.series, item.index, AttemptOutcome::discarded); });
+                        ++stats.stale;
                     }
                 } catch (const LedgerFailure&) {
                     throw;
