@@ -345,6 +345,19 @@ last first payload of the batch. The last payload can precede request
 end. A full grant in that gap fails replay. After request end the first
 full grant must respect the controller's 350 ms quiet period.
 
+After a decode grant, a fresh zero requires another drain ACK before
+the next grant, even if the worker finished no attempt during decode.
+Consecutive ACKs without a completed resume must repeat the same
+admission, submission and completion times. The next `NRESUME1` must
+refer back to that completion.
+
+The first ACK after `NRESUME1` can still describe that same attempt.
+In that case its admission and completion must match the resume.
+The resume omits the submission time, so replay can only check that
+it falls between those two times. A later attempt may start at the
+previous completion tick. If it also finishes in that tick, all three
+times coincide.
+
 Both modes require raw progress samples from every worker. For each
 acknowledged pause, replay checks the samples from the first ACK up to
 but excluding the next positive publication. A zero heartbeat keeps

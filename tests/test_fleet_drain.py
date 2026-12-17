@@ -96,6 +96,19 @@ class DrainRecordTests(unittest.TestCase):
         self.fails([trim, "NPIPE1 CLOSED 160", "NDRAIN1 2 170 0 0 0 180"],
                    commands, shutdown_ns=150)
 
+    def test_renewed_zero_keeps_the_whole_acknowledged_attempt(self):
+        commands = {2: (100, 105, 50), 3: (160, 165, 0), 4: (180, 185, 0),
+                    5: (210, 215, 1000)}
+        lines = ["NRESUME1 2 140 120 0", "NDRAIN1 3 170 120 130 140 175"]
+        repeat = "NDRAIN1 4 190 120 130 140 195"
+        resume = "NRESUME1 5 240 220 140"
+        result = self.records(lines + [repeat, resume], commands)
+        self.assertEqual(result[3][1:4], result[4][1:4])
+        for change in ("121 130 140", "120 131 140", "140 140 140", "178 179 180"):
+            with self.subTest(change=change):
+                self.fails(lines + [f"NDRAIN1 4 190 {change} 195"], commands)
+        self.fails(lines + [repeat, "NRESUME1 5 240 220 180"], commands)
+
     def test_initial_wrong_tag_marks_or_types_fail(self):
         commands = {2: (100, 180, 0)}
         for line in ("NRESUME1 1 120 110 0",

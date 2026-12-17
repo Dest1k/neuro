@@ -240,6 +240,67 @@ class VerificationTests(unittest.TestCase):
         limits = fleet.Limits(4, 8, 3, 5, 1.05, 1.07, .97, "server_itl_ms")
         return fleet.verify_window(root, __file__, limits=limits)
 
+    def test_second_drain_after_decode_requires_fresh_admit(self):
+        self.assertTrue(self.decode_trial()["qualified"])
+        root = self.root / "healthy"
+        output = root / "3" / "output"
+        original = output.read_text().splitlines()
+        data = json.loads((root / "result.json").read_text())
+        entry = data["drains"][-1]["request_in_ns"]
+        hold = next(f for f in data["frames"] if f["reason"] == "drain")
+        seq = hold["sequences"]["3"]
+        target = next(i for i, line in enumerate(original) if line.startswith(f"NDRAIN1 {seq} "))
+        resume = next(i for i in range(target + 1, len(original)) if original[i].startswith("NRESUME1 "))
+        limits = fleet.Limits(4, 8, 3, 5, 1.05, 1.07, .97, "server_itl_ms")
+
+        # The first decode attempt runs from +35 to +37 ms. Only change
+        # the worker log. The second hold is absent from the request summary.
+        for admitted, submitted, done, valid in (
+                (36, 255, 255, False), (37, 255, 255, True),
+                (35, 36, 37, True), (37, 37, 37, True),
+                (34, 36, 37, False), (36, 36, 37, False)):
+            with self.subTest(admitted=admitted, submitted=submitted, done=done):
+                lines = original.copy()
+                fields = lines[target].split()
+                fields[3:6] = [str(entry + t * 1_000_000) for t in (admitted, submitted, done)]
+                lines[target] = " ".join(fields)
+                following = lines[resume].split()
+                following[4] = fields[5]
+                lines[resume] = " ".join(following)
+                output.write_text("\n".join(lines) + "\n")
+                result = fleet.verify_window(root, __file__, limits=limits)
+                self.assertTrue(result["proof_ok"])
+                self.assertEqual(result["drain_ok"], valid)
+                self.assertEqual(result["qualified"], valid)
+
+    def test_decode_without_completed_work_still_requires_a_second_hold_ack(self):
+        self.assertTrue(self.decode_trial()["qualified"])
+        root = self.root / "healthy"
+        path = root / "3" / "output"
+        data = json.loads((root / "result.json").read_text())
+        records = path.read_text().splitlines()
+        first = data["drains"][-1]["sequences"]["3"]
+        request, probe, hold, idle = [i for i, row in enumerate(records)
+                                      if row.startswith(("NDRAIN1 ", "NRESUME1 "))
+                                      and int(row.split()[1]) >= first]
+        # The worker applied no decode attempt. A later idle resume
+        # still points to the same previous completion as the request.
+        old = records[request].split()[3:6]
+        fields = records[hold].split()
+        fields[3:6] = old
+        records[hold] = " ".join(fields)
+        fields = records[idle].split()
+        fields[4] = old[2]
+        records[idle] = " ".join(fields)
+        records[probe] = ""
+        path.write_text("\n".join(records) + "\n")
+        rebuilt = fleet.read_drains(root, data)
+        self.assertEqual(len(rebuilt[-1]["workers"]), 4)
+        records[hold] = ""
+        path.write_text("\n".join(records) + "\n")
+        with self.assertRaises(ValueError):
+            fleet.read_drains(root, data)
+
     def test_tp4_decode_intersection_credited_only_once(self):
         result = self.decode_trial()
         self.assertTrue(result["qualified"] and result["decode_overlap_ok"])

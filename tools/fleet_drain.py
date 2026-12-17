@@ -20,6 +20,8 @@ def _records(path, commands, *, shutdown_ns=None):
     _check(commands)
     initial_seq = min(commands) - 1
     initial_hold = False
+    held_work = None
+    last_admit = 0
     result = {}
     last_seq = last_clock = last_done = 0
     closed = False
@@ -62,13 +64,27 @@ def _records(path, commands, *, shutdown_ns=None):
                 _check(done == 0)
             _check(max(start, last_clock) <= seen <= ack and done >= last_done
                    and (admit == submit == done == 0 or 0 < admit <= submit <= done <= seen))
+            if held_work is not None:
+                # Another zero without a resume cannot change any work time.
+                _check((admit, submit, done) == held_work)
+            elif done == last_done:
+                # NRESUME1 gives admission and completion, but not submission.
+                # A later attempt in the same tick has all three times equal.
+                _check(admit in (last_admit, done))
+            else:
+                _check(admit >= last_done)
+            held_work = (admit, submit, done)
             last_clock = ack
         else:
             done, admit, prev = times
             if initial_hold:
                 _check(prev == 0)
                 initial_hold = False
+            if held_work is not None:
+                _check(prev == last_done)
             _check(max(start, last_clock, prev) <= admit <= done and done > prev >= last_done)
+            held_work = None
+            last_admit = admit
             last_clock = done
         last_done = done
         result[seq] = times
@@ -152,7 +168,9 @@ def read_drains(root, data, *, holds=None):
             for f in following:
                 sample = records.get(f["sequences"][key])
                 if not f["duty"][i]:
-                    if frozen is None:
+                    # A positive publication ended the prior hold even if
+                    # the worker did not finish an attempt during that grant.
+                    if held_since is None:
                         closing = True
                     if sample is not None:
                         if frozen is None:

@@ -187,7 +187,7 @@ class HitTimingSummaryTests(unittest.TestCase):
         self.log = self.root / "output"
 
     def timing(self, rows, hits):
-        """One NDRAIN1 row per request plus ordered NHIT1 rows.
+        """One NDRAIN1 row per request, intervening resumes and ordered NHIT1 rows.
 
         rows: sequence, entry, seen, admitted, submit, done, drain ACK.
         hits: seven-value NHIT1 lists, strictly increasing by done.
@@ -195,9 +195,19 @@ class HitTimingSummaryTests(unittest.TestCase):
         lines = []
         frames = {}
         requests = []
+        prior_done = None
         for seq, entry, seen, admitted, submit, done, ack in rows:
+            if prior_done is not None:
+                # The next hit belongs to work resumed between two holds.
+                # Preserve the measured work times and the timing oracle.
+                grant = requests[-1][2]
+                self.assertLessEqual(grant, admitted)
+                self.assertEqual(seq, requests[-1][1] + 2)
+                frames[seq - 1] = [grant, grant, 1000]
+                lines.append(f"NRESUME1 {seq - 1} {done} {admitted} {prior_done}\n")
             lines.append(f"NDRAIN1 {seq} {seen} {admitted} {submit} {done} {ack}\n")
             frames[seq] = [entry, entry, 0]
+            prior_done = done
             # The controller's end is later than the worker's drain ACK; only the
             # latter selects the slow group.
             requests.append([entry, seq, ack + 123])
@@ -212,8 +222,8 @@ class HitTimingSummaryTests(unittest.TestCase):
     def test_strict_five_ms_boundary_and_grouped_counts(self):
         timing = self.timing([
             (2, 10_000_000, 10_000_300, 10_000_050, 10_000_060, 10_000_100, 15_000_000),
-            (3, 16_000_000, 16_000_600, 15_999_800, 15_999_850, 15_999_900, 21_000_001),
-            (4, 22_000_000, 22_000_400, 21_999_700, 21_999_750, 21_999_800, 28_000_000),
+            (4, 16_000_000, 16_000_600, 15_999_800, 15_999_850, 15_999_900, 21_000_001),
+            (6, 22_000_000, 22_000_400, 21_999_700, 21_999_750, 21_999_800, 28_000_000),
         ], [
             [10_000_100, 10_000_120, 10_000_150, 10_000_180, 10_001_000, 10_001_050, 10_001_200],
             [15_999_900, 15_999_920, 15_999_950, 15_999_980, 16_000_100, 16_000_150, 16_000_500],
@@ -229,7 +239,7 @@ class HitTimingSummaryTests(unittest.TestCase):
             requests=2, matched=1, unmatched=1, done_before_entry=2, window_ns=600,
             overlap_ns=slow_overlap, uncovered_ns=100))
         # Drain ACK is exactly 5 ms / 5 ms + 1 ns; the controller end is 123 ns later.
-        self.assertEqual([match["sequence"] for match in timing["matches"]], [2, 3])
+        self.assertEqual([match["sequence"] for match in timing["matches"]], [2, 4])
         self.assertEqual(timing["hits"], 2)
 
     def test_no_exact_match_leaves_coverage_empty(self):
@@ -246,7 +256,7 @@ class HitTimingSummaryTests(unittest.TestCase):
     def test_incomplete_coverage_and_empty_window(self):
         timing = self.timing([
             (2, 1_000_000, 1_000_200, 1_000_010, 1_000_020, 1_000_030, 1_000_250),
-            (3, 1_001_000, 1_001_000, 1_000_900, 1_000_910, 1_000_920, 1_001_050),
+            (4, 1_001_000, 1_001_000, 1_000_900, 1_000_910, 1_000_920, 1_001_050),
         ], [
             [1_000_030, 1_000_040, 1_000_050, 1_000_060, 1_000_070, 1_000_080, 1_000_090],
             [1_000_920, 1_000_930, 1_000_940, 1_000_950, 1_000_960, 1_000_970, 1_000_980],
