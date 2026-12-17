@@ -127,6 +127,10 @@ if(NEURO_BUILD_CPU_CHECKS)
     neuro_fullk_reference neuro_fullk_warp)
   add_test(NAME neuro_pearl_input COMMAND neuro_pearl_input_test)
 
+  add_executable(neuro_pearl_bt_cache_test native/tests/pearl_bt_cache_test.cpp)
+  target_link_libraries(neuro_pearl_bt_cache_test PRIVATE neuro_pearl_input)
+  add_test(NAME neuro_pearl_bt_cache COMMAND neuro_pearl_bt_cache_test)
+
   # Explicit interval only. Ordinary ctest does not run it.
   add_executable(neuro_pearl_prepare_bench native/tests/pearl_prepare_bench.cpp)
   target_link_libraries(neuro_pearl_prepare_bench PRIVATE neuro_pearl_input)

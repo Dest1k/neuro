@@ -514,10 +514,11 @@ PreparedInput prepare_zero_b(const Request& request) {
                          noise_b.cols == request.shape.cols && noise_b.salted == salted &&
                          noise_b.b_noise_seed == result.b_noise_seed;
     if (!same_bt) {
+        // A failed scratch allocation must leave the previous stamp's bytes intact.
+        std::vector<std::uint32_t> pairs_b(static_cast<std::size_t>(fullk::inner) * 2);
         if (noise_b.noisy_bt.size() != bt_size) noise_b.noisy_bt.assign(bt_size, 0);
         std::array<std::int8_t, fullk::rank> uniform_row{};
         std::array<std::int8_t, fullk::inner> noise_row{};
-        std::vector<std::uint32_t> pairs_b(static_cast<std::size_t>(fullk::inner) * 2);
         pearl_build_perm_pairs_b(result.b_noise_seed.data(), fullk::inner, fullk::rank,
                                  pairs_b.data());
         for (int col = 0; col < request.shape.cols; ++col) {
