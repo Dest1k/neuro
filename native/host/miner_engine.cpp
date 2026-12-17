@@ -178,7 +178,7 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
     std::deque<Item> queue;
     std::atomic<bool> compute_done{false};
     // Written by the compute thread and reported after the network drain.
-    std::string batch_error;
+    std::string deferred_error;
     const auto fail = [&](const std::string& reason) {
         note_error(stats, options, reason, true);
         stop.store(true);
@@ -297,7 +297,14 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
                     if (!coordinator.current(ticket)) continue;
                     throw;
                 }
-                const auto finish = [&](std::uint32_t index, const Result& result) {
+                const auto completed_tiles = [&](const Result& result) {
+                    // CUDA scans the entire grid using atomicMin. The scalar
+                    // scanner stops at the first qualifying tile.
+                    return options.defer_a_noise ? fullk::tile_count(ticket.job->shape)
+                                                 : result.tiles_scanned;
+                };
+                const auto finish = [&](std::uint32_t index, const Result& result,
+                                        bool tiles_published = false) {
                     if (profile && result.status == Status::found)
                         profile->pending.ledger_begin = AttemptProfile::Clock::now();
                     ledger.finish(plan.series, index, outcome_of(result.status));
@@ -308,10 +315,6 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
                         stats.cancelled.fetch_add(1, std::memory_order_relaxed);
                         return;
                     }
-                    // CUDA scans the entire grid using atomicMin. The scalar
-                    // scanner stops at the first qualifying tile.
-                    const auto tiles = options.defer_a_noise ? fullk::tile_count(ticket.job->shape)
-                                                             : result.tiles_scanned;
                     if (result.status == Status::miss) {
                         stats.misses.fetch_add(1, std::memory_order_relaxed);
                     } else {
@@ -329,7 +332,8 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
                             ++stats.stale;
                         }
                     }
-                    stats.tiles.fetch_add(tiles, std::memory_order_relaxed);
+                    if (!tiles_published)
+                        stats.tiles.fetch_add(completed_tiles(result), std::memory_order_relaxed);
                     stats.attempts.fetch_add(1, std::memory_order_relaxed);
                 };
                 for (std::uint32_t i = 0; i < count; ++i)
@@ -339,9 +343,26 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
                     const auto result = coordinator.run_attempt(ticket, plan.seed, plan.index, arithmetic, proof_timing,
                                                                 options.defer_a_noise, allow_launch);
                     if (profile) profile->mark(AttemptProfile::verified);
-                    if (options.gate && result.status != Status::error)
+                    const bool early_drain = result.status == Status::found && options.gate &&
+                                             compute && options.gate->reports_drains();
+                    if (early_drain) {
+                        // The callback and proof are checked. Publish that work before
+                        // ACK, but keep the attempt cap and submit behind ledger.finish.
+                        stats.tiles.fetch_add(completed_tiles(result), std::memory_order_relaxed);
+                        try {
+                            options.gate->confirm_attempt(true);
+                        } catch (const std::exception& error) {
+                            deferred_error = std::string("hit control failed: ") + error.what();
+                        } catch (...) {
+                            deferred_error = "hit control failed";
+                        }
+                        // Even a broken event sink must settle this reserved hit.
+                        // No more launches. Use the existing bounded network drain.
+                        if (!deferred_error.empty()) stop.store(true);
+                    } else if (options.gate && result.status != Status::error) {
                         options.gate->confirm_attempt();
-                    finish(plan.index, result);
+                    }
+                    finish(plan.index, result, early_drain);
                     if (profile && (result.status == Status::miss || result.status == Status::found))
                         profile->record(result.status == Status::found);
                     if (result.status == Status::error)
@@ -387,15 +408,15 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
                 try {
                     results = coordinator.run_batch(ticket, plan.seed, plan.index, count,
                                                     scan, compute, allow_launch, ready);
-                    if (results.size() != count) batch_error = "invalid batch result count";
+                    if (results.size() != count) deferred_error = "invalid batch result count";
                 } catch (const std::exception& error) {
                     if (publishing) throw;
-                    batch_error = std::string("batch execution failed: ") + error.what();
+                    deferred_error = std::string("batch execution failed: ") + error.what();
                 } catch (...) {
                     if (publishing) throw;
-                    batch_error = "unknown batch execution failure";
+                    deferred_error = "unknown batch execution failure";
                 }
-                if (!batch_error.empty()) {
+                if (!deferred_error.empty()) {
                     for (std::uint32_t i = delivered; i < count; ++i)
                         ledger.finish(plan.series, plan.index + i, AttemptOutcome::error);
                     stop.store(true);
@@ -404,12 +425,12 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
                 for (std::uint32_t i = delivered; i < count; ++i) {
                     const auto& result = results[i];
                     finish(plan.index + i, result);
-                    if (result.status == Status::error && batch_error.empty())
-                        batch_error = result.error.empty() ? "batch attempt failed" : result.error;
+                    if (result.status == Status::error && deferred_error.empty())
+                        deferred_error = result.error.empty() ? "batch attempt failed" : result.error;
                 }
                 // Finish every reserved slot and drain any successful peers of
                 // the failed slot before publishing a fatal arithmetic error.
-                if (!batch_error.empty()) stop.store(true);
+                if (!deferred_error.empty()) stop.store(true);
             }
         } catch (const std::exception& error) {
             fail(error.what());
@@ -677,7 +698,7 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
             fail(error.what());
         }
     }
-    if (!batch_error.empty()) fail(batch_error);
+    if (!deferred_error.empty()) fail(deferred_error);
     set_phase(stats, stats.fatal.load() ? "ошибка" : "остановка");
 }
 

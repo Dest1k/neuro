@@ -373,10 +373,7 @@ void run_console(const Display& display, host::EngineStats& stats, std::atomic<b
         if (progress) {
             // Pair only *completed* work with the local monotonic clock. No pool,
             // account, job or proof content belongs in a timing trace.
-            const auto tiles = stats.tiles.load();
-            const auto now_ns = duration_cast<nanoseconds>(steady_clock::now().time_since_epoch()).count();
-            if (!host::write_progress_line(std::cout, "NPROG1 " + std::to_string(now_ns) +
-                    " " + std::to_string(tiles) + " " + std::to_string(stats.inference_duty.load())))
+            if (!host::write_progress_sample(std::cout, stats.tiles, stats.inference_duty))
                 stop.store(true);
         } else if (elapsed >= next_draw || paused != host::compute_suspended()) {
             paused = host::compute_suspended();

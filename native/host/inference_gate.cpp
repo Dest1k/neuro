@@ -26,6 +26,12 @@ using namespace std::chrono;
 namespace {
 constexpr auto interval = milliseconds(3);
 constexpr std::int64_t ttl_ms = 350;
+std::mutex progress_output;
+
+bool write_locked(std::ostream& out, const std::string& line) {
+    out << line << '\n' << std::flush;
+    return bool(out);
+}
 
 std::int64_t ns(steady_clock::time_point at) {
     return duration_cast<nanoseconds>(at.time_since_epoch()).count();
@@ -160,10 +166,19 @@ public:
 };
 
 bool write_progress_line(std::ostream& out, const std::string& line) {
-    static std::mutex output;
-    const std::lock_guard<std::mutex> lock(output);
-    out << line << '\n' << std::flush;
-    return bool(out);
+    const std::lock_guard<std::mutex> lock(progress_output);
+    return write_locked(out, line);
+}
+
+bool write_progress_sample(std::ostream& out, const std::atomic<std::uint64_t>& tiles,
+                           const std::atomic<int>& duty) {
+    // Sample under the ACK output lock. A descheduled console may otherwise
+    // stamp the previous tile count or duty after the drain it preceded.
+    const std::lock_guard<std::mutex> lock(progress_output);
+    const auto completed = tiles.load();
+    const auto stamp = ns(steady_clock::now());
+    return write_locked(out, "NPROG1 " + std::to_string(stamp) + " " +
+                        std::to_string(completed) + " " + std::to_string(duty.load()));
 }
 
 Grant Heartbeat::accept(std::string_view frame, std::int64_t now_ms, std::int64_t steady_ms) {
@@ -276,12 +291,15 @@ void InferenceGate::refresh(Clock::time_point now, std::int64_t* read_ns) {
         // Only this thread can admit work. A synchronous callback has already
         // returned here, including its readback, or there has been no work.
         if (new_hold) {
+            const std::lock_guard<std::mutex> lock(progress_output);
             const auto ack = ns(Clock::now());
-            if (!write_progress_line(*events, "NDRAIN1 " + std::to_string(heartbeat.sequence()) +
+            if (!write_locked(*events, "NDRAIN1 " + std::to_string(heartbeat.sequence()) +
                     " " + std::to_string(seen) + " " + std::to_string(last.admitted) +
                     " " + std::to_string(last.submit) + " " + std::to_string(last.done) +
                     " " + std::to_string(ack)))
                 throw std::runtime_error("drain event write failed");
+            status.store(0);
+            return;
         }
     }
     status.store(grant.permille);
@@ -345,7 +363,7 @@ steady_clock::time_point InferenceGate::finish(Clock::time_point compute_start) 
     return now;
 }
 
-void InferenceGate::confirm_attempt() {
+void InferenceGate::confirm_attempt(bool check_hold) {
     // Cancellation before callback entry is not work. The callback may also
     // return invalid buffers without throwing, so defer publication until
     // the coordinator has checked its result, keeping the actual return time.
@@ -360,5 +378,11 @@ void InferenceGate::confirm_attempt() {
     }
     last = current;
     current = {};
+    if (check_hold) {
+        // A verified hit may block on durable storage or a full submit queue.
+        // Check for a queued hold now, without admitting another callback.
+        poll = {};
+        refresh(Clock::now());
+    }
 }
 } // namespace neuro::host

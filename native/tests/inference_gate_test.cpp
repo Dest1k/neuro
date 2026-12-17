@@ -58,7 +58,7 @@ void check_pipe() {
              + " " + std::to_string(rate) + (seq == 1 ? " 1\n" : " 0\n");
     };
     std::atomic<int> state{-2};
-    for (int test = 0; test < 9; ++test) {
+    for (int test = 0; test < 11; ++test) {
         ControlPair pair;
         std::ostringstream events;
         InferenceGate gate({}, state, nullptr, &events, pair.fds[0]);
@@ -82,6 +82,37 @@ void check_pipe() {
         }
         require(!gate.admit_prepared() && state == 0, "missing initial pause");
         require(gate.admit_prepared() && state == 1000, "initial grant ignored");
+        if (test >= 9) {
+            const auto done = gate.finish(gate.begin_compute());
+            if (test == 9) {
+                pair.send(frame(3, 0));
+                pair.send(frame(4, 600));
+            } else {
+                pair.close_end(pair.fds[1]);
+            }
+            gate.confirm_attempt(true);
+            const auto log = events.str();
+            const auto resume = log.find("NRESUME1 2 ");
+            require(resume != std::string::npos, "lost completed callback");
+            if (test == 10) {
+                require(state == -1 && log.find("NPIPE1 CLOSED ", resume) != std::string::npos &&
+                            !gate.admit_prepared(), "hit retained work after EOF");
+                continue;
+            }
+            const auto hold = log.find("NDRAIN1 3 ", resume);
+            const auto stamp = std::to_string(duration_cast<nanoseconds>(done.time_since_epoch()).count());
+            require(state == 0 && hold != std::string::npos &&
+                        log.find(" " + stamp + " ", hold) != std::string::npos,
+                    "hit skipped the queued revocation or lost callback identity");
+            std::atomic<std::uint64_t> tiles{61440};
+            require(write_progress_sample(events, tiles, state) &&
+                        events.str().find(" 61440 0\n", hold) != std::string::npos,
+                    "wrong post-drain progress or duty");
+            require(gate.admit_prepared() && state == 600 &&
+                        events.str().find("NRESUME1 4 ") == std::string::npos,
+                    "checking a hit consumed the next admission");
+            continue;
+        }
         gate.finish(gate.begin_compute());
         gate.confirm_attempt();
         require(gate.admit_prepared(), "fresh pipe heartbeat not retained");

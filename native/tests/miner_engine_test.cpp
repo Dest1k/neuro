@@ -658,20 +658,28 @@ void publish_permit(const fs::path& path, int seq, int rate, bool drop = false) 
 
 enum class DrainResult { success, exception, invalid_buffers };
 
-void drain_events(const fs::path& path, DrainResult result, bool hit = false) {
+void drain_events(const fs::path& path, DrainResult result, bool hit = false, int fail_flush = 0) {
     using namespace std::chrono;
     const auto now_ns = [] { return duration_cast<nanoseconds>(steady_clock::now().time_since_epoch()).count(); };
     // Count complete, flushed records while running. Parse the bytes only after join.
+    EngineStats stats;
     struct Records : std::stringbuf {
+        Records(EngineStats& stats, int fail) : observed(stats), fail_at(fail) {}
+        EngineStats& observed;
+        const int fail_at;
+        std::uint64_t tiles_at_hold = 0;
         std::atomic<int> count{0};
-        int sync() override { ++count; return 0; }
-    } records;
+        int sync() override {
+            const int index = ++count;
+            if (index == 3) tiles_at_hold = observed.tiles.load();
+            return index == fail_at ? -1 : 0;
+        }
+    } records(stats, fail_flush);
     std::ostream events(&records);
     const auto signal = fs::path(path.string() + ".signal");
     ScriptPool pool;
     Coordinator coordinator;
     MinerLedger ledger(path, "drain");
-    EngineStats stats;
     auto opt = options();
     opt.max_attempts = 2;
     InferenceGate gate(signal, stats.inference_duty, nullptr, &events);
@@ -714,11 +722,22 @@ void drain_events(const fs::path& path, DrainResult result, bool hit = false) {
     require(records.count == 1 && !stats.attempts, "acknowledged unfinished callback");
     const auto released = now_ns();
     first.release_all();
-    if (result != DrainResult::success) {
+    if (fail_flush) {
+        require(wait_until([&] { return stats.fatal.load(); }, 5000), "event failure not fatal");
+        worker.join();
+        const auto report = ledger.report_json();
+        require(calls == 1 && records.count == fail_flush && stats.errors == 1 &&
+                    stats.tiles == neuro::fullk::tile_count(opt.shape) && stats.attempts == 1 &&
+                    stats.found == 1 && stats.submits == 1 && stats.accepted == 1 &&
+                    !stats.unknown && !stats.stale && ledger.healthy() &&
+                    report_field(report, "drain", "next") == 1 &&
+                    pool.count_method("mining.submit") == 1, "event failure lost or replayed a verified hit");
+        return;
+    } else if (result != DrainResult::success) {
         require(wait_until([&] { return stats.fatal.load(); }, 2000), "failed callback not fatal");
     } else {
-        require(wait_until([&] { return stats.inference_duty == 0; }, 2000) && records.count == 3 &&
-                    stats.attempts == 1, "did not drain the first callback");
+        require(wait_until([&] { return stats.inference_duty == 0 && stats.attempts == 1; }, 2000)
+                    && records.count == 3, "did not drain the first callback");
         if (hit) require(wait_until([&] { return stats.accepted == 1; }, 5000), "missing timed hit");
         suspend_compute(false);
         publish_permit(signal, 5, 0);
@@ -737,6 +756,8 @@ void drain_events(const fs::path& path, DrainResult result, bool hit = false) {
     if (hit) {
         require(timing.attempts == 2 && timing.hits.size() == 1 && stats.found == 1 &&
                 stats.submits == 1 && stats.misses == 1, "warmup hit changed accounting");
+        require(records.tiles_at_hold == neuro::fullk::tile_count(opt.shape) &&
+                    stats.tiles == 2 * records.tiles_at_hold, "completed work counted late or twice");
     } else if (result == DrainResult::success) {
         require(timing.attempts == AttemptProfile::warmup + 2 && timing.groups[5].count == 1
                 && timing.groups[5].gaps == 1 && timing.groups[0].count == 1
@@ -775,8 +796,8 @@ void drain_events(const fs::path& path, DrainResult result, bool hit = false) {
         std::int64_t completed, before, built, checked, writing, written, finished;
         require((rows >> tag >> completed >> before >> built >> checked >> writing >> written >> finished)
                     && tag == "NHIT1" && completed == done && completed <= before && before <= built
-                    && built <= checked && checked <= writing && writing <= written && written <= finished
-                    && finished <= seen && !(rows >> tag), "hit timeline does not match the drain");
+                    && built <= checked && checked <= seen && ack <= writing && writing <= written
+                    && written <= finished && !(rows >> tag), "hit hold was not serviced before ledger I/O");
     }
     const auto first_ack = ack;
     drain(5);
@@ -1552,6 +1573,8 @@ int main() {
         controlled_compact(dir.root / "controlled.ledger");
         drain_events(dir.root / "drain.ledger", DrainResult::success);
         drain_events(dir.root / "hit-drain.ledger", DrainResult::success, true);
+        drain_events(dir.root / "hit-resume-io.ledger", DrainResult::success, true, 2);
+        drain_events(dir.root / "hit-drain-io.ledger", DrainResult::success, true, 3);
         drain_events(dir.root / "failed-drain.ledger", DrainResult::exception);
         drain_events(dir.root / "invalid-drain.ledger", DrainResult::invalid_buffers);
         for (const auto event : {PauseEvent::cold, PauseEvent::missing, PauseEvent::expired})

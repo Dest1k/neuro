@@ -13,6 +13,23 @@ must invalidate a full-grant trial and any fleet run still measuring.
 In the Linux harness use `run_window(..., pipe=True, drain_events=True)`.
 Keep decode disabled until a separately authorized idle-only run passes.
 
+## Ordering on a verified hit
+
+With drain reporting and a synchronous backend, the worker checks the
+control channel again immediately after validating a hit and its proof.
+It publishes the completed tile count once before acknowledging a queued
+hold. The console samples progress under the same lock as the ACK. A
+positive grant queued behind the hold stays pending for the next read.
+NDRAIN1 confirms that compute has returned. The attempt can still be
+waiting for journal I/O or submission. The journal must be updated before
+queueing a proof, and a pool response is required to count acceptance.
+
+If emitting a resume or drain event fails at this check, the worker stops
+new launches, settles the verified attempt and reports a fatal error after
+the normal bounded shutdown. A missing ACK invalidates the run. A hold
+arriving during journal I/O can still wait for that I/O to finish. The CPU
+tests check ordering and accounting. GPU latency requires separate trials.
+
 ## Single-GPU evidence
 
 [Measurements and executable hashes](permit-pipe-windows.json) from one

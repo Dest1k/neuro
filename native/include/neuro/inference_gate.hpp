@@ -14,6 +14,8 @@ namespace neuro::host {
 
 // Console and compute threads share one stream when drain events are enabled.
 bool write_progress_line(std::ostream& out, const std::string& line);
+bool write_progress_sample(std::ostream& out, const std::atomic<std::uint64_t>& tiles,
+                           const std::atomic<int>& duty);
 
 // One admission controller per independent device worker. A missing, malformed
 // or stale permit blocks launches. Only an explicit opt-in reclaims memory.
@@ -69,7 +71,8 @@ public:
     // Return the exact completion used by NDRAIN1, on the same host clock.
     Clock::time_point finish(Clock::time_point compute_start);
     // Called after the coordinator has ruled out backend and result errors.
-    void confirm_attempt();
+    bool reports_drains() const noexcept { return events != nullptr; }
+    void confirm_attempt(bool check_hold = false);
 private:
     const std::filesystem::path path;
     std::unique_ptr<PermitPipe> pipe;
