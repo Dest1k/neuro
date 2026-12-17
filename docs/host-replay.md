@@ -63,11 +63,14 @@ The client exits that worker process instead of reusing a potentially damaged
 CUDA context.
 
 Before proof generation, a selected winning tile's **32 transcript words** are
-compared with independent CPU scalar arithmetic over the surrounding 16x16
-region. This is stronger than checking only the final jackpot: a controlled
-pair of corruptions can leave its folded value unchanged. Full-kernel fixture
-checks remain necessary, because this selected-tile check does not validate
-every losing tile or prove a claimed miss correct.
+compared with independent CPU scalar arithmetic. Preparation still supplies
+a 16x16 panel. The check recomputes just the selected 8x16 half, keeping
+the cumulative signed sum over all 4096 products per cell and checking
+every 128-product boundary. Tests compare both halves against the full
+scalar reference. Checking every word matters because two corruptions
+can cancel when the words are folded into the jackpot message. Full-kernel
+fixtures remain necessary because this check covers only the winner and
+cannot prove a claimed miss correct.
 
 The real Rust verifier must accept the raw proof before a Share can reach the
 sink. A private verified-result identity prevents public result-field edits

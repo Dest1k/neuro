@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "neuro/mining_job.hpp"
 #include "neuro/compute_suspend.hpp"
+#include "neuro/selected_tile.hpp"
 
 #include <cp_noise.h>
 
@@ -50,20 +51,19 @@ fullk::Input extract_panel(const fullk::Input& input, proof::Tile tile) {
                              {b_first, b_first + panel_bytes}};
 }
 
-// The oracle only needs 16x16, but the transcript still uses the original
-// grid and the lower or upper half of the 16-row reference panel.
+// The CPU check uses local panel rows. Dense candidate words still use
+// the original grid, while a winner-only result already has one tile.
 void check_selected_tile(const fullk::Input& panel, fullk::Shape shape,
                          const fullk::Result& candidate, proof::Tile tile) {
-    const int first_row = tile.row / 16 * 16;
-    const auto expected = fullk::reference(panel);
+    const int half = (tile.row % 16) / fullk::hash_rows;
+    const auto expected = fullk::selected_tile(panel, half);
     const auto tiles = fullk::tile_count(shape);
     const auto spatial = static_cast<std::size_t>(tile.row / fullk::hash_rows) *
                          (shape.cols / fullk::hash_cols) + tile.col / fullk::hash_cols;
-    const auto local = static_cast<std::size_t>((tile.row - first_row) / fullk::hash_rows);
     for (int milestone = 0; milestone < fullk::milestones; ++milestone) {
         const auto observed = candidate.winner ? candidate.winner->words[milestone]
             : candidate.transcript[static_cast<std::size_t>(milestone) * tiles + spatial];
-        if (observed != expected.transcript[static_cast<std::size_t>(milestone) * 2 + local])
+        if (observed != expected[milestone])
             throw std::runtime_error("selected-tile transcript differs from independent CPU reference");
     }
 }

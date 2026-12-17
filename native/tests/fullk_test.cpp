@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "neuro/fullk.hpp"
+#include "neuro/selected_tile.hpp"
 #include "fixtures/fullk_golden.hpp"
 
 #include <array>
@@ -41,6 +42,51 @@ void require_invalid(Callable&& action, const std::string& name) {
         return;
     }
     throw std::runtime_error(name + ": expected std::invalid_argument");
+}
+
+void check_selected_tiles() {
+    using fullk::Pattern;
+    for (const auto pattern : {Pattern::zeros, Pattern::mixed_signed, Pattern::int7_edges,
+                               Pattern::int8_edges, Pattern::milestone_edges, Pattern::coordinate_mix}) {
+        for (const auto seed : {0u, 1u, 0x9e3779b9u}) {
+            const auto panel = fullk::make_input({16, 16}, pattern, seed);
+            const auto expected = fullk::reference(panel);
+            for (int half : {0, 1}) {
+                const auto words = fullk::selected_tile(panel, half);
+                for (int m = 0; m < fullk::milestones; ++m)
+                    require(words[m] == expected.transcript[2 * m + half],
+                            "selected tile disagrees with full scalar transcript");
+            }
+        }
+    }
+
+    // Distinct products straddle the first rank boundary in opposite
+    // halves. Their signs and positions cannot cancel under XOR.
+    auto panel = fullk::make_input({16, 16}, Pattern::zeros);
+    panel.a[7 * fullk::inner + fullk::rank - 1] = -128;
+    panel.bt[15 * fullk::inner + fullk::rank - 1] = -128;
+    panel.a[8 * fullk::inner + fullk::rank] = -128;
+    panel.bt[fullk::rank] = 127;
+    const auto top = fullk::selected_tile(panel, 0);
+    const auto bottom = fullk::selected_tile(panel, 1);
+    for (int m = 0; m < fullk::milestones; ++m) {
+        require(top[m] == 16384u, "lost the final product of the first rank");
+        require(bottom[m] == (m == 0 ? 0u : static_cast<std::uint32_t>(-16256)),
+                "wrong signed product at start of second rank");
+    }
+
+    for (int half : {-1, 2})
+        require_invalid([&] { (void)fullk::selected_tile(panel, half); }, "invalid half");
+    const auto wrong = fullk::make_input({16, 32}, Pattern::zeros);
+    require_invalid([&] { (void)fullk::selected_tile(wrong, 0); }, "wrong panel shape");
+    panel.device_fuse_a = true;
+    require_invalid([&] { (void)fullk::selected_tile(panel, 1); }, "unfused panel");
+    panel.device_fuse_a = false;
+    panel.bt.push_back(0);
+    require_invalid([&] { (void)fullk::selected_tile(panel, 1); }, "long Bt");
+    panel.bt.pop_back();
+    panel.a.pop_back();
+    require_invalid([&] { (void)fullk::selected_tile(panel, 0); }, "short A");
 }
 
 std::size_t validate_bad_inputs() {
@@ -147,6 +193,7 @@ int main() {
             ++fixture_count;
         }
         require(fixture_count == 6, "expected all six independent golden fixtures");
+        check_selected_tiles();
         const std::size_t rejected = validate_bad_inputs();
 
         std::cout << "{\"schema\":\"neuro.fullk_cpu_test.v1\",\"status\":\"PASS\","
