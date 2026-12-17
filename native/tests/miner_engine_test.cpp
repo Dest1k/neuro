@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "neuro/compute_suspend.hpp"
+#include "neuro/attempt_profile.hpp"
 #include "neuro/fullk.hpp"
 #include "neuro/inference_gate.hpp"
 #include "neuro/miner_engine.hpp"
@@ -675,6 +676,9 @@ void drain_events(const fs::path& path, DrainResult result) {
     opt.max_attempts = 2;
     InferenceGate gate(signal, stats.inference_duty, nullptr, &events);
     opt.gate = &gate;
+    AttemptProfile timing;
+    timing.attempts = AttemptProfile::warmup;
+    opt.timing = &timing;
     Gate first;
     std::atomic<bool> stop{false};
     int calls = 0;
@@ -722,6 +726,20 @@ void drain_events(const fs::path& path, DrainResult result) {
     }
     stop.store(true);
     worker.join();
+    std::ostringstream report;
+    timing.write(report);
+    if (result == DrainResult::success) {
+        require(timing.attempts == AttemptProfile::warmup + 2 && timing.groups[5].count == 1
+                && timing.groups[5].gaps == 1 && timing.groups[0].count == 1
+                && timing.groups[0].gaps == 0, "wrong sample or gap count");
+        require(timing.groups[5].ns[AttemptProfile::submitted] >= 10000000 &&
+                report.str().find("NSTEP1 5 1 ") != std::string::npos, "lost blocked callback timing");
+        for (const auto& group : timing.groups)
+            for (const auto ns : group.ns) require(ns >= 0, "negative controlled stage duration");
+    } else {
+        require(timing.attempts == AttemptProfile::warmup && report.str().empty(),
+                "invalid result credited as a timed completion");
+    }
     std::istringstream trace(records.str());
     std::string tag;
     std::int64_t seq, seen, admit, submit, done, ack, resume, first_admit, previous;

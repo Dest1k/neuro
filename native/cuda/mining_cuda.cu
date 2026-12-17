@@ -15,6 +15,7 @@
 #include <cstring>
 #include <exception>
 #include <mutex>
+#include <optional>
 #include <stdexcept>
 #include <string>
 
@@ -162,17 +163,71 @@ struct DrainOnError {
     }
 };
 
+// Construct before creating the first handle so partial allocation failures
+// are cleaned up too. Keep this on the worker stack, outside the resident
+// cache, so samples never span a context reclaim or a device change.
+class SampleEvents {
+    cudaStream_t stream;
+    cudaEvent_t marks[6]{};
+
+    cudaError_t release_all() noexcept {
+        cudaError_t first = cudaSuccess;
+        for (auto& mark : marks) {
+            if (!mark) continue;
+            const auto status = cudaEventDestroy(mark);
+            mark = nullptr;
+            if (first == cudaSuccess) first = status;
+        }
+        return first;
+    }
+
+    double elapsed_us(int end) const {
+        float ms = 0;
+        check(cudaEventElapsedTime(&ms, marks[end - 1], marks[end]), "measure CUDA attempt interval");
+        return static_cast<double>(ms) * 1000.0;
+    }
+
+public:
+    explicit SampleEvents(cudaStream_t s) : stream(s) {}
+    SampleEvents(const SampleEvents&) = delete;
+    SampleEvents& operator=(const SampleEvents&) = delete;
+    ~SampleEvents() { release_all(); }
+
+    void start() {
+        for (auto& mark : marks) {
+            cudaEvent_t created = nullptr;
+            check(cudaEventCreate(&created), "create CUDA attempt event");
+            mark = created;
+        }
+        record(0);
+    }
+
+    void record(int index) {
+        check(cudaEventRecord(marks[index], stream), "record CUDA attempt event");
+    }
+
+    // Called only after the normal index (miss) or milestone (hit) sync.
+    void finish(CudaSample& out, bool hit) {
+        const CudaSample measured{elapsed_us(1), elapsed_us(2), elapsed_us(3),
+                                  elapsed_us(4), hit ? elapsed_us(5) : 0.0};
+        check(release_all(), "destroy CUDA attempt events");
+        out = measured;
+    }
+};
+
 // winner is already allocated. The caller has the CUDA mutex and has set the device.
 int read_jackpot_index(Resident& resident, int tiles, const std::uint8_t seed[32],
-                       const std::uint8_t bound[32]) {
+                       const std::uint8_t bound[32], SampleEvents* events = nullptr) {
     unsigned index = 0xffffffffu;
     DrainOnError drain{resident.stream};
     check(cudaMemsetAsync(resident.jackpot, 0xff, sizeof(unsigned), resident.stream),
           "clear jackpot index");
     check(launch_jackpot_scan(resident.transcript, tiles, seed, bound, resident.jackpot, resident.stream),
           "launch jackpot scan");
+    if (events) events->record(3);
     check(cudaMemcpyAsync(&index, resident.jackpot, sizeof(index), cudaMemcpyDeviceToHost, resident.stream),
           "download jackpot index");
+    if (events) events->record(4);
     check(cudaStreamSynchronize(resident.stream), "complete jackpot scan");
     if (index == 0xffffffffu) return -1;
     if (index >= static_cast<unsigned>(tiles))
@@ -261,7 +316,8 @@ void pack_compact_bt(Uploads& uploads, const std::int8_t* src, int rows) {
 }
 
 void enqueue_panel(Resident& resident, const fullk::Input& input, Uploads& uploads,
-                   std::int8_t* staging = nullptr, const JackpotScan* previous = nullptr) {
+                   std::int8_t* staging = nullptr, const JackpotScan* previous = nullptr,
+                   SampleEvents* events = nullptr) {
     auto& signal_fallback = uploads.signal_fallback;
     auto& bt_fallback = uploads.bt_fallback;
     const auto a_count = static_cast<std::size_t>(input.shape.rows) * fullk::inner;
@@ -381,8 +437,10 @@ void enqueue_panel(Resident& resident, const fullk::Input& input, Uploads& uploa
         resident.bt_stamp = input.bt_resident_stamp;
     }
     const auto launch = resident.sparse ? fullk::launch_packed_fullk : fullk::launch_fullk;
+    if (events) events->record(1);
     check(launch(resident.a, resident.bt, resident.transcript, nullptr, input.shape, resident.stream),
           "launch full-K kernel");
+    if (events) events->record(2);
 }
 
 } // namespace
@@ -474,7 +532,10 @@ std::vector<int> scan_cuda_batch(std::uint32_t count, const NextPanel& next, int
     return results;
 }
 
-fullk::Result compute_cuda(const fullk::Input& input, int device, TranscriptDownload download) {
+fullk::Result compute_cuda(const fullk::Input& input, int device, TranscriptDownload download,
+                           CudaSample* sample) {
+    if (sample && download != TranscriptDownload::winner)
+        throw std::invalid_argument("CUDA attempt timing requires winning transcript mode");
     if (download != TranscriptDownload::full &&
         (download != TranscriptDownload::winner || !input.device_jackpot))
         throw std::invalid_argument("invalid CUDA transcript download mode");
@@ -493,15 +554,19 @@ fullk::Result compute_cuda(const fullk::Input& input, int device, TranscriptDown
                     !input.signal_rows.empty());
     Resident& resident = cache().resident;
     Uploads uploads;
+    std::optional<SampleEvents> timing;
+    auto* events = sample ? &timing.emplace(resident.stream) : nullptr;
     DrainOnError drain{resident.stream};
-    enqueue_panel(resident, input, uploads);
+    if (events) events->start();
+    enqueue_panel(resident, input, uploads, nullptr, nullptr, events);
     if (input.device_jackpot) {
         const int tiles = static_cast<int>(transcript_count / fullk::milestones);
         const int index = read_jackpot_index(resident, tiles, input.a_noise_seed.data(),
-                                              input.jackpot_bound.data());
+                                              input.jackpot_bound.data(), events);
         output.jackpot_evaluated = true;
         if (index < 0) {
             output.jackpot_hit = false;
+            if (events) events->finish(*sample, false);
             return output;
         }
         const int tile_cols = input.shape.cols / fullk::hash_cols;
@@ -519,7 +584,9 @@ fullk::Result compute_cuda(const fullk::Input& input, int device, TranscriptDown
             check(cudaMemcpy2DAsync(words.data(), word, resident.transcript + index,
                                     word * tiles, word, words.size(), cudaMemcpyDeviceToHost,
                                     resident.stream), "download winning milestones");
+            if (events) events->record(5);
             check(cudaStreamSynchronize(resident.stream), "complete winning milestone download");
+            if (events) events->finish(*sample, true);
             return output;
         }
         output.transcript.resize(transcript_count);

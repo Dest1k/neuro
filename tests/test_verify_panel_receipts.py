@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import verify_panel_receipts as panel
+import capture_panel_receipts as peer
 
 
 def proof(mode, anchor, marker=1):
@@ -72,6 +73,108 @@ class PanelReceiptTests(unittest.TestCase):
             data.update(timing)
             (root / "receipt_ns.json").write_text(json.dumps(data), encoding="ascii")
         return root
+
+    def tracked(self, kind, *, timed=False):
+        controlled, compact = kind == "controlled", kind != "srb"
+        mode = "n" if compact else "s"
+        gpu = dict(uuid="GPU-aaaaaaaa-1111-2222-3333-0123456789ab", index=2,
+                   pci_bus_id="0000:AB:00.0", driver_version="555.01")
+        root = self.sample(mode, proof("compact" if compact else mode, 0), start_ns=100,
+                           acknowledged_frames=2)
+        batch, progress, srb_id = compact and not controlled, compact, None if compact else 1
+        args = peer.command(mode, "miner", 12345, root, batch, compact, controlled=controlled,
+                            progress=progress, attempt_timing=timed, srb_id=srb_id)
+        meta = dict(schema="pearl-panel-trial-v1", engine=mode, batch=batch, compact=compact,
+                    run_mode=kind, progress=progress, attempt_timing=timed, gpu=gpu, srb_id=srb_id,
+                    executable_sha256="b" * 64, capture_sha256="a" * 64, seconds=20,
+                    manifest_sha256=hashlib.sha256((root / "manifest.json").read_bytes()).hexdigest(),
+                    timing_sha256=hashlib.sha256((root / "receipt_ns.json").read_bytes()).hexdigest(),
+                    argv=["bench.log" if a == str(root / "bench.log") else a for a in args[1:]])
+        if progress:
+            lines = [f"NPROG1 {i * 100000000} {i * 61440} {1000 if controlled else -2}"
+                     for i in range(230)]
+            if controlled:
+                lines.insert(1, "NRESUME1 71 101000000 100100000 0")
+            if timed:
+                lines.append("NSTEP1 4 1 1 2 3 4 5 6 7 0 0 80 350000 3000 130 0")
+            lines.append(f"1 257 {257 * 61440} 2 2 2 0 0 0")
+            output = ("\n".join(lines) + "\n").encode()
+            (root / "progress.log").write_bytes(output)
+            meta.update(peer.progress_bytes(output, 20, compact, controlled, 2, attempt_timing=timed))
+        (root / "trial.json").write_text(json.dumps(meta), encoding="ascii")
+        return root, meta
+
+    def test_trial_evidence_reports_no_raw_device_or_invocation(self):
+        for kind, timed in (("srb", False), ("standalone", False), ("controlled", False), ("controlled", True)):
+            root, meta = self.tracked(kind, timed=timed)
+            result = panel.verify_panel(root, self.ref, compact=meta["compact"])
+            self.assertTrue(result["passed"])
+            info = result["trial"]
+            self.assertEqual(info["run_mode"], kind)
+            self.assertEqual(info["trial_sha256"], hashlib.sha256((root / "trial.json").read_bytes()).hexdigest())
+            self.assertEqual(info["attempt_timing"], timed)
+            self.assertEqual(info["gpu_sha256"], hashlib.sha256(meta["gpu"]["uuid"].lower().encode()).hexdigest())
+            self.assertEqual(info["pci_bus_id"], "00000000:ab:00.0")
+            self.assertEqual(info["acknowledged_frames"], 2)
+            for forbidden in (meta["gpu"]["uuid"], "argv", "loopback-neuro-worker", "profile.json"):
+                self.assertNotIn(forbidden, json.dumps(result))
+
+    def test_trial_rejects_mismatched_metadata_or_corrupt_progress(self):
+        root, meta = self.tracked("controlled", timed=True)
+        for override in (dict(engine="s"), dict(run_mode="standalone"), dict(compact=False),
+                         dict(argv=meta["argv"][:-1]), dict(attempt_timing=False),
+                         dict(progress=False), dict(seconds=True), dict(batch=0),
+                         dict(executable_sha256="unsafe"), dict(capture_sha256="unsafe"),
+                         dict(timing_sha256="a"*64), dict(manifest_sha256="b"*64),
+                         dict(stdout_sha256="a"*64), dict(counters=[]), dict(process_progress={}),
+                         dict(attempt_profile={}), dict(gpu=dict(meta["gpu"], uuid="unsafe")),
+                         dict(gpu=dict(meta["gpu"], index=True)),
+                         dict(gpu=dict(meta["gpu"], driver_version="555.01\nprivate"))):
+            (root / "trial.json").write_text(json.dumps(dict(meta, **override)), encoding="ascii")
+            with self.subTest(field=next(iter(override))), self.assertRaises(ValueError):
+                panel.verify_panel(root, self.ref, compact=True)
+        (root / "trial.json").write_text(json.dumps(meta), encoding="ascii")
+        for file in ("progress.log", "manifest.json", "receipt_ns.json"):
+            path = root / file
+            raw = path.read_bytes()
+            path.write_bytes(raw + b" ")
+            with self.subTest(file=file), self.assertRaises(ValueError):
+                panel.verify_panel(root, self.ref, compact=True)
+            path.write_bytes(raw)
+        (root / "receipt_ns.json").unlink()
+        with self.assertRaises(ValueError):
+            panel.verify_panel(root, self.ref, compact=True)
+        self.checker.assert_not_called()
+
+    def test_trial_rejects_ambiguous_metadata_and_unaccounted_tail(self):
+        root, meta = self.tracked("controlled")
+        path = root / "trial.json"
+        path.write_text('{"engine":"s",' + json.dumps(meta)[1:], encoding="ascii")
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            panel.verify_panel(root, self.ref, compact=True)
+        timing = root / "receipt_ns.json"
+        data = json.loads(timing.read_bytes())
+        for ack in (0, 1, 513, True):
+            timing.write_text(json.dumps(dict(data, acknowledged_frames=ack)), encoding="ascii")
+            meta["timing_sha256"] = hashlib.sha256(timing.read_bytes()).hexdigest()
+            path.write_text(json.dumps(meta), encoding="ascii")
+            with self.subTest(ack=ack), self.assertRaises(ValueError):
+                panel.verify_panel(root, self.ref, compact=True)
+        self.checker.assert_not_called()
+
+    def test_trial_rejects_foreign_srb_argv_and_unreported_log(self):
+        root, meta = self.tracked("srb")
+        for index, value in ((6, "example.org:5555"), (8, "unsafe"), (-1, "2")):
+            args = meta["argv"].copy()
+            args[index] = value
+            (root / "trial.json").write_text(json.dumps(dict(meta, argv=args)), encoding="ascii")
+            with self.assertRaises(ValueError):
+                panel.verify_panel(root, self.ref)
+        (root / "trial.json").write_text(json.dumps(meta), encoding="ascii")
+        (root / "progress.log").write_bytes(b"unexpected")
+        with self.assertRaises(ValueError):
+            panel.verify_panel(root, self.ref)
+        self.checker.assert_not_called()
 
     def test_same_root_distinct_tiles_survive_union_but_reencoded_replay_fails(self):
         raw = proof("s", 0)

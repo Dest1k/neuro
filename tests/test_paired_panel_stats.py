@@ -34,7 +34,18 @@ def mirrors(n_counts):
     rows = []
     for n in n_counts:
         rows.extend(([25, 25, 25, 25], [25, 25, 25, n - 75]))
-    return report(rows)
+    data = report(rows)
+    for i, run in enumerate(data["captures"]):
+        n = run["mode"] == "n"
+        run["trial"] = dict(schema="pearl-panel-trial-v1", engine=run["mode"], seconds=100,
+                            run_mode="standalone" if n else "srb", batch=n, compact=False, progress=n,
+                            attempt_timing=False, srb_id=None if n else 1, device_index=2,
+                            driver_version="555.01", pci_bus_id="00000000:ab:00.0", gpu_sha256="a"*64,
+                            capture_sha256="b"*64, executable_sha256=("c" if n else "d")*64,
+                            start_ns=101 * i * stats.SECOND, acknowledged_frames=run["receipts"],
+                            trial_sha256=f"{3*i:064x}", manifest_sha256=f"{3*i+1:064x}",
+                            timing_sha256=f"{3*i+2:064x}", stdout_sha256="f"*64 if n else None)
+    return data
 
 
 class PairedTests(unittest.TestCase):
@@ -147,6 +158,52 @@ class PairedTests(unittest.TestCase):
         data = mirrors([100, 102])
         data["captures"][4:8] = sorted(data["captures"][4:8], key=lambda c: c["mode"])
         with self.assertRaisesRegex(ValueError, "alternating"):
+            stats.analyze(data)
+
+    def test_rejects_mixed_conditions_for_either_engine(self):
+        for index, field, value in ((1, "gpu_sha256", "d"*64), (0, "device_index", 3),
+                                    (3, "pci_bus_id", "00000000:ab:01.0"), (1, "driver_version", "555.02"),
+                                    (0, "capture_sha256", "e"*64), (3, "executable_sha256", "f"*64),
+                                    (2, "executable_sha256", "a"*64), (2, "batch", False),
+                                    (3, "srb_id", 2), (1, "start_ns", 1), (2, "trial_sha256", "0"*64),
+                                    (2, "timing_sha256", "bad"), (1, "acknowledged_frames", 0)):
+            data = mirrors([100, 102])
+            data["captures"][index]["trial"][field] = value
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                stats.analyze(data)
+        data = mirrors([100, 102])
+        del data["captures"][1]["trial"]
+        with self.assertRaisesRegex(ValueError, "mix"):
+            stats.analyze(data)
+
+    def test_untracked_exact_receipts_and_unlogged_workers_are_only_descriptive(self):
+        data = mirrors(range(120, 128))
+        for run in data["captures"]:
+            if run["mode"] == "n":
+                run["trial"].update(progress=False, stdout_sha256=None)
+        result = stats.analyze(data, planned_pairs=8)
+        self.assertIn("missing_neuro_progress", result["review_blockers"])
+        for run in data["captures"]:
+            run.pop("trial")
+        result = stats.analyze(data, planned_pairs=8)
+        self.assertEqual(result["status"], "descriptive_only")
+        self.assertIn("missing_trial_evidence", result["review_blockers"])
+        self.assertIsNone(result["lower_gt_one"])
+
+    def test_controlled_and_diagnostic_modes_stay_separate(self):
+        data = mirrors(range(120, 128))
+        for run in data["captures"]:
+            if run["mode"] == "n":
+                run["shape"] = stats.panel.SHAPES["compact"]
+                run["trial"].update(compact=True, run_mode="controlled", batch=False, attempt_timing=True)
+        result = stats.analyze(data, planned_pairs=8)
+        self.assertEqual(result["conditions"]["run_mode"], "controlled")
+        self.assertEqual(result["review_blockers"], ["diagnostic_attempt_timing"])
+        data["captures"][1]["trial"].update(attempt_timing=False)
+        with self.assertRaisesRegex(ValueError, "mixed worker"):
+            stats.analyze(data)
+        data["captures"][1]["trial"].update(batch=True, run_mode="standalone")
+        with self.assertRaisesRegex(ValueError, "mixed worker"):
             stats.analyze(data)
 
     def test_multiple_srb_solutions_per_a_are_allowed(self):

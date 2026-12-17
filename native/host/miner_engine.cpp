@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "neuro/miner_engine.hpp"
+#include "neuro/attempt_profile.hpp"
 #include "neuro/pool_wire.hpp"
 #include "neuro/inference_gate.hpp"
 #include "neuro/compute_suspend.hpp"
@@ -166,6 +167,8 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
                const Compute& compute, const EngineOptions& options, std::atomic<bool>& stop,
                EngineStats& stats) {
     if (options.result_queue_cap < 1) throw std::invalid_argument("result queue cap");
+    if (options.timing && (!options.gate || !compute || options.scan_batch))
+        throw std::invalid_argument("attempt timing requires a controlled callback");
     if (options.scan_batch && (!options.defer_a_noise || !options.reserve_group || options.gate))
         throw std::invalid_argument("batch scanning requires standalone deferred CUDA and grouped reservations");
     const auto queue_cap = static_cast<std::size_t>(options.result_queue_cap);
@@ -194,8 +197,10 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
     };
 
     std::thread compute_thread([&] {
+        auto* const profile = options.timing;
         std::uint64_t aligned = 0;
         const std::function<bool()> allow_launch = [&] {
+            if (profile) profile->mark(AttemptProfile::ready);
             return !stop.load() && (!options.gate || options.gate->admit_prepared());
         };
         try {
@@ -204,9 +209,11 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
             Compute paced;
             if (options.gate && compute) {
                 paced = [&](const fullk::Input& input) {
+                    if (profile) profile->mark(AttemptProfile::submitted);
                     const auto begin = options.gate->begin_compute();
                     auto output = compute(input);
                     options.gate->finish(begin);
+                    if (profile) profile->mark(AttemptProfile::completed);
                     return output;
                 };
             }
@@ -221,7 +228,9 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
                     std::this_thread::sleep_for(Milliseconds(15));
                     continue;
                 }
+                if (profile) profile->mark(AttemptProfile::start);
                 if (options.gate && !options.gate->wait(stop)) break;
+                if (profile) profile->mark(AttemptProfile::granted);
                 Ticket ticket;
                 {
                     std::unique_lock<std::mutex> lock(work_mu);
@@ -304,11 +313,15 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
                 for (std::uint32_t i = 0; i < count; ++i)
                     ledger.reserve_attempt(plan.series, plan.index + i, options.reserve_group);
                 if (!options.scan_batch) {
+                    if (profile) profile->begin(plan.index == 0);
                     const auto result = coordinator.run_attempt(ticket, plan.seed, plan.index, arithmetic, {},
                                                                 options.defer_a_noise, allow_launch);
+                    if (profile) profile->mark(AttemptProfile::verified);
                     if (options.gate && result.status != Status::error)
                         options.gate->confirm_attempt();
                     finish(plan.index, result);
+                    if (profile && (result.status == Status::miss || result.status == Status::found))
+                        profile->record(result.status == Status::found);
                     if (result.status == Status::error)
                         throw std::runtime_error(result.error.empty() ? "attempt failed" : result.error);
                     continue;

@@ -113,7 +113,9 @@ def steady_work(output, seconds, warmup, rows, cols, final_tiles, *, controlled=
 
 
 def measure(exe, seconds, device, cols, wide=False, rows=1024, batch=False, compact=False, warmup=None,
-            controlled=False):
+            controlled=False, timing=False):
+    if timing and not controlled:
+        raise ValueError("attempt profiling requires controlled mode")
     if controlled and warmup is None:
         raise ValueError("controlled rate requires warmup")
     if warmup is not None and (type(warmup) is not int or not 0 <= warmup <= seconds - 2):
@@ -142,6 +144,8 @@ def measure(exe, seconds, device, cols, wide=False, rows=1024, batch=False, comp
             cmd.append("--progress")
         if controlled:
             cmd += ["--inference-state", "rate.state", "--drain-events"]
+        if timing:
+            cmd.append("--attempt-timing")
         env = dict(os.environ, NEURO_MAX_ATTEMPTS="", NEURO_MAX_SECONDS=str(seconds))
         start = time.perf_counter()
         with (_full_grant(root / "rate.state") if controlled else nullcontext()), subprocess.Popen(
@@ -168,6 +172,12 @@ def measure(exe, seconds, device, cols, wide=False, rows=1024, batch=False, comp
             raise RuntimeError("worker stopped early")
         sample.update(rows=rows, cols=cols, batch=batch, controlled=controlled, configured_seconds=seconds,
                       configured_th_s=sample["th_s"] * elapsed / seconds)
+        if timing:
+            if __package__:
+                from .attempt_profile import timings
+            else:
+                from attempt_profile import timings
+            sample["timing"] = timings(output, sample["attempts"])
         if warmup is not None:
             sample["steady"] = steady_work(output, seconds, warmup, rows, cols, sample["checked_tiles"],
                                            controlled=controlled)
@@ -184,9 +194,12 @@ def main():
     parser.add_argument("--wide", action="store_true", help="use --wide for the 8192-column runs")
     parser.add_argument("--compact", action="store_true", help="use 1536x5120 from a square profile")
     parser.add_argument("--controlled", action="store_true", help="isolated full grant with --compact and --warmup")
+    parser.add_argument("--attempt-timing", action="store_true", help="sample the controlled CUDA stream")
     parser.add_argument("--batch", action="store_true", help="batch standalone CUDA 1024x8192 or 1536x5120 attempts")
     parser.add_argument("--warmup", type=int, help="exclude this many initial seconds from a separate steady rate")
     args = parser.parse_args()
+    if args.attempt_timing and not args.controlled:
+        parser.error("--attempt-timing requires --controlled")
     if args.controlled and args.warmup is None:
         parser.error("--controlled requires --warmup")
     if args.warmup is not None and not 0 <= args.warmup <= args.seconds - 2:
@@ -204,7 +217,7 @@ def main():
         parser.error("unsupported mode or shape. 1536x5120 requires --batch or --compact --controlled without --wide")
     results = [measure(args.miner, args.seconds, args.device, cols, args.wide and cols == 8192,
                        rows=args.rows, batch=args.batch, compact=args.compact, warmup=args.warmup,
-                       controlled=args.controlled)
+                       controlled=args.controlled, timing=args.attempt_timing)
                for cols in args.cols]
     medians = {w: statistics.median(r["th_s"] for r in results if r["cols"] == w)
                for w in sorted(set(args.cols))}

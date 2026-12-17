@@ -10,6 +10,7 @@ import argparse
 import base64
 import hashlib
 import json
+import re
 from pathlib import Path
 import struct
 import subprocess
@@ -84,14 +85,22 @@ def solution_for_layout(raw, shape, tile):
     return tuple(result)
 
 
+def metadata_object(pairs):
+    data = dict(pairs)
+    require(len(data) == len(pairs), "duplicate metadata field")
+    return data
+
+
 def _timing(root, seconds, records):
     path = root / "receipt_ns.json"
     if not path.exists() and not path.is_symlink():
         # Legacy manifests have a fixed job and may include the right endpoint.
-        return HEADER, None
-    data = json.loads(_read(path, 64 * 1024))
+        return HEADER, None, None
+    raw = _read(path, 64 * 1024)
+    data = json.loads(raw, object_pairs_hook=metadata_object)
     require(isinstance(data, dict) and data.get("schema") == "pearl-panel-v2"
-            and data.get("target") == TARGET and data.get("cert_version") == 3,
+            and data.get("target") == TARGET and type(data.get("cert_version")) is int
+            and data["cert_version"] == 3,
             "unsupported timing format, target or certificate")
     header, window, stamps = data.get("header"), data.get("window_ns"), data.get("receipt_ns")
     require(isinstance(header, str) and len(header) == 152 and len(bytes.fromhex(header)) == 76,
@@ -104,7 +113,117 @@ def _timing(root, seconds, records):
         require(type(stamp) is int and previous <= stamp < window
                 and round(stamp / 1_000_000_000, 4) == record[0], "invalid nanosecond receipt")
         previous = stamp
-    return header.lower(), stamps
+    return header.lower(), stamps, dict(timing_sha256=hashlib.sha256(raw).hexdigest(),
+                                        start_ns=data.get("start_ns"),
+                                        acknowledged_frames=data.get("acknowledged_frames"))
+
+
+def _match(pattern, value):
+    return isinstance(value, str) and re.fullmatch(pattern, value, re.ASCII)
+
+
+def _index(value):
+    return type(value) is int and 0 <= value < 2**31
+
+
+def trial_identity(info, mode, compact, seconds, receipts):
+    """Validate the sanitized report again when grouping independently checked captures."""
+    require(isinstance(info, dict) and info.get("schema") == "pearl-panel-trial-v1"
+            and info.get("engine") == mode and info.get("compact") is compact
+            and type(info.get("seconds")) is int and info["seconds"] == seconds
+            and seconds <= (117 if mode == "n" else 120), "inconsistent trial or duration")
+    require(all(type(info.get(k)) is bool for k in ("batch", "progress", "attempt_timing")),
+            "invalid trial flags")
+    batch, progress, timed = info["batch"], info["progress"], info["attempt_timing"]
+    run_mode, srb_id = info.get("run_mode"), info.get("srb_id")
+    if mode == "s":
+        require(run_mode == "srb" and _index(srb_id) and not (batch or compact or progress or timed),
+                "invalid SRB trial")
+    else:
+        require(srb_id is None and (
+            (run_mode == "controlled" and compact and progress and not batch)
+            or (run_mode == "standalone" and not timed and (batch or not compact))),
+            "invalid NEURO trial")
+    require(_index(info.get("device_index"))
+            and _match(r"[a-f0-9]{8}:[a-f0-9]{2}:[a-f0-9]{2}\.[0-7]", info.get("pci_bus_id"))
+            and _match(r"[0-9]{1,6}(?:\.[0-9]{1,6}){1,3}", info.get("driver_version")),
+            "invalid trial device")
+    require(all(_match("[0-9a-f]{64}", info.get(k)) for k in (
+                "gpu_sha256", "executable_sha256", "capture_sha256", "trial_sha256",
+                "manifest_sha256", "timing_sha256"))
+            and (_match("[0-9a-f]{64}", info.get("stdout_sha256")) if progress
+                 else info.get("stdout_sha256") is None), "invalid trial digest")
+    require(type(info.get("start_ns")) is int and 0 <= info["start_ns"] < 2**63
+            and type(info.get("acknowledged_frames")) is int
+            and receipts <= info["acknowledged_frames"] <= 512, "invalid trial timing or ACK count")
+    host = tuple(info[k] for k in ("gpu_sha256", "device_index", "pci_bus_id",
+                                    "driver_version", "capture_sha256"))
+    return host, (run_mode, batch, progress, timed, srb_id, info["executable_sha256"])
+
+
+def _check_arguments(args, info):
+    if info["engine"] == "s":
+        require(type(args) is list and len(args) == 14
+                and _match(r"127\.0\.0\.1:[1-9][0-9]{0,4}", args[6])
+                and int(args[6].split(":")[1]) <= 65535, "invalid loopback endpoint")
+        expected = ["--disable-cpu", "--algorithm", "pearl", "--gpu-intensity", "31",
+                    "--pool", args[6], "--wallet", "loopback-neuro-worker",
+                    "--disable-worker-watchdog", "--log-file", "bench.log", "--gpu-id", str(info["srb_id"])]
+    else:
+        expected = ["--config", "profile.json", "--compact" if info["compact"] else "--wide"]
+        if info["batch"]:
+            expected.append("--batch")
+        if info["progress"]:
+            expected.append("--progress")
+        if info["run_mode"] == "controlled":
+            expected.extend(["--inference-state", "rate.state", "--drain-events"])
+        if info["attempt_timing"]:
+            expected.append("--attempt-timing")
+    require(args == expected, "inconsistent worker arguments")
+
+
+def _trial(root, mode, compact, seconds, receipts, manifest, timing):
+    path = root / "trial.json"
+    if not path.exists() and not path.is_symlink():
+        return None
+    raw = _read(path, 64 * 1024)
+    meta = json.loads(raw, object_pairs_hook=metadata_object)
+    require(isinstance(meta, dict) and timing and type(seconds) is int
+            and meta.get("manifest_sha256") == hashlib.sha256(manifest).hexdigest()
+            and meta.get("timing_sha256") == timing["timing_sha256"], "trial does not match capture")
+    gpu = meta.get("gpu")
+    require(isinstance(gpu, dict)
+            and _match(r"GPU-[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", gpu.get("uuid"))
+            and _match(r"[0-9a-fA-F]{4,8}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-7]", gpu.get("pci_bus_id")),
+            "invalid GPU identity")
+    domain, address = gpu["pci_bus_id"].lower().split(":", 1)
+    # Keep only strictly typed, validated fields. Never echo argv, UUID, paths or stdout.
+    fields = ("schema", "engine", "run_mode", "batch", "compact", "progress", "attempt_timing",
+              "seconds", "srb_id", "executable_sha256", "capture_sha256", "manifest_sha256")
+    require(all(k in meta for k in fields), "incomplete trial metadata")
+    info = {k: meta[k] for k in fields}
+    info.update(timing, trial_sha256=hashlib.sha256(raw).hexdigest(), stdout_sha256=meta.get("stdout_sha256"),
+                gpu_sha256=hashlib.sha256(gpu["uuid"].lower().encode("ascii")).hexdigest(),
+                pci_bus_id=f"{domain.zfill(8)}:{address}", device_index=gpu.get("index"),
+                driver_version=gpu.get("driver_version"))
+    trial_identity(info, mode, compact, seconds, receipts)
+    _check_arguments(meta.get("argv"), info)
+    output = root / "progress.log"
+    expected = {}
+    if info["progress"]:
+        if __package__:
+            from .capture_panel_receipts import progress_bytes
+        else:
+            from capture_panel_receipts import progress_bytes
+        expected = progress_bytes(_read(output, 4 << 20), seconds, compact, info["run_mode"] == "controlled",
+                                  info["acknowledged_frames"], attempt_timing=info["attempt_timing"])
+    else:
+        require(not output.exists() and not output.is_symlink(), "unexpected progress log")
+    observed = {k: meta[k] for k in ("stdout_sha256", "counters", "process_progress", "attempt_profile")
+                if k in meta}
+    require(json.dumps(observed, allow_nan=False, sort_keys=True) == json.dumps(expected, sort_keys=True),
+            "progress report differs from worker output")
+    return info
 
 
 def _solution_key(header, solution):
@@ -142,7 +261,8 @@ def _verify_panel(verify_dir, reference, *, compact, combined):
     root, checker = Path(verify_dir), Path(reference).resolve(strict=True)
     require(checker.is_file() and hashlib.sha256(checker.read_bytes()).hexdigest() == CHECKER_SHA256,
             "unexpected reference binary")
-    manifest = json.loads(_read(root / "manifest.json", 128 * 1024))
+    manifest_bytes = _read(root / "manifest.json", 128 * 1024)
+    manifest = json.loads(manifest_bytes)
     require(type(manifest) is list and len(manifest) == 3, "invalid manifest")
     mode, seconds, records = manifest
     require(mode in ("s", "n") and type(seconds) in (float, int) and 20 <= seconds <= 120
@@ -158,7 +278,8 @@ def _verify_panel(verify_dir, reference, *, compact, combined):
         require(type(stamp) in (int, float) and previous <= stamp <= seconds
                 and type(length) is int and 0 < length <= MAX_RAW, "invalid receipt time or size")
         previous = stamp
-    header, stamps = _timing(root, seconds, records)
+    header, stamps, timing = _timing(root, seconds, records)
+    trial = _trial(root, mode, geometry == "compact", seconds, len(records), manifest_bytes, timing)
     deadline = time.monotonic() + 300
     solutions, roots, digests = set(), set(), set()
     keys = []
@@ -184,7 +305,7 @@ def _verify_panel(verify_dir, reference, *, compact, combined):
                 verified=verified, unique_solutions=len(solutions), unique_a_roots=len(roots),
                 unique_raw_proofs=len(digests), raw_bytes=total_bytes, nbits=NBITS, cert_version=3,
                 upstream_commit=REFERENCE, reference_sha256=CHECKER_SHA256, pool_acceptance_checked=False,
-                timing="legacy_rounded_s" if stamps is None else "recv_ns_[0,T)",
+                trial=trial, timing="legacy_rounded_s" if stamps is None else "recv_ns_[0,T)",
                 job_sha256=hashlib.sha256(bytes.fromhex(header)).hexdigest(),
                 receipt_ns=stamps, solution_keys=keys, unique_verified_solutions=len(set(keys) - {None}))
 
@@ -222,7 +343,7 @@ def main():
             result = verify_panel(args.verify_dir[0], args.reference, compact=args.compact)
         else:
             result = verify_panels(args.verify_dir, args.reference, compact=args.compact)
-    except (OSError, ValueError, RecursionError, zlib.error, subprocess.TimeoutExpired):
+    except (OSError, ValueError, OverflowError, RecursionError, zlib.error, subprocess.TimeoutExpired):
         result = dict(passed=False, error="invalid_capture_or_verifier_failure")
     print(json.dumps(result, allow_nan=False))
     return 0 if result["passed"] else 1

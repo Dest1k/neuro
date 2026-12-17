@@ -1,17 +1,26 @@
 """Synthetic fixtures only. No miner or network required."""
 import base64
 import gzip
+import hashlib
 import io
 import json
 from pathlib import Path
 import struct
 import tempfile
+import threading
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import capture_panel_receipts as trial
+import inference_control
+
+UUID = "GPU-12345678-0000-1111-2222-123456789abc"
+CARD = f"0, {UUID}, 00000000:52:00.0, 589.12\n"
+SRB = (b"GPU0  [1][0] [0000:00:02.0] : intel [iGPU: disabled by default]\n"
+       b"GPU1  [CUDA][0] [0000:52:00.0] : nvidia [blackwell]\n")
 
 
 class Socket:
@@ -39,9 +48,21 @@ def share(request, data):
                                        plain_proof=base64.b64encode(data).decode()))).encode() + b"\n"
 
 
+def no_in_window_receipts(link, seconds, folder, **kwargs):
+    (folder / "receipt_ns.json").write_bytes(b'{"acknowledged_frames":2}')
+    return []
+
+
 class CaptureTests(unittest.TestCase):
     def setUp(self):
         self.work = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.exe = self.work / "miner"
+        self.exe.write_bytes(b"fixture")
+        self.enterContext(patch.dict(trial.os.environ, {}, clear=True))
+        self.inventory = self.enterContext(patch.object(trial.subprocess, "run"))
+        self.inventory.return_value.stdout = CARD
+        self.enterContext(patch.object(trial.socket, "socket", side_effect=AssertionError("network")))
+        self.enterContext(patch.object(trial.subprocess, "Popen", side_effect=AssertionError("miner")))
 
     def test_fragmented_frame_and_late_receipt(self):
         first = share(2, bytes(100))
@@ -57,6 +78,7 @@ class CaptureTests(unittest.TestCase):
         self.assertFalse((self.work / "p001.gz").exists())
         sidecar = json.loads((self.work / "receipt_ns.json").read_bytes())
         self.assertEqual(sidecar["receipt_ns"], [1_000_000_001])
+        self.assertEqual(sidecar["acknowledged_frames"], 2)
         self.assertEqual(sidecar["raw_sha256"], [rows[0][1]])
 
     def test_receive_boundary_coalesced_frames_and_rotated_header(self):
@@ -70,6 +92,7 @@ class CaptureTests(unittest.TestCase):
             rows = trial.capture(sock, 20, self.work, header="AB" * 76)
         sidecar = json.loads((self.work / "receipt_ns.json").read_bytes())
         self.assertEqual([row[0] for row in rows], [0, 20, 20])
+        self.assertEqual(sidecar["start_ns"], start)
         self.assertEqual(sidecar["window_ns"], stop)
         self.assertEqual(sidecar["receipt_ns"], [0, stop - 1, stop - 1])
         self.assertEqual(sidecar["header"], "ab" * 76)
@@ -104,16 +127,16 @@ class CaptureTests(unittest.TestCase):
     def test_compact_uses_same_base_account_and_separate_journal(self):
         trial.command("n", "miner", 15555, self.work, batch=True)
         original = (self.work / "profile.json").read_bytes()
-        cmd = trial.command("n", "miner", 15555, self.work, batch=True, compact=True)
-        self.assertEqual(cmd, ["miner", "--config", "profile.json", "--compact", "--batch"])
+        cmd = trial.command("n", self.exe, 15555, self.work, batch=True, compact=True)
+        self.assertEqual(cmd, [self.exe, "--config", "profile.json", "--compact", "--batch"])
         self.assertEqual((self.work / "profile.json").read_bytes(), original)
         with patch.object(trial.socket, "socket") as listener, patch.object(trial.subprocess, "Popen") as start, \
-                patch.object(trial, "capture", return_value=[]) as capture:
+                patch.object(trial, "capture", side_effect=no_in_window_receipts) as capture:
             listener.return_value.__enter__.return_value.getsockname.return_value = ("127.0.0.1", 15555)
             proc = start.return_value.__enter__.return_value
             proc.wait.return_value = proc.poll.return_value = 0
             with self.assertRaisesRegex(ValueError, "journal"):
-                trial.trial("n", "miner", 20, self.work / "missing", batch=True, compact=True)
+                trial.trial("n", self.exe, 20, self.work / "missing", batch=True, compact=True)
 
             def launch(command, cwd, **kwargs):
                 self.assertEqual(command, cmd)
@@ -122,9 +145,152 @@ class CaptureTests(unittest.TestCase):
                 return start.return_value
 
             start.side_effect = launch
-            trial.trial("n", "miner", 20, self.work / "compact", batch=True, compact=True)
+            trial.trial("n", self.exe, 20, self.work / "compact", batch=True, compact=True)
             self.assertTrue(capture.call_args.kwargs["compact"])
             self.assertEqual(json.loads((self.work / "compact/manifest.json").read_bytes()), ["n", 20, []])
+            meta = json.loads((self.work / "compact/trial.json").read_bytes())
+            self.assertEqual((meta["run_mode"], meta["batch"], meta["progress"]), ("standalone", True, False))
+            self.assertFalse((self.work / "compact/progress.log").exists())
+
+    @staticmethod
+    def progress(controlled=True, timing=False):
+        duty = 1000 if controlled else -2
+        step = 1536 * 5120 // 128
+        lines = [f"NPROG1 1000000000 0 {-1 if controlled else -2}"]
+        if controlled:
+            lines.append("NRESUME1 71 1010000000 1001000000 0")
+        lines.extend(f"NPROG1 {1_000_000_000 + i * 100_000_000} {i * step} {duty}" for i in range(1, 230))
+        attempts = 317 if timing else 230
+        if timing:
+            lines += ["NSTEP1 0 59 1 2 3 4 59000 6 7 59 5800 0 0 0 0 0",
+                      "NSTEP1 2 1 1 2 3 4 500 6 7 1 1000 0 0 0 0 0",
+                      "NSTEP1 6 1 1 2 3 4 5 6 7 0 0 80 350000 3000 130 9000"]
+        lines.append(f"1 {attempts} {attempts * step} 2 2 2 0 0 0")
+        return ("\n".join(lines) + "\n").encode()
+
+    def test_controlled_heartbeat_keeps_single_worker_alive_until_exit(self):
+        folder = self.work / "controlled"
+        sent = []
+        heartbeat = threading.Event()
+        original = inference_control.Writer.send
+
+        def send(writer, action):
+            seq = original(writer, action)
+            sent.append(action.permille)
+            if sent.count(1000) > 1:
+                heartbeat.set()
+            return seq
+
+        self.inventory.return_value.stdout = CARD.replace("0, GPU", "2, GPU")
+        with patch.object(trial.socket, "socket") as listener, patch.object(trial.subprocess, "Popen") as start, \
+                patch.object(trial, "capture", side_effect=no_in_window_receipts), \
+                patch.object(inference_control.Writer, "send", send):
+            listener.return_value.__enter__.return_value.getsockname.return_value = ("127.0.0.1", 15555)
+            proc = start.return_value.__enter__.return_value
+            proc.wait.return_value = proc.poll.return_value = 0
+
+            def launch(cmd, cwd, stdout, env, **kwargs):
+                self.assertEqual(cmd, [self.exe, "--config", "profile.json", "--compact", "--progress",
+                                       "--inference-state", "rate.state", "--drain-events"])
+                self.assertEqual(env["CUDA_VISIBLE_DEVICES"], UUID)
+                self.assertEqual(env["NEURO_MAX_SECONDS"], "23")
+                work = Path(cwd)
+                self.assertEqual(json.loads((work / "profile.json").read_bytes())["device"], 0)
+                self.assertTrue(heartbeat.wait(2))
+                self.assertEqual((work / "rate.state").read_bytes().split()[3:], [b"1000", b"0"])
+                (work / "probe.ledger.compact1536").write_bytes(b"fixture")
+                stdout.write(self.progress())
+                return start.return_value
+
+            start.side_effect = launch
+            trial.trial("n", self.exe, 20, folder, compact=True, controlled=True, device=2)
+            self.assertEqual(start.call_count, 1)
+            self.assertTrue(proc.wait.called)
+        self.assertEqual(sent[0], 0)
+        self.assertTrue(all(v == 1000 for v in sent[1:-1]))
+        self.assertEqual(sent[-1], 0)
+        self.assertNotIn("CUDA_VISIBLE_DEVICES", trial.os.environ)
+        self.assertEqual((folder / "progress.log").read_bytes(), self.progress())
+        meta = json.loads((folder / "trial.json").read_bytes())
+        self.assertEqual((meta["run_mode"], meta["progress"], meta["batch"]), ("controlled", True, False))
+        self.assertEqual(meta["gpu"]["uuid"], UUID)
+        self.assertEqual(meta["gpu"]["index"], 2)
+        self.assertEqual(meta["manifest_sha256"], hashlib.sha256((folder / "manifest.json").read_bytes()).hexdigest())
+        self.assertEqual(meta["timing_sha256"], hashlib.sha256((folder / "receipt_ns.json").read_bytes()).hexdigest())
+        self.assertFalse(meta["attempt_timing"])
+        self.assertNotIn("attempt_profile", meta)
+        self.assertEqual(meta["stdout_sha256"], hashlib.sha256(self.progress()).hexdigest())
+        self.assertEqual(meta["executable_sha256"], hashlib.sha256(b"fixture").hexdigest())
+        self.assertFalse((folder / "profile.json").exists())
+
+    def test_progress_evidence_cannot_switch_modes_or_hide_lost_grant(self):
+        active = self.progress()
+        batch = self.progress(False)
+        self.assertGreater(trial.progress_bytes(batch, 20, True, False, 2)["process_progress"]["attempts"], 0)
+        for raw, controlled in ((batch, True), (active, False),
+                                (active.replace(b"NRESUME1", b"missing"), True),
+                                (active.replace(b"NRESUME1 71", b"NRESUME1 0"), True),
+                                (active.replace(b" 1000\n", b" 0\n", 1), True),
+                                (active.replace(b"NRESUME1", b"NDRAIN1 70 1 0 0 0 2\nNRESUME1"), True),
+                                (active.replace(b" 2 2 2 0 0 0", b" 2 2 1 1 0 0"), True)):
+            with self.subTest(controlled=controlled), self.assertRaises(ValueError):
+                trial.progress_bytes(raw, 20, True, controlled, 2)
+        with self.assertRaisesRegex(ValueError, "counters"):
+            trial.progress_bytes(active, 20, True, True, 1)
+
+    def test_timing_evidence_requires_explicit_mode_and_counts_hits(self):
+        active = self.progress(timing=True)
+        cmd = trial.command("n", self.exe, 15555, self.work, compact=True, controlled=True, attempt_timing=True)
+        self.assertEqual(cmd[-2:], ["--drain-events", "--attempt-timing"])
+        report = trial.progress_bytes(active, 20, True, True, 2, attempt_timing=True)
+        profile = report["attempt_profile"]
+        self.assertEqual(profile["measured"], 61)
+        self.assertEqual([(g["hit"], g["events"]) for g in profile["groups"]],
+                         [(False, False), (True, False), (True, True)])
+        self.assertEqual(profile["groups"][-1]["mean_stream_us"]["winner"], 9)
+        with self.assertRaisesRegex(ValueError, "timing data"):
+            trial.progress_bytes(active, 20, True, True, 2)
+        with self.assertRaisesRegex(ValueError, "hit count"):
+            trial.progress_bytes(active.replace(b" 2 2 2 0 0 0", b" 1 1 1 0 0 0"),
+                                 20, True, True, 1, attempt_timing=True)
+
+    def test_srb_matches_physical_pci_instead_of_cuda_ordinal(self):
+        folder = self.work / "vendor"
+        self.inventory.side_effect = [SimpleNamespace(stdout=CARD), SimpleNamespace(stdout=SRB)]
+        with patch.object(trial.socket, "socket") as listener, patch.object(trial.subprocess, "Popen") as start, \
+                patch.object(trial, "capture", side_effect=no_in_window_receipts):
+            listener.return_value.__enter__.return_value.getsockname.return_value = ("127.0.0.1", 15555)
+            trial.trial("s", self.exe, 20, folder)
+            cmd = start.call_args.args[0]
+            self.assertEqual(cmd[cmd.index("--gpu-id") + 1], "1")
+            self.assertNotIn("CUDA_VISIBLE_DEVICES", start.call_args.kwargs["env"])
+        self.assertEqual(self.inventory.call_args.args[0], [self.exe, "--list-devices"])
+        self.assertLessEqual(self.inventory.call_args.kwargs["timeout"], 15)
+        meta = json.loads((folder / "trial.json").read_bytes())
+        self.assertEqual((meta["run_mode"], meta["srb_id"]), ("srb", 1))
+        self.assertEqual(meta["argv"][-3:], ["bench.log", "--gpu-id", "1"])
+
+    def test_srb_reject_ambiguous_mismatched_or_non_cuda_selection(self):
+        gpu = trial.physical_gpu(0)
+        for output, expected in ((SRB, 0), (SRB + SRB, None), (SRB.replace(b"[CUDA]", b"[0]"), None),
+                                 (SRB.replace(b"0000:52", b"0001:52"), 1)):
+            self.inventory.return_value.stdout = output
+            with self.assertRaisesRegex(ValueError, "PCI"):
+                trial.srb_device(self.exe, self.work, gpu, expected)
+
+    def test_invalid_launch_before_io(self):
+        for mode, flags in (("s", dict(controlled=True, compact=True)), ("s", dict(progress=True)),
+                            ("n", dict(controlled=True)), ("n", dict(controlled=True, compact=True, batch=True)),
+                            ("n", dict(compact=True, batch=True, attempt_timing=True)),
+                            ("n", dict(device=-1)), ("n", dict(device=True)), ("n", dict(srb_id=1)),
+                            ("s", dict(srb_id="0,1")), ("n", dict(expected_sha256="0" * 64))):
+            with self.subTest(flags=flags), self.assertRaises(ValueError):
+                trial.trial(mode, self.exe, 20, self.work / "unused", **flags)
+        self.inventory.assert_not_called()
+        with patch.dict(trial.os.environ, CUDA_VISIBLE_DEVICES="another"):
+            with self.assertRaisesRegex(ValueError, "conflicting CUDA mask"):
+                trial.trial("n", self.exe, 20, self.work / "unused")
+        self.assertFalse((self.work / "unused").exists())
 
     def test_compact_forbids_srb_unbatched_and_other_shapes(self):
         for mode, batch in (("s", True), ("s", False), ("n", False)):

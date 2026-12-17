@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "neuro/miner_engine.hpp"
+#include "neuro/attempt_profile.hpp"
 #include "neuro/miner_console.hpp"
 #include "neuro/inference_gate.hpp"
 #include <charconv>
@@ -250,6 +251,7 @@ void print_usage() {
         << "--compact                CUDA 1536×5120 для профиля 1024×1024, отдельный журнал.\n"
         << "                         С --inference-state одна попытка за раз, без него нужен --batch.\n"
         << "--progress               Счётчики NPROG1 для локальных замеров каждые 50 мс.\n"
+        << "--attempt-timing         Замеры этапов попытки с --drain-events.\n"
         << "--drain-events           NDRAIN1 и NRESUME1 для CUDA с --progress и --inference-state.\n"
         << "--inference-state FILE   Динамический приоритет инференса. Без свежего сигнала пауза.\n"
         << "--release-context        Выгружать контекст CUDA при длительной паузе инференса.\n"
@@ -270,7 +272,7 @@ const char* arg_value(int argc, char** argv, int& index) {
 int run(int argc, char** argv) {
     std::string config_path, inference_path, stop_path;
     bool per_device = false, release_context = false, progress = false, wide = false;
-    bool compact = false, batch = false, drain_events = false;
+    bool compact = false, batch = false, drain_events = false, timing = false;
     int device_override = -1;
     bool force_cpu = false;
     for (int i = 1; i < argc; ++i) {
@@ -292,6 +294,7 @@ int run(int argc, char** argv) {
         else if (arg == "--batch") batch = true;
         else if (arg == "--compact") compact = true;
         else if (arg == "--progress") progress = true;
+        else if (arg == "--attempt-timing") timing = true;
         else if (arg == "--drain-events") drain_events = true;
         else if (arg == "--release-context") release_context = true;
         else if (arg == "--cpu") force_cpu = true;
@@ -362,6 +365,7 @@ int run(int argc, char** argv) {
         if (!value.empty()) password = value;
     }
     const bool use_cuda = config.backend == "cuda";
+    if (timing && !drain_events) fail("--attempt-timing требует --drain-events.");
     if (drain_events && (!progress || inference_path.empty() || !use_cuda || batch))
         fail("--drain-events требует CUDA, --progress и --inference-state без --batch.");
     const neuro::fullk::Shape panel{config.rows, config.cols};
@@ -399,6 +403,8 @@ int run(int argc, char** argv) {
 #endif
 
     neuro::host::EngineOptions options;
+    neuro::host::AttemptProfile profile;
+    if (timing) options.timing = &profile;
     options.shape = {config.rows, config.cols};
     options.pool_host = config.pool_host;
     options.wallet = config.wallet;
@@ -447,8 +453,15 @@ int run(int argc, char** argv) {
 #ifdef NEURO_MINER_CUDA
         if (use_cuda) {
             using neuro::host::TranscriptDownload;
-            return neuro::host::compute_cuda(input, config.device, input.device_jackpot
-                ? TranscriptDownload::winner : TranscriptDownload::full);
+            const auto download = input.device_jackpot ? TranscriptDownload::winner : TranscriptDownload::full;
+            if (timing && profile.sample) {
+                neuro::host::CudaSample sample{};
+                auto output = neuro::host::compute_cuda(input, config.device, download, &sample);
+                profile.sample_us = {sample.initial_us, sample.fullk_us, sample.scan_us,
+                                     sample.index_us, sample.winner_us};
+                return output;
+            }
+            return neuro::host::compute_cuda(input, config.device, download);
         }
 #else
         (void)use_cuda;
@@ -473,6 +486,7 @@ int run(int argc, char** argv) {
     }
     neuro::host::resume_compute();
     worker.join();
+    if (timing && !stats.fatal.load()) profile.write(std::cout);
     std::cout << "Сеанс завершён. Заданий " << stats.jobs.load()
               << ", попыток " << stats.attempts.load() << ", тайлов " << stats.tiles.load()
               << ", найдено " << stats.found.load() << ", отправлено " << stats.submits.load()

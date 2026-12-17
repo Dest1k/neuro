@@ -9,7 +9,9 @@ launches. A preselected [start_ns, stop_ns) must apply to every launch.
 Fieller's interval inverts a two-sided paired t test for mean(N - R*S).
 Coverage assumes independent identically distributed mirror pairs with
 approximately normal contrasts. The verifier cannot establish this design,
-physical conditions, or holdout status. No output certifies parity.
+physical conditions, or holdout status. No output certifies parity. Trial
+digests identify reported binaries and capture code. Check them against
+trusted copies before any external decision.
 """
 
 import argparse
@@ -144,6 +146,31 @@ def _windows(data, start_ns, stop_ns):
     return counts, duration, stop_ns
 
 
+def _conditions(runs, duration):
+    if all(run.get("trial") is None for run in runs):
+        return None
+    host, modes, seen = None, {}, set()
+    end_ns = 0
+    for run in runs:
+        trial = run.get("trial")
+        require(trial is not None and run.get("receipt_ns") is not None,
+                "cannot mix trials and untracked captures")
+        mode = run["mode"]
+        card, worker = panel.trial_identity(trial, mode, tuple(run["shape"]) == panel.SHAPES["compact"],
+                                            run["seconds"], run["receipts"])
+        require(host is None or card == host, "different device, driver or capture program")
+        host = card
+        require(modes.setdefault(mode, worker) == worker, "mixed worker binaries, modes or instrumentation")
+        require(trial["start_ns"] >= end_ns and trial["trial_sha256"] not in seen,
+                "duplicate, out-of-order or overlapping trial")
+        end_ns = trial["start_ns"] + duration
+        seen.add(trial["trial_sha256"])
+    n_mode, batch, progress, timed, _, n_exe = modes["n"]
+    return dict(gpu_sha256=host[0], device_index=host[1], pci_bus_id=host[2], driver_version=host[3],
+                capture_sha256=host[4], run_mode=n_mode, batch=batch, progress=progress,
+                attempt_timing=timed, neuro_executable_sha256=n_exe, srb_executable_sha256=modes["s"][-1])
+
+
 def analyze(data, *, start_ns=0, stop_ns=None, planned_pairs=None):
     counts, duration, stop_ns = _windows(data, start_ns, stop_ns)
     runs, blocks = data["captures"], []
@@ -158,6 +185,7 @@ def analyze(data, *, start_ns=0, stop_ns=None, planned_pairs=None):
         n = sum(value for miner, value in zip(order, values) if miner == "N")
         blocks.append(dict(order=order, job_sha256=job, counts=values, n=n, s=sum(values) - n))
 
+    conditions = _conditions(runs, duration)
     pairs = [(a["s"] + b["s"], a["n"] + b["n"]) for a, b in zip(blocks[::2], blocks[1::2])]
     require(planned_pairs is None or (type(planned_pairs) is int and planned_pairs > 0
             and planned_pairs == len(pairs)), "actual sample differs from fixed plan")
@@ -165,6 +193,12 @@ def analyze(data, *, start_ns=0, stop_ns=None, planned_pairs=None):
     seconds = (stop_ns - start_ns) * 2 * len(blocks) / SECOND
     ci, reason = _fieller(pairs)
     blockers = [reason] if reason else []
+    if conditions is None:
+        blockers.append("missing_trial_evidence")
+    elif not conditions["progress"]:
+        blockers.append("missing_neuro_progress")
+    elif conditions["attempt_timing"]:
+        blockers.append("diagnostic_attempt_timing")
     if not data["exact_timing"]:
         blockers.append("rounded_legacy_receipts")
     if len(pairs) < MIN_REVIEW_PAIRS:
@@ -176,7 +210,7 @@ def analyze(data, *, start_ns=0, stop_ns=None, planned_pairs=None):
     return dict(schema="neuro.paired-panel.v1", report_sha256=fingerprint, nbits=panel.NBITS,
                 min_review_pairs=MIN_REVIEW_PAIRS, cert_version=3,
                 window_ns=[start_ns, stop_ns], full_duration_ns=duration, exact_timing=data["exact_timing"],
-                blocks=blocks, mirror_pairs=len(pairs), planned_pairs=planned_pairs,
+                conditions=conditions, blocks=blocks, mirror_pairs=len(pairs), planned_pairs=planned_pairs,
                 seconds_per_miner=seconds, n=n, s=s, n_per_s=n/seconds, s_per_s=s/seconds,
                 R=n/s if s else None, sample_ge_one=n >= s if s else None,
                 ci95=ci, interval_method="paired Fieller t, null upper bound means unbounded",
@@ -194,7 +228,7 @@ def main():
     parser.add_argument("--stop-ns", type=int)
     args = parser.parse_args()
     try:
-        result = analyze(json.load(sys.stdin), **vars(args))
+        result = analyze(json.load(sys.stdin, object_pairs_hook=panel.metadata_object), **vars(args))
     except (ValueError, RecursionError) as error:
         parser.error(str(error))
     print(json.dumps(result, allow_nan=False))

@@ -15,6 +15,7 @@
 namespace neuro::host {
 
 class InferenceGate;
+struct AttemptProfile;
 
 struct EngineOptions {
     InferenceGate* gate = nullptr;
@@ -40,6 +41,7 @@ struct EngineOptions {
     // panels have been enqueued and before the device result is ready.
     std::function<std::vector<int>(std::uint32_t, const NextPanel&,
                                    const std::function<void()>&)> scan_batch;
+    AttemptProfile* timing = nullptr;
 };
 
 struct EngineStats {
