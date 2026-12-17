@@ -189,6 +189,39 @@ def client_intervals(data):
     return groups
 
 
+def hold_to_client(data):
+    """Split controlled-group delays in ns from the end of hold publication.
+
+    The reference is inhibit_published_ns, after send returns. Neither the
+    earlier trace timestamp nor a worker acknowledgement marks this boundary.
+    """
+    intervals = client_intervals(data)
+    groups = []
+    for group, event in zip(intervals[3:], data["drains"], strict=True):
+        call = data["calls"][group["index"]]
+        entry = event["request_in_ns"]
+        begin, published = event.get("publish_start_ns"), event["inhibit_published_ns"]
+        # client_intervals checks ordering when present. This split requires it.
+        _check(_integer(begin))
+        streams = []
+        for row, timing in zip(call["batch"], group["streams"], strict=True):
+            start, first = row["start_ns"], row["first_ns"]
+            streams.append(dict(
+                callback_to_start_ns=timing["callback_to_start_ns"],
+                published_to_start_ns=start - published,
+                start_to_first_ns=first - start,
+                entry_to_first_ns=first - entry))
+        groups.append(dict(
+            index=group["index"], epoch=event["epoch"],
+            entry_to_publish_ns=begin - entry,
+            publish_ns=published - begin,
+            published_to_dispatch_ns=call["dispatch_ns"] - published,
+            dispatch_to_callback_ns=group["dispatch_to_callback_ns"],
+            published_to_earliest_start_ns=min(s["published_to_start_ns"] for s in streams),
+            streams=streams))
+    return groups
+
+
 def _continues_idle(previous, admitted, done):
     """Check one synchronous worker's last attempt against its previous recovery."""
     if previous is None:

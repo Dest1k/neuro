@@ -7,7 +7,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from fleet_qualification import (Limits, _decode_brackets, _decode_ranges, client_intervals,
-                                 qualify_window, stream_stats)
+                                 hold_to_client, qualify_window, stream_stats)
 
 
 MS = 1_000_000
@@ -179,6 +179,64 @@ class QualificationTests(unittest.TestCase):
                     event["publish_start_ns"] = event["inhibit_published_ns"] + 1
                 with self.assertRaises(ValueError):
                     client_intervals(data)
+
+    def test_hold_to_client_keeps_batch_order_and_finds_earlier_second_start(self):
+        data = self.timed_window()
+        for call, event in zip(data["calls"][4:7], data["drains"]):
+            event["epoch"] += 11
+            for worker in event["workers"]:
+                worker["epoch"] = event["epoch"]
+            for row in call["batch"]:
+                row["epoch"] = event["epoch"]
+            event["publish_start_ns"] = event["request_in_ns"] + 200_000
+        data["calls"][6]["batch"].reverse()
+        original = copy.deepcopy(data)
+        # A late worker ACK does not move the publication or client timestamps.
+        groups = hold_to_client(data)
+        self.assertEqual(data, original)
+        self.assertEqual(len(groups), 3)
+        for i, group in enumerate(groups, 4):
+            streams = [dict(callback_to_start_ns=300_000 + j, published_to_start_ns=500_000 + j,
+                            start_to_first_ns=9 * MS - j, entry_to_first_ns=10 * MS)
+                       for j in ((1, 0) if i == 6 else (0,))]
+            self.assertEqual(group, dict(index=i, epoch=i + 11, entry_to_publish_ns=200_000,
+                                         publish_ns=300_000, published_to_dispatch_ns=100_000,
+                                         dispatch_to_callback_ns=100_000,
+                                         published_to_earliest_start_ns=500_000, streams=streams))
+
+    def test_hold_to_client_counts_coincident_ticks_without_ack_data(self):
+        data = self.timed_window()
+        for call, event in zip(data["calls"][4:7], data["drains"]):
+            entry = event["request_in_ns"]
+            event.update(publish_start_ns=entry, inhibit_published_ns=entry, workers=[])
+            call.update(dispatch_ns=entry, callback_ns=entry)
+            for row in call["batch"]:
+                row["start_ns"] = entry
+        for group in hold_to_client(data):
+            self.assertEqual(group["published_to_earliest_start_ns"], 0)
+            self.assertEqual(group["publish_ns"], 0)
+            for row in group["streams"]:
+                self.assertEqual(row["published_to_start_ns"], 0)
+                self.assertEqual(row["start_to_first_ns"], row["entry_to_first_ns"])
+
+    def test_hold_to_client_requires_publication_start_and_consistent_client_times(self):
+        data = self.timed_window()
+        for event in data["drains"]:
+            event["publish_start_ns"] = event["request_in_ns"]
+        event = data["drains"][-1]
+        del event["publish_start_ns"]
+        self.assertEqual(len(client_intervals(data)), 6)
+        with self.assertRaises(ValueError):
+            hold_to_client(data)
+        for bad in (None, False, float(event["request_in_ns"]), event["request_in_ns"] - 1,
+                    event["inhibit_published_ns"] + 1):
+            with self.subTest(begin=bad), self.assertRaises(ValueError):
+                event["publish_start_ns"] = bad
+                hold_to_client(data)
+        event["publish_start_ns"] = event["request_in_ns"]
+        del data["calls"][1]["batch"][0]["post_return_ns"]
+        with self.assertRaises(ValueError):
+            hold_to_client(data)
 
     def test_arrival_rejects_nonzero_duty_or_tile_growth_before_ack(self):
         self.assertTrue(self.evaluate()["qualified"])
