@@ -17,6 +17,9 @@ def _ns(x):
 
 def _records(path, commands, *, shutdown_ns=None):
     _check(path.is_file() and not path.is_symlink() and path.stat().st_size <= 16 * 1024**2)
+    _check(commands)
+    initial_seq = min(commands) - 1
+    initial_hold = False
     result = {}
     last_seq = last_clock = last_done = 0
     closed = False
@@ -38,20 +41,33 @@ def _records(path, commands, *, shutdown_ns=None):
         seq, *times = map(int, fields)
         _check(_ns(seq) and seq > last_seq and all(_ns(t) for t in times))
         last_seq = seq
-        # Writer.owned issues an unconditional initial stop before spawn.
-        if seq == min(commands) - 1 and drain and times[1:4] == [0, 0, 0]:
+        # The optional pre-spawn trim is outside the request frames. Its ACK
+        # bounds subsequent observations, even if a command was already sent.
+        if seq == initial_seq:
+            _check(drain and times[1:4] == [0, 0, 0])
+            seen, _, _, _, ack = times
+            _check(seen <= ack)
+            last_clock = ack
+            initial_hold = True
             continue
+        _check(seq in commands)
         start, _, duty = commands[seq]
         _check(drain == (duty == 0))
         # A new request does not reset the synchronous worker. Even a
         # self-consistent stop/resume pair cannot erase an earlier completion.
         if drain:
             seen, admit, submit, done, ack = times
+            # A grant alone cannot establish work before the first NRESUME1.
+            if initial_hold:
+                _check(done == 0)
             _check(max(start, last_clock) <= seen <= ack and done >= last_done
                    and (admit == submit == done == 0 or 0 < admit <= submit <= done <= seen))
             last_clock = ack
         else:
             done, admit, prev = times
+            if initial_hold:
+                _check(prev == 0)
+                initial_hold = False
             _check(max(start, last_clock, prev) <= admit <= done and done > prev >= last_done)
             last_clock = done
         last_done = done

@@ -66,6 +66,16 @@ result before the worker confirms it. An in-flight attempt can delay both
 seen and ack. Work may reach admission between publication and observation.
 There is no device-wide synchronization for telemetry.
 
+The controller publishes a zero-duty trim before spawning each worker.
+The worker can miss it if a later command is already available. When
+recorded, this initial `NDRAIN1` has the sequence immediately before
+the first logged command and three zero work times. Its ACK must follow
+or equal observation of the trim. Another command may already have been
+published, but the next observed hold, compute admission or pipe closure
+cannot predate the ACK. Until the first `NRESUME1`, holds still report
+zero work and that resume must cite zero as its previous completion.
+Exclude the startup ACK from request counts and latency samples.
+
 For each hold, the last completed work must remain unchanged across
 heartbeats and match the previous completion at resume. The first
 post-hold compute must follow a positive frame. A stale ticket can

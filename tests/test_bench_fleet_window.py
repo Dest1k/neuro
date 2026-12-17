@@ -115,7 +115,7 @@ class WindowTests(unittest.TestCase):
         def send(action):
             nonlocal sequence
             sequence += 1
-            worker = self.workers[device]
+            worker = self.workers[self.devices.index(device)]
             worker.action, worker.sequence = action, sequence
             if action.reason == "abort":
                 self.events.append(("abort", action.permille))
@@ -346,6 +346,32 @@ class WindowTests(unittest.TestCase):
                 self.assertEqual((worker["pid"], worker["epoch"]), (100 + i, epoch))
                 self.assertEqual(worker["sequence"], group["sequences"][str(devices[i])])
         self.assertEqual(fleet.read_drains(self.root, report), report["drains"])
+
+    def test_tp4_initial_trim_bounds_first_attempt_without_changing_request_acks(self):
+        for pipe in (False, True):
+            with self.subTest(pipe=pipe):
+                devices = [5, 3, 0, 2]
+                report = self.simulate(f"trim-{pipe}", pipe=pipe, drain_events=True, devices=devices)
+                expected = report["drains"]
+                self.assertEqual(len(expected), 3)
+                self.assertEqual(fleet.read_drains(self.root, report), expected)
+                # The second fake worker has no startup ACK. Reconstruct it
+                # with a publication racing the first warm-up grant.
+                key = str(devices[1])
+                output = self.root / key / "output"
+                raw = output.read_text()
+                first = report["frames"][0]
+                seq = first["sequences"][key]
+                resume = next(line for line in raw.splitlines() if line.startswith("NRESUME1 "))
+                self.assertEqual(int(resume.split()[1]), seq)
+                admitted = int(resume.split()[3])
+                self.assertGreater(admitted, first["end_ns"])
+                trim = f'NDRAIN1 {seq - 1} {first["start_ns"] - 1} 0 0 0 '
+                output.write_text(trim + f"{admitted}\n" + raw)
+                self.assertEqual(fleet.read_drains(self.root, report), expected)
+                output.write_text(trim + f"{admitted + 1}\n" + raw)
+                with self.assertRaises(ValueError):
+                    fleet.read_drains(self.root, report)
 
     def test_pipe_loss_during_measurement_is_not_normal_shutdown(self):
         report = self.simulate("pipe-one", pipe=True, drain_events=True, devices=[3])
