@@ -325,6 +325,17 @@ streams and adjacent counter brackets cannot double-count a receipt.
 Coverage is required on every device. A sparse GPU need not find a proof
 in every short batch. Per-device counts are reported separately.
 
+For both samples around a receipt, the reported duty must match a
+partial decode grant for that device in the same resumed period. Replay
+uses the publication start as the earliest possible observation and
+expires each grant 350 ms later. A writer can finish sending a renewal
+before the worker reads it. The previous duty can therefore persist
+within its own lifetime, even across several renewals. Once the samples
+establish a newer command, a return to the old duty requires a new
+publication. A zero sample ends credit until another confirmed resume.
+These checks establish a possible order of reads. The capture has no
+per-device read timestamp for a renewal.
+
 This is evidence of overlap. A receipt can lag its attempt, so the report
 retains `proof_attempt_linked=false`. Idle-only work cannot qualify decode.
 When exact server ITL is requested, missing intervals on any measured stream

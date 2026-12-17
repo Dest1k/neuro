@@ -216,9 +216,13 @@ def _drains(data, controlled):
                 idle_recovery_ms=_distribution(recovery))
 
 
+_PERMIT_TTL_NS = 350_000_000
+
+
 def _decode_ranges(frames, index, key, resumes, first, last):
-    """Periods after a completed NRESUME1, clipped at hold, expiry and last payload."""
+    """Return each continuous resumed period and its per-duty publications."""
     since = expires = None
+    grants = {}
     for frame in frames:
         start = frame["start_ns"]
         if start < first:
@@ -228,8 +232,9 @@ def _decode_ranges(frames, index, key, resumes, first, last):
         duty = frame["duty"][index]
         _check(_integer(duty) and (duty == 0 or duty < 1000 and frame["reason"] == "decode"))
         if since is not None and (not duty or start >= expires):
-            yield since, min(expires, start)
+            yield since, min(expires, start), grants
             since = None
+            grants = {}
         if not duty:
             continue
         seq = frame["sequences"][key]
@@ -237,10 +242,38 @@ def _decode_ranges(frames, index, key, resumes, first, last):
             admitted, done = resumes[seq]
             _check(_integer(admitted) and _integer(done) and start <= admitted <= done and since is None)
             since = max(done, frame["end_ns"])
+        if since is not None:
+            grants.setdefault(duty, []).append((start, seq))
         # A missing renewal cannot make the NIF1 grant last indefinitely.
-        expires = start + 350_000_000
+        expires = start + _PERMIT_TTL_NS
     if since is not None:
-        yield since, min(expires, last)
+        yield since, min(expires, last), grants
+
+
+def _decode_brackets(progress, begin, end, grants):
+    """Match adjacent samples to a possible sequence of worker observations."""
+    earliest = (0, 0)
+    previous = None
+    for i in range(bisect_left(progress, (begin,)), bisect_left(progress, (end,))):
+        stamp, tiles, duty = progress[i]
+        if duty == 0:
+            # A paused issuer needs another NRESUME1 before earning credit.
+            return
+        # A completed write does not prove the worker has read the renewal.
+        # Match the earliest live publication consistent with all prior
+        # observations. Sequence breaks ties when two writes share a tick.
+        choices = grants.get(duty, ())
+        lower = max(earliest, (stamp - _PERMIT_TTL_NS + 1, 0))
+        pos = bisect_left(choices, lower)
+        if pos == len(choices) or choices[pos][0] > stamp:
+            previous = None  # Never bridge a missing or contradictory sample.
+            continue
+        earliest = choices[pos]
+        if previous is not None:
+            start, before = previous
+            if tiles > before and 0 < stamp - start <= 200_000_000:
+                yield start, stamp, tiles - before
+        previous = stamp, tiles
 
 
 def _check_progress(data, controlled, evidence):
@@ -282,7 +315,7 @@ def _check_progress(data, controlled, evidence):
 def _decode_overlap(data, controlled, verified, evidence):
     """Count only independently verified arrivals bracketed by same-GPU progress.
 
-    Every interval lies inside a single partial grant and a real payload span.
+    Every interval lies inside continuous partial grants and a real payload span.
     A receipt can still describe an earlier attempt. The wire format does not
     bind the proof to an admission, so never report an exact causal match.
     """
@@ -307,14 +340,11 @@ def _decode_overlap(data, controlled, verified, evidence):
         _check(stamps == [entry[0] for entry in worker["receipts"]])
         matches = attempts = 0
         for first, last in windows:
-            for begin, end in _decode_ranges(data["frames"], i, key, resumes, first, last):
-                points = [(t, n, d) for t, n, d in progress if begin <= t < end]
-                for (a, u, da), (b, v, db) in zip(points, points[1:]):
-                    if v > u and 0 < da < 1000 and 0 < db < 1000 and 0 < b - a <= 200_000_000:
-                        attempts += (v - u) // size
-                        # Half-open, non-overlapping brackets. A receipt at the
-                        # boundary of two growing counters can count only once.
-                        matches += bisect_left(stamps, b) - bisect_left(stamps, a)
+            for begin, end, grants in _decode_ranges(data["frames"], i, key, resumes, first, last):
+                for a, b, delta in _decode_brackets(progress, begin, end, grants):
+                    attempts += delta // size
+                    # Half-open brackets count a receipt at a shared boundary once.
+                    matches += bisect_left(stamps, b) - bisect_left(stamps, a)
         by_device[key] = dict(sampled_attempts=attempts, verified_with_progress=matches)
     total = sum(v["verified_with_progress"] for v in by_device.values())
     _check(total <= observed == verified["verified"])

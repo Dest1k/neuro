@@ -125,7 +125,7 @@ class VerificationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             fleet.verify_window(self.root, __file__)
 
-    def decode_trial(self, fault="healthy"):
+    def decode_trial(self, fault="healthy", *, renewals=(), samples=None):
         """One verified proof. Only the two-stream batch has decode headroom."""
         root = self.root / fault
         root.mkdir()
@@ -162,6 +162,9 @@ class VerificationTests(unittest.TestCase):
             req = publish("request", t + ms, 0)
             if grant:
                 probe = publish("decode", t + 30 * ms, 45)
+                for start, end, duty in renewals:
+                    publish("decode", t + start * ms, 45)
+                    data["frames"][-1].update(end_ns=t + end * ms, duty=[duty, 31, 45, 45])
                 if fault == "early-full":
                     publish("decode", t + 245 * ms, 45)
                     renewal = data["frames"][-1]
@@ -180,6 +183,8 @@ class VerificationTests(unittest.TestCase):
                     if working and not (d == 0 and fault == "other-device"):
                         tiles[d] += 16384
                     duty = 45 if working else 0
+                    if working and d == 0 and samples:
+                        duty = samples.get(tick, duty)
                     if fault == "probe-before-grant" and d == 3 and i == 6 and tick == 10:
                         duty = 45
                     if idle_only and i == 6 and d == 3:
@@ -300,6 +305,48 @@ class VerificationTests(unittest.TestCase):
         path.write_text("\n".join(records) + "\n")
         with self.assertRaises(ValueError):
             fleet.read_drains(root, data)
+
+    def test_decode_overlap_requires_published_duty_on_both_edges(self):
+        self.assertTrue(self.decode_trial()["qualified"])
+        root = self.root / "healthy"
+        output = root / "0" / "output"
+        lines = output.read_text().splitlines()
+        entry = json.loads((root / "result.json").read_text())["drains"][-1]["request_in_ns"]
+        limits = fleet.Limits(4, 8, 3, 5, 1.05, 1.07, .97, "server_itl_ms")
+        # Change only one raw sample after the summary is complete.
+        for tick in (100, 160):
+            with self.subTest(tick=tick):
+                stamp = entry + tick * 1_000_000
+                target = next(i for i, line in enumerate(lines) if line.startswith(f"NPROG1 {stamp} "))
+                changed = lines.copy()
+                fields = changed[target].split()
+                self.assertEqual(fields[3], "45")
+                fields[3] = "999"
+                changed[target] = " ".join(fields)
+                output.write_text("\n".join(changed) + "\n")
+                result = fleet.verify_window(root, __file__, limits=limits)
+                self.assertTrue(result["proof_ok"] and result["drain_ok"])
+                self.assertFalse(result["decode_overlap_ok"] or result["qualified"])
+                self.assertEqual(result["decode_overlap"]["verified_with_progress"], 0)
+
+    def test_decode_renewals_follow_observed_order_on_each_device(self):
+        # The receipt is at +100 ms, in the bracket [+100, +160).
+        for name, renewals, samples, valid in (
+                ("slow-renewal", [(98, 99, 30)], {160: 30, 220: 30}, True),
+                ("in-flight", [(90, 170, 30)], {160: 30, 220: 30}, True),
+                ("reissued", [(90, 91, 30), (150, 151, 45)], {100: 30}, True),
+                ("skipped", [(80, 81, 30), (98, 99, 20)], {160: 20, 220: 20}, True),
+                ("future", [(110, 111, 30)], {100: 30, 160: 30}, False),
+                ("wrong-card", [(90, 91, 30)], {100: 31, 160: 31}, False),
+                ("paused-after-resume", [], {40: 0}, False),
+                ("reverse", [(90, 170, 30)], {100: 30, 220: 30}, False),
+                ("before-receipt", [(38, 170, 30)], {40: 30, 220: 30}, False)):
+            with self.subTest(name=name):
+                result = self.decode_trial(name, renewals=renewals, samples=samples)
+                self.assertTrue(result["proof_ok"] and result["drain_ok"])
+                self.assertEqual(result["decode_overlap"]["verified_with_progress"], int(valid))
+                self.assertEqual(result["decode_overlap_ok"], valid)
+                self.assertEqual(result["qualified"], valid)
 
     def test_tp4_decode_intersection_credited_only_once(self):
         result = self.decode_trial()

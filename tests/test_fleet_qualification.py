@@ -6,7 +6,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from fleet_qualification import Limits, qualify_window, stream_stats
+from fleet_qualification import Limits, _decode_brackets, _decode_ranges, qualify_window, stream_stats
 
 
 MS = 1_000_000
@@ -17,6 +17,37 @@ def stream(t):
                 last_ns=t + 30 * MS, done_ns=t + 40 * MS, completion_tokens=5,
                 chunks=3, chunk_ns=[t + 10 * MS, t + 15 * MS, t + 30 * MS],
                 server_itl_ms=[3, 4, 5, 6])
+
+
+class DecodeGrantTests(unittest.TestCase):
+    def test_expiry_revocation_and_resume_bound_each_publication(self):
+        # A renewal extends the range, but does not refresh the old duty.
+        commands = [(10, 45), (300, 30), (450, 0), (460, 45), (470, 30), (820, 20)]
+        frames = [dict(start_ns=t * MS, end_ns=t * MS + 1, sequences={"3": i},
+                       duty=[duty], reason="decode" if duty else "drain")
+                  for i, (t, duty) in enumerate(commands, 1)]
+        resumes = {i: (t * MS + 1, t * MS + 2) for i, t in [(1, 10), (5, 470), (6, 820)]}
+        ranges = list(_decode_ranges(frames, 0, "3", resumes, 0, 850 * MS))
+        self.assertEqual([(a, b) for a, b, _ in ranges],
+                         [(10 * MS + 2, 450 * MS), (470 * MS + 2, 820 * MS),
+                          (820 * MS + 2, 850 * MS)])
+        expiry = 360 * MS
+        samples = [(expiry - 2, 0, 45), (expiry - 1, 1, 45), (expiry, 2, 45),
+                   (expiry + 1, 3, 30), (expiry + 2, 4, 30)]
+        self.assertEqual(list(_decode_brackets(samples, *ranges[0])),
+                         [(expiry - 2, expiry - 1, 1), (expiry + 1, expiry + 2, 1)])
+        # Neither the revoked 45 nor the 45 preceding the actual resume applies.
+        self.assertEqual(list(_decode_brackets([(480 * MS, 0, 45), (490 * MS, 1, 30)],
+                                               *ranges[1])), [])
+        self.assertEqual(list(_decode_brackets([(830 * MS, 0, 30), (840 * MS, 1, 20)],
+                                               *ranges[2])), [])
+
+    def test_sequence_breaks_ties_and_repeated_values_can_be_reissued(self):
+        grants = {45: [(10, 1), (50, 3)], 30: [(10, 2)]}
+        # Both initial commands have the same timestamp. After observing seq 2,
+        # the worker must wait for seq 3 to report 45 again.
+        samples = [(20, 0, 30), (30, 1, 45), (40, 2, 30), (50, 3, 45)]
+        self.assertEqual(list(_decode_brackets(samples, 10, 51, grants)), [(40, 50, 1)])
 
 
 class QualificationTests(unittest.TestCase):
