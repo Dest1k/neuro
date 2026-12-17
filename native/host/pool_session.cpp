@@ -30,6 +30,12 @@
 #include <poll.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#ifdef NEURO_OPENSSL
+#include <arpa/inet.h>
+#include <openssl/err.h>
+#include <openssl/ssl.h>
+#include <openssl/x509v3.h>
+#endif
 #endif
 
 namespace neuro::wire {
@@ -108,6 +114,59 @@ bool set_nonblocking(Socket fd) {
 bool would_block() {
     return errno == EAGAIN || errno == EWOULDBLOCK || errno == EINPROGRESS || errno == EINTR;
 }
+
+#ifdef NEURO_OPENSSL
+// A socket BIO would use write(2) and could terminate the whole process with
+// SIGPIPE on a disconnected pool. Keep signal dispositions local to the caller
+// by using the same MSG_NOSIGNAL policy as the plain transport.
+BIO* tls_io(Socket& fd) {
+    static const auto method = [] {
+        std::unique_ptr<BIO_METHOD, decltype(&BIO_meth_free)> m(
+            BIO_meth_new(BIO_get_new_index() | BIO_TYPE_SOURCE_SINK, "neuro pool socket"), BIO_meth_free);
+        if (!m || !BIO_meth_set_write(m.get(), [](BIO* b, const char* data, int length) {
+                BIO_clear_retry_flags(b);
+                const int result = ::send(*static_cast<Socket*>(BIO_get_data(b)), data, length, MSG_NOSIGNAL);
+                if (result < 0 && would_block()) BIO_set_retry_write(b);
+                return result;
+            }) || !BIO_meth_set_read(m.get(), [](BIO* b, char* data, int length) {
+                BIO_clear_retry_flags(b);
+                const int result = ::recv(*static_cast<Socket*>(BIO_get_data(b)), data, length, 0);
+                if (result < 0 && would_block()) BIO_set_retry_read(b);
+                return result;
+            }) || !BIO_meth_set_ctrl(m.get(), [](BIO*, int cmd, long, void*) {
+                return cmd == BIO_CTRL_FLUSH ? 1L : 0L;
+            })) failed("tls socket method failed");
+        return m;
+    }();
+    BIO* io = BIO_new(method.get());
+    if (!io) failed("tls socket allocation failed");
+    BIO_set_data(io, &fd);
+    BIO_set_init(io, 1);
+    return io;
+}
+
+void check_identity(SSL* ssl, const std::string& host) {
+    unsigned char address[16];
+    if (::inet_pton(AF_INET, host.c_str(), address) == 1 ||
+        ::inet_pton(AF_INET6, host.c_str(), address) == 1) {
+        if (!X509_VERIFY_PARAM_set1_ip_asc(SSL_get0_param(ssl), host.c_str()))
+            failed("tls IP identity failed");
+        return; // SNI contains a DNS name only.
+    }
+    // A leading dot has special subdomain-match semantics in OpenSSL.
+    auto name = host;
+    if (name.back() == '.') name.pop_back();
+    if (name.empty() || name.front() == '.' || name.back() == '.' ||
+        name.find("..") != std::string::npos ||
+        name.find_first_not_of("0123456789.") == std::string::npos ||
+        name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-") !=
+            std::string::npos)
+        failed("invalid tls server name");
+    SSL_set_hostflags(ssl, X509_CHECK_FLAG_NO_PARTIAL_WILDCARDS | X509_CHECK_FLAG_NEVER_CHECK_SUBJECT);
+    if (SSL_set1_host(ssl, name.c_str()) != 1 || SSL_set_tlsext_host_name(ssl, name.c_str()) != 1)
+        failed("tls server identity failed");
+}
+#endif
 #endif
 
 using Clock = std::chrono::steady_clock;
@@ -132,7 +191,10 @@ bool ready(Socket fd, bool writing, Deadline until) {
 #else
         pollfd io{fd, static_cast<short>(writing ? POLLOUT : POLLIN), 0};
         const auto result = ::poll(&io, 1, ms);
-        if (result < 0 && errno == EINTR) continue;
+        if (result < 0 && errno == EINTR) {
+            if (Clock::now() >= until) return false;
+            continue;
+        }
 #endif
         if (result < 0) failed("pool socket wait failed");
         return result > 0;
@@ -231,6 +293,9 @@ struct PoolSession::Impl {
     SecPkgContext_StreamSizes sizes{};
     std::vector<char> encrypted;
     std::wstring host_wide;
+#elif defined(NEURO_OPENSSL)
+    std::unique_ptr<SSL, decltype(&SSL_free)> ssl{nullptr, SSL_free};
+    char tls_input[16384];
 #endif
 
     explicit Impl(SessionConfig value) : config(std::move(value)) {}
@@ -249,6 +314,8 @@ struct PoolSession::Impl {
         sizes_ready = false;
         encrypted.clear();
         tls = false;
+#elif defined(NEURO_OPENSSL)
+        ssl.reset();
 #endif
         if (sock != invalid_socket) {
             close_socket(sock);
@@ -386,13 +453,83 @@ struct PoolSession::Impl {
         encrypted.erase(encrypted.begin(), encrypted.end() - extra);
         return true;
     }
+#elif defined(NEURO_OPENSSL)
+    // Call before any other OpenSSL operation on the same thread. A read
+    // can require writing to the wire, and a write can require reading.
+    bool wait_tls(int result, Deadline until) {
+        const auto error = SSL_get_error(ssl.get(), result);
+        if (error != SSL_ERROR_WANT_READ && error != SSL_ERROR_WANT_WRITE) {
+            if (SSL_get_verify_result(ssl.get()) != X509_V_OK)
+                failed("tls certificate chain or server name rejected");
+            failed("tls protocol failure or connection lost");
+        }
+        return Clock::now() < until && ready(sock, error == SSL_ERROR_WANT_WRITE, until);
+    }
+
+    void handshake(Deadline until) {
+        ERR_clear_error();
+        std::unique_ptr<SSL_CTX, decltype(&SSL_CTX_free)> ctx(SSL_CTX_new(TLS_client_method()), SSL_CTX_free);
+        if (!ctx || SSL_CTX_set_min_proto_version(ctx.get(), TLS1_2_VERSION) != 1 ||
+            SSL_CTX_set_default_verify_paths(ctx.get()) != 1)
+            failed("tls client initialization failed");
+        SSL_CTX_set_verify(ctx.get(), SSL_VERIFY_PEER, nullptr);
+        SSL_CTX_set_options(ctx.get(), SSL_OP_NO_RENEGOTIATION | SSL_OP_NO_COMPRESSION);
+        SSL_CTX_set_mode(ctx.get(), SSL_MODE_ENABLE_PARTIAL_WRITE);
+        ssl.reset(SSL_new(ctx.get()));
+        if (!ssl) failed("tls client allocation failed");
+        check_identity(ssl.get(), config.host);
+        auto* io = tls_io(sock);
+        SSL_set_bio(ssl.get(), io, io);
+        for (;;) {
+            if (Clock::now() >= until) failed("tls handshake timed out");
+            ERR_clear_error();
+            const auto result = SSL_connect(ssl.get());
+            if (result == 1) break;
+            if (!wait_tls(result, until)) failed("tls handshake timed out");
+        }
+        std::unique_ptr<X509, decltype(&X509_free)> peer(SSL_get_peer_certificate(ssl.get()), X509_free);
+        if (!peer || SSL_get_verify_result(ssl.get()) != X509_V_OK) failed("tls peer verification failed");
+        if (Clock::now() >= until) failed("tls handshake timed out");
+    }
+
+    void encrypt_send(std::string_view payload, Deadline until) {
+        while (!payload.empty()) {
+            if (Clock::now() >= until) failed("tls send timed out");
+            std::size_t written = 0;
+            ERR_clear_error();
+            const auto result = SSL_write_ex(ssl.get(), payload.data(), payload.size(), &written);
+            if (result == 1) {
+                if (!written || written > payload.size()) failed("invalid tls send length");
+                payload.remove_prefix(written);
+            } else if (!wait_tls(result, until)) {
+                failed("tls send timed out");
+            }
+        }
+    }
+
+    std::optional<std::string> receive_tls(Deadline until) {
+        for (;;) {
+            if (auto line = take_line(plain)) return line;
+            // Read buffered plaintext first, including on zero-timeout polls.
+            std::size_t count = 0;
+            ERR_clear_error();
+            const auto result = SSL_read_ex(ssl.get(), tls_input, sizeof(tls_input), &count);
+            if (result == 1) {
+                if (!count) failed("empty tls read");
+                plain.append(tls_input, count);
+                if (Clock::now() >= until) return take_line(plain);
+            } else if (!wait_tls(result, until)) {
+                return std::nullopt;
+            }
+        }
+    }
 #endif
 
     void connect() {
         close();
         if (config.host.empty() || config.host.size() > 253 || config.host.find('\0') != std::string::npos ||
             config.port <= 0 || config.port > 65535) failed("pool endpoint is incomplete");
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(NEURO_OPENSSL)
         if (config.tls)
             failed("TLS is not linked in this build; refusing to skip certificate verification");
 #endif
@@ -403,6 +540,8 @@ struct PoolSession::Impl {
             tls = true;
             handshake(deadline);
         }
+#elif defined(NEURO_OPENSSL)
+        if (config.tls) handshake(deadline);
 #endif
     }
 
@@ -414,6 +553,8 @@ struct PoolSession::Impl {
         if (payload.size() > max_outbound_share_bytes) failed("outbound share exceeds the proof bound");
 #ifdef _WIN32
         if (tls) return encrypt_send(payload, deadline);
+#elif defined(NEURO_OPENSSL)
+        if (config.tls) return encrypt_send(payload, deadline);
 #endif
         send_all(sock, payload.data(), payload.size(), deadline);
     }
@@ -421,6 +562,9 @@ struct PoolSession::Impl {
     std::optional<std::string> recv_line(int timeout_ms) {
         if (sock == invalid_socket) failed("pool connection lost");
         const auto deadline = Clock::now() + std::chrono::milliseconds(std::max(timeout_ms, 0));
+#if defined(NEURO_OPENSSL) && !defined(_WIN32)
+        if (config.tls) return receive_tls(deadline);
+#endif
         bool polled = false;
         for (;;) {
             if (auto line = take_line(plain)) return line;
@@ -464,7 +608,7 @@ std::optional<std::string> PoolSession::recv_line(int timeout_ms) {
     catch (...) { close(); throw; }
 }
 bool PoolSession::tls_linked() noexcept {
-#ifdef _WIN32
+#if defined(_WIN32) || defined(NEURO_OPENSSL)
     return true;
 #else
     return false;

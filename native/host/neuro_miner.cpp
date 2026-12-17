@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
 #include "neuro/miner_engine.hpp"
 #include "neuro/miner_console.hpp"
+#include "neuro/inference_gate.hpp"
+#include <charconv>
+#include <memory>
 #include "neuro/compute_suspend.hpp"
 #include "neuro/fullk.hpp"
 
@@ -238,6 +241,9 @@ void print_usage() {
         << "Этот файл не входит в общий архив. Журнал пишется рядом с ним, не в папку версии.\n"
         << "Ручной запуск: --config путь к своему miner.local.json.\n"
         << "Образец miner.example.json не содержит пула и кошелька.\n"
+        << "--inference-state FILE   Динамический приоритет инференса. Без свежего сигнала пауза.\n"
+        << "--journal-per-device     Отдельный журнал для каждого номера GPU.\n"
+        << "--stop-file FILE         Завершить работу при появлении файла.\n"
         << "Дополнительно: --device N выбирает GPU, --cpu считает на процессоре.\n";
 }
 
@@ -251,13 +257,25 @@ const char* arg_value(int argc, char** argv, int& index) {
 } // namespace
 
 int run(int argc, char** argv) {
-    std::string config_path;
+    std::string config_path, inference_path, stop_path;
+    bool per_device = false;
     int device_override = -1;
     bool force_cpu = false;
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
         if (arg == "--config" || arg.rfind("--config=", 0) == 0) config_path = arg_value(argc, argv, i);
-        else if (arg == "--device" || arg.rfind("--device=", 0) == 0) device_override = std::atoi(arg_value(argc, argv, i));
+        else if (arg == "--device" || arg.rfind("--device=", 0) == 0) {
+            const std::string value = arg_value(argc, argv, i);
+            auto n = std::from_chars(value.data(), value.data()+value.size(), device_override);
+            if (n.ec != std::errc{} || n.ptr != value.data()+value.size() || device_override < 0)
+                fail("Некорректный номер GPU.");
+        } else if (arg == "--inference-state" || arg.rfind("--inference-state=", 0) == 0) {
+            inference_path = arg_value(argc, argv, i);
+            if (inference_path.empty()) fail("Нужен путь к файлу состояния инференса.");
+        } else if (arg == "--stop-file" || arg.rfind("--stop-file=", 0) == 0) {
+            stop_path = arg_value(argc, argv, i);
+            if (stop_path.empty()) fail("Нужен путь к файлу остановки.");
+        } else if (arg == "--journal-per-device") per_device = true;
         else if (arg == "--cpu") force_cpu = true;
         else if (arg == "--help" || arg == "-h") {
             print_usage();
@@ -281,6 +299,8 @@ int run(int argc, char** argv) {
     }
     if (device_override >= 0) config.device = device_override;
     if (force_cpu) config.backend = "cpu";
+    if (per_device) config.journal += ".gpu" + std::to_string(config.device);
+    if (!stop_path.empty() && std::filesystem::exists(stop_path)) return 0;
     if (!config.saw_wallet || config.wallet.empty())
         config.wallet = env_or_empty(config.wallet_env);
     try {
@@ -354,6 +374,11 @@ int run(int argc, char** argv) {
     neuro::host::MinerLedger ledger(config.journal, config.pool_host);
     neuro::wire::PoolSession pool(session);
     neuro::host::EngineStats stats;
+    std::unique_ptr<neuro::host::InferenceGate> gate;
+    if (!inference_path.empty()) {
+        gate = std::make_unique<neuro::host::InferenceGate>(inference_path, stats.inference_duty);
+        options.gate = gate.get();
+    }
     const auto compute = [&](const neuro::fullk::Input& input) {
 #ifdef NEURO_MINER_CUDA
         if (use_cuda) return neuro::host::compute_cuda(input, config.device);
@@ -371,7 +396,7 @@ int run(int argc, char** argv) {
         stop.store(true);
     });
     try {
-        neuro::ui::run_console(display, stats, stop, max_seconds, options.max_attempts);
+        neuro::ui::run_console(display, stats, stop, max_seconds, options.max_attempts, stop_path);
     } catch (...) {
         stop.store(true);
         neuro::host::resume_compute();

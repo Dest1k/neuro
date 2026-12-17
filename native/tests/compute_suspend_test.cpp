@@ -78,13 +78,18 @@ void hook_waits_for_the_open_lease() {
             done.store(1);
         });
         std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        ComputeLease nested(true);
+        require(bool(nested), "admitted CUDA call must not deadlock behind suspend");
         require(done.load() == 0, "suspend returned while a lease was open");
         require(hooks.load() == 0, "release hook ran while a lease was open");
     }
     stopper.join();
+    ComputeLease blocked(true);
+    require(!blocked, "new engine attempt entered during pause");
     require(done.load() == 1, "suspend did not finish after the lease");
     require(hooks.load() == 1, "release hook did not run after the lease");
     resume_compute();
+    set_compute_release_hook(nullptr);
     ComputeLease after;
     require(!compute_suspended(), "resume left compute suspended");
 }

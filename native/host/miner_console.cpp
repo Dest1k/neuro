@@ -119,6 +119,12 @@ void Monitor::sample(host::EngineStats& stats, double elapsed, bool hold, GpuMet
         events.push_front(clock_text(elapsed) + "   " + text);
         if (events.size() > 5) events.pop_back();
     };
+    const int current = stats.inference_duty.load();
+    if (current != duty && current < 1)
+        event(current == -1 ? "Нет сигнала инференса" : "GPU уступлен инференсу");
+    if (duty <= 0 && current > 0) event("Инференс разрешил вычисления");
+    if ((current > 0) != (duty > 0)) samples.clear();
+    duty = current;
     if (hold != paused) {
         event(hold ? "Вычисления на паузе" : "Вычисления возобновлены");
         samples.clear();
@@ -154,7 +160,7 @@ void Monitor::sample(host::EngineStats& stats, double elapsed, bool hold, GpuMet
 }
 
 double Monitor::rate(bool tiles) const {
-    if (paused || samples.size() < 2) return 0;
+    if (paused || duty == -1 || duty == 0 || samples.size() < 2) return 0;
     const auto& a = samples.front();
     const auto& b = samples.back();
     if (b.time <= a.time) return 0;
@@ -167,7 +173,13 @@ double Monitor::tera_macs() const {
 }
 
 string Monitor::status() const {
-    if (phase == "счёт") return paused ? "ПАУЗА" : "МАЙНИНГ";
+    if (phase == "счёт") {
+        if (paused) return "ПАУЗА";
+        if (duty == -1) return "ПАУЗА / нет сигнала";
+        if (duty == 0) return "ПАУЗА / инференс";
+        if (duty > 0) return "МАЙНИНГ / допуск " + number(duty / 10., 1) + "%";
+        return "МАЙНИНГ";
+    }
     if (phase == "переподключение")
         return "ПОВТОР  /  интервал " + to_string((retry_ms + 999) / 1000) + " с";
     if (phase == "ожидание работы") return "ВХОД ВЫПОЛНЕН  /  ждём задание";
@@ -203,7 +215,7 @@ std::vector<string> Monitor::lines(int width, int height, bool color) const {
     const auto ok = "Принято " + to_string(accepted);
     const auto no = "Отклонено " + to_string(rejected);
     const auto sent_text = "Отправлено " + to_string(sent);
-    const auto* state_color = !problem.empty() ? "1;91" : paused || job.empty() ? amber : green;
+    const auto* state_color = !problem.empty() ? "1;91" : paused || job.empty() || duty == 0 || duty == -1 ? amber : green;
     const string state = status() + (paused && phase != "счёт" ? "   ПАУЗА" : "");
     const string keys = string("[P] ") + (paused ? "Продолжить" : "Пауза") + "    [Q] Выход";
     if (height < 15 || width < 56) {
@@ -217,10 +229,10 @@ std::vector<string> Monitor::lines(int width, int height, bool color) const {
         add("0", meters);
         add("0", sent_text + "   Без ответа " + to_string(unknown));
         add("0", display.device);
-        add(dim, "NEURO   /   PEARL   0.2.0");
+        add(dim, "NEURO   /   PEARL   0.3.0");
         return rows;
     }
-    const auto title = wide ? "  NEURO   /   PEARL     v0.2.0" : "  NEURO   /   PEARL";
+    const auto title = wide ? "  NEURO   /   PEARL     v0.3.0" : "  NEURO   /   PEARL";
     add(accent, title + string(width - string(title).size() - uptime.size() - 2, ' ') + uptime);
     add(dim, separator);
     add(state_color, "  " + state + "    " + connection);
@@ -332,13 +344,13 @@ struct Terminal {
 } // namespace
 
 void run_console(const Display& display, host::EngineStats& stats, std::atomic<bool>& stop,
-                 int max_seconds, int max_attempts) {
+                 int max_seconds, int max_attempts, const std::string& stop_path) {
     using namespace std::chrono;
     Monitor monitor(display);
     Terminal term;
     const auto start = steady_clock::now();
     if (!term.active)
-        std::cout << "NEURO 0.2.0  /  PEARL   " << safe(display.endpoint) << (display.tls ? " TLS" : " TCP")
+        std::cout << "NEURO 0.3.0  /  PEARL   " << safe(display.endpoint) << (display.tls ? " TLS" : " TCP")
                   << "   " << safe(display.device) << "   " << display.rows << "x" << display.cols
                   << "   Ctrl+C для выхода\n" << std::flush;
     GpuMetrics metrics;
@@ -346,6 +358,10 @@ void run_console(const Display& display, host::EngineStats& stats, std::atomic<b
     bool paused = false;
     while (!stop.load()) {
         term.keys(stop);
+        if (!stop_path.empty()) {
+            std::error_code error;
+            if (std::filesystem::exists(stop_path, error) || error) stop.store(true);
+        }
         const double elapsed = duration<double>(steady_clock::now() - start).count();
         if ((max_seconds && elapsed >= max_seconds) ||
             (max_attempts && stats.attempts.load() >= static_cast<std::uint64_t>(max_attempts)))

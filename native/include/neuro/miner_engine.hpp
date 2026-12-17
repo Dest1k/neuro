@@ -12,7 +12,10 @@
 
 namespace neuro::host {
 
+class InferenceGate;
+
 struct EngineOptions {
+    InferenceGate* gate = nullptr;
     fullk::Shape shape{1024, 1024};
     int max_attempts = 0; // 0 runs until stop
     int recv_timeout_ms = 50;
@@ -32,6 +35,7 @@ struct EngineOptions {
 };
 
 struct EngineStats {
+    std::atomic<int> inference_duty{-2}; // -2 standalone, -1 lost, 0 pause, 1..1000 paced
     std::atomic<std::uint64_t> attempts{0};
     std::atomic<std::uint64_t> misses{0};
     std::atomic<std::uint64_t> found{0};

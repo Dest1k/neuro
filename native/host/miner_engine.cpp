@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "neuro/miner_engine.hpp"
 #include "neuro/pool_wire.hpp"
+#include "neuro/inference_gate.hpp"
+#include "neuro/compute_suspend.hpp"
 #include "cp_json_text.hpp"
 
 #include <algorithm>
@@ -176,20 +178,40 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
     };
     // The console's stop flag can change without notifying this condition.
     const auto wait_for_work = [&](std::unique_lock<std::mutex>& lock, auto ready) {
-        while (!stop.load() && !ready()) work_cv.wait_for(lock, Milliseconds(100));
+        while (!stop.load() && !ready()) {
+            work_cv.wait_for(lock, Milliseconds(options.gate ? 30 : 100));
+            if (options.gate) {
+                lock.unlock();
+                options.gate->permitted();
+                lock.lock();
+            }
+        }
     };
 
     std::thread compute_thread([&] {
         std::uint64_t aligned = 0;
+        const std::function<bool()> allow_launch = [&] {
+            return !stop.load() && (!options.gate || options.gate->permitted());
+        };
         try {
             while (!stop.load(std::memory_order_relaxed)) {
                 if (options.max_attempts > 0 &&
                     stats.attempts.load(std::memory_order_relaxed) >=
                         static_cast<std::uint64_t>(options.max_attempts))
                     break;
+                if (compute_suspended()) {
+                    std::this_thread::sleep_for(Milliseconds(15));
+                    continue;
+                }
+                if (options.gate && !options.gate->wait(stop)) break;
                 Ticket ticket;
                 {
                     std::unique_lock<std::mutex> lock(work_mu);
+                    if (options.gate && !live.have) {
+                        // Recheck memory pressure even if the pool is offline.
+                        work_cv.wait_for(lock, Milliseconds(30));
+                        continue;
+                    }
                     wait_for_work(lock, [&] { return live.have; });
                     if (stop.load()) break;
                     ticket = live.ticket;
@@ -206,7 +228,7 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
                     });
                     if (stop.load()) break;
                 }
-                if (!coordinator.current(ticket)) continue;
+                if (!coordinator.current(ticket) || compute_suspended() || !allow_launch()) continue;
                 try {
                     if (rollover) coordinator.open_series(ticket);
                     else if (ticket.generation != aligned && plan.index > 0)
@@ -218,7 +240,8 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
                 }
                 ledger.reserve_attempt(plan.series, plan.index, options.reserve_group);
                 const auto result = coordinator.run_attempt(ticket, plan.seed, plan.index, compute, {},
-                                                            options.defer_a_noise);
+                                                            options.defer_a_noise, allow_launch);
+                if (options.gate) options.gate->finish();
                 ledger.finish(plan.series, plan.index, outcome_of(result.status));
                 if (result.status == Status::error)
                     throw std::runtime_error(result.error.empty() ? "attempt failed" : result.error);

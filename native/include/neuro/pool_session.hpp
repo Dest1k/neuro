@@ -34,8 +34,10 @@ struct SessionConfig {
 // One pool connection. LoopbackPool stays the only donor-socket path.
 // Plain TCP is available everywhere. Windows TLS uses Schannel TLS 1.2,
 // the system trust store, revocation checking and the configured server name.
-// A request for TLS never falls back to plaintext. The Linux transport is
-// TCP-only. Socket I/O shares a 10 s connect/handshake budget and a 5 s
+// Linux with NEURO_OPENSSL uses TLS 1.2+ and verifies the certificate chain
+// and the configured DNS or IP subjectAltName against the default trust store.
+// A request for TLS never falls back to plaintext, even in a non-TLS build.
+// Socket I/O shares a 10 s connect/handshake budget and a 5 s
 // per-frame send budget. A transport exception closes the session.
 class PoolTransport {
 public:

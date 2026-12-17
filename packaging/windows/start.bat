@@ -1,7 +1,7 @@
 @echo off
 setlocal
 cd /d "%~dp0" || exit /b 1
-title NEURO   -   PEARL   0.2.0
+title NEURO   -   PEARL   0.3.0
 "%~dp0neuro-miner.exe"
 set "result=%errorlevel%"
 if not "%result%"=="0" pause

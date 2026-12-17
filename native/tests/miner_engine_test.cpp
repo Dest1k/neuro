@@ -809,8 +809,10 @@ void slash_reaches_authorize(const fs::path& path) {
     require(!pool.authorize_has("acct/rig.rig"), "live path does not duplicate the worker");
 }
 
-void tls_is_refused() {
-#ifndef _WIN32
+void tls_capability() {
+#ifdef NEURO_TEST_OPENSSL
+    require(PoolSession::tls_linked(), "this build must link OpenSSL");
+#elif !defined(_WIN32)
     require(!PoolSession::tls_linked(), "this Linux build must not claim a TLS stack");
     bool refused = false;
     try {
@@ -850,7 +852,7 @@ int main() {
         fatal_compute(dir.root / "compute.ledger");
         fatal_ledger(dir.root / "disk.ledger");
         tcp_framing(dir.root / "tcp.ledger");
-        tls_is_refused();
+        tls_capability();
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
         return 1;

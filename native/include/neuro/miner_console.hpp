@@ -38,6 +38,7 @@ private:
     std::uint64_t jobs = 0, connections = 0, found = 0, sent = 0, accepted = 0,
                   rejected = 0, stale = 0, unknown = 0, cancelled = 0;
     int retry_ms = 0;
+    int duty = -2;
     bool paused = false;
     double job_since = 0;
     double expected_hashes = 0;
@@ -46,6 +47,6 @@ private:
 };
 
 void run_console(const Display& display, host::EngineStats& stats, std::atomic<bool>& stop,
-                 int max_seconds, int max_attempts);
+                 int max_seconds, int max_attempts, const std::string& stop_path);
 
 } // namespace neuro::ui

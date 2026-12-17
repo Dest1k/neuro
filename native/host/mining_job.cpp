@@ -169,11 +169,11 @@ Result Coordinator::run_one(const Ticket& ticket, const Seed& seed, const Comput
 
 Result Coordinator::run_attempt(const Ticket& job_ticket, const Seed& seed, std::uint32_t index,
                                 const Compute& compute, const Checkpoint& checkpoint,
-                                bool defer_a_noise) {
+                                bool defer_a_noise, const std::function<bool()>& allow_launch) {
     // A paused miner does not consume the next attempt index. An attempt that
     // already passed this wait still finishes; suspend frees device buffers
     // only after that ComputeLease ends.
-    await_compute_slot();
+    if (!allow_launch) await_compute_slot();
     Ticket ticket = job_ticket;
     Result result;
     result.ticket = ticket;
@@ -234,9 +234,18 @@ Result Coordinator::run_attempt(const Ticket& job_ticket, const Seed& seed, std:
             arithmetic_input.signal_attempt = index;
             arithmetic_input.changed_row = prepared.changed_row;
         }
+        // CPU preparation can span a change in the inference budget. Cancel
+        // the reserved index without submitting work on a newly busy GPU.
+        std::optional<ComputeLease> admission;
+        if (allow_launch) admission.emplace(true);
+        if (allow_launch && (!*admission || !allow_launch() || !current(ticket))) {
+            result.status = Status::cancelled;
+            return result;
+        }
         fullk::Result arithmetic;
         try {
             arithmetic = compute(arithmetic_input);
+            admission.reset();
             if (defer_a_noise) prepared.signal_a.swap(arithmetic_input.signal_a);
         } catch (const std::exception& error) {
             // Compute is not preempted by ticket invalidation. In particular,
