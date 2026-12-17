@@ -1,4 +1,13 @@
-# Personal miner 0.3.0
+# Personal miner 0.4.0 test builds
+
+On a dedicated Windows GPU with the standard 1024² CUDA profile, run
+`start-compact.bat` for the [1536×5120 packed scan](compact-panel.md).
+The [wide batch](batch-scan.md) launcher is `start-batch.bat`.
+Both use groups of up to eight panels and retain their own search
+state in the profile directory. A crash can skip up to 512 reserved
+attempts. Use Q to save the exact position. When sharing a GPU with
+a model, use [Inference First](#inference-first) instead.
+
 
 The Windows package starts with start.bat. A launch without --config reads
 %LOCALAPPDATA%\neuro-miner\miner.local.json. All versions use that private
@@ -109,6 +118,24 @@ One shared STATE makes a tensor-parallel group obey the same decision. Use
 Each process uses its own journal ending in .gpuN. Ctrl+C requests shutdown of
 the group. A failing child stops the others. In standalone mode replace the
 state option and its argument with `--standalone`.
+
+Starting with test.9 the fleet launcher also accepts explicit panel
+options. With a 1024² profile use `--standalone --compact --batch` or
+`--standalone --wide --batch` on dedicated cards. For example, on
+devices 0 and 1 run the following command.
+
+```bat
+python -I -B tools\neuro_fleet.py --miner neuro-miner.exe --config "%LOCALAPPDATA%\neuro-miner\miner.local.json" --devices 0,1 --standalone --compact --batch
+```
+
+The compact journals end in `.compact1536.gpu0` and `.compact1536.gpu1`.
+The wide mode uses `.wide8192.gpuN`. Explicit 1024×8192 or 1536×5120
+profiles need only `--standalone --batch` and add just `.gpuN`. With
+a controller use the default or `--wide` alone. There is one attempt
+per grant. The launcher rejects `--batch` with a state file or context
+release before starting workers. Test.9 does not change the default
+or modify existing profiles. See [the four-GPU measurements](fleet-window.md)
+for the scope of the physical tests and limitations.
 
 ### Latency and memory
 

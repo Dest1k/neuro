@@ -19,19 +19,22 @@ import neuro_fleet as fleet
 
 
 def dummy():
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(allow_abbrev=False)
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--device", type=int, required=True)
     parser.add_argument("--stop-file", type=Path, required=True)
     parser.add_argument("--journal-per-device", action="store_true", required=True)
     parser.add_argument("--inference-state")
     parser.add_argument("--release-context", action="store_true")
+    for flag in ("--wide", "--batch", "--compact"):
+        parser.add_argument(flag, dest="panel", action="append_const", const=flag)
     args = parser.parse_args(sys.argv[2:])
     config = json.loads(args.config.read_text(encoding="utf-8"))
     directory = args.config.parent
     device = args.device
     with (directory / f"ready-{device}").open("x", encoding="utf-8") as record:
-        json.dump({"release": args.release_context, "state": args.inference_state, "stop": str(args.stop_file)}, record)
+        json.dump({"release": args.release_context, "state": args.inference_state,
+                   "stop": str(args.stop_file), "panel": args.panel or []}, record)
     sys.stdout.buffer.write((
         "\x1b[31m00:00:01  МАЙНИНГ  1.234 TH/s  5.0 попыток/с  заданий 1  отправлено 1"
         "  принято 1  отклонено 0\x1b[0m\n"
@@ -65,6 +68,7 @@ class FleetTests(unittest.TestCase):
         real_launch = fleet.launch
 
         def launch(command):
+            self.assertFalse(any("sensitive-example" in str(arg) for arg in command))
             if self.trigger and len(self.children) == 1:
                 self.trigger()
             child = real_launch([command[0], "-I", "-B", Path(__file__).resolve(),
@@ -101,6 +105,7 @@ class FleetTests(unittest.TestCase):
         self.assertTrue((self.root / "stopped-3").is_file())
         for device in (1, 3):
             self.assertTrue(self.record(device)["release"])
+            self.assertEqual(self.record(device)["panel"], [])
             self.assertEqual(self.record(device)["state"], str(self.root / f"GPU {device}.state"))
             self.assertIn(f"[GPU {device}] 00:00:01  МАЙНИНГ  1.234 TH/s", self.output.getvalue())
         self.assertNotIn("\x1b", self.output.getvalue())
@@ -112,6 +117,8 @@ class FleetTests(unittest.TestCase):
         self.assertEqual(self.invoke("0,1,2", "--state", str(state)), 7)
         for device in (0, 1):
             self.assertEqual(self.record(device)["state"], str(state))
+            self.assertFalse(self.record(device)["release"])
+            self.assertEqual(self.record(device)["panel"], [])
             self.assertTrue((self.root / f"stopped-{device}").is_file())
         self.assertEqual(state.read_bytes(), b"untouched")
 
@@ -119,7 +126,69 @@ class FleetTests(unittest.TestCase):
         self.extra = dict(leader=4, expected=[4], exit=0)
         self.assertEqual(self.invoke("4,4", "--standalone"), 0)
         self.assertIsNone(self.record(4)["state"])
+        self.assertEqual(self.record(4)["panel"], [])
         self.assertEqual(len(self.children), 1)
+
+    def test_explicit_panel_flags_reach_each_device_once(self):
+        cases = (
+            ({}, ("--wide",)),
+            ({"rows": 1024}, ("--wide", "--batch")),
+            ({"rows": 1024, "cols": 1024}, ("--batch", "--compact")),
+            ({"cols": 8192}, ("--batch",)),
+            ({"rows": 1536, "cols": 5120}, ("--batch",)),
+        )
+        for i, (profile, flags) in enumerate(cases):
+            with self.subTest(profile=profile, flags=flags):
+                first, second = 2 * i, 2 * i + 1
+                self.extra = dict(leader=first, expected=[first, second], exit=0, **profile)
+                before = len(self.children)
+                self.assertEqual(self.invoke(f"{first},{second},{first}", "--standalone", *flags), 0)
+                self.assertEqual(len(self.children) - before, 2)
+                for device in (first, second):
+                    record = self.record(device)
+                    self.assertCountEqual(record["panel"], flags)
+                    self.assertIsNone(record["state"])
+                    self.assertFalse(record["release"])
+                original = json.dumps({"wallet": "sensitive-example", "backend": "cuda", **self.extra})
+                self.assertTrue(self.profile.read_text(encoding="utf-8") == original, "profile changed")
+
+    def test_wide_with_inference_keeps_context_warm_by_default(self):
+        self.extra = dict(leader=2, expected=[2, 5], exit=0)
+        template = str(self.root / "shared-{device}.state")
+        self.assertEqual(self.invoke("2,5", "--state", template, "--wide"), 0)
+        for device in (2, 5):
+            record = self.record(device)
+            self.assertEqual(record["panel"], ["--wide"])
+            self.assertEqual(record["state"], template.format(device=device))
+            self.assertFalse(record["release"])
+
+    def test_incompatible_panels_rejected_before_launch(self):
+        cases = (
+            ({}, ("--standalone", "--compact")),
+            ({}, ("--standalone", "--compact", "--wide", "--batch")),
+            ({}, ("--standalone", "--batch")),
+            ({}, ("--state", "shared", "--batch", "--wide")),
+            ({}, ("--state", "shared", "--compact", "--batch", "--release-context")),
+            ({}, ("--standalone", "--wide", "--batch", "--release-context")),
+            ({"backend": "cpu"}, ("--standalone", "--compact", "--batch")),
+            ({"cols": 8192}, ("--standalone", "--wide")),
+            ({"rows": 512}, ("--standalone", "--compact", "--batch")),
+            ({"cols": 4096}, ("--standalone", "--batch")),
+            ({"rows": 2048, "cols": 8192}, ("--standalone", "--batch")),
+            ({"rows": 1536, "cols": 5120}, ("--standalone",)),
+            ({"rows": 1536, "cols": 5120}, ("--standalone", "--compact", "--batch")),
+            ({"rows": 1536, "cols": 5120}, ("--state", "shared", "--batch")),
+            ({"cols": "8192"}, ("--standalone", "--batch")),
+            ({"rows": 1024.0}, ("--standalone", "--wide")),
+        )
+        with patch.object(fleet, "launch", side_effect=AssertionError("unexpected child")) as launch:
+            for profile, flags in cases:
+                self.extra = profile
+                with self.subTest(profile=profile, flags=flags):
+                    with self.assertRaises(SystemExit) as exc:
+                        self.invoke("0,1", *flags)
+                    self.assertEqual(exc.exception.code, 2)
+            launch.assert_not_called()
 
     def test_partial_launch_failure(self):
         def fail():

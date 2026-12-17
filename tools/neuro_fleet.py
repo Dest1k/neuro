@@ -48,7 +48,15 @@ def arguments(argv):
     mode.add_argument("--state", help="Общий файл состояния или путь с подстановкой {device}")
     mode.add_argument("--standalone", action="store_true", help="Без контроля нагрузки инференса")
     parser.add_argument("--release-context", action="store_true", help="Выгружать контекст при длительной паузе")
+    panel = parser.add_mutually_exclusive_group()
+    panel.add_argument("--wide", action="store_true", help="Панель 1024×8192 для профиля 1024×1024")
+    panel.add_argument("--compact", action="store_true", help="Панель 1536×5120 для профиля 1024×1024 с --batch")
+    parser.add_argument("--batch", action="store_true", help="До 8 попыток CUDA за раз, только с --standalone")
     args = parser.parse_args(argv)
+    if args.compact and not args.batch:
+        parser.error("--compact требует --batch")
+    if args.batch and (args.state is not None or args.release_context):
+        parser.error("--batch требует --standalone без --release-context")
     if args.release_context and not args.state:
         parser.error("--release-context требует --state")
     args.miner = args.miner.absolute()
@@ -71,6 +79,19 @@ def arguments(argv):
             raise ValueError
     except (OSError, ValueError, RecursionError):
         parser.error("Проверьте доступность и формат профиля. Для флота нужен backend cuda")
+    # Match the native defaults. Only the miner applies panel and per-GPU
+    # journal suffixes, so the owner's profile is passed through unchanged.
+    shape = config.get("rows", 1024), config.get("cols", 1024)
+    if (args.wide or args.compact or args.batch) and any(type(d) is not int for d in shape):
+        parser.error("Размеры панели в профиле должны быть целыми числами")
+    if args.wide or args.compact:
+        if shape != (1024, 1024):
+            parser.error("--wide и --compact требуют исходного профиля 1024×1024")
+        shape = (1024, 8192) if args.wide else (1536, 5120)
+    if args.batch and shape not in ((1024, 8192), (1536, 5120)):
+        parser.error("--batch требует панели 1024×8192 или 1536×5120")
+    if shape == (1536, 5120) and not args.batch:
+        parser.error("Для панели 1536×5120 нужен --batch")
     return args
 
 
@@ -179,6 +200,12 @@ def main(argv=None):
                     break
                 command = [args.miner, "--config", args.config, "--device", str(device),
                            "--journal-per-device", "--stop-file", stop_file]
+                if args.wide:
+                    command.append("--wide")
+                if args.compact:
+                    command.append("--compact")
+                if args.batch:
+                    command.append("--batch")
                 if args.state is not None:
                     command.extend(["--inference-state", args.state.replace("{device}", str(device))])
                 if args.release_context:
