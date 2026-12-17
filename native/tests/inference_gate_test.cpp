@@ -16,10 +16,10 @@ void require(bool ok, const char* message) {
     if (!ok) throw std::runtime_error(message);
 }
 
-void check_drain_events(const std::filesystem::path& path) {
+void check_admission(const std::filesystem::path& path, bool report) {
     std::atomic<int> state{-2};
     std::ostringstream events;
-    InferenceGate gate(path, state, nullptr, &events);
+    InferenceGate gate(path, state, nullptr, report ? &events : nullptr);
     auto publish = [&](int seq, int rate, int age_ms = 0) {
         std::ofstream out(path, std::ios::binary);
         out << "NIF1 " << duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count() - age_ms
@@ -28,13 +28,14 @@ void check_drain_events(const std::filesystem::path& path) {
         require(bool(out), "test heartbeat write failed");
     };
     publish(1, 1000);
-    require(gate.permitted(), "initial event permit");
+    require(gate.permitted(), "initial permit");
     // Deliberately skip the 3 ms poll interval. No callback followed this admission.
     publish(2, 0);
     require(!gate.admit_prepared() && state == 0, "positive grant cached after prepare");
     const auto first = events.str();
-    require(first.rfind("NDRAIN1 2 ", 0) == 0 && first.find(" 0 0 0 ") != std::string::npos,
-            "idle hold reported a launch");
+    if (report)
+        require(first.rfind("NDRAIN1 2 ", 0) == 0 && first.find(" 0 0 0 ") != std::string::npos,
+                "idle hold reported a launch");
     require(!gate.admit_prepared() && events.str() == first, "repeated idle ACK");
     publish(3, 0, 400);
     require(!gate.admit_prepared() && state == -1 && events.str() == first, "stale hold ACK");
@@ -49,11 +50,20 @@ void check_drain_events(const std::filesystem::path& path) {
     gate.finish(gate.begin_compute());
     gate.confirm_attempt();
     const auto resumed = events.str();
-    require(resumed.find("NRESUME1 5 ") == first.size(), "heartbeat replaced first resume sequence");
+    if (report)
+        require(resumed.find("NRESUME1 5 ") == first.size(), "heartbeat replaced first resume sequence");
+    else
+        require(resumed.empty(), "unexpected telemetry");
     require(gate.admit_prepared(), "repeat permit");
     gate.finish(gate.begin_compute());
     gate.confirm_attempt();
     require(events.str() == resumed, "duplicate resume event");
+    std::filesystem::remove(path);
+    require(!gate.admit_prepared() && state == -1, "deleted permit survived final admission");
+    publish(7, 250);
+    require(gate.admit_prepared() && state == 250, "fresh partial grant ignored");
+    publish(8, 1001);
+    require(!gate.admit_prepared() && state == -1, "malformed grant left a partial permit active");
     std::filesystem::remove(path);
 }
 
@@ -178,6 +188,7 @@ int main() {
     stopper.join();
     require(!admitted, "stuck during exit");
     set_compute_release_hook(nullptr);
-    check_drain_events(path);
+    check_admission(path, false);
+    check_admission(path, true);
     std::cout << "inference gate ok\n";
 }

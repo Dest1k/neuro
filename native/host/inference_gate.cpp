@@ -192,9 +192,9 @@ bool InferenceGate::permitted() {
 }
 
 bool InferenceGate::admit_prepared() {
-    // The usual three millisecond poll cache must never carry an old grant
-    // across the last check before an instrumented launch.
-    if (events) poll = {};
+    // Polling may be cached while waiting. The final check must observe
+    // revocation during preparation even when drain reporting is disabled.
+    poll = {};
     if (!permitted()) return false;
     if (events) current.admitted = ns(Clock::now());
     return true;

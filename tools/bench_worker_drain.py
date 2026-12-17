@@ -86,7 +86,42 @@ def summary(log, frames, requests):
     return {f"{k}_ms": _distribution(v) for k, v in times.items()}
 
 
-def run(exe, device, cycles, output):
+def plain_summary(log, frames, requests):
+    """Observe plateaus through NPROG1 only. No observation here can certify drain."""
+    samples = []
+    for line in log.read_bytes().splitlines():
+        require(not line.startswith((b"NDRAIN", b"NRESUME")))
+        if not line.startswith(b"NPROG"):
+            continue
+        fields = line.split()
+        require(len(fields) == 4 and fields[0] == b"NPROG1")
+        stamp, tiles, duty = map(int, fields[1:])
+        require(stamp > 0 and tiles >= 0 and tiles % 61440 == 0 and -1 <= duty <= 1000)
+        if samples:
+            require(stamp > samples[-1][0] and tiles >= samples[-1][1])
+        samples.append((stamp, tiles, duty))
+    require(samples and requests)
+    cycles = []
+    previous = 0
+    for i, (entry, seq, end) in enumerate(requests):
+        start, published, duty = frames[seq]
+        require(entry <= start <= published < end and duty == 0)
+        limit = requests[i + 1][0] if i + 1 < len(requests) else samples[-1][0] + 1
+        require(end < limit)
+        grants = [t for t, _, value in frames.values() if entry <= t < limit and value > 0]
+        require(grants and min(grants) >= end)
+        hold = [(tiles, rate) for t, tiles, rate in samples if entry + 25_000_000 <= t < end]
+        require(len(hold) >= 2 and len(set(hold)) == 1 and hold[0][1] == 0)
+        tiles = hold[0][0]
+        require(tiles > previous)
+        resumed = [v for t, v, rate in samples if min(grants) <= t < limit and rate > 0 and v > tiles]
+        require(resumed)
+        cycles.append(dict(samples=len(hold), held_tiles=tiles, first_resumed_tiles=resumed[0]))
+        previous = tiles
+    return dict(observed_plateaus=cycles, drain_ok=None)
+
+
+def run(exe, device, cycles, output, *, plain=False):
     require(1 <= cycles <= 64 and 0 <= device <= 31)
     exe = exe.resolve(strict=True)
     output.mkdir(mode=0o700)
@@ -94,6 +129,7 @@ def run(exe, device, cycles, output):
     requests = []
     data = dict(cycles=cycles, device=device, exe_sha256=hashlib.sha256(exe.read_bytes()).hexdigest(),
                 synthetic_arrivals=True, target=1, requests=requests)
+    data["drain_events"] = not plain
     with tempfile.TemporaryDirectory(prefix="neuro-revoke-") as work, socket.socket() as listener:
         root = Path(work)
         listener.bind(("127.0.0.1", 0))
@@ -105,6 +141,8 @@ def run(exe, device, cycles, output):
         (root / "job.json").write_text(json.dumps(profile), encoding="ascii")
         cmd = [exe, "--config", "job.json", "--compact", "--progress", "--drain-events",
                "--inference-state", "state", "--stop-file", "stop"]
+        if plain:
+            cmd.remove("--drain-events")
         env = dict(os.environ, NEURO_MAX_ATTEMPTS="", NEURO_MAX_SECONDS=str(cycles + 25))
         writer = Recorder(root / "state")
         data["frames"] = writer.frames
@@ -136,9 +174,9 @@ def run(exe, device, cycles, output):
                         for i in range(cycles):
                             ticket, = gate.arrive()
                             seq = writer.sequence
-                            time.sleep(.060)
+                            time.sleep(.150 if plain else .060)
                             require(gate.observe(idle).permille == 0)
-                            time.sleep(.045)
+                            time.sleep(.125 if plain else .045)
                             end = time.perf_counter_ns()
                             gate.end(ticket)
                             requests.append((ticket.request_in_ns, seq, end))
@@ -154,9 +192,10 @@ def run(exe, device, cycles, output):
         require(not gate.failed and (root / "job.ledger.compact1536").stat().st_size)
         totals = miner_report(log.read_bytes(), time.perf_counter() - start, cols=5120, rows=1536)
         require(totals["attempts"] > 0 and len(requests) == cycles)
+        analyze = plain_summary if plain else summary
         return dict(pid=data["pid"], exe_sha256=data["exe_sha256"], totals=totals,
                     commit_errors=writer.failures,
-                    **summary(log, writer.frames, requests))
+                    **analyze(log, writer.frames, requests))
 
 
 if __name__ == "__main__":
@@ -165,7 +204,9 @@ if __name__ == "__main__":
     parser.add_argument("--device", required=True, type=int)
     parser.add_argument("--cycles", required=True, type=int)
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--plain", action="store_true",
+                        help="check sampled progress during holds with drain events disabled")
     args = parser.parse_args()
-    result = run(args.miner, args.device, args.cycles, args.output)
+    result = run(args.miner, args.device, args.cycles, args.output, plain=args.plain)
     (args.output / "summary.json").write_text(json.dumps(result), encoding="ascii")
     print(json.dumps(result))

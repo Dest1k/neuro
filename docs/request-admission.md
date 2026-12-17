@@ -45,8 +45,10 @@ now stays at zero using the default policy.
 
 Use `--progress --inference-state FILE --drain-events` on the dedicated
 CUDA worker. It accepts a single attempt at a time. The final check after
-CPU preparation bypasses the poll cache for this mode. Keep the resident
-context by default. Manual pause now services file expiry and optional
+CPU preparation bypasses the poll cache for every controlled launch,
+including workers with drain events disabled. Without the event stream
+a controller cannot claim a confirmed drain. Earlier permits can still
+be cached for up to 3 ms while waiting. Keep the resident context by default. Manual pause now services file expiry and optional
 reclaim. The command heartbeat remains NIF1.
 
 ```text
@@ -180,3 +182,42 @@ The rounded archive only supports descriptive full-run analysis here.
 This is one quartet, without a finite paired confidence interval.
 Parity remains open until the lower 95% bound reaches one under comparable
 conditions. A claim of superiority requires the lower bound above one.
+
+## Admission with drain reporting disabled, 2026-12-17
+
+The final permission check had reused a cached positive grant for up to
+3 ms when the worker ran without `--drain-events`. A Linux regression
+case reproduced an immediately published zero being ignored. The final
+check now reads NIF1 after preparation on both paths. Tests also cover
+a deleted permit and an invalid update to a fresh partial grant. This
+adds the cost of a fresh read on the previously uninstrumented path.
+The earlier timing measurements with drain reporting already paid it.
+
+[Windows observations](worker-gate23-windows.json) use a single RTX
+5080 Laptop and one persistent process per series. The local v3 job
+has target one and synthetic request arrivals. The two runs intentionally
+differ in hold duration.
+
+* Without drain events all 12 cycles stopped advancing the completed
+  tile counter during the sampled hold and resumed on the same PID.
+  There were 48 samples at zero duty. The `--plain` check uses a 275 ms
+  hold, skips the first 25 ms and requires at least two identical progress
+  samples per hold followed by new work. It leaves `drain_ok` unknown.
+* With events all 24 sequences had a confirmed zero and a corresponding
+  resume. From request entry the longest positive tail of the synchronized
+  callback was 1.491 ms. Drain acknowledgement p95 was 1.617 ms, maximum
+  3.133 ms. The nearest-rank p99 is the maximum at this sample size.
+  First completion after release took up to 397.294 ms including policy
+  cooldown, up to 24.007 ms from the first positive grant. No writer
+  commits failed. A genuine TP4 tail requires a separate four-GPU run.
+
+Use a fresh output directory per invocation under the same lease rules.
+The first command checks sampled progress only.
+
+```sh
+python -IB tools/bench_worker_drain.py --miner "$EXE" --device 0 --cycles 12 --output "$PLAIN" --plain
+python -IB tools/bench_worker_drain.py --miner "$EXE" --device 0 --cycles 24 --output "$EVENTS"
+```
+
+The [compact measurements](controlled-profile.md) describe the separate
+controlled rate, standalone proof comparison and rejected kernel variants.

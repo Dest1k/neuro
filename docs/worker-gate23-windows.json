@@ -1,0 +1,144 @@
+{
+  "gpu": "RTX 5080 Laptop",
+  "driver": "617.14",
+  "synthetic_requests": true,
+  "proof_trial": false,
+  "exe_sha256": "321df3eb6c992dfce4b85c4d26a38834e6450861eb91f94dd76d5d180e1e75f2",
+  "plain": {
+    "cycles": 12,
+    "log_sha256": "f24515d2c59c54603e30fd7bc909b9bd06451f95c23f98e36e3fbf23c8dc4d64",
+    "commands_sha256": "9e9955d9376f2c5b9ba8782b4a0c16a7bf09e78297857351ab42db6b539db161",
+    "attempts": 13290,
+    "tiles": 816537600,
+    "observed_plateaus": [
+      {
+        "samples": 4,
+        "held_tiles": 493240320,
+        "first_resumed_tiles": 497111040
+      },
+      {
+        "samples": 4,
+        "held_tiles": 518983680,
+        "first_resumed_tiles": 524759040
+      },
+      {
+        "samples": 4,
+        "held_tiles": 547921920,
+        "first_resumed_tiles": 552284160
+      },
+      {
+        "samples": 4,
+        "held_tiles": 573726720,
+        "first_resumed_tiles": 577044480
+      },
+      {
+        "samples": 4,
+        "held_tiles": 600207360,
+        "first_resumed_tiles": 603279360
+      },
+      {
+        "samples": 4,
+        "held_tiles": 632094720,
+        "first_resumed_tiles": 637747200
+      },
+      {
+        "samples": 4,
+        "held_tiles": 659988480,
+        "first_resumed_tiles": 664965120
+      },
+      {
+        "samples": 4,
+        "held_tiles": 686776320,
+        "first_resumed_tiles": 691261440
+      },
+      {
+        "samples": 4,
+        "held_tiles": 711475200,
+        "first_resumed_tiles": 715468800
+      },
+      {
+        "samples": 4,
+        "held_tiles": 737034240,
+        "first_resumed_tiles": 739614720
+      },
+      {
+        "samples": 4,
+        "held_tiles": 765050880,
+        "first_resumed_tiles": 770334720
+      },
+      {
+        "samples": 4,
+        "held_tiles": 790425600,
+        "first_resumed_tiles": 796200960
+      }
+    ],
+    "drain_ok": null
+  },
+  "event": {
+    "cycles": 24,
+    "log_sha256": "386b5273933d005d95363b5934b6e9e3175d3862039e14500b6cec8c69b3e37e",
+    "commands_sha256": "02e8dcf36e43ac461a54b5d80edb6e7db987c2680bf1bae28d9afa05ef58ef26",
+    "attempts": 18500,
+    "tiles": 1136640000,
+    "publish_ms": {
+      "n": 24,
+      "p95": 1.1433,
+      "p99": 1.2022,
+      "max": 1.2022,
+      "p99_neighbors": [
+        1.1433,
+        1.2022
+      ]
+    },
+    "hold_seen_ms": {
+      "n": 24,
+      "p95": 1.6173,
+      "p99": 3.1324,
+      "max": 3.1324,
+      "p99_neighbors": [
+        1.6173,
+        3.1324
+      ]
+    },
+    "work_tail_ms": {
+      "n": 24,
+      "p95": 1.1483,
+      "p99": 1.4907,
+      "max": 1.4907,
+      "p99_neighbors": [
+        1.1483,
+        1.4907
+      ]
+    },
+    "drain_ms": {
+      "n": 24,
+      "p95": 1.6174,
+      "p99": 3.1325,
+      "max": 3.1325,
+      "p99_neighbors": [
+        1.6174,
+        3.1325
+      ]
+    },
+    "idle_return_ms": {
+      "n": 24,
+      "p95": 396.803,
+      "p99": 397.2939,
+      "max": 397.2939,
+      "p99_neighbors": [
+        396.803,
+        397.2939
+      ]
+    },
+    "grant_to_done_ms": {
+      "n": 24,
+      "p95": 21.7539,
+      "p99": 24.0073,
+      "max": 24.0073,
+      "p99_neighbors": [
+        21.7539,
+        24.0073
+      ]
+    }
+  }
+}
