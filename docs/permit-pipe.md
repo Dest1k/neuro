@@ -118,6 +118,15 @@ NHIT1 done before_proof after_proof after_verify ledger_begin ledger_end finishe
   A queue wait can service the hold before the attempt finishes.
   Any remaining gap is unattributed. Overlap alone cannot prove causality.
 
+`hit_timing.summary` groups requests into `all` and `ack_entry_gt_5ms`.
+The latter includes only worker ACKs with `NDRAIN1.ack - request_in_ns`
+strictly greater than 5,000,000 ns. The controller's end time plays no
+part in this comparison. Both groups count exact matches, unmatched
+requests and callbacks completed before entry. The last count includes
+unmatched requests. Only matches contribute to `window_ns`, the six
+`overlap_ns` totals and the remaining `uncovered_ns`. A zero total with
+no matches gives no information about the cause of the delay.
+
 A requested trace with missing, malformed, overlapping or excess records
 fails the timing check. The independent proof and drain verdicts remain
 available. Legacy captures without timing retain their original format.

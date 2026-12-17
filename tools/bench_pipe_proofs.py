@@ -27,6 +27,9 @@ else:
     from . import verify_panel_receipts as panel
 
 
+SLOW_ACK_NS = 5_000_000
+
+
 def _idle():
     return SimpleNamespace(running=0, waiting=0, ttft_ms=None, itl_ms=None,
                            prefill=False, decoding=False, kv_fraction=.3)
@@ -39,6 +42,34 @@ def _counts(log):
                   and counts[2] == counts[1] * 61440 and 0 < counts[3] <= counts[1]
                   and counts[3] == counts[4] == counts[5] and not any(counts[6:]))
     return counts
+
+
+def _hit_summary(rows, stages):
+    """Raw-ns counts for every request and for ACK-entry strictly over 5 ms.
+
+    ACK is the NDRAIN1 ack field, matching bench_worker_drain.summary.
+    ``matched`` means exact equality between NDRAIN1 done and NHIT1 done.
+    ``done_before_entry`` covers all requests and is not a disjoint category.
+    Coverage uses only matched rows and clips every stage to
+    [max(done, entry), seen); the remainder of that window is unattributed.
+    """
+    def group(selected):
+        matched = [row for row in selected if row["matched"]]
+        overlap = {stage: 0 for stage in stages}
+        window = 0
+        for row in matched:
+            window += row["window_ns"]
+            for stage, ns in row["overlap_ns"].items():
+                overlap[stage] += ns
+        return dict(requests=len(selected), matched=len(matched),
+                    unmatched=len(selected) - len(matched),
+                    done_before_entry=sum(row["done"] < row["entry"] for row in selected),
+                    window_ns=window, overlap_ns=overlap,
+                    uncovered_ns=window - sum(overlap.values()))
+
+    return dict(threshold_ns=SLOW_ACK_NS, all=group(rows),
+                ack_entry_gt_5ms=group([row for row in rows
+                                        if row["ack"] - row["entry"] > SLOW_ACK_NS]))
 
 
 def _hit_timing(log, data):
@@ -59,18 +90,25 @@ def _hit_timing(log, data):
 
     events = drain._records(log, {int(k): v for k, v in data["frames"].items()})
     stages = ("to_proof", "proof", "verify", "to_ledger", "ledger", "finish")
+    rows = []
     matches = []
     for entry, seq, _ in data["requests"]:
-        seen, _, _, done, _ = events[seq]
-        if done not in hits:
+        # A JSON float can round the ACK delta across the strict threshold.
+        drain.require(type(entry) is int and 0 <= entry < 2**63)
+        seen, _, _, done, ack = events[seq]
+        row = dict(entry=entry, ack=ack, done=done, matched=done in hits)
+        rows.append(row)
+        if not row["matched"]:
             continue
         start = max(entry, done)
         times = hits[done]
         spans = list(zip(stages, times, times[1:]))
+        overlap = {k: max(0, min(seen, b) - max(start, a)) for k, a, b in spans}
+        row.update(window_ns=max(0, seen - start), overlap_ns=overlap)
         matches.append(dict(sequence=seq, done_ns=done, window_start_ns=start, hold_seen_ns=seen,
-                            window_ns=max(0, seen - start), stage_ns={k: b - a for k, a, b in spans},
-                            overlap_ns={k: max(0, min(seen, b) - max(start, a)) for k, a, b in spans}))
-    return dict(hits=len(hits), matches=matches)
+                            window_ns=row["window_ns"], stage_ns={k: b - a for k, a, b in spans},
+                            overlap_ns=overlap))
+    return dict(hits=len(hits), matches=matches, summary=_hit_summary(rows, stages))
 
 
 def _with_timing(result, log, data):

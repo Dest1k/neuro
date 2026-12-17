@@ -43,6 +43,9 @@ class ReplayTests(unittest.TestCase):
         result = self.replay()
         self.assertTrue(result["proof_ok"] and result["drain_ok"] and result["timing_ok"])
         self.assertEqual(result["hit_timing"]["hits"], 2)
+        self.assertEqual(result["hit_timing"]["summary"]["all"]["matched"], 1)
+        self.assertEqual(result["hit_timing"]["summary"]["all"]["uncovered_ns"], 1)
+        self.assertEqual(result["hit_timing"]["summary"]["ack_entry_gt_5ms"]["requests"], 0)
         match, = result["hit_timing"]["matches"]
         self.assertEqual((match["sequence"], match["done_ns"], match["hold_seen_ns"]), (3, 290, 310))
         self.assertEqual((match["window_start_ns"], match["window_ns"]), (290, 20))
@@ -59,6 +62,38 @@ class ReplayTests(unittest.TestCase):
         # A near miss with identical receipts cannot stand in for the exact callback.
         self.output.write_bytes(self.WARMUP + self.HIT.replace(b"290", b"289") + log)
         self.assertEqual(self.replay()["hit_timing"]["matches"], [])
+
+    def test_slow_ack_replay_preserves_integer_nanoseconds(self):
+        self.data["attempt_timing"] = True
+        entry = 1 << 54
+        end = entry + 6_000_000
+        self.data["frames"] = {2: [100, 102, 1000], 3: [entry, entry, 0],
+                               4: [end, end + 1, 1000]}
+        self.data["requests"] = [[entry, 3, end]]
+        for delta, slow in ((5_000_000, 0), (5_000_001, 1)):
+            with self.subTest(delta=delta):
+                # The hold was seen exactly at entry. The ACK came later.
+                self.output.write_bytes(self.WARMUP + (
+                    f"NHIT1 {entry-5} {entry-4} {entry-3} {entry-2} {entry-1} {entry} {entry+1}\n"
+                    f"NRESUME1 2 199 180 0\n"
+                    f"NDRAIN1 3 {entry} {entry-7} {entry-6} {entry-5} {entry+delta}\n"
+                    f"NRESUME1 4 {end+3} {end+2} {entry-5}\n"
+                    "1 2 122880 2 2 2 0 0 0\n").encode("ascii"))
+                report = self.replay()
+                self.assertTrue(report["proof_ok"] and report["drain_ok"] and report["timing_ok"])
+                summary = report["hit_timing"]["summary"]
+                self.assertEqual(summary["ack_entry_gt_5ms"]["matched"], slow)
+                self.assertEqual(summary["all"]["done_before_entry"], 1)
+                self.assertEqual(summary["all"]["window_ns"], 0)
+                self.assertEqual(summary["all"]["uncovered_ns"], 0)
+                self.assertEqual(sum(summary["all"]["overlap_ns"].values()), 0)
+
+        # A floating-point entry would silently round the one-nanosecond excess away.
+        self.data["requests"][0][0] = float(entry)
+        report = self.replay()
+        self.assertTrue(report["proof_ok"] and report["drain_ok"])
+        self.assertFalse(report["timing_ok"])
+        self.assertNotIn("hit_timing", report)
 
     def test_missing_or_corrupt_timing_preserves_proof_and_drain(self):
         self.data["attempt_timing"] = True
@@ -98,6 +133,8 @@ class ReplayTests(unittest.TestCase):
     def test_control_failure_does_not_invalidate_independent_proof(self):
         result = self.replay()
         self.assertTrue(result["proof_ok"] and result["drain_ok"])
+        self.assertNotIn("timing_ok", result)
+        self.assertNotIn("hit_timing", result)
         self.assertEqual(self.check.call_count, 2)
         self.assertFalse(result["pool_acceptance_checked"])
         self.output.write_bytes(self.output.read_bytes().replace(b"NDRAIN1", b"missing"))
@@ -140,6 +177,107 @@ class ReplayTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 proof.capture(self.reference, device, count, self.root / "never")
         self.assertFalse((self.root / "never").exists())
+
+
+class HitTimingSummaryTests(unittest.TestCase):
+    """Synthetic nanosecond logs only. No worker, GPU, peer or reference process."""
+
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.log = self.root / "output"
+
+    def timing(self, rows, hits):
+        """One NDRAIN1 row per request plus ordered NHIT1 rows.
+
+        rows: sequence, entry, seen, admitted, submit, done, drain ACK.
+        hits: seven-value NHIT1 lists, strictly increasing by done.
+        """
+        lines = []
+        frames = {}
+        requests = []
+        for seq, entry, seen, admitted, submit, done, ack in rows:
+            lines.append(f"NDRAIN1 {seq} {seen} {admitted} {submit} {done} {ack}\n")
+            frames[seq] = [entry, entry, 0]
+            # The controller's end is later than the worker's drain ACK; only the
+            # latter selects the slow group.
+            requests.append([entry, seq, ack + 123])
+        for times in hits:
+            lines.append("NHIT1 " + " ".join(map(str, times)) + "\n")
+        self.log.write_bytes("".join(lines).encode("ascii"))
+        data = dict(frames=frames, requests=requests,
+                    counters=[1, len(rows), 61440 * len(rows), len(hits), len(hits), len(hits),
+                              0, 0, 0])
+        return proof._hit_timing(self.log, data)
+
+    def test_strict_five_ms_boundary_and_grouped_counts(self):
+        timing = self.timing([
+            (2, 10_000_000, 10_000_300, 10_000_050, 10_000_060, 10_000_100, 15_000_000),
+            (3, 16_000_000, 16_000_600, 15_999_800, 15_999_850, 15_999_900, 21_000_001),
+            (4, 22_000_000, 22_000_400, 21_999_700, 21_999_750, 21_999_800, 28_000_000),
+        ], [
+            [10_000_100, 10_000_120, 10_000_150, 10_000_180, 10_001_000, 10_001_050, 10_001_200],
+            [15_999_900, 15_999_920, 15_999_950, 15_999_980, 16_000_100, 16_000_150, 16_000_500],
+        ])
+        summary = timing["summary"]
+        self.assertEqual(summary["threshold_ns"], 5_000_000)
+        self.assertEqual(summary["all"], dict(
+            requests=3, matched=2, unmatched=1, done_before_entry=2, window_ns=800,
+            overlap_ns=dict(to_proof=20, proof=30, verify=30, to_ledger=220, ledger=50,
+                            finish=350), uncovered_ns=100))
+        slow_overlap = dict(to_proof=0, proof=0, verify=0, to_ledger=100, ledger=50, finish=350)
+        self.assertEqual(summary["ack_entry_gt_5ms"], dict(
+            requests=2, matched=1, unmatched=1, done_before_entry=2, window_ns=600,
+            overlap_ns=slow_overlap, uncovered_ns=100))
+        # Drain ACK is exactly 5 ms / 5 ms + 1 ns; the controller end is 123 ns later.
+        self.assertEqual([match["sequence"] for match in timing["matches"]], [2, 3])
+        self.assertEqual(timing["hits"], 2)
+
+    def test_no_exact_match_leaves_coverage_empty(self):
+        timing = self.timing([
+            (2, 1_000_000, 1_000_150, 999_900, 999_920, 999_950, 1_000_160),
+        ], [[1_000_100, 1_000_110, 1_000_120, 1_000_130, 1_000_140, 1_000_150, 1_000_160]])
+        self.assertEqual(timing["matches"], [])
+        self.assertEqual(timing["summary"]["all"], dict(
+            requests=1, matched=0, unmatched=1, done_before_entry=1, window_ns=0,
+            overlap_ns=dict(to_proof=0, proof=0, verify=0, to_ledger=0, ledger=0, finish=0),
+            uncovered_ns=0))
+        self.assertEqual(timing["summary"]["ack_entry_gt_5ms"]["requests"], 0)
+
+    def test_incomplete_coverage_and_empty_window(self):
+        timing = self.timing([
+            (2, 1_000_000, 1_000_200, 1_000_010, 1_000_020, 1_000_030, 1_000_250),
+            (3, 1_001_000, 1_001_000, 1_000_900, 1_000_910, 1_000_920, 1_001_050),
+        ], [
+            [1_000_030, 1_000_040, 1_000_050, 1_000_060, 1_000_070, 1_000_080, 1_000_090],
+            [1_000_920, 1_000_930, 1_000_940, 1_000_950, 1_000_960, 1_000_970, 1_000_980],
+        ])
+        # First window ends after the last stage. The second starts and ends at entry.
+        self.assertEqual([match["window_ns"] for match in timing["matches"]], [170, 0])
+        self.assertEqual(timing["summary"]["all"], dict(
+            requests=2, matched=2, unmatched=0, done_before_entry=1, window_ns=170,
+            overlap_ns=dict(to_proof=10, proof=10, verify=10, to_ledger=10, ledger=10,
+                            finish=10), uncovered_ns=110))
+
+    def test_seen_before_finish_clips_every_stage(self):
+        timing = self.timing([
+            (2, 1_000_000, 1_000_065, 1_000_000, 1_000_010, 1_000_020, 1_000_070),
+        ], [[1_000_020, 1_000_030, 1_000_040, 1_000_050, 1_000_060, 1_000_070, 1_000_500]])
+        match, = timing["matches"]
+        self.assertEqual((match["window_ns"], match["stage_ns"]["finish"]), (45, 430))
+        self.assertEqual(timing["summary"]["all"]["overlap_ns"], dict(
+            to_proof=10, proof=10, verify=10, to_ledger=10, ledger=5, finish=0))
+        self.assertEqual(timing["summary"]["all"]["uncovered_ns"], 0)
+
+    def test_done_before_entry_starts_window_at_entry(self):
+        timing = self.timing([
+            (2, 1_000_100, 1_000_150, 1_000_000, 1_000_010, 1_000_020, 1_000_160),
+        ], [[1_000_020, 1_000_030, 1_000_040, 1_000_050, 1_000_100, 1_000_130, 1_000_200]])
+        match, = timing["matches"]
+        self.assertEqual((match["window_start_ns"], match["window_ns"]), (1_000_100, 50))
+        self.assertEqual(timing["summary"]["all"]["done_before_entry"], 1)
+        self.assertEqual(timing["summary"]["all"]["overlap_ns"], dict(
+            to_proof=0, proof=0, verify=0, to_ledger=0, ledger=30, finish=20))
+        self.assertEqual(timing["summary"]["all"]["uncovered_ns"], 0)
 
 
 if __name__ == "__main__":
