@@ -175,3 +175,6 @@ The process exited normally after 120.701 s including startup and shutdown
 interoperability for this build. This short run cannot establish sustained
 pool earnings or parity with SRBMiner. The local comparison above uses a
 separate test target and independent verifier.
+
+The [follow-up screens](compact-screening.md) cover block sizes,
+prefetching, concurrent scans and sensitivity to the startup cutoff.
