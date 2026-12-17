@@ -182,10 +182,11 @@ DONE. Waiting for EOF can extend the pause before the next request.
 Check `qualification_scope` in the replay result. Historical untracked
 captures keep their numerical comparison (`reported_metrics_only`).
 Strict limits reject captures stripped of all IDs (`request_ids_missing`).
-Partial or duplicate bindings are invalid. A complete `client_echo` still
-leaves `server_evidence_missing`. This version has no verified server
-event reader, so strict runs cannot pass the inference SLO. Inline token
-intervals and error counters cannot override that decision. Proof,
+Partial or duplicate bindings are invalid. A complete `client_echo` alone
+leaves `server_evidence_missing`. The [independent server reader](fleet-server-evidence.md)
+requires a separately trusted manifest, exact final token commits and complete
+error coverage. Inline intervals and error counters cannot override a missing
+or rejected record. Proof,
 worker drain and client measurements remain available independently.
 Before accepting a real window, verify a one-to-one binding through
 the proxy to final engine commits and uninterrupted error coverage over

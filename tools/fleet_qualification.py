@@ -10,9 +10,11 @@ from math import fsum
 if __package__:
     from .bench_vllm_residual import request_binding, summarize_overlap
     from .fleet_geometry import FleetGeometry
+    from .fleet_server_evidence import read_server_evidence
 else:
     from bench_vllm_residual import request_binding, summarize_overlap
     from fleet_geometry import FleetGeometry
+    from fleet_server_evidence import read_server_evidence
 
 
 @dataclass(frozen=True)
@@ -493,7 +495,7 @@ def _check_progress(data, controlled, evidence):
                            if start <= t < event["request_end_ns"]))
 
 
-def _decode_overlap(data, controlled, verified, evidence):
+def _decode_overlap(data, controlled, verified, evidence, *, server=None):
     """Count only independently verified arrivals bracketed by same-GPU progress.
 
     Every interval lies inside continuous partial grants and a real payload span.
@@ -502,12 +504,24 @@ def _decode_overlap(data, controlled, verified, evidence):
     """
     _check(data["first_token_events"] is True)
     size = FleetGeometry.from_manifest(data).tiles_per_attempt
-    spans = [(r["first_ns"], r["last_ns"]) for r in controlled]
-    # A co-admitted batch is held until its last first payload. From that
-    # instant until the latest last payload at least one stream is active.
-    # _arms already rejects overlap between successive batches.
-    windows = [(max(r["first_ns"] for r in c["batch"]), max(r["last_ns"] for r in c["batch"]))
-               for c in data["calls"] if c["controlled"]]
+
+    def end_of_decode(row):
+        if server is None:
+            return row["last_ns"]
+        return min(row["last_ns"], server[row["request_id"]][1])
+
+    # The first commit precedes the first payload on every stream. At the
+    # last first payload, only streams still generating can supply overlap.
+    # A slow client draining buffered output cannot extend a server window.
+    spans = [(r["first_ns"], end_of_decode(r)) for r in controlled
+             if r["first_ns"] < end_of_decode(r)]
+    windows = []
+    for call in data["calls"]:
+        if call["controlled"]:
+            begin = max(r["first_ns"] for r in call["batch"])
+            end = max(end_of_decode(r) for r in call["batch"])
+            if begin < end:
+                windows.append((begin, end))
     by_device = {}
     observed = 0
     for i, device in enumerate(data["devices"]):
@@ -533,7 +547,7 @@ def _decode_overlap(data, controlled, verified, evidence):
                 proof_attempt_linked=False)
 
 
-def qualify_window(data, verified, *, limits=None, worker_evidence=None):
+def qualify_window(data, verified, *, limits=None, worker_evidence=None, server_evidence=None):
     """Keep proof success separate from qualification. No implicit SLO.
 
     verify_window passes per-device receipts, progress, resumes and holds
@@ -566,11 +580,11 @@ def qualify_window(data, verified, *, limits=None, worker_evidence=None):
         binding = request_binding(data["calls"])
         verdict["request_binding"] = binding
         required = isinstance(limits, Limits) and limits.require_request_ids
-        inline = binding == "untracked" and not required
+        inline = binding == "untracked" and not required and server_evidence is None
         if binding == "client_echo":
             verdict["qualification_scope"] = "server_evidence_missing"
         elif binding == "untracked":
-            verdict["qualification_scope"] = "request_ids_missing" if required else "reported_metrics_only"
+            verdict["qualification_scope"] = "request_ids_missing" if not inline else "reported_metrics_only"
         _check_timeline(data["calls"])
         a = stream_stats(baseline, include_server_itl=inline)
         b = stream_stats(controlled, include_server_itl=inline)
@@ -602,17 +616,40 @@ def qualify_window(data, verified, *, limits=None, worker_evidence=None):
         return verdict
     latency = limits.latency
     verdict["latency"] = latency
-    if not inline:
-        # A client echo alone cannot attest server commits or complete error
-        # counters. Never accept fields copied into a correlated result.json.
-        # Keep independent proof, drain, progress and client statistics.
-        return verdict
+    if inline:
+        errors = data.get("inference_errors")
+    else:
+        # Preserve proof, drain and client diagnostics on a missing or invalid
+        # external record. Never fall back to inline data or client chunk gaps.
+        if decode is True:
+            verdict["client_decode_overlap"] = verdict["decode_overlap"]
+            verdict.update(decode_overlap=None, decode_overlap_ok=False)
+        if binding != "client_echo" or server_evidence is None:
+            return verdict
+        if not required or latency != "server_itl_ms":
+            verdict["qualification_scope"] = "server_policy_required"
+            return verdict
+        try:
+            server, errors = read_server_evidence(data, server_evidence)
+
+            def correlated(rows):
+                return stream_stats(dict(row, server_itl_ms=server[row["request_id"]][0])
+                                    for row in rows)
+
+            a, b = correlated(baseline), correlated(controlled)
+            if decode is True and verdict.get("client_decode_overlap") is not None:
+                overlap = _decode_overlap(data, controlled, verified, worker_evidence, server=server)
+                verdict.update(decode_overlap=overlap,
+                               decode_overlap_ok=overlap["verified_with_progress"] > 0)
+        except invalid:
+            verdict["qualification_scope"] = "server_evidence_invalid"
+            return verdict
+        verdict.update(baseline=a, controlled=b, qualification_scope="verified_server_events")
     comparable = latency != "server_itl_ms" or all(
         arm["server_itl_streams"] == arm["ttft_ms"]["n"] for arm in (a, b))
     verdict["sample_sufficient"] = comparable and drain["n"] >= limits.min_drains and all(
         arm["ttft_ms"]["n"] >= limits.min_requests and arm[latency]["n"] >= limits.min_intervals
         for arm in (a, b))
-    errors = data.get("inference_errors")
     verdict["inference_slo_ok"] = (
         comparable and isinstance(errors, dict)
         and all(_integer(errors.get(k)) and errors[k] == 0 for k in ("errors", "oom", "preemptions"))

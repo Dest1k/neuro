@@ -23,6 +23,7 @@ if __package__:
     from .bench_pearl_peer import HEADER, MAX_PROOFS, NBITS
     from .fleet_geometry import FleetGeometry
     from .fleet_qualification import Limits, qualify_window
+    from .fleet_server_evidence import ServerEvidence
     from .fleet_drain import read_drains
     from .fleet_hit_timing import parse_hits, summarize_slowest
     from .test_miner_loopback import LIMIT, REFERENCE, remaining, require
@@ -31,6 +32,7 @@ else:
     from bench_pearl_peer import HEADER, MAX_PROOFS, NBITS
     from fleet_geometry import FleetGeometry
     from fleet_qualification import Limits, qualify_window
+    from fleet_server_evidence import ServerEvidence
     from fleet_drain import read_drains
     from fleet_hit_timing import parse_hits, summarize_slowest
     from test_miner_loopback import LIMIT, REFERENCE, remaining, require
@@ -42,6 +44,34 @@ def _read(path, limit):
         data = stream.read(limit + 1)
     require(len(data) <= limit, "oversized capture file")
     return data
+
+
+def _strict_json(raw):
+    def unique(pairs):
+        obj = dict(pairs)
+        require(len(obj) == len(pairs), "duplicate JSON key")
+        return obj
+
+    def reject_constant(_):
+        raise ValueError("nonfinite JSON value")
+
+    return json.loads(raw.decode("utf-8"), object_pairs_hook=unique, parse_constant=reject_constant)
+
+
+def _server_pin(root, path, manifest):
+    # The operator supplies a separately trusted manifest. Neither path may
+    # be selected by the capture or discovered automatically in its directory.
+    require(path is not None and manifest is not None, "both server inputs are required")
+    root = root.resolve(strict=True)
+    for item in (path, manifest):
+        require(not item.is_symlink() and item.is_file()
+                and not item.resolve(strict=True).is_relative_to(root),
+                "server input must be separate from the capture")
+    require(not path.samefile(manifest), "expected independent manifest")
+    pin = _strict_json(_read(manifest, 4096))
+    require(type(pin) is dict and set(pin) == {"sha256", "source_id", "request_ids"},
+            "unexpected server manifest fields")
+    return ServerEvidence(path=path, **pin)
 
 
 def _verify(raw, reference, work, deadline):
@@ -120,12 +150,12 @@ def _counts(receipts, progress, first=0, last=2**63 - 1):
     return dict(total, per_device=by_device)
 
 
-def verify_window(root, reference, timeout=300, *, limits=None):
+def verify_window(root, reference, timeout=300, *, limits=None, server_evidence=None):
     """Return a JSON-safe report. Malformed or incomplete manifests raise ValueError."""
     root, reference = Path(root), Path(reference).resolve(strict=True)
     require(0 < timeout <= 1800, "invalid timeout")
     deadline = time.monotonic() + timeout
-    data = json.loads(_read(root / "result.json", 8 * LIMIT))
+    data = _strict_json(_read(root / "result.json", 8 * LIMIT))
     require(data["finished"] is True and data["pool_acceptance_checked"] is False,
             "expected complete offline capture")
     devices = data["devices"]
@@ -222,7 +252,8 @@ def verify_window(root, reference, timeout=300, *, limits=None):
         data["drains"] = []
     # Pass raw observations privately. Never trust a saved overlap summary.
     evidence = {k: (receipts[k], progress[k], resumes[k], holds.get(k)) for k in manifest}
-    result.update(qualify_window(data, result, limits=limits, worker_evidence=evidence))
+    result.update(qualify_window(data, result, limits=limits, worker_evidence=evidence,
+                                 server_evidence=server_evidence))
     if timing is not False:
         # A late ACK can fail the SLO while the underlying replay is valid.
         # Use the rebuilt, PID-checked events even in that case.
@@ -240,12 +271,22 @@ def main():
     parser.add_argument("--timeout", type=int, default=300)
     parser.add_argument("--qualification-limits", type=Path,
                         help="require full qualification against a preregistered JSON Limits object")
+    parser.add_argument("--server-evidence", type=Path,
+                        help="independent server JSON outside the capture directory")
+    parser.add_argument("--server-manifest", type=Path,
+                        help="trusted external JSON with sha256, source_id and ordered request_ids")
     args = parser.parse_args()
     try:
         limits = None
         if args.qualification_limits:
-            limits = Limits(**json.loads(_read(args.qualification_limits, 4096)))
-        result = verify_window(args.root, args.reference, args.timeout, limits=limits)
+            limits = Limits(**_strict_json(_read(args.qualification_limits, 4096)))
+        pin = None
+        if args.server_evidence is not None or args.server_manifest is not None:
+            require(limits is not None and limits.require_request_ids
+                    and limits.latency == "server_itl_ms", "strict qualification policy required")
+            pin = _server_pin(args.root, args.server_evidence, args.server_manifest)
+        result = verify_window(args.root, args.reference, args.timeout, limits=limits,
+                               server_evidence=pin)
     except (OSError, ValueError, TypeError, KeyError, RecursionError, subprocess.TimeoutExpired):
         result = dict(ok=False, error="invalid_capture_or_verifier_failure")
     print(json.dumps(result, allow_nan=False))
