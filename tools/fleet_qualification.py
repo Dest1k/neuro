@@ -170,7 +170,9 @@ def _drains(data, controlled):
                 "resume_first_done_ns", "idle_first_done_ns"))
             _check(all(_integer(t) for t in (grant, returned, launched, resumed, idle))
                    and drained <= grant <= returned and grant <= launched <= resumed <= idle
-                   and resumed > done)
+                   and resumed > done
+                   and grant >= (max(r["first_ns"] for r in group) if data["decode"]
+                                 else event["request_end_ns"]))
             last_idle[pid] = idle
             _check(all(_integer(ack[k]) and ack[k] == 0 for k in (
                 "admissions_after_hold", "activity_after_drain", "cuda_errors")))
@@ -215,6 +217,42 @@ def _decode_ranges(frames, index, key, resumes, first, last):
         yield since, min(expires, last)
 
 
+def _check_progress(data, controlled, evidence):
+    """Check raw samples even when no work during decode is requested."""
+    _check(set(evidence) == set(data["workers"]))
+    size = FleetGeometry.from_manifest(data).tiles_per_attempt
+    for device in data["devices"]:
+        key = str(device)
+        worker = data["workers"][key]
+        _, progress, _, holds = evidence[key]
+        final = worker["counters"][2]
+        _check(_integer(final) and all(_integer(n) and n <= final and n % size == 0 for _, n, _ in progress))
+        # Replay coverage for every stream and worker, including devices
+        # which did not happen to submit a proof during the window.
+        for request in controlled:
+            stats = summarize_overlap(request, ((t, device, n, d) for t, n, d in progress), [device])
+            row = stats["per_device"][key]
+            _check(stats["ok"] and row["coverage"] >= .75
+                   and not row["duty_lost_fraction"] and not row["duty_ungated_fraction"])
+        # Check the whole pause, including any renewed zeros, the tail
+        # after DONE, and a second inhibition after a partial decode grant.
+        starts = set()
+        for start, end in holds:
+            _check(_integer(start) and _integer(end) and start <= end)
+            starts.add(start)
+            held = progress[bisect_left(progress, (start,)):bisect_left(progress, (end,))]
+            _check(all(d == 0 and n == held[0][1] for _, n, d in held))
+            if not data["decode"]:
+                _check(len(held) >= 2)
+        for event in data["drains"]:
+            ack = next(a for a in event["workers"] if a["device"] == device)
+            start = ack["drained_ack_ns"]
+            _check(start in starts)
+            if data["decode"]:
+                _check(all(0 <= duty < 1000 for t, _, duty in progress
+                           if start <= t < event["request_end_ns"]))
+
+
 def _decode_overlap(data, controlled, verified, evidence):
     """Count only independently verified arrivals bracketed by same-GPU progress.
 
@@ -222,7 +260,7 @@ def _decode_overlap(data, controlled, verified, evidence):
     A receipt can still describe an earlier attempt. The wire format does not
     bind the proof to an admission, so never report an exact causal match.
     """
-    _check(data["first_token_events"] is True and set(evidence) == set(data["workers"]))
+    _check(data["first_token_events"] is True)
     size = FleetGeometry.from_manifest(data).tiles_per_attempt
     spans = [(r["first_ns"], r["last_ns"]) for r in controlled]
     # A co-admitted batch is held until its last first payload. From that
@@ -234,22 +272,13 @@ def _decode_overlap(data, controlled, verified, evidence):
     observed = 0
     for i, device in enumerate(data["devices"]):
         key = str(device)
-        receipts, progress, resumes = evidence[key]
+        receipts, progress, resumes, _ = evidence[key]
         stamps = [stamp for stamp, valid in receipts if valid is True]
         _check(len(stamps) == len(receipts) == verified["per_device"][key]["verified"]
                and all(_integer(t) for t in stamps) and stamps == sorted(stamps))
         observed += len(stamps)
         worker = data["workers"][key]
         _check(stamps == [entry[0] for entry in worker["receipts"]])
-        final = worker["counters"][2]
-        _check(_integer(final) and all(_integer(n) and n <= final and n % size == 0 for _, n, _ in progress))
-        # Replay coverage for every stream and worker, including devices
-        # which did not happen to submit a proof during the window.
-        for request in controlled:
-            stats = summarize_overlap(request, ((t, device, n, d) for t, n, d in progress), [device])
-            row = stats["per_device"][key]
-            _check(stats["ok"] and row["coverage"] >= .75
-                   and not row["duty_lost_fraction"] and not row["duty_ungated_fraction"])
         matches = attempts = 0
         for first, last in windows:
             for begin, end in _decode_ranges(data["frames"], i, key, resumes, first, last):
@@ -270,9 +299,9 @@ def _decode_overlap(data, controlled, verified, evidence):
 def qualify_window(data, verified, *, limits=None, worker_evidence=None):
     """Keep proof success separate from qualification. No implicit SLO.
 
-    For decode, verify_window passes the raw per-device (receipts, progress,
-    resumes) after checking proofs and replaying drain events. Saved summaries
-    alone cannot qualify this mode. Idle-only trials need no decode overlap.
+    verify_window passes per-device receipts, progress, resumes and holds
+    after checking proofs and replaying drain events. Both modes require samples.
+    Only decode trials must also establish useful work during generation.
     """
     proof = (isinstance(verified, dict) and verified.get("ok") is True
              and _integer(verified.get("receipts")) and verified["receipts"] > 0
@@ -300,6 +329,11 @@ def qualify_window(data, verified, *, limits=None, worker_evidence=None):
         verdict.update(events, drain_ok=True)
     except invalid:
         drain = _distribution([])
+    if verdict["drain_ok"] and verdict["measurement_valid"]:
+        try:
+            _check_progress(data, controlled, worker_evidence)
+        except invalid:
+            verdict["measurement_valid"] = False
     if decode is True and proof and verdict["drain_ok"] and verdict["measurement_valid"]:
         try:
             overlap = _decode_overlap(data, controlled, verified, worker_evidence)

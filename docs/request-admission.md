@@ -241,6 +241,26 @@ invalidate both the latency verdict and sample sufficiency. SSE chunk gaps
 remain a separate metric. The harness alone cannot supply server token times
 or error counters. Missing evidence leaves the respective checks unpassed.
 
+## Replaying individual holds, 17 December 2026
+
+Each positive publication is checked, including renewals without a new
+NRESUME1. Until request end only partial decode grants may follow the
+last first payload of the batch. The last payload can precede request
+end. A full grant in that gap fails replay. After request end the first
+full grant must respect the controller's 350 ms quiet period.
+
+Both modes require raw progress samples from every worker. For each
+acknowledged pause, replay checks the samples from the first ACK up to
+but excluding the next positive publication. A zero heartbeat keeps
+the same pause open. The counter must remain flat and duty must stay
+zero. Idle-only requires at least two such samples per request on
+each card. A short pause between decode probes can contain no samples.
+In that case the event log still has to establish the transition.
+
+A contradictory sample invalidates the measurement. It cannot by
+itself establish when a GPU kernel ran, since host accounting may
+finish after the callback. Report verified proofs separately.
+
 ## Continuity across requests, 17 December 2026
 
 The worker retains its last successful completion across requests. A

@@ -75,8 +75,8 @@ def _commands(frames, index, key):
     return commands
 
 
-def read_drains(root, data):
-    """Require the actual request frame, never a later keepalive or progress tick."""
+def read_drains(root, data, *, holds=None):
+    """Replay exact request frames. Optionally collect per-worker [ACK, grant) spans."""
     devices, frames = data["devices"], data["frames"]
     calls = [c["batch"] for c in data["calls"] if c["controlled"]]
     drains = [dict(d, workers=[]) for d in data["drains"]]
@@ -98,6 +98,8 @@ def read_drains(root, data):
             _check(_ns(shutdown_ns) and shutdown_ns >= frames[-1]["end_ns"]
                    and min(commands) == 2 and "pipe_error" not in data and "pipe_close_error" not in data)
         records = _records(directory / "output", commands, shutdown_ns=shutdown_ns)
+        if holds is not None:
+            holds[key] = []
         for j, (index, batch, evt) in enumerate(zip(indices, calls, drains)):
             frame = frames[index]
             stop = indices[j + 1] if j + 1 < len(indices) else len(frames)
@@ -113,7 +115,16 @@ def read_drains(root, data):
             permitted = max(x["first_ns"] for x in batch) if data["decode"] else end
             following = frames[index + 1:stop]
             grants = [f for f in following if f["duty"][i]]
-            _check(grants and ack <= grants[0]["start_ns"] and permitted <= grants[0]["start_ns"])
+            _check(grants and max(ack, permitted) <= grants[0]["start_ns"])
+            # A renewal need not generate NRESUME1. Check every publication
+            # through request end, including the tail after the last payload.
+            for grant in grants:
+                if grant["start_ns"] < end:
+                    _check(data["decode"] and grant["reason"] == "decode" and grant["duty"][i] < 1000)
+                else:
+                    # RequestGate.end resets the idle history for the whole group.
+                    _check(grant["start_ns"] >= end + 350_000_000 and grant["duty"][i] == 1000
+                           and grant["reason"] in ("idle", "final"))
             # Every fresh zero closes admission, including a second pause
             # after decode. Carry the exact previous completion across each
             # boundary and reject a missing acknowledgement on a transition.
@@ -121,6 +132,7 @@ def read_drains(root, data):
             frozen = [admit, submit, done]
             closing = False
             last_ack, last_resume = ack, 0
+            held_since = ack
             for f in following:
                 sample = records.get(f["sequences"][key])
                 if not f["duty"][i]:
@@ -132,9 +144,18 @@ def read_drains(root, data):
                             frozen = sample[1:4]
                         _check(sample[1:4] == frozen)
                         last_ack = sample[-1]
+                        if held_since is None:
+                            held_since = last_ack
                         closing = False
                     continue
                 _check(not closing)
+                if held_since is not None:
+                    # Zero renewals do not break a plateau. The next positive
+                    # publication ends it even if no attempt was completed.
+                    _check(last_ack <= f["start_ns"])
+                    if holds is not None:
+                        holds[key].append((held_since, f["start_ns"]))
+                    held_since = None
                 if sample is None:
                     continue
                 completion, first_admit, prev = sample

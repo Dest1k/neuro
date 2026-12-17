@@ -24,12 +24,15 @@ class QualificationTests(unittest.TestCase):
         self.limits = Limits(min_requests=4, min_intervals=8, min_drains=3,
                              max_drain_p99_ms=5, max_p95_ratio=1.05, max_p99_ratio=1.07,
                              min_tok_s_ratio=.97, latency="server_itl_ms")
-        self.window = dict(finished=True, measurement_valid=True, drain_events=True, decode=False,
+        self.samples = {}
+        self.window = dict(cols=2048, finished=True, measurement_valid=True, drain_events=True, decode=False,
                            calls=[], drains=[],
                            inference_errors=dict(errors=0, oom=0, preemptions=0),
                            devices=[1, 3, 5, 7], workers={})
         for d in self.window["devices"]:
-            self.window["workers"][str(d)] = dict(pid=100 + d, exit=0, error=None)
+            self.window["workers"][str(d)] = dict(pid=100 + d, exit=0, error=None,
+                                                   counters=[1, 4, 4 * 16384])
+            self.samples[str(d)] = ([], [], {}, [])
         for i in range(8):
             t = (1 + i) * 100 * MS
             batch = [stream(t) for _ in range(2 if i in (3, 6) else 1)]
@@ -40,6 +43,9 @@ class QualificationTests(unittest.TestCase):
                     request["epoch"] = i
                 workers = []
                 for n, d in enumerate(self.window["devices"]):
+                    self.samples[str(d)][1].extend((t + delta * MS, (i - 4) * 16384, 0)
+                                                   for delta in (10, 20, 30))
+                    self.samples[str(d)][3].append((t + (n + 1) * MS, t + 60 * MS))
                     workers.append(dict(device=d, pid=100 + d, epoch=i, hold_seen_ns=t + MS,
                                         last_admitted_ns=t - MS, last_submit_ns=t,
                                         last_done_ns=t + n * MS, drained_ack_ns=t + (n + 1) * MS,
@@ -54,7 +60,14 @@ class QualificationTests(unittest.TestCase):
                                                   inhibit_published_ns=t + MS // 2, workers=workers))
 
     def evaluate(self):
-        return qualify_window(self.window, self.verified, limits=self.limits)
+        return qualify_window(self.window, self.verified, limits=self.limits, worker_evidence=self.samples)
+
+    def test_idle_claim_requires_raw_samples_and_no_grant_before_request_end(self):
+        missing = qualify_window(self.window, self.verified, limits=self.limits)
+        self.assertTrue(missing["proof_ok"] and missing["drain_ok"])
+        self.assertFalse(missing["measurement_valid"] or missing["qualified"])
+        self.window["drains"][-1]["workers"][-1]["resume_grant_ns"] -= 11 * MS
+        self.assertFalse(self.evaluate()["drain_ok"])
 
     def test_tp4_uses_last_ack_and_actual_entry(self):
         result = self.evaluate()

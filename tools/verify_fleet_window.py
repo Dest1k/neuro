@@ -182,9 +182,10 @@ def verify_window(root, reference, timeout=300, *, limits=None):
             batch.append(dict(counts, first_ns=first, last_ns=last))
         result["calls"].append(dict(index=call["index"], controlled=call["controlled"], batch=batch))
     # Do not qualify any summary whose per-PID raw events cannot be replayed.
+    holds = {}
     if data.get("drain_events") is True:
         try:
-            rebuilt = read_drains(root, data)
+            rebuilt = read_drains(root, data, holds=holds)
             require(rebuilt == data["drains"] and "drain_error" not in data, "drain replay mismatch")
             data["drains"] = rebuilt
         except (OSError, ValueError, TypeError, KeyError, IndexError, AttributeError):
@@ -192,7 +193,7 @@ def verify_window(root, reference, timeout=300, *, limits=None):
     else:
         data["drains"] = []
     # Pass raw observations privately. Never trust a saved overlap summary.
-    evidence = {k: (receipts[k], progress[k], resumes[k]) for k in manifest}
+    evidence = {k: (receipts[k], progress[k], resumes[k], holds.get(k)) for k in manifest}
     result.update(qualify_window(data, result, limits=limits, worker_evidence=evidence))
     return result
 

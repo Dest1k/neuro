@@ -131,8 +131,9 @@ class VerificationTests(unittest.TestCase):
         root.mkdir()
         ms = 1_000_000
         devices = [0, 1, 2, 3]
+        idle_only = fault.startswith("idle-only")
         data = dict(devices=devices, workers={}, calls=[], drains=[], frames=[], cols=2048,
-                    finished=True, measurement_valid=True, drain_events=True, decode=fault != "idle-only",
+                    finished=True, measurement_valid=True, drain_events=True, decode=not idle_only,
                     first_token_events=fault != "no-feedback", pool_acceptance_checked=False,
                     inference_errors=dict(errors=0, oom=0, preemptions=0))
         logs = [[] for _ in devices]
@@ -157,10 +158,13 @@ class VerificationTests(unittest.TestCase):
             data["calls"].append(dict(index=i, controlled=active, batch=batch))
             if not active:
                 continue
-            grant = i == 6 and fault not in ("idle", "idle-only")
+            grant = i == 6 and fault != "idle" and not idle_only
             req = publish("request", t + ms, 0)
             if grant:
                 probe = publish("decode", t + 30 * ms, 45)
+                if fault == "early-full":
+                    publish("decode", t + 245 * ms, 45)
+                    renewal = data["frames"][-1]
                 hold = publish("drain", t + (130 if fault == "hold" else 261) * ms, 0)
             idle = publish("idle", t + 650 * ms, 1000)
             for d in devices:
@@ -176,6 +180,15 @@ class VerificationTests(unittest.TestCase):
                     if working and not (d == 0 and fault == "other-device"):
                         tiles[d] += 16384
                     duty = 45 if working else 0
+                    if fault == "probe-before-grant" and d == 3 and i == 6 and tick == 10:
+                        duty = 45
+                    if idle_only and i == 6 and d == 3:
+                        if fault == "idle-only-missing":
+                            continue
+                        if fault in ("idle-only-busy", "idle-only-duty") and tick >= 100:
+                            duty = 1000
+                        if fault in ("idle-only-busy", "idle-only-growth") and tick == 100:
+                            tiles[d] += 16384
                     if d == 0 and fault == "zero-duty":
                         duty = 0
                     extra = int(working and d == 0 and fault == "bad-tiles" and tick == 100)
@@ -185,6 +198,8 @@ class VerificationTests(unittest.TestCase):
                     ack = t + (135 if fault == "hold" else 265) * ms
                     logs[d].append(f"NDRAIN1 {hold[key]} {ack-ms} {last} {last} {last} {ack}")
                     old = last
+                    if fault == "busy-after-decode" and d == 3:
+                        logs[d].append(f"NPROG1 {t+400*ms} {tiles[d]} 1000")
                 previous[d] = t + 655 * ms
                 logs[d].append(f"NRESUME1 {idle[key]} {previous[d]} {t+652*ms} {old}")
                 tiles[d] += 16384
@@ -205,6 +220,19 @@ class VerificationTests(unittest.TestCase):
             data["workers"][str(d)] = dict(exit=0, error=None, pid=100 + d,
                                            counters=counters, receipts=events)
         data["drains"] = fleet.read_drains(root, data)
+        if fault in ("idle-only-limit", "idle-only-early"):
+            # Change the manifest and summary together so a stale summary
+            # alone cannot account for rejection of the early grant.
+            event = data["drains"][-1]
+            start = event["request_end_ns"] + 350 * ms - int(fault == "idle-only-early")
+            data["frames"][-1].update(start_ns=start, end_ns=start + ms)
+            for ack in event["workers"]:
+                ack.update(resume_grant_ns=start, resume_publish_end_ns=start + ms)
+        if fault == "early-full":
+            # Keep the original drain summaries. Only the replay sees a full grant
+            # after the final payload (+250 ms) but before stream completion (+260 ms).
+            start = data["drains"][-1]["request_in_ns"] + 251 * ms
+            renewal.update(reason="idle", duty=[1000] * 4, start_ns=start, end_ns=start + ms)
         (root / "result.json").write_text(json.dumps(data))
         limits = fleet.Limits(4, 8, 3, 5, 1.05, 1.07, .97, "server_itl_ms")
         return fleet.verify_window(root, __file__, limits=limits)
@@ -226,6 +254,33 @@ class VerificationTests(unittest.TestCase):
         self.assertFalse(result["decode"])
         self.assertIsNone(result["decode_overlap_ok"])
         self.assertIsNone(result["decode_overlap"])
+
+    def test_idle_only_rejects_work_during_acknowledged_hold(self):
+        for fault in ("idle-only-busy", "idle-only-duty", "idle-only-growth", "idle-only-missing"):
+            with self.subTest(fault=fault):
+                result = self.decode_trial(fault)
+                self.assertIs(result["decode"], False)
+                self.assertTrue(result["proof_ok"] and result["drain_ok"])
+                self.assertFalse(result["measurement_valid"] or result["qualified"])
+
+    def test_decode_checks_both_pauses_around_the_probe(self):
+        for fault in ("probe-before-grant", "busy-after-decode"):
+            with self.subTest(fault=fault):
+                result = self.decode_trial(fault)
+                self.assertTrue(result["proof_ok"] and result["drain_ok"])
+                self.assertFalse(result["measurement_valid"] or result["qualified"])
+
+    def test_idle_renewal_needs_the_entire_quiet_period(self):
+        self.assertTrue(self.decode_trial("idle-only-limit")["qualified"])
+        early = self.decode_trial("idle-only-early")
+        self.assertTrue(early["proof_ok"])
+        self.assertFalse(early["drain_ok"] or early["qualified"])
+
+    def test_decode_rejects_full_grant_after_last_payload_before_end(self):
+        result = self.decode_trial("early-full")
+        self.assertIs(result["decode"], True)
+        self.assertTrue(result["proof_ok"])
+        self.assertFalse(result["drain_ok"] or result["qualified"])
 
     def test_no_credit_for_delayed_or_uncovered_receipts(self):
         for fault in ("idle", "delayed", "last", "straddles", "other-device", "partial", "hold",
