@@ -100,3 +100,53 @@ do
   python -IB tools/bench_panel_rate.py --miner "$MINER" --seconds 41 --batch $opt
 done
 ```
+
+## Paired receipt trials on v0.4.0-test.7
+
+On the same RTX 5080 Laptop GPU the four 62 s captures followed the
+[earlier verification protocol](verified-receipts.md). Use the same
+S1, N1, N2, S2 order, adding `--compact --batch` to both NEURO
+captures and `--compact` to both NEURO verification commands. Keep
+SRBMiner 3.9.2 at intensity 31 with CPU mining off. The local v3 job
+used the same header and target 2^210. This time the secondary interval
+of 12–62 s was selected before the trials. The timestamps, field
+identities and checksums are in [compact-receipts.json](compact-receipts.json).
+
+| Order | Engine | First receipt s | Verified | Distinct A roots | Final 50 s |
+|---:|---|---:|---:|---:|---:|
+| 1 | SRBMiner | 14.5239 | 69 | 46 | 69 |
+| 2 | NEURO | 2.7106 | 59 | 59 | 51 |
+| 3 | NEURO | 1.1276 | 48 | 48 | 41 |
+| 4 | SRBMiner | 11.8891 | 65 | 42 | 64 |
+
+All 241 solutions passed the independent verifier and were distinct
+across the four captures, accounting for both matrix roots and the
+selected rows and columns. Over 124 s per engine, NEURO returned
+107 and SRBMiner returned 134. Over the final 100 s per engine the
+counts were 92 and 133. At approximately 2^46 expected MACs per
+receipt the latter imply 64.74 and 93.59 TH/s. These are noisy estimates
+including proof overhead. Parity is still unproven.
+
+A separate NVML sampler read device 0 at approximately 500 ms intervals
+from the same host. The five columns below are arithmetic means for
+12–62 s. The clock samples are from the SM and memory clock domains.
+No clock or power settings changed. Sampling is asynchronous and
+cannot attribute gaps or throttling to a specific kernel.
+
+| Order | Samples | GPU % | SM MHz | Memory MHz | W | °C |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 98 | 87.74 | 1653.54 | 8443.78 | 88.81 | 76.85 |
+| 2 | 99 | 75.35 | 1450.53 | 8955.03 | 85.31 | 74.90 |
+| 3 | 99 | 79.26 | 1505.44 | 9129.69 | 90.56 | 75.94 |
+| 4 | 99 | 84.19 | 1654.52 | 8289.04 | 88.84 | 77.09 |
+
+## Separate public pool trial
+
+The packaged v0.4.0-test.7 launch via `start-compact.bat` used Kryptex
+EU over TLS with a 118 s timer. It completed 239127 attempts and
+14691962880 tiles on two jobs. The pool acknowledged the only
+submission. No rejection, stale share or unresolved submission was
+reported. The supervised process took 120.710 s including startup
+and exit. Counted throughput was 65.28 TH/s for the timer or
+63.81 TH/s for the process lifetime. One acceptance demonstrates
+interoperability. It gives little information about payout variance.
