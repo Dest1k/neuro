@@ -183,7 +183,11 @@ class VerificationTests(unittest.TestCase):
                 logs[d].append(f"NDRAIN1 {req[key]} {t+3*ms} {old} {old} {old} {t+4*ms}")
                 if grant:
                     logs[d].append(f"NRESUME1 {probe[key]} {t+37*ms} {t+35*ms} {old}")
-                for tick in (10, 20, 40, 100, 160, 220, 250):
+                for tick in (6, 10, 20, 40, 100, 160, 220, 250):
+                    if tick == 6 and fault == "idle-only-arrival-gap":
+                        continue
+                    if tick == 6 and fault == "idle-only-arrival-one-card" and d == 2 and i == 6:
+                        continue
                     if fault == "partial" and d == 3 and i == 6 and tick > 40:
                         continue
                     working = grant and tick >= 40 and (fault != "hold" or tick < 130)
@@ -355,6 +359,61 @@ class VerificationTests(unittest.TestCase):
                 self.assertEqual(result["decode_overlap"]["verified_with_progress"], int(valid))
                 self.assertEqual(result["decode_overlap_ok"], valid)
                 self.assertEqual(result["qualified"], valid)
+
+    def test_arrival_needs_samples_between_start_and_latest_first_token(self):
+        positive = self.decode_trial("idle-only")
+        self.assertTrue(positive["qualified"])
+        gap = self.decode_trial("idle-only-arrival-gap")
+        self.assertTrue(gap["proof_ok"] and gap["drain_ok"])
+        self.assertFalse(gap["measurement_valid"] or gap["qualified"])
+        one_card = self.decode_trial("idle-only-arrival-one-card")
+        self.assertTrue(one_card["proof_ok"] and one_card["drain_ok"])
+        self.assertFalse(one_card["measurement_valid"] or one_card["qualified"])
+
+    def test_arrival_excludes_dispatch_and_requires_three_quarters_coverage(self):
+        self.assertTrue(self.decode_trial("healthy")["qualified"])
+        root = self.root / "healthy"
+        output = root / "0" / "output"
+        data = json.loads((root / "result.json").read_text())
+        request = data["calls"][4]["batch"][0]
+        start, end = request["start_ns"], request["first_ns"]
+        cutoff = start + (end - start) // 4
+        original = output.read_text(encoding="utf-8").splitlines()
+        limits = fleet.Limits(4, 8, 3, 5, 1.05, 1.07, .97, "server_itl_ms")
+        target = next(i for i, line in enumerate(original)
+                      if line.startswith(f"NPROG1 {start + 1_000_000} "))
+        for stamp, valid in ((start, False), (start + 1, True), (cutoff, True), (cutoff + 1, False)):
+            with self.subTest(stamp=stamp):
+                lines = original.copy()
+                fields = lines[target].split()
+                fields[1] = str(stamp)
+                lines[target] = " ".join(fields)
+                output.write_text("\n".join(lines) + "\n", encoding="utf-8")
+                result = fleet.verify_window(root, __file__, limits=limits)
+                self.assertTrue(result["proof_ok"] and result["drain_ok"])
+                self.assertEqual(result["measurement_valid"], valid)
+                self.assertEqual(result["qualified"], valid)
+
+    def test_arrival_uses_earliest_start_and_latest_first_token_in_pair(self):
+        self.assertTrue(self.decode_trial("idle-only")["qualified"])
+        root = self.root / "idle-only"
+        data = json.loads((root / "result.json").read_text())
+        firsts = [row["first_ns"] for row in data["calls"][6]["batch"]]
+        self.assertEqual(len(firsts), 2)
+        self.assertLess(firsts[0], firsts[1])
+        # Only the earlier dispatch precedes the first progress sample.
+        data["calls"][6]["batch"][1]["start_ns"] += 2_000_000
+        (root / "result.json").write_text(json.dumps(data), encoding="utf-8")
+        output = root / "0" / "output"
+        lines = output.read_text(encoding="utf-8").splitlines()
+        target = next(i for i, line in enumerate(lines)
+                      if line.startswith(f"NPROG1 {firsts[0]} "))
+        lines.pop(target)
+        output.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        result = fleet.verify_window(
+            root, __file__, limits=fleet.Limits(4, 8, 3, 5, 1.05, 1.07, .97, "server_itl_ms"))
+        self.assertTrue(result["proof_ok"] and result["drain_ok"]
+                        and result["measurement_valid"] and result["qualified"])
 
     def test_tp4_native_totals_must_be_one_complete_line(self):
         self.assertTrue(self.decode_trial()["qualified"])

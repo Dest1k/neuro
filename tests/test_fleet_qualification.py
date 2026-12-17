@@ -76,7 +76,7 @@ class QualificationTests(unittest.TestCase):
                 workers = []
                 for n, d in enumerate(self.window["devices"]):
                     self.samples[str(d)][1].extend((t + delta * MS, (i - 4) * 16384, 0)
-                                                   for delta in (10, 20, 30))
+                                                   for delta in (2, 10, 20, 30))
                     self.samples[str(d)][3].append((t + (n + 1) * MS, t + 60 * MS))
                     workers.append(dict(device=d, pid=100 + d, epoch=i, hold_seen_ns=t + max(1, n) * MS,
                                         last_admitted_ns=t - MS, last_submit_ns=t,
@@ -94,6 +94,20 @@ class QualificationTests(unittest.TestCase):
     def evaluate(self, window=None):
         return qualify_window(self.window if window is None else window, self.verified,
                               limits=self.limits, worker_evidence=self.samples)
+
+    def test_arrival_rejects_nonzero_duty_or_tile_growth_before_ack(self):
+        self.assertTrue(self.evaluate()["qualified"])
+        # Device 7 acknowledges at +4 ms. Its +2 ms sample is after HTTP
+        # dispatch but outside the independent check of the acknowledged hold.
+        samples = self.samples["7"][1]
+        stamp = self.window["calls"][5]["batch"][0]["request_in_ns"] + 2 * MS
+        index = samples.index((stamp, 16384, 0))
+        for tiles, duty in ((16384, 45), (0, 0)):
+            with self.subTest(tiles=tiles, duty=duty):
+                samples[index] = (stamp, tiles, duty)
+                result = self.evaluate()
+                self.assertTrue(result["proof_ok"] and result["drain_ok"])
+                self.assertFalse(result["measurement_valid"] or result["qualified"])
 
     def test_warmup_and_postcheck_are_in_the_group_timeline(self):
         normal = self.evaluate()

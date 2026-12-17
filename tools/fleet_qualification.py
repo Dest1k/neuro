@@ -292,6 +292,13 @@ def _check_progress(data, controlled, evidence):
     """Check raw samples even when no work during decode is requested."""
     _check(set(evidence) == set(data["workers"]))
     size = FleetGeometry.from_manifest(data).tiles_per_attempt
+    groups = {}
+    for request in controlled:
+        epoch = request["epoch"]
+        _check(_integer(epoch) and epoch > 0)
+        groups.setdefault(epoch, []).append(request)
+    arrivals = [(min(r["start_ns"] for r in group), max(r["first_ns"] for r in group))
+                for group in groups.values()]
     for device in data["devices"]:
         key = str(device)
         worker = data["workers"][key]
@@ -313,6 +320,15 @@ def _check_progress(data, controlled, evidence):
             row = stats["per_device"][key]
             _check(stats["ok"] and row["coverage"] >= .75
                    and not row["duty_lost_fraction"] and not row["duty_ungated_fraction"])
+        # Match summarize_arrival. A sample at dispatch may predate the hold.
+        # The hold extends through the last stream's first token.
+        for start, last_first in arrivals:
+            stats = summarize_overlap(
+                dict(first_ns=start, last_ns=last_first),
+                ((t, device, n, d) for t, n, d in progress if t > start), [device])
+            row = stats["per_device"][key]
+            _check(stats["ok"] and row["coverage"] >= .75
+                   and row["duty_zero_fraction"] == 1 and row["delta_tiles"] == 0)
         # Check the whole pause, including any renewed zeros, the tail
         # after DONE, and a second inhibition after a partial decode grant.
         starts = set()

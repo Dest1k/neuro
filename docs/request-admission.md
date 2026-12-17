@@ -396,6 +396,14 @@ it falls between those two times. A later attempt may start at the
 previous completion tick. If it also finishes in that tick, all three
 times coincide.
 
+For each controlled batch, replay checks every worker from the earliest
+HTTP dispatch (exclusive) through the last stream's first payload
+(inclusive). A report at dispatch could predate the hold. Each worker
+must supply at least two samples spanning at least 75% of that interval,
+with no gap over 200 ms, zero duty and no increase in the tile counter.
+Missing coverage invalidates the measurement. Proof and drain results
+remain independent.
+
 Both modes require raw progress samples from every worker. For each
 acknowledged pause, replay checks the samples from the first ACK up to
 but excluding the next positive publication. A zero heartbeat keeps
