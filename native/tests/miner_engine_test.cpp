@@ -4,6 +4,7 @@
 #include "neuro/miner_engine.hpp"
 #include "neuro/pearl_input.hpp"
 #include "neuro/pool_session.hpp"
+#include "neuro/pool_wire.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -12,6 +13,7 @@
 #include <deque>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <mutex>
 #include <optional>
@@ -581,7 +583,9 @@ void batch_guards(const fs::path& path) {
         opt.defer_a_noise = reason != 0;
         opt.reserve_group = reason != 1;
         if (reason == 2) opt.gate = &gate;
-        opt.scan_batch = [](std::uint32_t, const NextPanel&) { return std::vector<int>{}; };
+        opt.scan_batch = [](std::uint32_t, const NextPanel&, const std::function<void()>&) {
+            return std::vector<int>{};
+        };
         bool rejected = false;
         try { run_miner(coordinator, ledger, pool, miss_result, opt, stop, stats); }
         catch (const std::invalid_argument&) { rejected = true; }
@@ -605,7 +609,9 @@ void batch_prefix(const fs::path& path, int capacity, const std::vector<std::uin
         EngineStats stats;
         std::vector<std::uint32_t> sizes;
         std::uint32_t index = limit == 5 ? 0 : 5;
-        opt.scan_batch = [&](std::uint32_t count, const NextPanel& next) {
+        opt.scan_batch = [&](std::uint32_t count, const NextPanel& next,
+                             const std::function<void()>& before_wait) {
+            if (before_wait) throw std::runtime_error("unexpected noncompact pre-wait callback");
             sizes.push_back(count);
             if (report_field(ledger.report_json(), "batch", "next") != static_cast<int>(index + count))
                 throw std::runtime_error("batch started before every slot was reserved");
@@ -641,6 +647,69 @@ void batch_prefix(const fs::path& path, int capacity, const std::vector<std::uin
     }
 }
 
+void batch_before_wait(const fs::path& path, int limit) {
+    const auto notification = notify("window", miss_target());
+    const auto before = fs::path(path.string() + ".before");
+    const auto after = fs::path(path.string() + ".after");
+    ScriptPool pool;
+    pool.push(notification);
+    Coordinator coordinator;
+    MinerLedger ledger(path, "window");
+    auto opt = options();
+    opt.shape = {1536, 5120};
+    opt.defer_a_noise = opt.reserve_group = true;
+    opt.result_queue_cap = batch_capacity(opt.shape);
+    opt.max_attempts = limit;
+    std::atomic<bool> stop{false};
+    EngineStats stats;
+    std::uint32_t panels = 0, calls = 0;
+    opt.scan_batch = [&](std::uint32_t count, const NextPanel& next,
+                         const std::function<void()>& before_wait) {
+        for (std::uint32_t i = 0; i < count; ++i) {
+            const auto* panel = next();
+            if (!panel || panel->signal_attempt != panels % 64)
+                throw std::runtime_error("unexpected compact attempt before wait");
+            ++panels;
+        }
+        const bool more = !limit || panels < static_cast<std::uint32_t>(limit);
+        if (bool(before_wait) != (panels % 64 == 0 && more))
+            throw std::runtime_error("wrong compact pre-wait callback boundary");
+        if (before_wait) {
+            // All panels are enqueued, but no miss has been reported yet.
+            if (panels == 512) fs::copy_file(path, before);
+            before_wait();
+            ++calls;
+            if (panels == 512) fs::copy_file(path, after);
+        }
+        if (!limit && panels == 64) stop.store(true);
+        return std::vector<int>(count, -1);
+    };
+    std::thread worker([&] { run_miner(coordinator, ledger, pool, miss_result, opt, stop, stats); });
+    StopJoin join{stop, worker};
+    const auto expected = static_cast<std::uint32_t>(limit ? limit : 64);
+    require(wait_until([&] { return stats.attempts == expected || stop.load(); }, 15000),
+            "compact pre-wait scan stalled");
+    stop.store(true);
+    worker.join();
+    require(!stats.fatal && panels == expected && stats.misses == expected &&
+                stats.attempts == expected && !stats.cancelled && !stats.submits &&
+                calls == (limit ? (expected - 1) / 64 : 1),
+            "pre-wait hook skipped a boundary or consumed extra attempts");
+    if (limit != 513) return;
+
+    auto job = parse_message(notification).job;
+    job.shape = opt.shape;
+    const auto stopped = fs::path(path.string() + ".stopped");
+    fs::copy_file(path, stopped);
+    const auto crash_before = MinerLedger(before, "window").claim(job);
+    const auto crash_after = MinerLedger(after, "window").claim(job);
+    const auto clean = MinerLedger(stopped, "window").claim(job);
+    require(crash_before.series == 9 && crash_before.index == 0 &&
+                crash_after.series == 16 && crash_after.index == 0 &&
+                clean.series == 9 && clean.index == 1 && clean.seed == crash_before.seed,
+            "pre-wait renewal failed to separate crash coverage from the live prefix");
+}
+
 void batch_hits(const fs::path& path, bool fail_last) {
     ScriptPool pool;
     pool.push(notify("all-hits", easy_target()));
@@ -653,7 +722,7 @@ void batch_hits(const fs::path& path, bool fail_last) {
     std::atomic<bool> stop{false};
     EngineStats stats;
     std::atomic<int> scans{0};
-    opt.scan_batch = [&](std::uint32_t count, const NextPanel& next) {
+    opt.scan_batch = [&](std::uint32_t count, const NextPanel& next, const std::function<void()>&) {
         ++scans;
         if (count != 3) throw std::runtime_error("batch exceeds available queue capacity");
         for (std::uint32_t i = 0; i < count; ++i)
@@ -693,7 +762,7 @@ void batch_early_submit(const fs::path& path, bool fail_later) {
     std::atomic<bool> stop{false};
     EngineStats stats;
     Gate second;
-    opt.scan_batch = [&](std::uint32_t count, const NextPanel& next) {
+    opt.scan_batch = [&](std::uint32_t count, const NextPanel& next, const std::function<void()>&) {
         if (count != static_cast<std::uint32_t>(opt.max_attempts))
             throw std::runtime_error("expected a single all-hit batch");
         for (std::uint32_t i = 0; i < count; ++i)
@@ -773,7 +842,7 @@ void batch_invalid_tail(const fs::path& path) {
     std::atomic<bool> stop{false};
     EngineStats stats;
     int replays = 0;
-    opt.scan_batch = [&](std::uint32_t count, const NextPanel& next) {
+    opt.scan_batch = [&](std::uint32_t count, const NextPanel& next, const std::function<void()>&) {
         if (count != 3 || !next() || !next() || !next())
             throw std::runtime_error("missing invalid-tail panel");
         return std::vector<int>{0, 0, static_cast<int>(neuro::fullk::tile_count(opt.shape))};
@@ -802,7 +871,7 @@ void batch_failure(const fs::path& path, bool cancel) {
     opt.result_queue_cap = 8;
     std::atomic<bool> stop{false};
     EngineStats stats;
-    opt.scan_batch = [&](std::uint32_t, const NextPanel& next) {
+    opt.scan_batch = [&](std::uint32_t, const NextPanel& next, const std::function<void()>&) {
         if (!next()) throw std::runtime_error("missing initial panel");
         if (!cancel) throw std::runtime_error("scan fault");
         stop.store(true);
@@ -1114,6 +1183,9 @@ int main() {
         batch_prefix(dir.root / "batch-prefix.ledger", 8, {8, 8, 8, 8, 8, 8, 8, 3, 8, 1});
         batch_prefix(dir.root / "batch-16.ledger", 16, {16, 16, 16, 11, 9});
         batch_prefix(dir.root / "batch-32.ledger", 48, {32, 27, 9});
+        batch_before_wait(dir.root / "batch-window.ledger", 513);
+        batch_before_wait(dir.root / "batch-capped.ledger", 64);
+        batch_before_wait(dir.root / "batch-unlimited.ledger", 0);
         batch_hits(dir.root / "batch-hits.ledger", false);
         batch_hits(dir.root / "batch-hit-error.ledger", true);
         batch_early_submit(dir.root / "batch-early.ledger", false);

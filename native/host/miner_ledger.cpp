@@ -820,7 +820,7 @@ MinerPlan MinerLedger::claim(const Job& job, bool precover_new, bool precover_wi
     const auto fp = fingerprint(job);
     const bool grouped_window = precover_new && precover_window;
     auto& window = impl_->window;
-    if (window.remaining && (!grouped_window || window.fingerprint != fp)) window = {};
+    if (!grouped_window || window.fingerprint != fp) window = {};
     for (auto& series : impl_->state.open) {
         if (series.fingerprint != fp) continue;
         const auto index = first_unreserved(series);
@@ -901,6 +901,27 @@ void MinerLedger::reserve_attempt(std::uint64_t series_id, std::uint32_t index, 
     attempt.outcome = AttemptOutcome::running;
     if (!reserve_group) impl_->durable();
     else if (impl_->covered_series != series_id) impl_->rewrite(series_id, index);
+}
+
+bool MinerLedger::extend_window(std::uint64_t series_id) {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    require(!impl_->poisoned, "ledger is poisoned");
+    const auto& w = impl_->window;
+    if (w.remaining || !w.next_id || w.next_id != impl_->state.next_id ||
+        impl_->covered_series != series_id || impl_->covered_from != 0)
+        return false;
+    const auto* series = find_series(impl_->state, series_id);
+    if (!series || w.fingerprint != series->fingerprint || series->job_series + 1 != w.next_series ||
+        series->id + 1 != w.next_id || series->attempts.back().outcome != AttemptOutcome::running)
+        return false;
+    for (const auto& a : series->attempts)
+        if (!a.reserved || (a.outcome != AttemptOutcome::miss && a.outcome != AttemptOutcome::running))
+            return false;
+    // The snapshot includes the current running suffix. Only its counters
+    // advance by up to seven more series, preserving the 512-attempt limit.
+    // claim() can use that coverage only after all current slots miss.
+    impl_->rewrite(series_id, 0, true);
+    return impl_->window.remaining != 0;
 }
 
 void MinerLedger::finish(std::uint64_t series_id, std::uint32_t index, AttemptOutcome outcome) {

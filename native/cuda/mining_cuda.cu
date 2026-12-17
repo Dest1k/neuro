@@ -380,7 +380,8 @@ void enqueue_panel(Resident& resident, const fullk::Input& input, Uploads& uploa
 
 } // namespace
 
-std::vector<int> scan_cuda_batch(std::uint32_t count, const NextPanel& next, int device) {
+std::vector<int> scan_cuda_batch(std::uint32_t count, const NextPanel& next, int device,
+                                 const std::function<void()>& pending) {
     if (!count || count > batch_limit || !next || device < 0)
         throw std::invalid_argument("invalid CUDA batch");
     ComputeLease lease;
@@ -396,14 +397,17 @@ std::vector<int> scan_cuda_batch(std::uint32_t count, const NextPanel& next, int
     ensure_resident(resident, device, shape, shape.rows * fullk::inner, shape.cols * fullk::inner,
                     fullk::transcript_words(shape), 0, !first->signal_rows.empty());
     if (!resident.staging) {
-        check(cudaMallocHost(reinterpret_cast<void**>(&resident.staging), batch_capacity(shape) * fullk::inner),
-              "allocate pinned row staging");
+        // Keep the result transfer asynchronous too. Pageable destinations
+        // can block here for the entire scan before the host can do any work.
+        check(cudaMallocHost(reinterpret_cast<void**>(&resident.staging),
+                             batch_capacity(shape) * (fullk::inner + sizeof(unsigned))),
+              "allocate pinned batch staging");
     }
     // Never queue a second device matrix. Stream ordering protects the
     // resident matrices and transcript. Only winner indices and row uploads
     // need separate slots until the group completes.
     Uploads uploads[batch_limit];
-    unsigned winners[batch_limit]{};
+    auto* const indices = resident.staging + batch_capacity(shape) * fullk::inner;
     std::uint32_t used = 0;
     try {
         check(cudaMemsetAsync(resident.jackpot, 0xff, count * sizeof(unsigned), resident.stream),
@@ -421,8 +425,14 @@ std::vector<int> scan_cuda_batch(std::uint32_t count, const NextPanel& next, int
                   "launch batch jackpot scan");
         }
         if (used)
-            check(cudaMemcpyAsync(winners, resident.jackpot, used * sizeof(unsigned),
+            check(cudaMemcpyAsync(indices, resident.jackpot, used * sizeof(unsigned),
                                   cudaMemcpyDeviceToHost, resident.stream), "read batch indices");
+        if (pending && used == count) {
+            // Let the driver submit buffered work before the host starts I/O.
+            const auto state = cudaStreamQuery(resident.stream);
+            if (state != cudaErrorNotReady) check(state, "query batch");
+            pending();
+        }
         check(cudaStreamSynchronize(resident.stream), "complete batch");
     } catch (...) {
         // A producer exception can occur after earlier uploads and scans.
@@ -432,10 +442,12 @@ std::vector<int> scan_cuda_batch(std::uint32_t count, const NextPanel& next, int
     }
     std::vector<int> results(used, -1);
     for (std::uint32_t i = 0; i < used; ++i) {
-        if (winners[i] == 0xffffffffu) continue;
-        if (winners[i] >= static_cast<unsigned>(tiles))
+        unsigned winner;
+        std::memcpy(&winner, indices + i * sizeof(winner), sizeof(winner));
+        if (winner == 0xffffffffu) continue;
+        if (winner >= static_cast<unsigned>(tiles))
             throw std::runtime_error("device jackpot index is outside the tile grid");
-        results[i] = static_cast<int>(winners[i]);
+        results[i] = static_cast<int>(winner);
     }
     return results;
 }

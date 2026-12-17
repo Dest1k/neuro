@@ -307,10 +307,23 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
                     ++delivered;
                     publishing = false;
                 };
+                std::function<void()> pending;
+                if (fullk::compact_panel(ticket.job->shape) && plan.index + count == pearl::max_attempts &&
+                    (options.max_attempts <= 0 ||
+                     stats.attempts.load(std::memory_order_relaxed) + count <
+                         static_cast<std::uint64_t>(options.max_attempts))) {
+                    pending = [&] {
+                        if (!stop.load() && coordinator.current(ticket))
+                            ledger.extend_window(plan.series);
+                    };
+                }
+                const auto scan = [&](std::uint32_t n, const NextPanel& next) {
+                    return options.scan_batch(n, next, pending);
+                };
                 std::vector<Result> results;
                 try {
                     results = coordinator.run_batch(ticket, plan.seed, plan.index, count,
-                                                    options.scan_batch, compute, allow_launch, ready);
+                                                    scan, compute, allow_launch, ready);
                     if (results.size() != count) batch_error = "invalid batch result count";
                 } catch (const std::exception& error) {
                     if (publishing) throw;

@@ -131,9 +131,12 @@ the previous 64 attempts all missed, with the same job fingerprint and
 the expected counters. Checkpoint rewrites invalidate the window,
 including on a find, send intent or ACK. The storage format is unchanged.
 
-This eliminates seven out of eight replacements on a long sequence of
-misses. It trades a maximum of 64 potentially skipped attempts on abrupt
-exit for a maximum of 512, about a quarter second at 66 TH/s for
+The original batch scheme eliminates seven out of eight replacements
+on a long sequence of misses. [Test.12](compact-checkpoint.md) can
+renew on the last running group of the compact window. Each such
+renewal covers up to seven further series. Batch mode increases the
+maximum number of skipped attempts after abrupt exit from 64 to 512,
+about a quarter second at 66 TH/s for
 1536×5120. Clean shutdown records exact progress. Each reserved attempt
 is still consumed before computation and an interrupted send stays
 uncertain. CPU, inference mode and ordinary single scans retain their

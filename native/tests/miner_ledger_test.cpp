@@ -190,6 +190,92 @@ std::string checkpoint(const fs::path& path) {
     return bytes;
 }
 
+// Leave the final batch of the eighth series in flight, as the CUDA worker
+// does between launching the scan and publishing any of its results.
+MinerPlan window_tail(MinerLedger& ledger, bool opt_out = false) {
+    for (int n = 0; n < 7; ++n) {
+        const auto id = ledger.claim(job(), true, true).series;
+        misses(ledger, id, 0, 32);
+        for (std::uint32_t i = 32; i < 64; ++i) ledger.reserve_attempt(id, i, true);
+        require(!ledger.extend_window(id), "extended an unexhausted window");
+        for (std::uint32_t i = 32; i < 64; ++i) ledger.finish(id, i, AttemptOutcome::miss);
+    }
+    const auto plan = ledger.claim(job(), true, true);
+    misses(ledger, plan.series, 0, 32);
+    if (opt_out) require(same_plan(ledger.claim(job()), plan, 32), "opt-out changed the live prefix");
+    for (std::uint32_t i = 32; i < 63; ++i) ledger.reserve_attempt(plan.series, i, true);
+    require(!ledger.extend_window(plan.series), "extended before the last reservation");
+    ledger.reserve_attempt(plan.series, 63, true);
+    return plan;
+}
+
+void window_extension(const fs::path& path, const std::array<MinerPlan, 17>& expected) {
+    const auto crash = fs::path(path.string() + ".crash");
+    {
+        MinerLedger ledger(path, "miner-test");
+        const auto epoch = ledger.connection();
+        const auto tail = window_tail(ledger);
+        const auto before = checkpoint(path);
+        require(same_plan(tail, expected[7]) && ledger.extend_window(tail.series),
+                "eighth series did not extend its reservation");
+        const auto extended = checkpoint(path);
+        require(extended != before && !ledger.extend_window(tail.series) && checkpoint(path) == extended,
+                "extension missing or published twice");
+        // Simulate process loss before the very first finish. The current
+        // series already belongs to both windows, so the next seed is #16.
+        fs::copy_file(path, crash);
+        MinerLedger image(crash, "miner-test");
+        require(same_plan(image.claim(job()), expected[15]), "extension crash skipped the wrong seeds");
+        for (std::uint32_t i = 32; i < 64; ++i) ledger.finish(tail.series, i, AttemptOutcome::miss);
+        const auto next = ledger.claim(job(), true, true);
+        require(same_plan(next, expected[8]) && checkpoint(path) == extended,
+                "extended window did not roll over in memory");
+        misses(ledger, next.series, 0, 7);
+        ledger.lose_connection(epoch);
+    }
+    MinerLedger resumed(path, "miner-test");
+    require(same_plan(resumed.claim(job()), expected[8], 7), "disconnect consumed the extended tail");
+}
+
+void window_extension_guards(const fs::path& path) {
+    MinerLedger ledger(path, "miner-test");
+    const auto epoch = ledger.next_connection();
+    const auto tail = window_tail(ledger);
+    require(ledger.extend_window(tail.series), "could not stage extension before proof");
+    ledger.finish(tail.series, 32, AttemptOutcome::found);
+    const auto copy = fs::path(path.string() + ".image");
+    fs::copy_file(path, copy);
+    {
+        MinerLedger image(copy, "miner-test");
+        require(image.claim(job()).series == 9, "proof retained speculative seeds");
+    }
+    ledger.intent(tail.series, 32, epoch, 2);
+    for (std::uint32_t i = 33; i < 64; ++i) ledger.finish(tail.series, i, AttemptOutcome::miss);
+    // ACK from #8 supersedes the new window just before #16 could extend it.
+    const auto next = window_tail(ledger);
+    require(next.series == 16, "proof advanced the live series counter");
+    ledger.response(tail.series, 32, epoch, 2, true);
+    const auto ack = checkpoint(path);
+    require(!ledger.extend_window(next.series) && checkpoint(path) == ack, "extension replaced ACK");
+    fs::copy_file(path, copy, fs::copy_options::overwrite_existing);
+    MinerLedger image(copy, "miner-test");
+    require(image.claim(job()).series == 17 && image.report_json().find("\"uncertain\":1") == std::string::npos,
+            "ACK lost on restart after rejected extension");
+
+    MinerLedger plain(path.string() + ".plain", "miner-test");
+    const auto id = plain.claim(job(), true).series;
+    misses(plain, id, 0, 32);
+    for (std::uint32_t i = 32; i < 64; ++i) plain.reserve_attempt(id, i, true);
+    require(!plain.extend_window(id), "single-series claim gained a window");
+    MinerLedger late(path.string() + ".late", "miner-test");
+    const auto settled = window_tail(late);
+    for (std::uint32_t i = 32; i < 64; ++i) late.finish(settled.series, i, AttemptOutcome::miss);
+    require(!late.extend_window(settled.series), "extended an already settled series");
+    MinerLedger opted_out(path.string() + ".opt-out", "miner-test");
+    const auto last = window_tail(opted_out, true);
+    require(!opted_out.extend_window(last.series), "ordinary claim retained exhausted window eligibility");
+}
+
 void window_rollover(const fs::path& path) {
     // Fork the original root before the first claim. The single-series path
     // provides the exact seed sequence, including both crash destinations.
@@ -217,6 +303,9 @@ void window_rollover(const fs::path& path) {
             misses(baseline, plan.series, 0, 64);
         }
 
+        const auto extended = fs::path(path.string() + ".extended");
+        fs::copy_file(path, extended);
+        window_extension(extended, expected);
         require(same_plan(ledger.claim(job(), true, true), expected[0]), "first window seed");
         const auto raw = checkpoint(path);
         fs::last_write_time(path, fs::last_write_time(path) - std::chrono::hours(24));
@@ -596,6 +685,7 @@ int main() {
         grouped_writes(dir.root / "group-writes.ledger", true);
         grouped_writes(dir.root / "combined-writes.ledger", true, true);
         window_rollover(dir.root / "window.ledger");
+        window_extension_guards(dir.root / "extension-guards.ledger");
         window_transitions(dir.root / "window-transitions.ledger");
         window_identity(dir.root / "window-identity.ledger");
         precovered_before_launch(dir.root / "before-clean.ledger", true);

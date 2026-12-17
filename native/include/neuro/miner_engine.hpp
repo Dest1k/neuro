@@ -6,9 +6,11 @@
 
 #include <atomic>
 #include <cstdint>
+#include <functional>
 #include <mutex>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace neuro::host {
 
@@ -34,7 +36,10 @@ struct EngineOptions {
     int ack_timeout_ms = 15000;
     // Standalone CUDA only. The queue must have room for every possible
     // find before a batch may reserve those attempts.
-    ScanBatch scan_batch;
+    // The optional last callback may run once on this thread after all
+    // panels have been enqueued and before the device result is ready.
+    std::function<std::vector<int>(std::uint32_t, const NextPanel&,
+                                   const std::function<void()>&)> scan_batch;
 };
 
 struct EngineStats {

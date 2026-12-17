@@ -402,8 +402,9 @@ int run(int argc, char** argv) {
     if (batch) {
         options.result_queue_cap = neuro::host::batch_capacity(panel);
         options.scan_batch = [device = config.device](std::uint32_t count,
-                                                      const neuro::host::NextPanel& next) {
-            return neuro::host::scan_cuda_batch(count, next, device);
+                                                      const neuro::host::NextPanel& next,
+                                                      const std::function<void()>& pending) {
+            return neuro::host::scan_cuda_batch(count, next, device, pending);
         };
     }
 #endif

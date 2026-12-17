@@ -52,6 +52,11 @@ public:
     // then consumes that tail; the in-memory prefix stays exact. An ordinary
     // checkpoint (including an ACK) always supersedes the grouped reservation.
     void reserve_attempt(std::uint64_t series, std::uint32_t index, bool reserve_group = false);
+    // After enqueueing the last group of an exhausted window, precover
+    // seven more series while the device works. In-memory counters and
+    // the order of reserve/finish/intent are unchanged. A superseding
+    // write (including a late ACK) makes this a no-op.
+    bool extend_window(std::uint64_t series);
     void finish(std::uint64_t series, std::uint32_t index, AttemptOutcome outcome);
     void intent(std::uint64_t series, std::uint32_t index, std::uint64_t connection, int request_id);
     void response(std::uint64_t series, std::uint32_t index, std::uint64_t connection,
