@@ -269,7 +269,7 @@ void check_wide_fields() {
     easy[2] = 0x1f;
     neuro::pearl::Digest previous_root{};
     std::uint64_t previous_stamp = 0;
-    for (const int cols : {2048, 4096}) {
+    for (const int cols : {2048, 4096, 8192, 16384}) {
         request.shape = {1024, cols};
         auto input = neuro::pearl::prepare_zero_b(request);
         require(input.noisy.bt.empty() && input.signal_bt.empty(), "wide miss copied full Bt");
@@ -316,7 +316,8 @@ void check_wide_fields() {
         // the required tree size and bounds for the authenticated leaves.
         const auto oversized = verify(request, flipped_byte(proof, 15), easy, false, "wide n overflow");
         require(oversized.error.find("dimensions") != std::string::npos, "wide n narrowed before preflight");
-        const auto other = replaced_byte(proof, 9, cols == 2048 ? 16 : 8);
+        const int other_cols = cols == 2048 || cols == 8192 ? cols * 2 : cols / 2;
+        const auto other = replaced_byte(proof, 9, static_cast<std::uint8_t>(other_cols >> 8));
         (void)verify(request, other, easy, false, "width differs from committed Bt tree");
         expect_invalid([&] { (void)neuro::proof::evaluate_tile(input, selected, {tile.row, cols}, easy); },
                        "tile immediately outside wide field");
@@ -435,7 +436,7 @@ int main() {
                                  neuro::proof_golden::fixtures[1].loser);
         const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
         std::cout << "PASS real plain proof: fixtures=3 selected_tiles=6 tile_evaluations=" << tile_checks
-                  << " wide_fields=2"
+                  << " wide_fields=4"
                   << " transcript_words=" << transcript_words << " message_words=" << message_words
                   << " hash_bytes=" << hash_bytes << " proof_b64_bytes=" << proof_bytes
                   << " witness_equal_bytes=" << witness_equal_bytes

@@ -69,10 +69,10 @@ void continuation(const fs::path& path) {
     rejects([&] { again.reserve_attempt(series, 1); }, "spent index");
 }
 
-void panel_identity(const fs::path& path) {
+void panel_identity(const fs::path& path, int cols_a, int cols_b) {
     auto a = job(), b = job();
-    a.shape = {1024, 2048};
-    b.shape = {1024, 4096};
+    a.shape = {1024, cols_a};
+    b.shape = {1024, cols_b};
     std::uint64_t first = 0, second = 0;
     {
         MinerLedger ledger(path, "miner-test");
@@ -392,7 +392,8 @@ int main() {
     try {
         TemporaryDirectory dir;
         continuation(dir.root / "continue.ledger");
-        panel_identity(dir.root / "panel.ledger");
+        panel_identity(dir.root / "panel.ledger", 2048, 4096);
+        panel_identity(dir.root / "xwide.ledger", 8192, 16384);
         uncertain_is_not_resubmitted(dir.root / "uncertain.ledger");
         failures(dir.root);
         long_run_stays_bounded(dir.root / "long.ledger");

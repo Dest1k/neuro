@@ -1,7 +1,7 @@
 @echo off
 setlocal
 cd /d "%~dp0" || exit /b 1
-title NEURO   -   PEARL   0.3.0   -   INFERENCE FIRST
+title NEURO   -   PEARL   0.4.0   -   INFERENCE FIRST
 if not defined LOCALAPPDATA exit /b 2
 echo Start the metrics controller separately. Missing signal pauses mining.
 "%~dp0neuro-miner.exe" --inference-state "%LOCALAPPDATA%\neuro-miner\gpu.state"

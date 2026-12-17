@@ -1,0 +1,87 @@
+#!/usr/bin/env python3
+"""Measure a standalone NEURO CUDA worker under an existing GPU lease.
+
+This is a fixed v3 loopback job with a target of one. No public submissions.
+"""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import secrets
+import socket
+import statistics
+import subprocess
+import sys
+import tempfile
+import time
+
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from bench_inference import miner_report, notify
+else:
+    from .bench_inference import miner_report, notify
+
+WIDTHS = (1024, 2048, 4096, 8192, 16384)
+
+
+def measure(exe, seconds, device, cols, wide=False):
+    if (cols not in WIDTHS or not 5 <= seconds <= 120 or device < 0
+            or wide and cols != 8192):
+        raise ValueError("invalid device, duration or panel width")
+    with tempfile.TemporaryDirectory(prefix="neuro-rate-") as directory, \
+            socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+        root = Path(directory)
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        wallet = "fixture-" + secrets.token_hex(8)
+        profile = dict(pool_host="127.0.0.1", pool_port=listener.getsockname()[1],
+                       tls=False, wallet=wallet, worker="test", device=device,
+                       backend="cuda", rows=1024, cols=1024 if wide else cols, journal="job.ledger")
+        (root / "profile.json").write_text(json.dumps(profile), encoding="ascii")
+        cmd = [Path(exe).resolve(strict=True), "--config", "profile.json"]
+        if wide:
+            cmd.append("--wide")
+        start = time.perf_counter()
+        env = dict(os.environ, NEURO_MAX_ATTEMPTS="", NEURO_MAX_SECONDS=str(seconds))
+        with subprocess.Popen(cmd, cwd=root, env=env, stdin=subprocess.DEVNULL,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as proc:
+            try:
+                with notify(listener, proc, wallet, start + 10):
+                    output, _ = proc.communicate(timeout=seconds + 8)
+                elapsed = time.perf_counter() - start
+                if proc.returncode:
+                    raise RuntimeError("miner did not exit cleanly")
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.wait(timeout=4)
+        sample = miner_report(output, elapsed, cols)
+        if not sample["attempts"] or elapsed < seconds * .95:
+            raise RuntimeError("worker stopped early")
+        sample.update(cols=cols, configured_seconds=seconds,
+                      configured_th_s=sample["th_s"] * elapsed / seconds)
+        return sample
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--miner", required=True, type=Path)
+    parser.add_argument("--cols", type=int, nargs="+", required=True, choices=WIDTHS)
+    parser.add_argument("--device", type=int, default=0)
+    parser.add_argument("--seconds", type=int, default=30)
+    parser.add_argument("--wide", action="store_true", help="use --wide for the 8192-column runs")
+    args = parser.parse_args()
+    if args.device < 0 or not 5 <= args.seconds <= 120 or len(args.cols) * args.seconds > 240:
+        parser.error("use a nonnegative device and 5..120 s per run, at most 240 s total")
+    results = [measure(args.miner, args.seconds, args.device, cols, args.wide and cols == 8192)
+               for cols in args.cols]
+    medians = {w: statistics.median(r["th_s"] for r in results if r["cols"] == w)
+               for w in sorted(set(args.cols))}
+    print(json.dumps(dict(samples=results, median_wall_th_s=medians, device=args.device,
+                          executable_sha256=hashlib.sha256(args.miner.read_bytes()).hexdigest(),
+                          pool_acceptance_checked=False), allow_nan=False))
+
+
+if __name__ == "__main__":
+    main()

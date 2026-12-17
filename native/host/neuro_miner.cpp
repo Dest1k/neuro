@@ -241,6 +241,7 @@ void print_usage() {
         << "Этот файл не входит в общий архив. Журнал пишется рядом с ним, не в папку версии.\n"
         << "Ручной запуск: --config путь к своему miner.local.json.\n"
         << "Образец miner.example.json не содержит пула и кошелька.\n"
+        << "--wide                   CUDA 1024×8192 для профиля 1024×1024, отдельный журнал.\n"
         << "--progress               Счётчики NPROG1 для локальных замеров каждые 50 мс.\n"
         << "--inference-state FILE   Динамический приоритет инференса. Без свежего сигнала пауза.\n"
         << "--release-context        Выгружать контекст CUDA при длительной паузе инференса.\n"
@@ -260,7 +261,7 @@ const char* arg_value(int argc, char** argv, int& index) {
 
 int run(int argc, char** argv) {
     std::string config_path, inference_path, stop_path;
-    bool per_device = false, release_context = false, progress = false;
+    bool per_device = false, release_context = false, progress = false, wide = false;
     int device_override = -1;
     bool force_cpu = false;
     for (int i = 1; i < argc; ++i) {
@@ -278,6 +279,7 @@ int run(int argc, char** argv) {
             stop_path = arg_value(argc, argv, i);
             if (stop_path.empty()) fail("Нужен путь к файлу остановки.");
         } else if (arg == "--journal-per-device") per_device = true;
+        else if (arg == "--wide") wide = true;
         else if (arg == "--progress") progress = true;
         else if (arg == "--release-context") release_context = true;
         else if (arg == "--cpu") force_cpu = true;
@@ -303,6 +305,12 @@ int run(int argc, char** argv) {
     }
     if (device_override >= 0) config.device = device_override;
     if (force_cpu) config.backend = "cpu";
+    if (wide) {
+        if (config.backend != "cuda" || config.rows != 1024 || config.cols != 1024)
+            fail("--wide требует исходного профиля CUDA 1024×1024.");
+        config.cols = 8192;
+        config.journal += ".wide8192";
+    }
     if (per_device) config.journal += ".gpu" + std::to_string(config.device);
     if (!stop_path.empty() && std::filesystem::exists(stop_path)) return 0;
     if (!config.saw_wallet || config.wallet.empty())
@@ -321,7 +329,7 @@ int run(int argc, char** argv) {
     if (config.backend != "cuda" && config.backend != "cpu") fail("backend должен быть cuda или cpu.");
     if (!neuro::fullk::valid_panel({config.rows, config.cols}) ||
         (config.backend == "cpu" && config.cols > neuro::fullk::max_dimension))
-        fail("Допустимы размеры от 128 до 1024 с шагом 128. Для CUDA также доступны 1024×2048 и 1024×4096.");
+        fail("Допустимы размеры от 128 до 1024 с шагом 128. Для CUDA при 1024 строках также доступны 2048, 4096, 8192 и 16384 столбцов.");
     std::string password = "x";
     if (!config.password_env.empty()) {
         const auto value = env_or_empty(config.password_env);

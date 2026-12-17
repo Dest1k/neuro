@@ -221,6 +221,7 @@ void fullk_kernel_staged(const std::int8_t* a, const std::int8_t* bt,
 }
 
 #include "fullk_pipeline.cuh"
+#include "fullk_lane.cuh"
 
 } // namespace
 
@@ -239,7 +240,7 @@ cudaError_t launch_fullk(const std::int8_t* a, const std::int8_t* bt,
             fullk_kernel_fast<64, 64, 1, true><<<dim3(16, 16), 128, 0, stream>>>(
                 a, bt, transcript, final_c, shape);
         } else {
-            fullk_kernel_fast<128, 64, 2, true><<<dim3(shape.cols / 64, 8), 256, 0, stream>>>(
+            fullk_kernel_lane<128, 128, 2, false><<<dim3(shape.cols / 128, 8), 128, 0, stream>>>(
                 a, bt, transcript, final_c, shape);
         }
         return cudaGetLastError();

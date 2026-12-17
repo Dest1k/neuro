@@ -1,7 +1,7 @@
 # Pearl v3 wide CUDA panels
 
 The default remains 1024 × 1024. With CUDA, select rows 1024 and cols 2048
-or 4096 in the local profile. Each width uses a single committed Bt matrix.
+4096, 8192 or 16384 in a separate profile with its own journal. Each width uses a single committed Bt matrix.
 Every tile still covers 8 × 16 × 4096 MACs. A proof still opens just the
 selected rows and columns. Journal identity includes the panel dimensions.
 The CLI rejects these widths on the CPU backend.
@@ -59,3 +59,69 @@ also completed a separate real TLS session. In 120.67 s wall time it
 received 7 jobs, completed 264971 attempts and submitted one share that
 the pool accepted. Local elapsed work was 37.72 TH/s. A single share
 establishes interoperability only. The pool rate is statistically uncertain.
+
+## Per-lane tile ownership in 0.4.0
+
+A 128×128 CTA processes K64 panels. During input staging, permute the
+rows and columns within each 64×64 warp region so each lane owns all
+128 words of a single logical 8×16 tile. This preserves coordinates in the
+final matrix, the sequence of 32 transcript words per tile and the existing
+proof layout. On SM120 the selected variant loads two K32 fragments before
+the MMAs. A third shared-memory stage had little effect on this laptop.
+The default square profile retains its smaller 64×64 CTA.
+
+A second paired test used 4096 columns, 26 s per run, same local job.
+The preceding pipeline completed 52115 and 56256 attempts (35.804 TH/s
+median). The lane-local variant completed 65408 and 63163 (42.478 TH/s
+median), up 18.6%. A separate sweep on the new variant gave these results.
+
+| Columns | Attempts per 16 s | Median TH/s | Explicit worker buffers, MiB |
+|---:|---|---:|---:|
+| 4096 | 37824, 37683 | 40.538 | 28.16 |
+| 8192 | 23182, 24385 | 51.075 | 48.16 |
+| 16384 | 7392, 7616 | 32.229 | 88.16 |
+
+Buffer counts are estimates excluding the driver, context and allocator.
+A larger job also increases worst-case latency to yield between attempts.
+For interactive co-location prefer the default width pending measurements
+on that specific workload. The standalone Windows start-wide.bat passes
+--wide to the normal executable. A CUDA 1024² base profile is required.
+The option selects 8192 columns in memory, appends .wide8192 to the ledger
+path and preserves the original profile. Do not mix a hand-edited wide
+ledger with an older executable. For an explicit width in a custom profile,
+provide a distinct journal name.
+
+### Reproduction
+
+Build from a clean output directory. Incremental MSVC/Ninja compilation
+left an outdated C++ validator during one development build. Clean rebuild
+and the actual ledger test caught and resolved this. Under the exclusive
+GPU lease, with a new capture directory for each run, execute the following.
+
+```sh
+python -IB tools/bench_panel_rate.py --miner "$MINER" --seconds 16 --cols 4096 8192 16384 16384 8192 4096
+python -IB tools/bench_panel_rate.py --miner "$MINER" --seconds 62 --cols 8192 8192 --wide
+python -IB tools/test_miner_loopback.py --miner "$MINER" --backend cuda --cols 8192 --wide --reclaim --capture-dir "$NEW_DIR"
+python -IB tools/test_miner_loopback.py --verify-dir "$NEW_DIR" --cols 8192 --reference "$CHECKER"
+```
+
+The rate tool reports both configured interval and wall time through
+process exit. The tables above use configured intervals. Same host, one
+RTX 5080 Laptop GPU, unchanged power and clocks, no other miner running.
+Keep the seed progression and synchronized timing in mind when comparing
+another backend. For 0.4.0, all ten GPU proofs across five widths passed
+the isolated upstream checker. The 8192 capture used --wide and confirmed
+the base journal was absent and the base profile unchanged.
+
+### External comparison
+
+SRBMiner-MULTI 3.9.2 used GPU intensity 31, CPU disabled and the same
+synthetic v3 zero-B header and target of one for two 62 s loopback jobs
+bracketing two NEURO runs. Its one-minute displays were 106.37 and
+107.01 TH/s. NEURO at commit 3ce5b31, 4096 columns, achieved 38.086
+and 39.760 TH/s over the configured interval. Vendor rolling windows
+and local counted work differ slightly in time accounting. Two additional
+SRBMiner proofs captured using a finite target of 2^210 were accepted
+independently by the official verifier with compact 0x1b040000.
+The vendor's submitted dimensions differed substantially from NEURO's.
+A one-minute displayed rate is insufficient to infer long-run pool payout.

@@ -46,11 +46,13 @@ void require_invalid(Callable&& action, const std::string& name) {
 std::size_t validate_bad_inputs() {
     // Test invalid shape before any input access or allocation. Maximum-sized
     // valid shapes are checked as metadata only, not expensive dense GEMMs.
-    const std::array<fullk::Shape, 19> bad_shapes{{
+    const std::array<fullk::Shape, 25> bad_shapes{{
         {-16, 16}, {0, 16}, {15, 16}, {17, 16},
         {16, -16}, {16, 0}, {16, 15}, {16, 17},
         {1040, 16}, {16, 1040},
-        {1024, 1152}, {1024, 3072}, {1024, 4224}, {1024, 8192},
+        {1024, 1152}, {1024, 3072}, {1024, 4224}, {1024, 8064},
+        {1024, 8320}, {1024, 12288}, {1024, 16512}, {1024, 32768},
+        {896, 8192}, {896, 16384},
         {896, 2048}, {16, 4096}, {2048, 1024},
         {std::numeric_limits<int>::max(), 16},
         {16, std::numeric_limits<int>::max()}
@@ -65,10 +67,10 @@ std::size_t validate_bad_inputs() {
         rejected += 3;
     }
 
-    for (const auto shape : std::array<fullk::Shape, 6>{{
+    for (const auto shape : std::array<fullk::Shape, 8>{{
              {16, 16}, {16, fullk::max_dimension},
              {fullk::max_dimension, 16}, {fullk::max_dimension, fullk::max_dimension},
-             {1024, 2048}, {1024, 4096}}}) {
+             {1024, 2048}, {1024, 4096}, {1024, 8192}, {1024, 16384}}}) {
         fullk::validate_shape(shape);
         require(fullk::transcript_words(shape) ==
                     static_cast<std::size_t>(fullk::milestones) *

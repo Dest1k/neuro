@@ -352,7 +352,7 @@ def main():
     parser.add_argument("--miner", type=Path, help="CUDA miner executable, enables both paired tests")
     parser.add_argument("--protected-first", action="store_true", help="run controlled miner before unthrottled")
     parser.add_argument("--repeat-baseline", action="store_true", help="sample thermal drift after paired phases")
-    parser.add_argument("--cols", type=int, choices=(1024, 2048, 4096), default=1024)
+    parser.add_argument("--cols", type=int, choices=(1024, 2048, 4096, 8192, 16384), default=1024)
     parser.add_argument("--device", type=int, default=0)
     parser.add_argument("--output", type=Path, help="also save JSON report to this new file")
     parser.add_argument("--seconds", type=int, default=12, help="per phase, 4..22")
@@ -365,6 +365,8 @@ def main():
     gap.add_argument("--gap-ms", type=int, default=800, help="idle after every third sequence")
     gap.add_argument("--continuous", dest="gap_ms", action="store_const", const=0)
     args = parser.parse_args()
+    if args.cols in (8192, 16384) and not args.miner:
+        parser.error("experimental panel widths require --miner")
     if not (4 <= args.seconds <= 22 and 1 <= args.batch <= 4 and 16 <= args.prompt <= 2048
             and 1 <= args.decode <= 2048 and args.device >= 0 and 0 <= args.gap_ms <= 2000):
         parser.error("use 4..22 s, batch 1..4, prompt 16..2048, decode 1..2048, gap 0..2000 ms, device >= 0")
@@ -390,7 +392,8 @@ def main():
                   torch=torch.__version__, cuda=torch.version.cuda,
                   workload=dict(seed=SEED, fp16=True, sdpa=True, layers=LAYERS, width=WIDTH,
                                 heads=HEADS, batch=args.batch, prompt=args.prompt, decode=args.decode,
-                                gap_ms_every_three=args.gap_ms, seconds_per_phase=args.seconds))
+                                gap_ms_every_three=args.gap_ms, seconds_per_phase=args.seconds,
+                                miner_cols=args.cols if args.miner else None))
 
     with torch.inference_mode():
         step = build_step(torch, args)

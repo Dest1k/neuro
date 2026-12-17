@@ -136,10 +136,12 @@ def run(args, work, deadline):
         listener.listen(1)
         config = dict(pool_host="127.0.0.1", pool_port=listener.getsockname()[1], tls=False,
                       wallet=wallet, worker="loopback", backend=args.backend, device=args.device,
-                      rows=1024, cols=args.cols, journal="test.ledger")
+                      rows=1024, cols=1024 if args.wide else args.cols, journal="test.ledger")
         (work / "test.json").write_text(json.dumps(config), encoding="ascii")
         env = dict(os.environ, NEURO_MAX_ATTEMPTS="2", NEURO_MAX_SECONDS=str(args.timeout))
         command = [args.miner, "--config", "test.json"]
+        if args.wide:
+            command.append("--wide")
         state = work / "test.state" if args.reclaim else None
         if state:
             command.extend(["--inference-state", state, "--release-context"])
@@ -165,6 +167,10 @@ def run(args, work, deadline):
                 miner.kill()
                 miner.wait(timeout=3)
             miner.stdout.close()
+    if args.wide:
+        require(json.loads((work / "test.json").read_text(encoding="ascii")) == config
+                and (work / "test.ledger.wide8192").is_file() and not (work / "test.ledger").exists(),
+                "wide mode must keep the original profile and journal separate")
     summary = output.decode("utf-8", errors="replace").strip().splitlines()[-1]
     counters = [int(x) for x in re.findall(r"\d+", summary)]
     require(len(counters) == 9 and counters[:2] == [1, 2] and counters[3:] == [2, 2, 2, 0, 0, 0],
@@ -183,13 +189,16 @@ def main():
     mode.add_argument("--reference", type=Path)
     mode.add_argument("--capture-dir", type=Path)
     parser.add_argument("--backend", choices=("cpu", "cuda"), default="cpu")
-    parser.add_argument("--cols", type=int, choices=(1024, 2048, 4096), default=1024)
+    parser.add_argument("--wide", action="store_true", help="test --wide on a 1024 square profile")
+    parser.add_argument("--cols", type=int, choices=(1024, 2048, 4096, 8192, 16384), default=1024)
     parser.add_argument("--device", type=int, default=0)
     parser.add_argument("--reclaim", action="store_true", help="drop worker CUDA context between proofs")
     parser.add_argument("--timeout", type=int, default=45)
     args = parser.parse_args()
     if not 1 <= args.timeout <= 120 or args.device < 0:
         parser.error("timeout must be 1..120 seconds and device must be nonnegative")
+    if args.wide and (not args.miner or args.backend != "cuda" or args.cols != 8192):
+        parser.error("--wide requires --miner --backend cuda --cols 8192")
     if args.miner and args.backend == "cpu" and args.cols != 1024:
         parser.error("wide panels require CUDA")
     if args.reclaim and (not args.miner or args.backend != "cuda"):

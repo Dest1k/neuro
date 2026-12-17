@@ -229,10 +229,10 @@ std::vector<string> Monitor::lines(int width, int height, bool color) const {
         add("0", meters);
         add("0", sent_text + "   Без ответа " + to_string(unknown));
         add("0", display.device);
-        add(dim, "NEURO   /   PEARL   0.3.0");
+        add(dim, "NEURO   /   PEARL   0.4.0");
         return rows;
     }
-    const auto title = wide ? "  NEURO   /   PEARL     v0.3.0" : "  NEURO   /   PEARL";
+    const auto title = wide ? "  NEURO   /   PEARL     v0.4.0" : "  NEURO   /   PEARL";
     add(accent, title + string(width - string(title).size() - uptime.size() - 2, ' ') + uptime);
     add(dim, separator);
     add(state_color, "  " + state + "    " + connection);
@@ -350,7 +350,7 @@ void run_console(const Display& display, host::EngineStats& stats, std::atomic<b
     Terminal term;
     const auto start = steady_clock::now();
     if (!term.active && !progress)
-        std::cout << "NEURO 0.3.0  /  PEARL   " << safe(display.endpoint) << (display.tls ? " TLS" : " TCP")
+        std::cout << "NEURO 0.4.0  /  PEARL   " << safe(display.endpoint) << (display.tls ? " TLS" : " TCP")
                   << "   " << safe(display.device) << "   " << display.rows << "x" << display.cols
                   << "   Ctrl+C для выхода\n" << std::flush;
     GpuMetrics metrics;

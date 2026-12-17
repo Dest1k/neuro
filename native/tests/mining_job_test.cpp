@@ -60,6 +60,7 @@ void identity_and_validation(const Job& job) {
         [](Job& j) { j.target.back() ^= 1; }, [](Job& j) { j.cert_version = 2; },
         [](Job& j) { j.shape.rows = 256; }, [](Job& j) { j.shape.cols = 256; },
         [](Job& j) { j.shape = {1024, 2048}; }, [](Job& j) { j.shape = {1024, 4096}; },
+        [](Job& j) { j.shape = {1024, 8192}; }, [](Job& j) { j.shape = {1024, 16384}; },
         [](Job& j) { j.gzip = true; }, [](Job& j) { j.connection = 2; }
     };
     for (const auto& change : changes) {
@@ -82,6 +83,7 @@ void identity_and_validation(const Job& job) {
         [](Job& j) { j.cert_version = 1; }, [](Job& j) { j.cert_version = 4; },
         [](Job& j) { j.shape.rows = 64; }, [](Job& j) { j.shape.cols = -128; },
         [](Job& j) { j.shape = {1024, 1152}; }, [](Job& j) { j.shape = {128, 4096}; },
+        [](Job& j) { j.shape = {1024, 12288}; }, [](Job& j) { j.shape = {896, 16384}; },
         [](Job& j) { j.shape.rows = 1152; }, [](Job& j) { j.target[0] = 1; }
     };
     for (const auto& change : invalid) {

@@ -82,7 +82,8 @@ void require_panel_shape(int rows, int cols) {
     // measurement stays inside the proof/input contract of multiples of 128.
     if (!fullk::valid_panel({rows, cols})) {
         throw std::invalid_argument(
-            "panel rows and cols must be multiples of 128 in [128, 1024] or exactly 1024x2048 or 1024x4096");
+            "panel rows and cols must be multiples of 128 in [128, 1024] or "
+            "1024 rows with 2048, 4096, 8192 or 16384 columns");
     }
 }
 
