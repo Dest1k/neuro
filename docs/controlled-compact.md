@@ -177,8 +177,7 @@ production vLLM throughput or the effect on a particular request.
 
 The [physical vLLM and multi-GPU window](fleet-window.md) used the
 original square path. The new mode has only been exercised on one
-physical GPU, with separate CPU fleet-launcher fixtures. The existing
-[SRBMiner comparison](queue-delivery.md#srbminer-and-test18-on-the-same-laptop)
+physical GPU, with separate CPU fleet-launcher fixtures. The [test.20 comparison with SRBMiner](compact-comparison.md)
 used a standalone batch worker. Its share-rate deficit is still open.
 
 ## Packaged worker verification
