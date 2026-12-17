@@ -7,7 +7,9 @@ against the previous executable and independently verified SRBMiner work.
 The [wide batch](batch-scan.md) launcher is `start-batch.bat`.
 With [early submission](early-submit.md) the two launchers use up to 32
 and 8 attempts respectively. [Test.12](compact-checkpoint.md) also
-overlaps compact journal writes with GPU work. Each retains its own
+overlaps compact journal writes with GPU work. [Test.21](compact-rollover.md)
+moves cleanup of the previous signal into that same interval.
+Each profile retains its own
 search state in the profile directory. A crash can skip up to 512
 reserved attempts. Use Q to save the exact position. When sharing a GPU with
 a model, use [Inference First](#inference-first) with single attempts.

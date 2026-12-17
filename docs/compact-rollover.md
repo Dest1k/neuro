@@ -194,3 +194,52 @@ The three separate nonbatch `--reclaim` cases at 1024², 1024 × 8192
 and 1536 × 5120 delivered two checked proofs each across a context
 release. This forced-release test leaves the default retain policy in
 place. The standalone changes did not use an inference service.
+
+## Windows package
+
+`v0.4.0-test.21-5b6a545` uses commit
+`5b6a54551a315f3c85c80cf4cc6031d2a833bbad`.
+The miner has the candidate SHA-256 above. The package includes
+29 files in its SHA-256 manifest and a separate manifest file.
+To run under the existing private 1024² CUDA profile on a dedicated
+GPU use `start-compact.bat`. To return to test.20, use Q, wait
+for exit and start its launcher under the same account. Do not start
+a second worker against a live journal.
+
+### Job replacement
+
+Use the [two loopback orderings](compact-digest.md#job-changes)
+with fresh private working directories. Validate each submitted
+proof against its own header using the pinned checker. Each run
+received five jobs. The four productive jobs returned three valid
+solutions each.
+
+| First message | Attempts | Tiles | Found | Sent | Local ACK | Verified |
+|---|---:|---:|---:|---:|---:|---:|
+| ACK | 22060 | 1355366400 | 12 | 12 | 12 | 12 |
+| Notification | 22508 | 1382891520 | 12 | 12 | 12 | 12 |
+
+Neither run reported a rejection, discarded share or uncertain outcome.
+
+### Kryptex EU
+
+Use `NEURO_MAX_SECONDS=118` and the compact batch launcher under the
+same lease and bounded process supervisor. Record the final process
+counters and divide completed attempts times 32,212,254,720 MACs by
+the timer duration. This is the worker's Pearl TH/s convention.
+The count of pool-accepted shares is a separate observation.
+
+| Trial | Jobs | Attempts | Tiles | Found | Sent | Accepted | Rejected | Stale | Unknown | Timer TH/s |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 5 | 292576 | 17975869440 | 0 | 0 | 0 | 0 | 0 | 0 | 79.869 |
+| 2 | 4 | 296195 | 18198220800 | 1 | 1 | 1 | 0 | 0 | 0 | 80.857 |
+
+Over 236 timer seconds the worker completed 588,771 attempts at
+80.363 TH/s. Process lifetimes totaled 239.860 seconds for 79.070 TH/s
+including startup and exit. The pool acknowledged the only submission
+in the second trial. This confirms delivery for the package. A single
+share cannot establish a sustained pool rate or parity with SRBMiner.
+
+Both processes exited cleanly and the previous stopped state was
+restored. All 29 manifest hashes matched before and after the tests.
+The private profile and journals remain outside the package.

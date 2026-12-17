@@ -84,3 +84,25 @@ stores each compressed proof before sending its local acknowledgment.
 SRBMiner sends larger proofs, which may affect acknowledgment latency.
 The target produces far more submissions per second than the owner's
 usual pool difficulty.
+
+## Spread of the reference results
+
+The same fixed header, target, reference checker, laptop model and
+SRBMiner version appear in four comparisons. Sum the SRBMiner
+`time_s` entries in [20, 110) for each trial. The local v3 peer
+runs use intensity 31 with CPU disabled.
+
+| Paired NEURO version | SRBMiner first 90 s steady | SRBMiner second 90 s steady | Pair estimate TH/s |
+|---|---:|---:|---:|
+| [Test.12](compact-checkpoint-receipts.json) | 147 | 147 | 114.94 |
+| [Test.15](verified-share-cost-receipts.json) | 122 | 128 | 97.73 |
+| [Test.18](queue-comparison.json) | 131 | 142 | 106.73 |
+| [Test.20](compact-comparison.json) | 118 | 115 | 91.09 |
+
+The four sets contain 1,050 verified SRBMiner solutions in 720
+steady seconds. At approximately 2^46 MACs per result the pooled
+estimate is 102.62 TH/s. This gives context for planning further
+work. Sampling noise, clocks, temperature and background CPU activity
+can differ across the runs. Earlier records identify the SRBMiner
+version without recording its executable digest. Compare a new
+candidate to contemporaneous reference runs before drawing a conclusion.
