@@ -145,8 +145,10 @@ NEURO_HD inline void uniform_row(int row, int rank, const uint8_t label[32], con
     }
 }
 
-NEURO_HD inline void perm_group(int column0, const uint8_t label[32], const uint8_t key[32], int inner, int rank,
-                                uint32_t* pairs) {
+namespace detail {
+template<class Index>
+NEURO_HD inline void perm_group_into(int column0, const uint8_t label[32], const uint8_t key[32],
+                                     int inner, int rank, Index* pairs) {
     const uint32_t mask = (uint32_t)(rank - 1);
     uint8_t msg[64];
     uint8_t digest[32];
@@ -158,9 +160,23 @@ NEURO_HD inline void perm_group(int column0, const uint8_t label[32], const uint
         const uint32_t word = load32(digest + lane * 4);
         const uint32_t first = word & mask;
         const uint32_t second = first ^ (1u + mul_hi_u32((uint32_t)(rank - 1), word));
-        pairs[column * 2] = first;
-        pairs[column * 2 + 1] = second;
+        pairs[column * 2] = static_cast<Index>(first);
+        pairs[column * 2 + 1] = static_cast<Index>(second);
     }
+}
+} // namespace detail
+
+NEURO_HD inline void perm_group(int column0, const uint8_t label[32], const uint8_t key[32], int inner, int rank,
+                                uint32_t* pairs) {
+    detail::perm_group_into(column0, label, key, inner, rank, pairs);
+}
+
+// At rank 128 both the masked first index and its XOR partner fit in seven bits.
+// Keep arbitrary-rank callers on the original 32-bit representation.
+NEURO_HD inline void compact_perm_group(int column0, const uint8_t label[32], const uint8_t key[32],
+                                        uint8_t* pairs) {
+    static_assert(kRank == 128 && kInner == 4096);
+    detail::perm_group_into(column0, label, key, kInner, kRank, pairs);
 }
 
 NEURO_HD inline void perm_pairs(const uint8_t label[32], const uint8_t key[32], int inner, int rank,

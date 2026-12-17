@@ -10,7 +10,8 @@ struct CompactRows {
 };
 
 // Fuses zero-B noisy A into `noisy` from a resident signal matrix.
-// `pairs` is caller-owned scratch of inner*2 uint32 values.
+// Caller provides scratch for inner*2 uint32 indices. Only packed_output
+// uses the leading inner*2 bytes and leaves the rest untouched.
 // `uniform` is caller-owned scratch of rows*rank int8 values.
 // packed_output writes A in compact GEMM order. It requires a 1536-row
 // CompactRows signal. The default output is always logical row-major.

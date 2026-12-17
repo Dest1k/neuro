@@ -134,6 +134,9 @@ int check_compact() {
         };
         for (std::size_t i = 0; i < prepared.mutation_rows.size(); ++i)
             assign(prepared.mutation_rows[i], static_cast<int>(i + 1));
+        std::vector<std::uint32_t> expected_pairs(2 * inner);
+        pearl_build_perm_pairs_a(prepared.a_noise_seed.data(), inner, neuro::fullk::rank, expected_pairs.data());
+        std::vector<std::uint8_t> scratch(expected_pairs.size() * sizeof(std::uint32_t));
         const auto launch = [&](bool packed_output) {
             return launch_fuse_noisy_a(signal.get(), prepared.a_noise_seed.data(), PEARL_SEED_LABEL_A,
                                        rows, inner, neuro::fullk::rank, pairs.get(), uniform.get(),
@@ -144,7 +147,16 @@ int check_compact() {
                        "upload compact signal");
             for (const bool packed_output : {false, true}) {
                 check_cuda(cudaMemset(noisy.get(), 0xa5, count), "poison compact output");
+                check_cuda(cudaMemset(pairs.get(), 0xff, scratch.size()), "poison pair scratch");
                 check_cuda(launch(packed_output), "launch compact A-noise fuse");
+                if (packed_output) {
+                    check_cuda(cudaMemcpy(scratch.data(), pairs.get(), scratch.size(), cudaMemcpyDeviceToHost),
+                               "download compact permutation pairs");
+                    if (!std::equal(expected_pairs.begin(), expected_pairs.end(), scratch.begin()) ||
+                        !std::all_of(scratch.begin() + 2 * inner, scratch.end(),
+                                     [](std::uint8_t x) { return x == 0xff; }))
+                        throw std::runtime_error("packed index bytes or trailing scratch mismatch");
+                }
                 check_cuda(cudaMemcpy(got.data(), noisy.get(), count, cudaMemcpyDeviceToHost),
                            "download compact noisy A");
                 if (packed_output) {

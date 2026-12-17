@@ -17,6 +17,7 @@ struct NoiseWords {
 // 1024 rows, which is 128 warps. A 64-thread block spreads those warps across
 // the SMs; a 256-thread block would leave most of them idle. The bytes match
 // uniform_row: (digest[byte] & 63) - 16, packed little-endian.
+template<bool PackedOutput>
 __global__ void fuse_uniform_kernel(NoiseWords words, int rows, int inner, std::int8_t* uniform,
                                     std::uint32_t* pairs) {
     const int index = static_cast<int>(blockIdx.x * blockDim.x + threadIdx.x);
@@ -24,8 +25,13 @@ __global__ void fuse_uniform_kernel(NoiseWords words, int rows, int inner, std::
     // grid removes a launch. A short matrix can have fewer uniform blocks than
     // groups, so the grid is sized to the larger count.
     const int groups = inner / 8;
-    if (index < groups)
-        neuro::noise::perm_group(index * 8, words.label, words.key, inner, neuro::noise::kRank, pairs);
+    if (index < groups) {
+        if constexpr (PackedOutput)
+            neuro::noise::compact_perm_group(index * 8, words.label, words.key,
+                                              reinterpret_cast<std::uint8_t*>(pairs));
+        else
+            neuro::noise::perm_group(index * 8, words.label, words.key, inner, neuro::noise::kRank, pairs);
+    }
     if (index >= rows * 4) return;
     std::uint8_t message[64];
     std::uint8_t digest[32];
@@ -101,14 +107,24 @@ void fuse_apply_quad_kernel(int rows, int inner, const std::int8_t* signal,
     }
     __syncthreads();
 
-    const auto* ij = reinterpret_cast<const uint4*>(pairs);
     const auto* src = reinterpret_cast<const unsigned*>(signal);
     const int begin = static_cast<int>(blockIdx.x) * (stride / Stripes) + tid;
     #pragma unroll
     for (int step = 0; step < 4 / Stripes; ++step) {
         const int col = begin + step * 256;
-        const uint4 a = ij[2 * col];
-        const uint4 b = ij[2 * col + 1];
+        uint4 a, b;
+        if constexpr (PackedOutput) {
+            // Four consecutive positive/negative pairs per thread, little endian.
+            const uint2 indices = reinterpret_cast<const uint2*>(pairs)[col];
+            a = make_uint4(indices.x & 255, (indices.x >> 8) & 255,
+                           (indices.x >> 16) & 255, indices.x >> 24);
+            b = make_uint4(indices.y & 255, (indices.y >> 8) & 255,
+                           (indices.y >> 16) & 255, indices.y >> 24);
+        } else {
+            const auto* ij = reinterpret_cast<const uint4*>(pairs);
+            a = ij[2 * col];
+            b = ij[2 * col + 1];
+        }
         // Each block computes the same four rows. Slot selection is
         // uniform across threads. No traffic for untouched signal rows.
         unsigned sg[4];
@@ -179,7 +195,10 @@ cudaError_t launch_fuse_noisy_a(const std::int8_t* signal, const std::uint8_t ke
     const int groups = inner / 8;
     const int hashes = rows * 4;
     const int work = hashes > groups ? hashes : groups;
-    fuse_uniform_kernel<<<(work + 63) / 64, 64, 0, stream>>>(words, rows, inner, uniform, pairs);
+    if (packed_output)
+        fuse_uniform_kernel<true><<<(work + 63) / 64, 64, 0, stream>>>(words, rows, inner, uniform, pairs);
+    else
+        fuse_uniform_kernel<false><<<(work + 63) / 64, 64, 0, stream>>>(words, rows, inner, uniform, pairs);
     const cudaError_t uniform_error = cudaGetLastError();
     if (uniform_error != cudaSuccess) return uniform_error;
     if (packed_output) {

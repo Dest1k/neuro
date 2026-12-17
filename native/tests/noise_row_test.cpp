@@ -61,6 +61,14 @@ int main() {
         pearl_build_perm_pairs_a(seed, neuro::noise::kInner, neuro::noise::kRank, expected_pairs.data());
         require(actual_pairs == expected_pairs, "A permutation pairs differ from the donor");
 
+        // The compact encoding must preserve every index in donor order.
+        std::vector<std::uint8_t> compact(actual_pairs.size() + 2, 0xff);
+        for (int col = 0; col < neuro::noise::kInner; col += 8)
+            neuro::noise::compact_perm_group(col, PEARL_SEED_LABEL_A, seed, compact.data() + 1);
+        require(compact.front() == 0xff && compact.back() == 0xff, "packed pairs overran the output");
+        require(std::equal(expected_pairs.begin(), expected_pairs.end(), compact.begin() + 1),
+                "packed A permutation indices differ from the donor");
+
         constexpr int rows = 128;
         std::vector<std::int8_t> signal(static_cast<std::size_t>(rows) * neuro::noise::kInner);
         for (std::size_t i = 0; i < signal.size(); ++i)
