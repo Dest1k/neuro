@@ -2,7 +2,7 @@
 
 См. [программу сравнения маршрутов и стеков](night-comparison-20261217.md)
 и [локальные результаты подготовки NEURO](neuro-preparation-20261217.md)
-от 17 декабря 2026 года.
+от 17 декабря 2026 года. На 18 декабря доступна [оценка запаса памяти на стеке B](inference-vram-20261218.md).
 
 The Linux harness tools/bench_fleet_window.py runs in an exclusive test
 window under an unprivileged user. It never changes an inference service.
