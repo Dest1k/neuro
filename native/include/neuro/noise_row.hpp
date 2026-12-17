@@ -89,8 +89,20 @@ NEURO_HD inline void mix(uint32_t state[16], int a, int b, int c, int d, uint32_
     state[b] = rotr32(state[b] ^ state[c], 7);
 }
 
+NEURO_HD inline void digest_round(uint32_t state[16], const uint32_t words[16], const uint8_t schedule[16]) {
+    mix(state, 0, 4, 8, 12, words[schedule[0]], words[schedule[1]]);
+    mix(state, 1, 5, 9, 13, words[schedule[2]], words[schedule[3]]);
+    mix(state, 2, 6, 10, 14, words[schedule[4]], words[schedule[5]]);
+    mix(state, 3, 7, 11, 15, words[schedule[6]], words[schedule[7]]);
+    mix(state, 0, 5, 10, 15, words[schedule[8]], words[schedule[9]]);
+    mix(state, 1, 6, 11, 12, words[schedule[10]], words[schedule[11]]);
+    mix(state, 2, 7, 8, 13, words[schedule[12]], words[schedule[13]]);
+    mix(state, 3, 4, 9, 14, words[schedule[14]], words[schedule[15]]);
+}
+
 // First 32 bytes of compress_xof. For this single full block that is the
 // keyed root digest.
+template<bool FixedSchedule = false>
 NEURO_HD inline void keyed_digest_64(const uint8_t key[32], const uint8_t block[64], uint8_t out[32]) {
     uint32_t words[16];
     for (int i = 0; i < 16; ++i) words[i] = load32(block + 4 * i);
@@ -101,17 +113,21 @@ NEURO_HD inline void keyed_digest_64(const uint8_t key[32], const uint8_t block[
     state[13] = 0;
     state[14] = 64;
     state[15] = kKeyedRootFlags;
-    for (int round = 0; round < 7; ++round) {
-        uint8_t schedule[16];
-        for (int lane = 0; lane < 16; ++lane) schedule[lane] = schedule_word(round, lane);
-        mix(state, 0, 4, 8, 12, words[schedule[0]], words[schedule[1]]);
-        mix(state, 1, 5, 9, 13, words[schedule[2]], words[schedule[3]]);
-        mix(state, 2, 6, 10, 14, words[schedule[4]], words[schedule[5]]);
-        mix(state, 3, 7, 11, 15, words[schedule[6]], words[schedule[7]]);
-        mix(state, 0, 5, 10, 15, words[schedule[8]], words[schedule[9]]);
-        mix(state, 1, 6, 11, 12, words[schedule[10]], words[schedule[11]]);
-        mix(state, 2, 7, 8, 13, words[schedule[12]], words[schedule[13]]);
-        mix(state, 3, 4, 9, 14, words[schedule[14]], words[schedule[15]]);
+    if constexpr (FixedSchedule) {
+        // Constant indices let the packed scan keep all 16 words in registers.
+        // Generate them from the same permutation as the portable path.
+        constexpr uint8_t order[7][16] = {NEURO_BLAKE_SCHEDULE};
+#if defined(__CUDA_ARCH__)
+#pragma unroll
+#endif
+        for (int round = 0; round < 7; ++round)
+            digest_round(state, words, order[round]);
+    } else {
+        for (int round = 0; round < 7; ++round) {
+            uint8_t schedule[16];
+            for (int lane = 0; lane < 16; ++lane) schedule[lane] = schedule_word(round, lane);
+            digest_round(state, words, schedule);
+        }
     }
     for (int i = 0; i < 8; ++i) store32(out + 4 * i, state[i] ^ state[8 + i]);
 }

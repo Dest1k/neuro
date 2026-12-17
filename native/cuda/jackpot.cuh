@@ -16,11 +16,29 @@ struct JackpotScan {
 };
 
 #ifdef __CUDACC__
-__device__ __forceinline__ void scan_jackpot_tile(const JackpotScan& scan, int tile) {
+template<bool FixedSchedule>
+__device__ __forceinline__ void jackpot_tile_digest(const JackpotScan& scan, int tile, std::uint8_t hash[32]) {
     std::uint8_t message[64];
+    if constexpr (FixedSchedule) {
+        // At K4096 the reference rotate-XOR visits each word exactly twice.
+        constexpr int words = neuro::jackpot::kMessageWords;
+        static_assert(neuro::fullk::milestones == 2 * words);
+#pragma unroll
+        for (int q = 0; q < words; ++q) {
+            const auto first = scan.transcript[q * scan.tiles + tile];
+            const auto second = scan.transcript[(q + words) * scan.tiles + tile];
+            neuro::noise::store32(message + 4 * q, ((first << 13) | (first >> 19)) ^ second);
+        }
+    } else {
+        neuro::jackpot::tile_message(scan.transcript, scan.tiles, tile, neuro::fullk::milestones, message);
+    }
+    neuro::noise::keyed_digest_64<FixedSchedule>(scan.seed, message, hash);
+}
+
+template<bool FixedSchedule = false>
+__device__ __forceinline__ void scan_jackpot_tile(const JackpotScan& scan, int tile) {
     std::uint8_t hash[32];
-    neuro::jackpot::tile_message(scan.transcript, scan.tiles, tile, neuro::fullk::milestones, message);
-    neuro::noise::keyed_digest_64(scan.seed, message, hash);
+    jackpot_tile_digest<FixedSchedule>(scan, tile, hash);
     if (neuro::jackpot::hash_at_most(hash, scan.bound)) atomicMin(scan.winner, static_cast<unsigned>(tile));
 }
 #endif

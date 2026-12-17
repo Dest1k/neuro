@@ -72,7 +72,7 @@ __global__ void scan_and_uniform_kernel(JackpotScan previous, NoiseWords words,
                                          std::int8_t* uniform, std::uint32_t* pairs) {
     const int index = static_cast<int>(blockIdx.x * blockDim.x + threadIdx.x);
     if (index < previous.tiles)
-        scan_jackpot_tile(previous, index);
+        scan_jackpot_tile<true>(previous, index);
     else
         fuse_uniform_item<true>(index - previous.tiles, words, compact_rows, neuro::noise::kInner, uniform, pairs);
 }

@@ -48,6 +48,9 @@ int main() {
                 digest_pinned(key, msg, expected);
                 require(std::equal(actual, actual + 32, expected),
                         "keyed digest mismatch at index " + std::to_string(index));
+                neuro::noise::keyed_digest_64<true>(key, msg, actual);
+                require(std::equal(actual, actual + 32, expected),
+                        "fixed digest mismatch at index " + std::to_string(index));
                 ++digest_checks;
             }
         }

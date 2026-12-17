@@ -3,6 +3,7 @@
 // The device-fused path keeps signal resident and fuses A on the GPU.
 // Not a hashrate and not a pool share.
 #include "neuro/jackpot.hpp"
+#include "jackpot.cuh"
 #include "neuro/mining_cuda.hpp"
 #include "neuro/pearl_input.hpp"
 
@@ -15,6 +16,7 @@
 #include <cstring>
 #include <iomanip>
 #include <iostream>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -212,6 +214,40 @@ void audit_compact_reload() {
               << " transcript_equal=true gpu_execution_observed=true live_pool=false\n";
 }
 
+__global__ void audit_digests_kernel(JackpotScan scan, std::uint8_t* output) {
+    const int tile = static_cast<int>(blockIdx.x * blockDim.x + threadIdx.x);
+    if (tile < scan.tiles) jackpot_tile_digest<true>(scan, tile, output + tile * 32);
+}
+
+void audit_digests(const std::vector<std::uint32_t>& transcript, const neuro::pearl::Digest& seed) {
+    constexpr int tiles = 61440;
+    static_assert(neuro::fullk::milestones == 32);
+    if (transcript.size() != tiles * 32u) throw std::runtime_error("unexpected audit field");
+    const auto checked = [](cudaError_t status) {
+        if (status != cudaSuccess) throw std::runtime_error(cudaGetErrorString(status));
+    };
+    constexpr std::size_t input_bytes = tiles * 32u * sizeof(std::uint32_t);
+    constexpr std::size_t output_bytes = tiles * 32u;
+    std::vector<std::uint8_t> actual(output_bytes);
+    std::uint32_t* device = nullptr;
+    checked(cudaMalloc(&device, input_bytes + output_bytes));
+    std::unique_ptr<std::uint32_t, decltype(&cudaFree)> owner(device, &cudaFree);
+    auto* out = reinterpret_cast<std::uint8_t*>(device + transcript.size());
+    checked(cudaMemcpy(device, transcript.data(), input_bytes, cudaMemcpyHostToDevice));
+    JackpotScan scan{device, nullptr, tiles, {}, {}};
+    std::memcpy(scan.seed, seed.data(), sizeof scan.seed);
+    audit_digests_kernel<<<tiles / 128, 128>>>(scan, out);
+    checked(cudaGetLastError());
+    checked(cudaMemcpy(actual.data(), out, output_bytes, cudaMemcpyDeviceToHost));
+    for (int tile = 0; tile < tiles; ++tile) {
+        std::uint8_t message[64], expected[32];
+        neuro::jackpot::tile_message(transcript.data(), tiles, tile, 32, message);
+        neuro::noise::keyed_digest_64(seed.data(), message, expected);
+        if (!std::equal(expected, expected + 32, actual.data() + tile * 32))
+            throw std::runtime_error("fixed schedule digest mismatch at tile " + std::to_string(tile));
+    }
+}
+
 void audit_compact_batch() {
     constexpr neuro::fullk::Shape shape{1536, 5120};
     constexpr std::uint32_t group = 32;
@@ -244,6 +280,7 @@ void audit_compact_batch() {
             throw std::runtime_error("incomplete compact batch reference");
         auto& ref = expected[i];
         ref.seed = input.a_noise_seed;
+        if (i == 0 || i == attempts - 1) audit_digests(result.transcript, ref.seed);
         if (i && ref.seed == expected[i - 1].seed)
             throw std::runtime_error("repeated compact batch noise seed");
         // Alternate misses, tile zero and different nontrivial bounds.
@@ -308,7 +345,7 @@ void audit_compact_batch() {
     check(group, group, group);
     std::cout << "bench=compact_batch_check shape=1536x5120 reference_attempts=" << attempts
               << " reference_misses=" << misses << " reference_nonzero=" << nonzero
-              << " compared_indices=" << compared
+              << " compared_indices=" << compared << " checked_digests=122880"
               << " winners_equal=true gpu_execution_observed=true live_pool=false\n";
 }
 
