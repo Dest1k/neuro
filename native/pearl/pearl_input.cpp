@@ -467,15 +467,30 @@ PreparedInput prepare_zero_b(const Request& request) {
 
     // Signal Bt is all zeros. Its commitment depends only on the job key and length.
     if (!zero_b.ready || zero_b.job_key != result.job_key || zero_b.bytes != bt_size) {
-        std::vector<std::int8_t> zeros;
-        const std::int8_t* zero_bytes = result.signal_bt.data();
-        std::size_t zero_count = result.signal_bt.size();
-        if (zero_count != bt_size) {
-            zeros.assign(bt_size, 0);
-            zero_bytes = zeros.data();
-            zero_count = bt_size;
+        if (narrow && fullk::compact_panel(request.shape)) {
+            // Each row spans whole donor chunks. Stream exactly 20 MiB of
+            // zeros without building a second matrix or padding the tree.
+            static constexpr std::array<std::uint8_t, 64 * 1024> zeros{};
+            blake3_hasher hasher;
+            blake3_hasher_init_keyed(&hasher, result.job_key.data());
+            for (std::size_t left = bt_size; left;) {
+                const auto count = std::min(left, zeros.size());
+                blake3_hasher_update(&hasher, zeros.data(), count);
+                left -= count;
+            }
+            blake3_hasher_finalize(&hasher, zero_b.commitment.data(), zero_b.commitment.size());
+        } else {
+            std::vector<std::int8_t> zeros;
+            const std::int8_t* zero_bytes = result.signal_bt.data();
+            std::size_t zero_count = result.signal_bt.size();
+            if (zero_count != bt_size) {
+                zeros.assign(bt_size, 0);
+                zero_bytes = zeros.data();
+                zero_count = bt_size;
+            }
+            pearl_keyed_digest_int8(zero_bytes, zero_count, result.job_key.data(),
+                                    zero_b.commitment.data());
         }
-        pearl_keyed_digest_int8(zero_bytes, zero_count, result.job_key.data(), zero_b.commitment.data());
         zero_b.job_key = result.job_key;
         zero_b.bytes = bt_size;
         zero_b.ready = true;

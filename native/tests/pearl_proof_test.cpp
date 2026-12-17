@@ -357,6 +357,13 @@ void check_compact_deferred_proof() {
                     request.shape.cols - neuro::fullk::hash_cols};
     const auto dense = neuro::proof::build_plain(request, neuro::pearl::prepare_zero_b(request), tile);
     check_deferred_proof(request, tile, dense, false);
+    // Evict the dense commitment so the same proof must also match when
+    // narrow preparation computes the compact zero-B root on a cache miss.
+    auto other = request;
+    other.shape = {128, 128};
+    other.attempt_index = 0;
+    (void)neuro::pearl::prepare_zero_b(other);
+    check_deferred_proof(request, tile, dense, false);
 }
 
 void check_wide_fields() {

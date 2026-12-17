@@ -26,16 +26,20 @@ These dimensions are bounded test/adapter dimensions, not a complete mining
 panel scheduler. Rejecting unsupported certificate versions avoids silently
 assuming that later network versions have identical semantics.
 
-Each call constructs the **first attempt of the zero-B strategy**: signal A and
-signal Bt start at zero; the existing donor generator changes one A row using
-the supplied attempt seed. This is the row strategy used by the donor CPU worker.
-The returned signal is still that full replay. The process keeps one keyed matrix
-tree for signal A and one all-zero Bt commitment for the last matching header,
-root seed, and shape, so a later attempt hashes only the changed rows. A different
-header, seed, or row count rebuilds the tree. Zero-B noisy Bt is fused once for
-a job key, column count, certificate binding, and B noise seed, then copied into
-later attempts. Noisy A is fused again every attempt, because its seed follows
-commitment A. The returned Bt is still the full matrix. There is no live pool lifecycle.
+The **zero-B strategy** starts both signals at zero. Each attempt changes
+one A row using the donor generator. A matching job key, seed and row count
+allow the process to update the cached tree for A as the index advances.
+Changing the seed or rewinding the index replays the requested prefix.
+
+The zero Bt commitment has its own cache keyed by job key and byte length.
+On a cache miss, narrow deferred preparation for 1536×5120 streams the
+same 64 KiB zero block 320 times into keyed BLAKE3. The 20 MiB input spans
+exactly 20,480 chunks. This saves one temporary matrix. A regression test
+compares the result with the donor's explicit zero matrix for two headers.
+
+Noisy Bt is fused once for a job key, column count, certificate binding,
+and B noise seed. The default path returns the full matrix and fuses noisy
+A again every attempt because its seed follows commitment A.
 
 The preparation order is explicit:
 

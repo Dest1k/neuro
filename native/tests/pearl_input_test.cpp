@@ -119,6 +119,23 @@ pearl::Digest current_job_key(const pearl::Request& request) {
     return key;
 }
 
+void check_compact_zero_b(pearl::Request request) {
+    request.shape = {1536, 5120};
+    request.defer_a_noise = request.narrow_deferred = true;
+    const std::vector<std::int8_t> zeros(std::size_t(request.shape.cols) * fullk::inner, 0);
+    // Start narrow on two different jobs so the dense path cannot prime the
+    // cache. The donor builds its chunk tree from an explicit zero matrix.
+    for (int job = 0; job < 2; ++job) {
+        if (job) request.header[0] ^= 1;
+        const auto input = pearl::prepare_zero_b(request);
+        const auto key = current_job_key(request);
+        pearl::Digest expected{};
+        pearl_keyed_digest_int8(zeros.data(), zeros.size(), key.data(), expected.data());
+        check_digest(input.commitment_b, expected, "compact zero Bt against donor");
+        require(input.signal_bt.empty() && input.noisy.bt.empty(), "narrow input returned Bt");
+    }
+}
+
 enum class Upload { replay, jump, row, none };
 
 void check_replays(pearl::Request request) {
@@ -496,6 +513,7 @@ int main() {
         require(other.noisy.bt != restored.noisy.bt, "a different header reused noisy Bt");
         require(other.noisy.bt_resident_stamp != restored.noisy.bt_resident_stamp,
                 "a different header reused the Bt stamp");
+        check_compact_zero_b(valid);
         check_replays(valid);
         check_finished_signal(valid);
         check_proof_panels(valid);
