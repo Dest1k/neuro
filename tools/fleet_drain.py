@@ -18,7 +18,7 @@ def _ns(x):
 def _records(path, commands, *, shutdown_ns=None):
     _check(path.is_file() and not path.is_symlink() and path.stat().st_size <= 16 * 1024**2)
     result = {}
-    last_seq = last_clock = 0
+    last_seq = last_clock = last_done = 0
     closed = False
     for line in path.read_bytes().splitlines():
         if b"NPIPE" in line:
@@ -43,15 +43,18 @@ def _records(path, commands, *, shutdown_ns=None):
             continue
         start, _, duty = commands[seq]
         _check(drain == (duty == 0))
+        # A new request does not reset the synchronous worker. Even a
+        # self-consistent stop/resume pair cannot erase an earlier completion.
         if drain:
             seen, admit, submit, done, ack = times
-            _check(max(start, last_clock) <= seen <= ack
+            _check(max(start, last_clock) <= seen <= ack and done >= last_done
                    and (admit == submit == done == 0 or 0 < admit <= submit <= done <= seen))
             last_clock = ack
         else:
             done, admit, prev = times
-            _check(max(start, last_clock, prev) <= admit <= done and done > prev)
+            _check(max(start, last_clock, prev) <= admit <= done and done > prev >= last_done)
             last_clock = done
+        last_done = done
         result[seq] = times
     return result
 

@@ -240,3 +240,27 @@ When exact server ITL is requested, missing intervals on any measured stream
 invalidate both the latency verdict and sample sufficiency. SSE chunk gaps
 remain a separate metric. The harness alone cannot supply server token times
 or error counters. Missing evidence leaves the respective checks unpassed.
+
+## Continuity across requests, 17 December 2026
+
+The worker retains its last successful completion across requests. A
+synthetic fourth worker reset this timestamp to zero on the last pair of
+streams. Its subsequent resume echoed zero, so checking each epoch alone
+accepted the reset. Replay now compares completions across the whole
+worker log. The summary check also retains each PID's last confirmed
+idle completion. An unchanged value is valid when no further work ran.
+
+Run the CPU regression without a server or GPU.
+
+```sh
+python3 -IB -m unittest discover -s tests -p 'test_*fleet*.py' -k tp4 -k forget
+```
+
+Four simulated compact workers use real private pipes. The paired streams
+signal first payloads at 60 and 600 ms. With decode disabled, all four stay
+paused through completion. A synthetic 6 ms ACK on the last worker exceeds
+the 5 ms screening limit. A missing ACK, a reset history and a broken
+fourth pipe each prevent acceptance. Server ITL remains unknown in this
+fixture. The single-device high-hit logs still replay with all 64 cycles
+and 288 independently verified solutions. TP4 timings remain unmeasured
+for this candidate.

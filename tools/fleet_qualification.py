@@ -137,6 +137,7 @@ def _drains(data, controlled):
     delays, publication, seen_all, work_tail, recovery = [], [], [], [], []
     previous = previous_start = 0
     sequences = {d: 0 for d in devices}
+    last_idle = {pid: 0 for pid in pids.values()}
     for event in events:
         epoch = event["epoch"]
         _check(_integer(epoch) and epoch > previous)
@@ -162,12 +163,15 @@ def _drains(data, controlled):
                 "hold_seen_ns", "last_admitted_ns", "last_submit_ns", "last_done_ns", "drained_ack_ns"))
             _check(all(_integer(t) for t in (seen, admitted, submit, done, drained))
                    and start <= seen <= drained and admitted <= seen
+                   and done >= last_idle[pid]
                    and (admitted == submit == done == 0 or 0 < admitted <= submit <= done <= drained))
             grant, returned, launched, resumed, idle = (ack[k] for k in (
                 "resume_grant_ns", "resume_publish_end_ns", "resume_first_admitted_ns",
                 "resume_first_done_ns", "idle_first_done_ns"))
             _check(all(_integer(t) for t in (grant, returned, launched, resumed, idle))
-                   and drained <= grant <= returned and grant <= launched <= resumed <= idle)
+                   and drained <= grant <= returned and grant <= launched <= resumed <= idle
+                   and resumed > done)
+            last_idle[pid] = idle
             _check(all(_integer(ack[k]) and ack[k] == 0 for k in (
                 "admissions_after_hold", "activity_after_drain", "cuda_errors")))
         delays.append((max(a["drained_ack_ns"] for a in acks) - arrival) / 1e6)

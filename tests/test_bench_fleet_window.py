@@ -13,6 +13,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import bench_fleet_window as fleet
 from inference_control import InferencePipe
+from verify_fleet_window import Limits, verify_window
 
 
 class WindowTests(unittest.TestCase):
@@ -60,6 +61,8 @@ class WindowTests(unittest.TestCase):
         batch = [dict(ok=True, itl_est_ms=10, ttft_ms=ms, start_ns=self.ns,
                       first_ns=self.ns + ms * 1_000_000, last_ns=self.end, done_ns=self.end)
                  for ms in starts]
+        for row in batch:
+            row.update(completion_tokens=4, chunks=2, chunk_ns=[row["first_ns"], row["last_ns"]])
         self.releases = [(row["first_ns"], event) for row, event in zip(batch, events)]
         if self.fault == "missing-event" and i == 6:
             self.releases.pop()
@@ -145,6 +148,9 @@ class WindowTests(unittest.TestCase):
                                or (self.fault == "pipe-break-grant" and action.reason == "return")
                                or (self.fault == "pipe-break-stream" and self.index == 4)):
                 reader.close()
+            if (self.fault == "stagger-tp4-eof" and index == 3 and self.index == 5
+                    and action.reason == "request"):
+                reader.close()
             seq = original(action)
             data = reader.read(256).split()
             self.assertEqual(data[0], b"NIF1")
@@ -198,8 +204,7 @@ class WindowTests(unittest.TestCase):
         return p
 
     def control_events(self, p, start):
-        # One synchronous completion per active tick. Corrupt only GPU 1
-        # during the first controlled stream, leaving NPROG1 unchanged.
+        # One synchronous completion per active tick. Faults leave NPROG1 unchanged.
         fault = self.fault if p.pid == 101 and self.index == 4 else None
         seq = p.sequence
         if p.action.permille:
@@ -217,6 +222,14 @@ class WindowTests(unittest.TestCase):
                 if fault == "wrong-seq":
                     seq -= 1  # Previous positive grant, not the current request.
             seen, ack = start + 1_000_000, start + 2_000_000
+            if (self.fault.startswith("stagger-tp4") and self.index == 6 and p.pid == 103
+                    and p.action.reason == "request"):
+                if self.fault == "stagger-tp4-missing":
+                    return
+                if self.fault == "stagger-tp4-rewind":
+                    # The next NRESUME1 will agree with the reset within this epoch.
+                    p.last = (0, 0, 0)
+                ack += 4_000_000
             admit, submit, done = p.last
             p.log.write(f"NDRAIN1 {seq} {seen} {admit} {submit} {done} {ack}\n".encode())
             if (self.fault == "stagger-busy-after-decode" and self.index == 6 and p.pid == 101
@@ -310,6 +323,53 @@ class WindowTests(unittest.TestCase):
             output.write_bytes(initial + bad.encode())
             with self.assertRaises(ValueError):
                 fleet.read_drains(self.root, report)
+
+    def tp4_idle(self, fault):
+        return self.simulate("stagger-tp4-" + fault, devices=[5, 1, 0, 3], panel_mode="compact",
+                             pipe=True, drain_events=True, first_token_events=True, decode=False)
+
+    def test_tp4_idle_replays_last_card_ack_and_same_pid_resume(self):
+        report = self.tp4_idle("late")
+        self.assertTrue(report["measurement_valid"])
+        self.assertEqual(len(report["drains"]), 3)
+        pair = report["calls"][6]["batch"]
+        self.assertEqual([r["first_ns"] - r["request_in_ns"] for r in pair],
+                         [60_000_000, 600_000_000])
+        self.assertTrue(all(r["overlap"]["active_devices"] == 0 for r in pair))
+        pids = {5: 100, 1: 101, 0: 102, 3: 103}
+        for event in report["drains"]:
+            self.assertEqual({w["device"]: w["pid"] for w in event["workers"]}, pids)
+            for worker in event["workers"]:
+                self.assertGreaterEqual(worker["resume_grant_ns"], event["request_end_ns"])
+                self.assertEqual(worker["resume_first_done_ns"], worker["idle_first_done_ns"])
+        # No proofs or server token times in this fixture. Replay can still
+        # measure the slowest ACK independently of the overall verdict.
+        limits = Limits(4, 4, 3, 5, 1.05, 1.05, .97, "server_itl_ms")
+        result = verify_window(self.root, __file__, limits=limits)
+        self.assertEqual(result["drain_ms"]["n"], 3)
+        self.assertEqual(result["drain_ms"]["p99"], 6)
+        self.assertFalse(result["drain_ok"] or result["qualified"] or result["proof_ok"])
+        self.assertEqual(result["controlled"]["server_itl_ms"]["n"], 0)
+
+    def test_tp4_final_request_requires_unbroken_worker_history(self):
+        for fault in ("missing", "rewind"):
+            with self.subTest(fault=fault):
+                report = self.tp4_idle(fault)
+                self.assertTrue(report["finished"])
+                self.assertFalse(report["measurement_valid"])
+                self.assertIn("drain_error", report)
+                self.assertFalse(verify_window(self.root, __file__)["drain_ok"])
+
+    def test_tp4_pipe_break_on_last_device_prevents_pair_dispatch(self):
+        with self.assertRaisesRegex(RuntimeError, "failed to inhibit workers"):
+            self.tp4_idle("eof")
+        saved = json.loads((self.root / "result.json").read_bytes())
+        self.assertEqual(saved["pipe_error"]["device"], 3)
+        self.assertEqual(self.index, 5)
+        self.assertFalse(saved["finished"] or saved.get("measurement_valid"))
+        self.assertEqual(len(self.workers), 4)
+        self.assertTrue(all(p.waited and p.reader.closed for p in self.workers))
+        self.assertTrue(all(not w.active for w in self.channels))
 
     def test_pipe_single_card_and_staggered_decode(self):
         single = self.simulate("pipe-one", pipe=True, drain_events=True, devices=[3])

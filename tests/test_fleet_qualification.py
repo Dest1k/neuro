@@ -159,6 +159,17 @@ class QualificationTests(unittest.TestCase):
         del ack["hold_seen_ns"]
         self.assertFalse(self.evaluate()["drain_ok"])
 
+    def test_worker_cannot_forget_a_previous_idle_completion(self):
+        worker = self.window["drains"][-1]["workers"][-1]
+        previous = self.window["drains"][-2]["workers"][-1]["idle_first_done_ns"]
+        for done in (previous, previous - 1, 0):
+            with self.subTest(done=done):
+                worker.update(last_admitted_ns=done, last_submit_ns=done, last_done_ns=done)
+                result = self.evaluate()
+                self.assertEqual(result["drain_ok"], done == previous)
+                self.assertEqual(result["qualified"], done == previous)
+                self.assertTrue(result["proof_ok"])
+
     def test_sse_is_not_itl_and_missing_itl_cannot_use_an_average(self):
         for call in self.window["calls"]:
             for s in call["batch"]:
