@@ -153,7 +153,9 @@ def _consume(response, deadline, result, stamps, max_tokens, first_token_event):
             raise _Failure("bad_stream")
         reasoning = delta.get("reasoning") or delta.get("reasoning_content")
         content = delta.get("content")
-        if reasoning or content:
+        # A leading whitespace-only frame does not establish progress on the
+        # prompt. Keep later whitespace in the actual SSE gap series.
+        if (reasoning or content) and (stamps or (reasoning or "").strip() or (content or "").strip()):
             stamps.append(stamp)
             if len(stamps) == 1 and first_token_event is not None:
                 first_token_event.set()
@@ -294,7 +296,8 @@ def run_once(url, model, *, api_key=None, max_tokens=64, timeout=30, prompt_id=0
     last = stamps[-1] if stamps else None
     gaps = [(b - a) / 1e6 for a, b in zip(stamps, stamps[1:])]
     result.update(start_ns=start, first_ns=first, last_ns=last, done_ns=done,
-                  elapsed_ms=(done - start) / 1e6, chunks=len(stamps), chunk_gap_ms=_summary(gaps))
+                  elapsed_ms=(done - start) / 1e6, chunks=len(stamps), chunk_ns=list(stamps),
+                  chunk_gap_ms=_summary(gaps))
     if first is not None:
         result["ttft_ms"] = (first - start) / 1e6
     if result["ok"]:

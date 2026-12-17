@@ -20,14 +20,16 @@ import time
 if __package__:
     from .bench_pearl_peer import Peer
     from .fleet_geometry import FleetGeometry
+    from .fleet_drain import read_drains
     from .bench_vllm_residual import summarize_overlap
-    from .inference_control import Decision, Policy, Writer
+    from .inference_control import Decision, Policy, RequestGate, Writer
     from .vllm_signals import Collector, read_metrics
 else:
     from bench_pearl_peer import Peer
     from fleet_geometry import FleetGeometry
+    from fleet_drain import read_drains
     from bench_vllm_residual import summarize_overlap
-    from inference_control import Decision, Policy, Writer
+    from inference_control import Decision, Policy, RequestGate, Writer
     from vllm_signals import Collector, read_metrics
 
 
@@ -91,13 +93,16 @@ def summarize_arrival(batch, trace, samples, devices, *, macs_per_tile=8 * 16 * 
 
 
 def run_window(root, exe, devices, request, available, metrics, *, panel_mode=None,
-               rows=None, cols=None, limits=None, settle_seconds=0, first_token_events=False):
+               rows=None, cols=None, limits=None, settle_seconds=0, first_token_events=False,
+               decode=False, drain_events=False):
     """Call request(i) for a pre-agreed sequence of synthetic streams.
 
     Select panel_mode="square" (default), "wide" or "compact", or supply
     explicit rows and cols. Only the peer profile sets the worker dimensions.
     With first_token_events=True call request(i, events) instead. Pass one
     fresh event per stream to run_once(first_token_event=events[j]).
+    By default hold through confirmed completion. Set decode=True only
+    for an explicit experiment after the idle test, with first-token events.
     request returns a list of simultaneous run_once reports for one batch.
     available(n) must abort on loss of the lease or unexpected demand.
     The controller gets no permission to alter inference or terminate clients.
@@ -107,6 +112,9 @@ def run_window(root, exe, devices, request, available, metrics, *, panel_mode=No
             and len(set(devices)) == len(devices), "invalid GPU list")
     require(type(settle_seconds) is int and 0 <= settle_seconds <= 15, "invalid baseline settling time")
     require(type(first_token_events) is bool, "invalid first token option")
+    require(type(decode) is bool and (not decode or first_token_events),
+            "decode requires first-token events")
+    require(type(drain_events) is bool, "invalid drain option")
     geometry = FleetGeometry.select(panel_mode=panel_mode, rows=rows, cols=cols)
     root, exe = Path(root).resolve(), Path(exe).resolve(strict=True)
     root.mkdir(mode=0o700)
@@ -114,6 +122,7 @@ def run_window(root, exe, devices, request, available, metrics, *, panel_mode=No
     report = {"settle_seconds": settle_seconds, "devices": devices, **asdict(geometry),
               "first_token_events": first_token_events, "calls": [], "phases": [], "trace": [],
               "workers": {}, "finished": False, "pool_acceptance_checked": False}
+    report.update(decode=decode, drain_events=drain_events, drains=[], frames=[])
     workers, peers, writers = {}, {}, {}
     collector = Collector()
 
@@ -130,11 +139,24 @@ def run_window(root, exe, devices, request, available, metrics, *, panel_mode=No
         require(s.kv_fraction is None or s.kv_fraction < .85, "memory pressure")
         return s
 
-    def send(duties, reason, snap):
+    def send(duties, reason, snap, release=False):
+        start = time.perf_counter_ns()
+        frames = {}
+        failure = None
         for d, w in writers.items():
-            w.send(Decision(duties.get(d, 0), False, reason))
-        report["trace"].append([time.perf_counter_ns(), reason, [duties.get(d, 0) for d in devices],
-                                asdict(snap) if snap else None])
+            try:
+                frames[str(d)] = w.send(Decision(duties.get(d, 0), release, reason))
+            except OSError as exc:
+                failure = exc
+        if failure is not None:
+            raise failure
+        end = time.perf_counter_ns()
+        duty = [duties.get(d, 0) for d in devices]
+        report["trace"].append([end, reason, duty, asdict(snap) if snap else None])
+        if drain_events and frames:
+            report["frames"].append(dict(start_ns=start, end_ns=end, duty=duty,
+                                         reason=reason, sequences=frames))
+        return frames
 
     def phase(label, enabled, duration):
         start = time.perf_counter_ns()
@@ -147,7 +169,22 @@ def run_window(root, exe, devices, request, available, metrics, *, panel_mode=No
         report["phases"].append(dict(name=label, enabled=list(enabled), first_ns=start + 200_000_000,
                                      last_ns=time.perf_counter_ns()))
 
-    policy = None
+    gate = None
+
+    def publish(action, epoch, sample):
+        before = time.perf_counter_ns()
+        # Do not immediately overwrite the exact request frame with a zero
+        # heartbeat. No sleep or acknowledgement is on the dispatch path.
+        if (drain_events and not action.permille and not action.release
+                and action.reason != "request" and report["frames"]
+                and report["frames"][-1]["reason"] == "request"
+                and before - report["frames"][-1]["end_ns"] < 30_000_000):
+            return
+        seq = send({d: action.permille for d in devices}, action.reason, sample, action.release)
+        after = time.perf_counter_ns()
+        if action.reason == "request":
+            report["drains"].append(dict(epoch=epoch, publish_start_ns=before,
+                                         inhibit_published_ns=after, sequences=seq, workers=[]))
 
     def stop_workers():
         try:
@@ -172,29 +209,29 @@ def run_window(root, exe, devices, request, available, metrics, *, panel_mode=No
         raise RuntimeError("no idle confirmation")
 
     def stream(index, count):
-        nonlocal policy
+        # Authorize the test window before generating a synthetic arrival.
+        # There is no scrape between request entry and the initial hold.
         snapshot()
-        if policy:
-            # The caller knows the arrival before scheduler metrics are exported.
-            send({}, "request", None)
         events = tuple(threading.Event() for _ in range(count)) if first_token_events else ()
+        if gate:
+            group = gate.arrive(count)
+            entered = group[0].request_in_ns
+            if not gate.failed:
+                report["drains"][-1]["request_in_ns"] = entered
+        else:
+            entered = time.perf_counter_ns()
         with ThreadPoolExecutor(max_workers=1) as pool:
             future = pool.submit(request, index, events) if events else pool.submit(request, index)
             try:
                 while not future.done():
-                    s = snapshot(count)
-                    if policy:
-                        fields = asdict(s)
-                        # A zero-running scrape inside our open stream cannot confer
-                        # an idle grant. Missing measurements always mean a hold.
-                        fields["running"] = max(1, s.running)
-                        # One fast stream may already be decoding while the
-                        # scheduler has yet to report a second request.
-                        if any(not event.is_set() for event in events):
-                            fields["waiting"] = max(1, s.waiting)
-                        decision = policy.update(now=time.monotonic(), **fields)
-                        send({d: decision.permille for d in devices}, decision.reason, s)
+                    if gate:
+                        for ticket, event in zip(group, events):
+                            if event.is_set():
+                                gate.payload(ticket)
+                        action = gate.observe(lambda: snapshot(count), raise_on_error=True)
+                        require(not gate.failed and action.reason != "signal-error", "control failure")
                     else:
+                        s = snapshot(count)
                         report["trace"].append([time.perf_counter_ns(), "baseline", [], asdict(s)])
                     time.sleep(.06)
                 batch = future.result()
@@ -204,19 +241,27 @@ def run_window(root, exe, devices, request, available, metrics, *, panel_mode=No
                     stop_workers()
                     send({}, "abort", None)
                 raise
-        report["calls"].append(dict(index=index, controlled=bool(policy), batch=batch))
+        for result in batch:
+            result["request_in_ns"] = entered
+            if gate:
+                result["epoch"] = group[0].epoch
+            if type(result.get("first_ns")) is int:
+                result["entry_ttft_ms"] = (result["first_ns"] - entered) / 1e6
+        report["calls"].append(dict(index=index, controlled=bool(gate), batch=batch))
         save()
         require(len(batch) == count and all(x.get("ok") and x["itl_est_ms"] for x in batch),
                 "stream failed")
         require(all(event.is_set() for event in events), "missing first token event")
         drain(count)
-        if policy:
+        if gate:
+            for ticket in group:
+                gate.end(ticket)
+            report["drains"][-1]["request_end_ns"] = time.perf_counter_ns()
             # Drain the previous request and observe a real idle interval.
             start = time.monotonic()
             while time.monotonic() - start < 1.0:
-                s = snapshot()
-                dec = policy.update(now=time.monotonic(), **asdict(s))
-                send({d: dec.permille for d in devices}, dec.reason, s)
+                dec = gate.observe(snapshot, raise_on_error=True)
+                require(not gate.failed and dec.reason != "signal-error", "control failure")
                 time.sleep(.06)
         else:
             # Match the inter-batch gap even while no worker is running.
@@ -256,6 +301,8 @@ def run_window(root, exe, devices, request, available, metrics, *, panel_mode=No
                     log = stack.enter_context((work / "output").open("xb"))
                     cmd = [exe, "--config", peer.profile, "--progress", "--inference-state",
                            writer.path, "--stop-file", root / "stop"]
+                    if drain_events:
+                        cmd.append("--drain-events")
                     workers[d] = subprocess.Popen(
                         cmd, cwd=work, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
                         env=dict(os.environ, NEURO_MAX_SECONDS="80", NEURO_MAX_ATTEMPTS="",
@@ -268,7 +315,7 @@ def run_window(root, exe, devices, request, available, metrics, *, panel_mode=No
                     phase("odd", devices[1::2], .95)
                 phase("hold", [], .9)
                 phase("return", devices, .95)
-                policy = Policy(**limits)
+                gate = RequestGate(publish, Policy(**limits), decode=decode, clock=time.perf_counter_ns)
                 stream(4, 1)
                 stream(5, 1)
                 stream(6, 2)
@@ -308,9 +355,15 @@ def run_window(root, exe, devices, request, available, metrics, *, panel_mode=No
                 for res in call["batch"]:
                     res["overlap"] = summarize_overlap(res, samples, devices,
                                                        macs_per_tile=geometry.macs_per_tile)
+        if drain_events:
+            try:
+                report["drains"] = read_drains(root, report)
+            except (OSError, ValueError, TypeError, KeyError, IndexError) as error:
+                # A missing drain sample must not invalidate an independent proof.
+                report["drain_error"] = type(error).__name__
         workers.clear()
         writers.clear()  # The post-check runs after every Writer.owned() has exited.
-        policy = None
+        gate = None
         stream(7, 1)
         valid = all(p["summary"]["ok"] and all(
             (v["delta_tiles"] > 0) == (int(d) in p["enabled"])

@@ -59,6 +59,13 @@ class PanelTests(unittest.TestCase):
             if "--progress" in command:
                 prefix = (f"NPROG1 1000000000 0 -2\nNPROG1 3050000000 {tiles // 2} -2\n"
                           f"NPROG1 5950000000 {tiles} -2\n").encode()
+            if "--drain-events" in command:
+                frame = (cwd / command[command.index("--inference-state") + 1]).read_bytes()
+                self.assertEqual(frame.split()[3], b"1000")
+                prefix = b"NRESUME1 2 1050000000 1040000000 0\n"
+                for i in range(50):
+                    completed = (0 if i < 10 else 1 if i < 30 else 2) * tiles // 2
+                    prefix += f"NPROG1 {1000000000 + i * 100000000} {completed} 1000\n".encode()
             return prefix + f"1 {count} {tiles} {tail}\n".encode(), None
 
         child.communicate.side_effect = finish
@@ -90,6 +97,25 @@ class PanelTests(unittest.TestCase):
         with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             self.run_cli(rate, "--miner", __file__, "--compact", "--batch", "--seconds", 5, "--warmup", -1)
         self.assertEqual(self.spawn.call_count, 1)
+
+    def test_isolated_controlled_compact_issues_live_grant(self):
+        with patch.object(rate.time, "perf_counter", side_effect=[10., 15.]):
+            result = self.run_cli(rate, "--miner", __file__, "--compact", "--controlled",
+                                  "--seconds", "5", "--warmup", "2")
+        self.assertTrue(result["controlled"])
+        self.assertFalse(result["batch"])
+        sample = result["samples"][0]["steady"]
+        self.assertEqual(sample["attempts"], 1)
+        for args in (["--batch", "--warmup", 2], []):
+            with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                self.run_cli(rate, "--miner", __file__, "--compact", "--controlled", *args)
+        self.assertEqual(self.spawn.call_count, 1)
+
+    def test_lost_grant_and_missing_resume_fail_full_duty(self):
+        data = b"NPROG1 1000000000 0 -1\nNPROG1 1200000000 61440 0\n"
+        for raw in (data, data.replace(b" 0\n", b" 1000\n")):
+            with self.assertRaises(ValueError):
+                rate.steady_work(raw, 5, 2, 1536, 5120, 122880, controlled=True)
 
     def test_no_credit_for_stalled_or_invalid_progress(self):
         start = b"NPROG1 1000000000 0 -2\nNPROG1 3000000000 61440 -2\n"

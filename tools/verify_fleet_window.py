@@ -21,11 +21,15 @@ import zlib
 if __package__:
     from .bench_pearl_peer import HEADER, MAX_PROOFS, NBITS
     from .fleet_geometry import FleetGeometry
+    from .fleet_qualification import Limits, qualify_window
+    from .fleet_drain import read_drains
     from .test_miner_loopback import LIMIT, REFERENCE, remaining, require
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from bench_pearl_peer import HEADER, MAX_PROOFS, NBITS
     from fleet_geometry import FleetGeometry
+    from fleet_qualification import Limits, qualify_window
+    from fleet_drain import read_drains
     from test_miner_loopback import LIMIT, REFERENCE, remaining, require
 
 
@@ -96,7 +100,7 @@ def _counts(receipts, progress, first=0, last=2**63 - 1):
     return dict(total, per_device=by_device)
 
 
-def verify_window(root, reference, timeout=300):
+def verify_window(root, reference, timeout=300, *, limits=None):
     """Return a JSON-safe report. Malformed or incomplete manifests raise ValueError."""
     root, reference = Path(root), Path(reference).resolve(strict=True)
     require(0 < timeout <= 1800, "invalid timeout")
@@ -168,6 +172,17 @@ def verify_window(root, reference, timeout=300):
             counts = _counts(receipts, progress, first, last)
             batch.append(dict(counts, first_ns=first, last_ns=last))
         result["calls"].append(dict(index=call["index"], controlled=call["controlled"], batch=batch))
+    # Do not qualify any summary whose per-PID raw events cannot be replayed.
+    if data.get("drain_events") is True:
+        try:
+            rebuilt = read_drains(root, data)
+            require(rebuilt == data["drains"] and "drain_error" not in data, "drain replay mismatch")
+            data["drains"] = rebuilt
+        except (OSError, ValueError, TypeError, KeyError, IndexError, AttributeError):
+            data["drains"] = []
+    else:
+        data["drains"] = []
+    result.update(qualify_window(data, result, limits=limits))
     return result
 
 
@@ -176,13 +191,18 @@ def main():
     parser.add_argument("--root", required=True, type=Path)
     parser.add_argument("--reference", required=True, type=Path)
     parser.add_argument("--timeout", type=int, default=300)
+    parser.add_argument("--qualification-limits", type=Path,
+                        help="require full qualification against a preregistered JSON Limits object")
     args = parser.parse_args()
     try:
-        result = verify_window(args.root, args.reference, args.timeout)
+        limits = None
+        if args.qualification_limits:
+            limits = Limits(**json.loads(_read(args.qualification_limits, 4096)))
+        result = verify_window(args.root, args.reference, args.timeout, limits=limits)
     except (OSError, ValueError, TypeError, KeyError, RecursionError, subprocess.TimeoutExpired):
         result = dict(ok=False, error="invalid_capture_or_verifier_failure")
     print(json.dumps(result, allow_nan=False))
-    return 0 if result["ok"] else 1
+    return 0 if result.get("qualified" if args.qualification_limits else "ok") else 1
 
 
 if __name__ == "__main__":

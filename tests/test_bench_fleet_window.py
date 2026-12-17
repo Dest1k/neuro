@@ -27,14 +27,16 @@ class WindowTests(unittest.TestCase):
         self.enterContext(patch("socket.socket", side_effect=AssertionError("unexpected network")))
         self.enterContext(patch("subprocess.Popen", side_effect=AssertionError("unexpected subprocess")))
 
-    def simulate(self, fault="healthy", *, first_token_events=False, **panel):
+    def simulate(self, fault="healthy", *, first_token_events=False, drain_events=False, **panel):
         self.fault = fault
+        self.drain_events = drain_events
         self.root = self.base / fault
         self.ns, self.end, self.index = 0, 0, -1
         self.workers, self.events = [], []
         self.releases, self.generated = [], 0
         return fleet.run_window(self.root, __file__, [0, 1], self.request, self.guard, "fixture",
-                                first_token_events=first_token_events, limits={"itl_ms": 10}, **panel)
+                                first_token_events=first_token_events, drain_events=drain_events,
+                                limits={"itl_ms": 10}, **panel)
 
     @contextmanager
     def executor(self, max_workers):
@@ -51,7 +53,8 @@ class WindowTests(unittest.TestCase):
         if self.fault.startswith("stagger") and i == 6:
             starts = [60, 600]
         batch = [dict(ok=True, itl_est_ms=10, ttft_ms=ms, start_ns=self.ns,
-                      first_ns=self.ns + ms * 1_000_000, last_ns=self.end) for ms in starts]
+                      first_ns=self.ns + ms * 1_000_000, last_ns=self.end, done_ns=self.end)
+                 for ms in starts]
         self.releases = [(row["first_ns"], event) for row, event in zip(batch, events)]
         if self.fault == "missing-event" and i == 6:
             self.releases.pop()
@@ -71,7 +74,7 @@ class WindowTests(unittest.TestCase):
         if self.fault == "no-drain" and self.index == 4:
             running = 1
         if self.fault.startswith("stagger") and self.index == 6 and self.ns < self.end:
-            running = 1
+            running = 2 if self.end - self.ns <= 600_000_000 else 1
             self.generated += 1
         prompt = int(self.fault == "foreign-prefill" and len(self.workers) == 2)
         kv = .85 if self.fault == "pressure" and len(self.workers) == 2 else 0
@@ -88,10 +91,17 @@ class WindowTests(unittest.TestCase):
         return nullcontext(SimpleNamespace(profile=work / "profile.json", receipts=[], error=None))
 
     def writer(self, path):
+        device = int(path.parent.name)
+        sequence = (device + 1) * 1000
+
         def send(action):
-            self.workers[int(path.parent.name)].action = action
+            nonlocal sequence
+            sequence += 1
+            worker = self.workers[device]
+            worker.action, worker.sequence = action, sequence
             if action.reason == "abort":
                 self.events.append(("abort", action.permille))
+            return sequence
 
         @contextmanager
         def owned():
@@ -106,8 +116,10 @@ class WindowTests(unittest.TestCase):
 
     def spawn(self, cmd, *, cwd, stdout, **kwargs):
         self.assertEqual(cmd[cmd.index("--stop-file") + 1], self.root / "stop")
+        self.assertEqual(cmd.count("--drain-events"), int(self.drain_events))
         p = SimpleNamespace(pid=100 + len(self.workers), returncode=None, tiles=0, log=stdout,
-                            killed=False, terminated=False, waited=False, action=None)
+                            killed=False, terminated=False, waited=False, action=None,
+                            held=True, last=(0, 0, 0), observed=None)
         self.workers.append(p)
 
         def wait(timeout):
@@ -126,7 +138,37 @@ class WindowTests(unittest.TestCase):
         p.terminate = lambda: setattr(p, "terminated", True)
         return p
 
+    def control_events(self, p, start):
+        # One synchronous completion per active tick. Corrupt only GPU 1
+        # during the first controlled stream, leaving NPROG1 unchanged.
+        fault = self.fault if p.pid == 101 and self.index == 4 else None
+        seq = p.sequence
+        if p.action.permille:
+            admit, submit, done = (start + i * 1_000_000 for i in (1, 2, 3))
+            if p.held and fault != "missing-resume":
+                previous = start - 1_000_000 if fault == "busy-gap" else p.last[2]
+                p.log.write(f"NRESUME1 {seq} {done} {admit} {previous}\n".encode())
+            p.held = False
+            p.last = admit, submit, done
+        elif p.observed != seq:
+            p.held = True
+            if p.action.reason == "request":
+                if fault == "missing-ack":
+                    return
+                if fault == "wrong-seq":
+                    seq -= 1  # Previous positive grant, not the current request.
+            seen, ack = start + 1_000_000, start + 2_000_000
+            admit, submit, done = p.last
+            p.log.write(f"NDRAIN1 {seq} {seen} {admit} {submit} {done} {ack}\n".encode())
+            if (self.fault == "stagger-busy-after-decode" and self.index == 6 and p.pid == 101
+                    and p.action.reason == "drain"):
+                p.last = ack + 1, ack + 2, ack + 3
+            if p.action.reason == "request" and fault == "busy-held":
+                p.last = ack + 1, ack + 2, ack + 3
+        p.observed = p.sequence
+
     def tick(self, dt):
+        start = self.ns
         self.ns += round(dt * 1e9)
         for t, signal in self.releases:
             if t <= self.ns:
@@ -134,6 +176,8 @@ class WindowTests(unittest.TestCase):
         for p in self.workers:
             if p.waited:
                 continue
+            if self.drain_events:
+                self.control_events(p, start)
             duty = p.action.permille
             if duty or (self.fault == "bad-hold" and p.action.reason == "hold"):
                 p.tiles += self.tiles_per_attempt
@@ -177,26 +221,84 @@ class WindowTests(unittest.TestCase):
     def test_controlled_stop_and_resumption(self):
         report = self.simulate()
         self.assertTrue(report["finished"] and report["measurement_valid"])
+        self.assertFalse(report["drain_events"])
+        self.assertEqual(report["frames"], [])
         phases = {p["name"]: p["summary"]["active_devices"] for p in report["phases"]}
         self.assertEqual(phases, {"warmup": 2, "all": 2, "even": 1, "odd": 1, "hold": 0,
                                   "return": 2, "final": 2})
         self.assertTrue(all(p.waited and not p.killed and not p.terminated for p in self.workers))
         self.assertIn(("http-exit", 7, True), self.events)
 
-    def test_staggered_streams_hold_until_both_first_chunks(self):
-        report = self.simulate("stagger", first_token_events=True)
+    def test_worker_ack_and_first_idle_completion_match_each_request(self):
+        report = self.simulate(drain_events=True)
+        self.assertTrue(report["finished"] and report["measurement_valid"])
+        self.assertIsNone(report.get("drain_error"))
+        self.assertTrue(all(set(f["sequences"]) == {"0", "1"} for f in report["frames"]))
+        frames = [f for f in report["frames"] if f["reason"] == "request"]
+        self.assertEqual(len(frames), 3)
+        self.assertEqual([d["epoch"] for d in report["drains"]], [1, 2, 3])
+        for frame, drain in zip(frames, report["drains"]):
+            self.assertEqual(frame["duty"], [0, 0])
+            self.assertEqual(frame["sequences"], drain["sequences"])
+            self.assertEqual([w["device"] for w in drain["workers"]], [0, 1])
+            for worker in drain["workers"]:
+                device = worker["device"]
+                self.assertEqual(worker["pid"], self.workers[device].pid)
+                self.assertEqual(worker["epoch"], drain["epoch"])
+                self.assertEqual(worker["sequence"], frame["sequences"][str(device)])
+                self.assertLess(worker["last_done_ns"], worker["hold_seen_ns"])
+                self.assertEqual(worker["drained_ack_ns"], frame["start_ns"] + 2_000_000)
+                self.assertGreaterEqual(worker["resume_grant_ns"], drain["request_end_ns"])
+                self.assertEqual(worker["resume_first_done_ns"], worker["resume_grant_ns"] + 3_000_000)
+                self.assertEqual(worker["idle_first_done_ns"], worker["resume_first_done_ns"])
+        saved = json.loads((self.root / "result.json").read_bytes())
+        self.assertEqual(fleet.read_drains(self.root, saved), report["drains"])
+
+    def test_unreliable_drain_evidence_cannot_use_progress_as_ack(self):
+        for fault in ("missing-ack", "wrong-seq", "busy-held", "busy-gap", "missing-resume"):
+            with self.subTest(fault=fault):
+                report = self.simulate(fault, drain_events=True)
+                self.assertTrue(report["finished"] and report["measurement_valid"])
+                self.assertTrue(report["drain_error"])
+                self.assertTrue(all(not d["workers"] for d in report["drains"]))
+                self.assertTrue(all(p.waited and p.log.closed for p in self.workers))
+
+    def test_unreported_activity_during_second_pause_after_decode(self):
+        report = self.simulate("stagger-busy-after-decode", first_token_events=True,
+                               decode=True, drain_events=True)
         self.assertTrue(report["measurement_valid"])
+        self.assertIn("drain_error", report)
+
+    def test_staggered_streams_hold_until_both_first_chunks(self):
+        report = self.simulate("stagger", first_token_events=True, decode=True, drain_events=True)
+        self.assertTrue(report["measurement_valid"])
+        self.assertIsNone(report.get("drain_error"))
         controlled = report["calls"][6]
         self.assertTrue(controlled["arrival"]["ok"])
         self.assertEqual(controlled["arrival"]["nonzero_or_invalid_grants"], 0)
         self.assertEqual(controlled["batch"][1]["overlap"]["active_devices"], 2)
+        drain = report["drains"][-1]
+        self.assertEqual(len(drain["workers"]), 2)
+        for worker in drain["workers"]:
+            self.assertGreaterEqual(worker["resume_grant_ns"], controlled["batch"][1]["first_ns"])
+            self.assertLess(worker["resume_first_done_ns"], controlled["batch"][0]["done_ns"])
+            self.assertGreater(worker["idle_first_done_ns"], drain["request_end_ns"])
 
-    def test_detect_early_probe_without_first_chunk_feedback(self):
+    def test_missing_first_chunk_feedback_holds_entire_request(self):
         report = self.simulate("stagger-legacy")
-        self.assertFalse(report["measurement_valid"])
-        arrival = report["calls"][6]["arrival"]
-        self.assertFalse(arrival["ok"])
-        self.assertGreater(arrival["nonzero_or_invalid_grants"], 0)
+        self.assertTrue(report["measurement_valid"])
+        control = report["calls"][6]
+        self.assertTrue(control["arrival"]["ok"])
+        self.assertEqual(control["arrival"]["nonzero_or_invalid_grants"], 0)
+        self.assertEqual(control["batch"][1]["overlap"]["active_devices"], 0)
+        self.assertEqual(control["batch"][0]["epoch"], report["drains"][-1]["epoch"])
+        self.assertTrue(all(call["batch"][0]["request_in_ns"] <= call["batch"][0]["start_ns"]
+                            for call in report["calls"]))
+
+    def test_decode_without_events_refused_before_any_load(self):
+        with self.assertRaisesRegex(RuntimeError, "decode requires"):
+            self.simulate(decode=True)
+        self.assertEqual(self.index, -1)
 
     def test_missing_first_event_fails_closed(self):
         with self.assertRaisesRegex(RuntimeError, "missing first token event"):

@@ -99,11 +99,13 @@ class ProbeTests(unittest.TestCase):
             signal = threading.Event()
             seen = []
             self.wire.payload = response(delta(role="assistant", content="") +
+                                         delta(**{name: " \n"}) +
                                          delta(**{name: TEXT}) + delta(content=TEXT) + usage(3) + DONE)
             with patch.object(signal, "set", side_effect=lambda: seen.append(self.wire.now)):
                 result = bench.run_once(URL, "m", first_token_event=signal)
             self.assertTrue(result["ok"])
             self.assertEqual(seen, [result["first_ns"]])
+            self.assertEqual(result["chunk_ns"], [result["first_ns"], result["last_ns"]])
         signal.set()
         self.assertEqual(bench.run_once(URL, "m", first_token_event=signal)["error"], "invalid_config")
 

@@ -1,0 +1,180 @@
+"""Synthetic evidence only. No GPU, model, proof checker or network required."""
+from dataclasses import replace
+from pathlib import Path
+import sys
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from fleet_qualification import Limits, qualify_window, stream_stats
+
+
+MS = 1_000_000
+
+
+def stream(t):
+    return dict(ok=True, request_in_ns=t, start_ns=t + MS, first_ns=t + 10 * MS,
+                last_ns=t + 30 * MS, done_ns=t + 40 * MS, completion_tokens=5,
+                chunks=3, chunk_ns=[t + 10 * MS, t + 15 * MS, t + 30 * MS],
+                server_itl_ms=[3, 4, 5, 6])
+
+
+class QualificationTests(unittest.TestCase):
+    def setUp(self):
+        self.verified = dict(ok=True, verified=8, receipts=8, duplicate_roots=0)
+        self.limits = Limits(min_requests=4, min_intervals=8, min_drains=3,
+                             max_drain_p99_ms=5, max_p95_ratio=1.05, max_p99_ratio=1.07,
+                             min_tok_s_ratio=.97, latency="server_itl_ms")
+        self.window = dict(finished=True, measurement_valid=True, drain_events=True, calls=[], drains=[],
+                           inference_errors=dict(errors=0, oom=0, preemptions=0),
+                           devices=[1, 3, 5, 7], workers={})
+        for d in self.window["devices"]:
+            self.window["workers"][str(d)] = dict(pid=100 + d, exit=0, error=None)
+        for i in range(8):
+            t = (1 + i) * 100 * MS
+            batch = [stream(t) for _ in range(2 if i in (3, 6) else 1)]
+            self.window["calls"].append(dict(index=i, controlled=4 <= i <= 6, batch=batch))
+            if 4 <= i <= 6:
+                # Both simultaneous clients share one inhibition epoch.
+                for request in batch:
+                    request["epoch"] = i
+                workers = []
+                for n, d in enumerate(self.window["devices"]):
+                    workers.append(dict(device=d, pid=100 + d, epoch=i, hold_seen_ns=t + MS,
+                                        last_admitted_ns=t - MS, last_submit_ns=t,
+                                        last_done_ns=t + n * MS, drained_ack_ns=t + (n + 1) * MS,
+                                        sequence=i, resume_grant_ns=t + 60 * MS,
+                                        resume_publish_end_ns=t + 61 * MS,
+                                        resume_first_admitted_ns=t + 62 * MS,
+                                        resume_first_done_ns=t + 64 * MS, idle_first_done_ns=t + 64 * MS,
+                                        admissions_after_hold=0, activity_after_drain=0, cuda_errors=0))
+                self.window["drains"].append(dict(epoch=i, request_in_ns=t,
+                                                  sequences={str(d): i for d in self.window["devices"]},
+                                                  request_end_ns=t + 50 * MS,
+                                                  inhibit_published_ns=t + MS // 2, workers=workers))
+
+    def evaluate(self):
+        return qualify_window(self.window, self.verified, limits=self.limits)
+
+    def test_tp4_uses_last_ack_and_actual_entry(self):
+        result = self.evaluate()
+        self.assertTrue(result["qualified"])
+        self.assertEqual(result["drain_ms"]["p99"], 4)
+        self.assertEqual(result["drain_ms"]["n"], 3)
+        self.assertEqual(result["controlled"]["ttft_ms"]["p95"], 10)
+        self.assertEqual(result["controlled"]["server_itl_ms"]["p99"], 6)
+        self.assertEqual(result["controlled"]["sse_gap_ms"]["p99"], 15)
+        self.assertEqual(result["controlled"]["completion_tokens"], 20)
+        self.assertAlmostEqual(result["controlled"]["tok_s"], 20 / .120)
+
+    def test_measured_duration_is_union_even_with_nested_or_staggered_streams(self):
+        stats = stream_stats([stream(90 * MS), stream(0), stream(30 * MS), stream(0)])
+        self.assertEqual(stats["active_ns"], 110 * MS)
+        self.assertEqual(stats["ttft_ms"]["n"], 4)
+        self.assertAlmostEqual(stats["tok_s"], 20 / .110)
+
+    def test_verified_proofs_cannot_rescue_timing(self):
+        for field in ("measurement_valid", "finished"):
+            self.window[field] = False
+            result = self.evaluate()
+            self.assertTrue(result["proof_ok"])
+            self.assertFalse(result["measurement_valid"] or result["qualified"])
+            self.window[field] = True
+        self.window["calls"][5]["batch"][0]["done_ns"] = 1
+        self.assertFalse(self.evaluate()["qualified"])
+        self.assertFalse(self.evaluate()["measurement_valid"])
+
+    def test_partial_or_fabricated_evidence_fails_closed(self):
+        self.assertFalse(qualify_window(self.window, self.verified)["qualified"])
+        self.assertFalse(qualify_window({}, {})["qualified"])
+        self.assertFalse(qualify_window(self.window, dict(self.verified, ok=1),
+                                       limits=self.limits)["proof_ok"])
+        self.verified["verified"] -= 1
+        self.assertFalse(self.evaluate()["qualified"])
+        self.verified["verified"] += 1
+        self.window["calls"][6]["batch"].pop()
+        self.assertFalse(self.evaluate()["qualified"])
+
+    def test_drain_rejects_lost_stale_unsafe_and_wrong_device_evidence(self):
+        row = self.window["drains"][1]
+        ack = row["workers"][1]
+        for k, v in (("epoch", 4), ("device", 1), ("pid", 105), ("hold_seen_ns", 1),
+                     ("last_done_ns", ack["drained_ack_ns"] + 1),
+                     ("last_admitted_ns", ack["hold_seen_ns"] + 1),
+                     ("admissions_after_hold", 1), ("activity_after_drain", True),
+                     ("cuda_errors", 1), ("drained_ack_ns", float("nan"))):
+            with self.subTest(field=k):
+                old = ack[k]
+                ack[k] = v
+                self.assertFalse(self.evaluate()["drain_ok"])
+                self.assertFalse(self.evaluate()["qualified"])
+                ack[k] = old
+        worker = row["workers"].pop()
+        self.assertFalse(self.evaluate()["drain_ok"])
+        row["workers"].append(worker)
+        self.window["drains"].pop()
+        self.assertFalse(self.evaluate()["drain_ok"])
+
+    def test_legacy_or_failed_drain_and_partial_itl_are_insufficient(self):
+        for k, v in (("drain_error", "KeyError"), ("drain_events", False)):
+            self.assertFalse(qualify_window(dict(self.window, **{k: v}), self.verified,
+                                           limits=self.limits)["drain_ok"])
+        self.window["calls"][5]["batch"][0]["server_itl_ms"] = [.1]
+        self.assertFalse(self.evaluate()["sample_sufficient"])
+        self.assertFalse(self.evaluate()["qualified"])
+
+    def test_idle_worker_still_needs_fresh_ack(self):
+        ack = self.window["drains"][0]["workers"][0]
+        ack.update(last_admitted_ns=0, last_submit_ns=0, last_done_ns=0)
+        self.assertTrue(self.evaluate()["drain_ok"])
+        del ack["hold_seen_ns"]
+        self.assertFalse(self.evaluate()["drain_ok"])
+
+    def test_sse_is_not_itl_and_missing_itl_cannot_use_an_average(self):
+        for call in self.window["calls"]:
+            for s in call["batch"]:
+                del s["server_itl_ms"]
+                s["itl_est_ms"] = 1
+        result = self.evaluate()
+        self.assertEqual(result["controlled"]["server_itl_ms"]["n"], 0)
+        self.assertFalse(result["qualified"] or result["sample_sufficient"])
+        self.limits = replace(self.limits, latency="sse_gap_ms")
+        self.assertTrue(self.evaluate()["qualified"])
+
+    def test_missing_budget_insufficient_n_and_inference_regressions(self):
+        limits = self.limits
+        for key in ("min_requests", "min_intervals", "min_drains"):
+            self.limits = replace(limits, **{key: 100})
+            self.assertFalse(self.evaluate()["qualified"] or self.evaluate()["sample_sufficient"])
+        self.limits = replace(limits, max_drain_p99_ms=3)
+        self.assertFalse(self.evaluate()["qualified"])
+        self.limits = limits
+        self.window["inference_errors"]["oom"] = 1
+        self.assertFalse(self.evaluate()["inference_slo_ok"])
+        self.window["inference_errors"]["oom"] = 0
+        req = self.window["calls"][4]["batch"][0]
+        req["server_itl_ms"][-1] = 7
+        self.assertFalse(self.evaluate()["inference_slo_ok"])
+        req["server_itl_ms"][-1] = 6
+        req["done_ns"] += 10 * MS
+        self.assertFalse(self.evaluate()["inference_slo_ok"])
+
+    def test_bad_samples_and_budget_types_are_never_admitted(self):
+        for key, value in (("min_drains", True), ("max_p95_ratio", float("inf")),
+                           ("max_drain_p99_ms", -1), ("latency", "itl_est_ms")):
+            with self.assertRaises(ValueError):
+                replace(self.limits, **{key: value})
+        row = self.window["calls"][5]["batch"][0]
+        for key, value in (("server_itl_ms", [float("nan")]), ("completion_tokens", True),
+                           ("chunk_ns", [row["first_ns"], row["last_ns"]]),
+                           ("request_in_ns", 1), ("ok", False)):
+            with self.subTest(field=key):
+                old = row[key]
+                row[key] = value
+                self.assertFalse(self.evaluate()["qualified"])
+                row[key] = old
+        self.window["workers"]["1"]["error"] = "overflow"
+        self.assertFalse(self.evaluate()["qualified"])
+
+
+if __name__ == "__main__":
+    unittest.main()

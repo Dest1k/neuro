@@ -39,9 +39,11 @@ resume, the measured requests and a final return. The standalone state
 and missing controller states are invalid in the controlled samples. The
 first 200 ms of each manual phase are excluded from steady-state rates.
 
-Before each request this harness explicitly signals arrival. During
-the request the ordinary policy uses actual scheduler and latency samples.
-An outstanding stream prevents an idle grant between scrapes. By default
+The current harness defaults to idle-only. See [request admission](request-admission.md)
+for `drain_events=True` and qualification. Before dispatch it revokes all
+grants. An outstanding stream prevents an idle grant between scrapes.
+Only an explicit `decode=True, first_token_events=True` experiment can probe
+during a request. For this experiment, absent a caller-supplied policy,
 the ITL budget is 112% of the observed single-stream baseline median from
 the server histograms, with 125% of the largest measured TTFT as the first
 token guard. The duty is dynamic. Missing server ITL means no decode probe.

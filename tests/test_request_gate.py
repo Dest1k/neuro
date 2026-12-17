@@ -228,6 +228,46 @@ class RequestTests(unittest.TestCase):
                 self.assertEqual(path.read_bytes(), current)
                 self.assertFalse(list(path.parent.glob(".nif-*")))
 
+    def test_new_request_wins_during_transient_positive_rename_failure(self):
+        with TemporaryDirectory() as d:
+            path = Path(d) / "state"
+            with control.Writer(path).owned() as writer:
+                g = control.RequestGate(writer, control.Policy(), clock=lambda: self.now * 1_000_000)
+                self.idle(g)
+                replace = control.os.replace
+                attempts = []
+
+                def deny_once(tmp, target):
+                    attempts.append(Path(tmp).read_bytes().split()[3])
+                    if len(attempts) == 1:
+                        raise PermissionError()
+                    replace(tmp, target)
+
+                with patch.object(control.os, "replace", deny_once), patch.object(
+                        control.time, "sleep", side_effect=lambda _: g.arrive()):
+                    self.assertEqual(self.step(g, 440), 0)
+                self.assertEqual(attempts, [b"1000", b"0"])
+                self.assertFalse(g.failed)
+                self.assertEqual(path.read_bytes().split()[3], b"0")
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows worker file sharing")
+    def test_windows_rename_while_worker_owns_a_shared_reader(self):
+        import msvcrt
+        import os
+        with TemporaryDirectory() as d:
+            path = Path(d) / "state"
+            with control.Writer(path).owned() as writer:
+                for i in range(75):
+                    handle = control._create(str(path), 0x80000000, 7, None, 3, 0, None)
+                    fd = msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY)
+                    with os.fdopen(fd, "rb") as current:
+                        old = current.read()
+                        duty = 1000 if i % 2 == 0 else 0
+                        seq = writer.send(control.Decision(duty, False, "test"), retries=0)
+                        current.seek(0)
+                        self.assertEqual(current.read(), old)
+                        self.assertEqual(list(map(int, path.read_bytes().split()[2:4])), [seq, duty])
+
     def test_failed_rename_revokes_own_positive_and_never_retries_in_ingress(self):
         with TemporaryDirectory() as d:
             path = Path(d) / "state"

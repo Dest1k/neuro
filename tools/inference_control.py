@@ -279,17 +279,75 @@ class RequestGate:
         # Only the single atomic rename is serialized with ingress.
         try:
             with self._writer.prepare(action) as commit:
-                with self._lock:
-                    if self.failed or version != (self._revision, self._scrape):
-                        return Decision(0, False, "superseded")
-                    if not 0 <= self._clock() - started < 200_000_000:
-                        self._policy = self._policy.reset_after_error()
-                        return self._send(Decision(0, True, "signal-error"))
-                    commit(0)
-                    return action
+                # A reader can temporarily block a Windows replacement. Only
+                # grants may retry. Revalidate *after* each unlocked delay.
+                for retry in range(5):
+                    if retry:
+                        time.sleep(.002)
+                    with self._lock:
+                        if self.failed or version != (self._revision, self._scrape):
+                            return Decision(0, False, "superseded")
+                        if not 0 <= self._clock() - started < 200_000_000:
+                            self._policy = self._policy.reset_after_error()
+                            return self._send(Decision(0, True, "signal-error"))
+                        try:
+                            commit(0)
+                        except PermissionError:
+                            if retry == 4:
+                                raise
+                            continue
+                        return action
         except Exception:
             self.lost()
             return Decision(0, True, "writer-lost")
+
+
+if os.name == "nt":
+    import ctypes as _ct
+    from ctypes import wintypes as _w
+
+    class _RenameInfo(_ct.Structure):
+        _fields_ = [("flags", _w.DWORD), ("root", _w.HANDLE), ("length", _w.DWORD),
+                    ("name", _w.WCHAR * 1)]
+
+    _k32 = _ct.WinDLL("kernel32", use_last_error=True)
+    _create = _k32.CreateFileW
+    _create.argtypes = [_w.LPCWSTR, _w.DWORD, _w.DWORD, _w.LPVOID, _w.DWORD, _w.DWORD, _w.HANDLE]
+    _create.restype = _w.HANDLE
+    _set_info = _k32.SetFileInformationByHandle
+    _set_info.argtypes = [_w.HANDLE, _ct.c_int, _w.LPVOID, _w.DWORD]
+    _set_info.restype = _w.BOOL
+    _close = _k32.CloseHandle
+    _close.argtypes = [_w.HANDLE]
+    _close.restype = _w.BOOL
+
+    def _replace_with_readers(tmp, destination):
+        # Same-directory, private NIF1 files only. FileRenameInfoEx with
+        # REPLACE_IF_EXISTS | POSIX_SEMANTICS keeps old readers on the old
+        # file. The next reader sees the new frame without a delete gap.
+        name = os.path.abspath(destination).encode("utf-16-le")
+        buf = _ct.create_string_buffer(_ct.sizeof(_RenameInfo) + len(name))
+        info = _RenameInfo.from_buffer(buf)
+        info.flags, info.length = 3, len(name)
+        _ct.memmove(_ct.addressof(buf) + _RenameInfo.name.offset, name, len(name))
+        # DELETE access, share read/write/delete, OPEN_EXISTING.
+        handle = _create(tmp, 0x10000, 7, None, 3, 0, None)
+        if handle == _w.HANDLE(-1).value:
+            raise _ct.WinError(_ct.get_last_error())
+        try:
+            if not _set_info(handle, 22, buf, _ct.sizeof(buf)):
+                raise _ct.WinError(_ct.get_last_error())
+        finally:
+            _close(handle)
+
+
+def _replace_frame(tmp, path):
+    try:
+        os.replace(tmp, path)
+    except PermissionError as exc:
+        if os.name != "nt" or getattr(exc, "winerror", None) not in (5, 32):
+            raise
+        _replace_with_readers(tmp, path)
 
 
 class Writer:
@@ -373,7 +431,7 @@ class Writer:
                     raise RuntimeError("superseded control frame")
                 for retry in range(retries + 1):
                     try:
-                        os.replace(tmp, self.path)
+                        _replace_frame(tmp, self.path)
                         self.sequence = seq
                         self._positive = data if decision.permille else None
                         return seq

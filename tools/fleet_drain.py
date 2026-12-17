@@ -1,0 +1,142 @@
+"""Reconstruct revocation and first completed work from local, per-PID stdout.
+
+Strictly offline. The native instrumented path has a single synchronous issuer.
+The previous completion on NRESUME1 must still match the drained worker.
+"""
+from pathlib import Path
+
+
+def _check(predicate):
+    if not predicate:
+        raise ValueError("inconsistent compute evidence")
+
+
+def _ns(x):
+    return type(x) is int and 0 <= x < 2**63
+
+
+def _records(path, commands):
+    _check(path.is_file() and not path.is_symlink() and path.stat().st_size <= 16 * 1024**2)
+    result = {}
+    last_seq = last_clock = 0
+    for line in path.read_bytes().splitlines():
+        if not (b"NDRAIN" in line or b"NRESUME" in line):
+            continue
+        tag, *fields = line.split()
+        drain = tag == b"NDRAIN1"
+        _check((drain or tag == b"NRESUME1") and len(fields) == (6 if drain else 4)
+               and all(v.isdigit() and len(v) <= 19 for v in fields))
+        seq, *times = map(int, fields)
+        _check(_ns(seq) and seq > last_seq and all(_ns(t) for t in times))
+        last_seq = seq
+        # Writer.owned issues an unconditional initial stop before spawn.
+        if seq == min(commands) - 1 and drain and times[1:4] == [0, 0, 0]:
+            continue
+        start, _, duty = commands[seq]
+        _check(drain == (duty == 0))
+        if drain:
+            seen, admit, submit, done, ack = times
+            _check(max(start, last_clock) <= seen <= ack
+                   and (admit == submit == done == 0 or 0 < admit <= submit <= done <= seen))
+            last_clock = ack
+        else:
+            done, admit, prev = times
+            _check(max(start, last_clock, prev) <= admit <= done and done > prev)
+            last_clock = done
+        result[seq] = times
+    return result
+
+
+def _commands(frames, index, key):
+    commands = {}
+    last_seq, last_time = None, 0
+    for row in frames:
+        seq = row["sequences"][key]
+        start, end = row["start_ns"], row["end_ns"]
+        duty = row["duty"][index]
+        _check(_ns(seq) and seq > 0 and (last_seq is None or seq == last_seq + 1)
+               and _ns(start) and _ns(end) and last_time <= start <= end
+               and _ns(duty) and duty <= 1000)
+        commands[seq] = (start, end, duty)
+        last_time, last_seq = end, seq
+    _check(commands)
+    return commands
+
+
+def read_drains(root, data):
+    """Require the actual request frame, never a later keepalive or progress tick."""
+    devices, frames = data["devices"], data["frames"]
+    calls = [c["batch"] for c in data["calls"] if c["controlled"]]
+    drains = [dict(d, workers=[]) for d in data["drains"]]
+    indices = [i for i, f in enumerate(frames) if f["reason"] == "request"]
+    _check(data["drain_events"] is True and type(data["decode"]) is bool
+           and len(calls) == len(drains) == len(indices) > 0)
+    for i, device in enumerate(devices):
+        _check(_ns(device))
+        key = str(device)
+        worker = data["workers"][key]
+        _check(worker["exit"] == 0 and worker["error"] is None
+               and _ns(worker["pid"]) and worker["pid"] > 0)
+        commands = _commands(frames, i, key)
+        directory = Path(root) / key
+        _check(not directory.is_symlink())
+        records = _records(directory / "output", commands)
+        for j, (index, batch, evt) in enumerate(zip(indices, calls, drains)):
+            frame = frames[index]
+            stop = indices[j + 1] if j + 1 < len(indices) else len(frames)
+            seq = frame["sequences"][key]
+            end = evt["request_end_ns"]
+            _check(frame["sequences"] == evt["sequences"] and not any(frame["duty"])
+                   and all(x["request_in_ns"] == evt["request_in_ns"] and x["epoch"] == evt["epoch"]
+                           for x in batch)
+                   and evt["request_in_ns"] <= evt["publish_start_ns"] <= frame["start_ns"]
+                   <= frame["end_ns"] <= evt["inhibit_published_ns"] <= min(x["start_ns"] for x in batch)
+                   and max(x["done_ns"] for x in batch) <= end)
+            seen, admit, submit, done, ack = records[seq]
+            permitted = max(x["first_ns"] for x in batch) if data["decode"] else end
+            following = frames[index + 1:stop]
+            grants = [f for f in following if f["duty"][i]]
+            _check(grants and ack <= grants[0]["start_ns"] and permitted <= grants[0]["start_ns"])
+            # Every fresh zero closes admission, including a second pause
+            # after decode. Carry the exact previous completion across each
+            # boundary and reject a missing acknowledgement on a transition.
+            resumes = []
+            frozen = [admit, submit, done]
+            closing = False
+            last_ack, last_resume = ack, 0
+            for f in following:
+                sample = records.get(f["sequences"][key])
+                if not f["duty"][i]:
+                    if frozen is None:
+                        closing = True
+                    if sample is not None:
+                        if frozen is None:
+                            _check(sample[3] >= last_resume)
+                            frozen = sample[1:4]
+                        _check(sample[1:4] == frozen)
+                        last_ack = sample[-1]
+                        closing = False
+                    continue
+                _check(not closing)
+                if sample is None:
+                    continue
+                completion, first_admit, prev = sample
+                _check(frozen is not None and prev == frozen[2]
+                       and last_ack <= f["start_ns"] <= first_admit <= completion)
+                resumes.append((f, completion, first_admit, prev))
+                frozen = None
+                last_resume = completion
+            _check(resumes and not closing)
+            grant, completion, first_admit, _ = resumes[0]
+            idle = [r for r in resumes if r[0]["start_ns"] >= end and r[0]["duty"][i] == 1000
+                    and r[0]["reason"] == "idle"]
+            _check(idle and (j + 1 == len(indices) or idle[0][1] <= drains[j + 1]["request_in_ns"]))
+            evt["workers"].append(dict(
+                device=device, pid=worker["pid"], epoch=evt["epoch"], sequence=seq,
+                hold_seen_ns=seen, last_admitted_ns=admit, last_submit_ns=submit,
+                last_done_ns=done, drained_ack_ns=ack, resume_grant_ns=grant["start_ns"],
+                resume_publish_end_ns=grant["end_ns"], resume_first_admitted_ns=first_admit,
+                resume_first_done_ns=completion, idle_first_done_ns=idle[0][1],
+                admissions_after_hold=int(resumes[0][2] < ack),
+                activity_after_drain=int(resumes[0][-1] != done), cuda_errors=worker["exit"]))
+    return drains

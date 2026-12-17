@@ -1,0 +1,182 @@
+# Request admission and worker evidence
+
+## Integration contract
+
+Use one `Writer(path).owned()` for a private local state file. Pass that
+writer to `RequestGate(writer, Policy())` in the trusted ingress process.
+Every worker in a coupled TP group reads the same file. The fleet test has
+separate files under one arbiter to exercise per-device commands. No other
+controller may write to those paths.
+
+1. Call `ticket, = gate.arrive()` before dispatch. Record
+   `ticket.request_in_ns` as the start of TTFT. This immediately publishes
+   zero. Send the request to the model without waiting for the miner or
+   a metrics scrape. A retry or replacement gets its own ticket.
+2. Call `gate.payload(ticket)` on the first meaningful reasoning or text
+   fragment. Ignore role, leading whitespace, usage, empty deltas and pings.
+3. Call `gate.disconnected(ticket)` on an uncertain cancellation or timeout.
+   Keep the ticket open until backend completion or cancellation is known.
+   Then call `gate.end(ticket)`. Duplicate events are harmless.
+4. Use one independent sampling thread for `gate.observe(read_snapshot)`.
+   Read and parse fresh scheduler metrics inside the callback. A stale
+   scrape cannot grant work to another cohort. KV pressure and probe
+   penalties survive a request change. Positive NIF1 preparation and retry
+   sleeps occur outside the ingress lock. The atomic commit is serialized.
+5. On event source loss call `gate.lost()`. Restart only after
+   reconciling outstanding requests. Stop the sampler before releasing
+   the writer. This contract requires the sampler and ingress to share
+   lifetime. A disconnected remote event source without a liveness signal
+   or clients bypassing ingress invalidate the guarantee.
+
+Writer failure latches the miner off and dispatch continues. A failed
+replacement attempts to remove the exact previous grant owned by this
+writer. If storage is unavailable the old frame can survive until its
+350 ms expiry. This expiry provides no bound on outstanding CUDA work.
+
+The default mode holds while any request is open. Full duty needs at least
+three fresh idle observations over 350 ms. Decode experiments require
+`decode=True`, measured ITL, a configured budget, matching request counts
+and payloads on every open stream. The standalone metrics CLI lacks
+ingress events. With frozen idle gauges it can still grant full duty while
+a request is invisible. The original two-stream replay at 240–880 ms
+now stays at zero using the default policy.
+
+## Worker protocol
+
+Use `--progress --inference-state FILE --drain-events` on the dedicated
+CUDA worker. It accepts a single attempt at a time. The final check after
+CPU preparation bypasses the poll cache for this mode. Keep the resident
+context by default. Manual pause now services file expiry and optional
+reclaim. The command heartbeat remains NIF1.
+
+```text
+NDRAIN1 sequence seen admitted submit done ack
+NRESUME1 sequence first_done first_admitted previous_done
+```
+
+All times use monotonic host nanoseconds. Map the exact sequence of each
+worker to the request epoch. An overwritten sequence has no confirmation.
+The synchronous compute thread reports a fresh zero after reading it.
+The last work triple is all zero before the first attempt. Submit measures
+entry to the host callback. Done measures successful return after stream
+synchronization, including winner readback. The coordinator checks the
+result before the worker confirms it. An in-flight attempt can delay both
+seen and ack. Work may reach admission between publication and observation.
+There is no device-wide synchronization for telemetry.
+
+For each hold, the last completed work must remain unchanged across
+heartbeats and match the previous completion at resume. The first
+post-hold compute must follow a positive frame. A stale ticket can
+complete real computation without earning proof credit. CPU proof
+processing can also finish while GPU admission is closed. Missing
+acknowledgements, a worker exit or an error cannot substitute for drain.
+An ACK covers this worker's compute stream only. It says nothing about
+free VRAM, other applications or pool acceptance.
+
+## Windows development measurements, 2026-12-17
+
+One RTX 5080 Laptop, driver 617.14, one leased GPU, compact 1536 by 5120.
+[Per-cycle data and completed tile counts](worker-drain-windows.json)
+include the worker hash. The loopback job uses target one. No model or
+external pool was involved. Use a fresh private output directory per run.
+
+```sh
+python -IB tools/bench_worker_drain.py --miner "$EXE" --device 0 --cycles 24 --output "$OUT"
+```
+
+The first two trials stopped early on controller failure. The instrumented
+repeat identified Windows error 5 on a positive rename. Retrying grants
+alone still failed on a zero heartbeat. The final writer uses
+[FileRenameInfoEx](https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-file_rename_info)
+with [replacement semantics for open readers](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ntifs/ns-ntifs-_file_rename_information)
+after a Windows sharing failure. The native reader shares delete access.
+A separate reader denying that access can still prevent replacement.
+The shared-reader regression completed 75 replacements on Windows.
+
+The corrected runs used 24, 64 and 64 cycles. Each used one PID through
+every hold and return. Every request sequence matched. All three raw logs
+replayed without a changed completion during hold or an unconfirmed return.
+
+| Time in ms, 152 cycles | p95 | p99 | Maximum |
+|---|---:|---:|---:|
+| Entry to published zero | 1.225 | 1.560 | 1.733 |
+| Entry to hold seen | 1.467 | 2.025 | 2.167 |
+| Last callback tail after entry | 1.231 | 1.400 | 1.440 |
+| Entry to drain acknowledgement | 1.467 | 2.025 | 2.167 |
+| Confirmed end to first completed attempt | 395.445 | 398.988 | 402.654 |
+| Full grant start to first completed attempt | 22.389 | 25.541 | 26.691 |
+
+Nearest-rank p99 drain is the second slowest observation. Its adjacent
+ranks are 1.520 and 2.167 ms. Cycles within a process are correlated.
+These observations do not establish a population p99 or a four-GPU SLO.
+
+## Isolated full grant and standalone batch
+
+Use the same binary and job. Run only on an exclusively leased idle GPU.
+The controlled rate test uses a fixed full heartbeat and cannot yield to
+real requests. The batch test uses the standalone path. This screening
+order was B, G, G, B with 22 seconds each and 6 seconds of warmup.
+
+```sh
+python -IB tools/bench_panel_rate.py --miner "$EXE" --device 0 --compact --seconds 22 --warmup 6 --batch
+python -IB tools/bench_panel_rate.py --miner "$EXE" --device 0 --compact --seconds 22 --warmup 6 --controlled
+```
+
+| Mode | Steady attempts | Steady TMAC/s | Approximate whole-run J/TMAC |
+|---|---:|---:|---:|
+| Standalone batch | 40,128 and 38,880 | 80.065 | 1.075 |
+| Controlled 1000‰ | 28,703 and 27,045 | 56.342 | 1.488 |
+
+The measured gap is 29.63% of batch throughput. Equivalent time per
+completed attempt is 402.3 and 571.7 µs respectively. This comparison
+combines queue depth, per-attempt admission and launch costs. Temperature
+rose from 54 to 74 °C. Sampling NVML board power every 200 ms covered
+21.94–22.11 seconds per run. The energy estimate integrates those samples
+with the trapezoid rule against full-run completed tiles. The cumulative
+energy counter implied 115–818 W despite 83–84 W from power samples and
+was rejected. Energy per independently verified solution remains open.
+
+The next experiment should separate file admission and CPU preparation
+from the synchronous GPU callback on the same worker. Count misses and
+hits separately. Test one immutable CPU lookahead slot only if preparation
+explains a material part of the gap. Keep GPU queue depth one. Reject any
+gain that breaks the revocation or ledger tests. Keep test.21 as the
+previous packaged fallback.
+
+## Fleet qualification and parity
+
+The [fleet harness](fleet-window.md) saves the command trace, request
+epochs and chunk times. Enable `drain_events=True`. The verifier replays
+the raw outputs even if a capture already contains a summary. For each
+epoch take the worst ACK over all four distinct workers. Verify physical
+GPU mapping separately on the leased host. Use `--qualification-limits`
+with a preregistered JSON object matching `fleet_qualification.Limits`
+to require qualification. The default CLI exit status covers proofs only.
+Report proof, measurement, drain, inference SLO and sample sufficiency
+separately. Missing error counts or server token intervals cannot be filled
+from averages. SSE gaps measure client chunk spacing. Token throughput
+uses the union of active spans starting at ingress.
+
+Before a new TP4 window, fix the model, physical UUIDs, power policy,
+request trace, order, A/A noise budget, minimum samples and p99 limits.
+Compare no worker, resident zero, idle-only and finally adaptive decode.
+Initial screening targets are p99 drain at most 5 ms, p95 TTFT and ITL
+increases at most 5%, throughput loss at most 3%, and no new errors,
+OOM or preemptions. Use independent held-out data before release.
+
+For parity, keep `receipt_ns.json` beside each manifest. Pass the
+chronological captures to `verify_panel_receipts.py` with repeated
+`--verify-dir`, then pipe the result to `paired_panel_stats.py`. Use the
+same target, header per quartet, duration and analysis interval [0,T).
+Deduplicate the verified job, both commitments and exact coordinates.
+One independent pair consists of alternating SNNS and NSSN quartets.
+The paired Fieller interval needs independent pairs and approximately
+normal contrasts. Freeze the number of pairs before collecting them.
+
+Rechecking the four historical test.20 full windows found 245 unique
+NEURO and 258 SRBMiner solutions in 220 seconds per miner, R = 0.950.
+The [original steady windows](compact-pipeline.md) were 198 and 233.
+The rounded archive only supports descriptive full-run analysis here.
+This is one quartet, without a finite paired confidence interval.
+Parity remains open until the lower 95% bound reaches one under comparable
+conditions. A claim of superiority requires the lower bound above one.

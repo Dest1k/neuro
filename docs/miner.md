@@ -154,14 +154,13 @@ for the scope of the physical tests and limitations.
 
 ### Latency and memory
 
-* The default observes running and waiting requests, token counters and cache
-  pressure. A busy decoder with no measured latency allowance keeps priority.
-  With calibrated vLLM metrics, set `--itl-ms` to an acceptable interval mean
-  in milliseconds. Use `--ttft-ms` for a first-token guard. Measure both under
-  representative load with mining off first. Available headroom increases
-  mining gradually. Approaching the allowance halves the requested duty.
-  A violation stops work and backs off future probes. SGLang snapshots do
-  not infer ITL from throughput or SSE chunk spacing.
+* The metrics-only CLI observes running and waiting requests, token counters
+  and cache pressure. It now holds throughout detected inference, including
+  when `--itl-ms` is set. Stale idle gauges can still hide a new arrival.
+  Use [request admission](request-admission.md) in the trusted gateway for
+  immediate revocation before dispatch. Decode experiments require explicit
+  opt-in, first payload feedback for every stream and calibrated ITL.
+  SGLang snapshots without ITL keep the worker on hold during requests.
 * A fresh idle period (at least three samples over 350 ms) restores full duty.
   A queue, prefill, arrival or KV pressure blocks new work. KV pressure starts
   at 95% and clears below 87%. Missing or invalid metrics pause the miner.
