@@ -104,7 +104,7 @@ __device__ __forceinline__ void lanek_wait(unsigned bar, int parity) {
 
 template<int Rows = 128, int Cols = 128, int Group = 1, bool Tree = true,
          int Stripe = 1, bool Packed = false>
-__global__ __launch_bounds__(Rows * Cols / 128, 1)
+__global__ __launch_bounds__(Rows * Cols / 128, Packed ? 3 : 1)
 void fullk_kernel_lane(const std::int8_t* a, const std::int8_t* bt,
                        std::uint32_t* transcript, std::int32_t* final_c, Shape shape) {
 #if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800

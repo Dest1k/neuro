@@ -275,7 +275,9 @@ cudaError_t launch_packed_fullk(const std::int8_t* a, const std::int8_t* bt,
         return cudaErrorInvalidValue;
     // The two CTAs in a stripe share Bt. All twelve row blocks are covered.
     const dim3 stripe(shape.cols / 128 * 2, shape.rows / 256);
-    fullk_kernel_lane<128, 128, 2, false, 2, true><<<stripe, 128, 0, stream>>>(
+    // Stage one K32 register group at a time. Together with the packed
+    // launch bound this permits three resident blocks per SM on SM120.
+    fullk_kernel_lane<128, 128, 1, false, 2, true><<<stripe, 128, 0, stream>>>(
         a, bt, transcript, final_c, shape);
     return cudaGetLastError();
 }
