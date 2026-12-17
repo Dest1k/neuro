@@ -82,6 +82,10 @@ void check_pipe() {
         }
         require(!gate.admit_prepared() && state == 0, "missing initial pause");
         require(gate.admit_prepared() && state == 1000, "initial grant ignored");
+        const auto now = steady_clock::now();
+        const auto wake = gate.control_deadline(now + milliseconds(30));
+        require(wake <= now + milliseconds(3) && gate.control_deadline(wake - milliseconds(1)) ==
+                    wake - milliseconds(1), "job wait skipped a control poll or extended an earlier deadline");
         if (test >= 9) {
             const auto done = gate.finish(gate.begin_compute());
             if (test == 9) {

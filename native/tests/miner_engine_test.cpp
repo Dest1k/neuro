@@ -807,6 +807,47 @@ void drain_events(const fs::path& path, DrainResult result, bool hit = false, in
                 !(trace >> tag) && !stats.fatal && calls == 2, "wrong or duplicated resume");
 }
 
+void drain_full_queue(const fs::path& path) {
+    ScriptPool pool;
+    pool.push(notify("full", easy_target()));
+    pool.hold_idle(true);
+    pool.acknowledge_submits(SubmitBurst::normal);
+    Coordinator coordinator;
+    MinerLedger ledger(path, "full");
+    const auto signal = fs::path(path.string() + ".signal");
+    EngineStats stats;
+    std::ostringstream events;
+    InferenceGate gate(signal, stats.inference_duty, nullptr, &events);
+    auto opt = options();
+    opt.gate = &gate;
+    opt.defer_a_noise = true;
+    opt.result_queue_cap = 1;
+    opt.max_attempts = 2;
+    std::atomic<bool> stop{false};
+    publish_permit(signal, 1, 1000);
+    const auto compute = [&](const neuro::fullk::Input& input) {
+        if (!pool.wait_for_held_receive()) throw std::runtime_error("receiver not held");
+        return deferred_hit(input);
+    };
+    std::thread worker([&] { run_miner(coordinator, ledger, pool, compute, opt, stop, stats); });
+    StopJoin join{stop, worker};
+    const bool full = wait_until([&] { return stats.found == 2 && stats.attempts == 1; }, 3000);
+    publish_permit(signal, 2, 0);
+    const bool drained = wait_until([&] { return stats.inference_duty == 0; }, 1000)
+                      && stats.attempts == 1 && stats.submits == 0;
+    pool.hold_idle(false);
+    const bool accepted = wait_until([&] { return stats.accepted == 2; }, 3000);
+    stop.store(true);
+    worker.join();
+    require(full && drained && events.str().find("NDRAIN1 2 ") != std::string::npos,
+            "queue pressure prevented a hold before transport release");
+    require(accepted && !stats.fatal && stats.found == 2 && stats.attempts == 2 &&
+                stats.tiles == 2 * neuro::fullk::tile_count(opt.shape) && stats.submits == 2 &&
+                pool.count_method("mining.submit") == 2 && !stats.stale && !stats.unknown &&
+                report_field(ledger.report_json(), "full", "next") == 2,
+            "hold during a full queue lost or duplicated a verified hit");
+}
+
 enum class PauseEvent { cold, missing, expired };
 
 void manual_pause_control(const fs::path& path, PauseEvent event, bool release) {
@@ -1575,6 +1616,7 @@ int main() {
         drain_events(dir.root / "hit-drain.ledger", DrainResult::success, true);
         drain_events(dir.root / "hit-resume-io.ledger", DrainResult::success, true, 2);
         drain_events(dir.root / "hit-drain-io.ledger", DrainResult::success, true, 3);
+        drain_full_queue(dir.root / "full-drain.ledger");
         drain_events(dir.root / "failed-drain.ledger", DrainResult::exception);
         drain_events(dir.root / "invalid-drain.ledger", DrainResult::invalid_buffers);
         for (const auto event : {PauseEvent::cold, PauseEvent::missing, PauseEvent::expired})

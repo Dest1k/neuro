@@ -66,6 +66,11 @@ public:
     // Keep heartbeat expiry, displayed duty and opt-in reclamation live
     // while no launch is being considered, including during a manual pause.
     void service_control();
+    // A pipe write cannot wake the job/queue condition variable. Keep its
+    // existing timeout in modes without drain reporting.
+    Clock::time_point control_deadline(Clock::time_point fallback) const noexcept {
+        return events && poll < fallback ? poll : fallback;
+    }
     // Charge only the synchronous arithmetic call. Queue and checkpoint
     // delays must not become device usage at the next partial grant.
     // Return the exact completion used by NDRAIN1, on the same host clock.

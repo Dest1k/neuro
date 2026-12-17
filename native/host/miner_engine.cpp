@@ -184,10 +184,14 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
         stop.store(true);
         work_cv.notify_all();
     };
-    // The console's stop flag can change without notifying this condition.
+    const auto work_deadline = [&](Milliseconds timeout) {
+        const auto fallback = Clock::now() + timeout;
+        return options.gate ? options.gate->control_deadline(fallback) : fallback;
+    };
+    // The console's stop flag and control input can change without notifying this condition.
     const auto wait_for_work = [&](std::unique_lock<std::mutex>& lock, auto ready) {
         while (!stop.load() && !ready()) {
-            work_cv.wait_for(lock, Milliseconds(options.gate ? 30 : 100));
+            work_cv.wait_until(lock, work_deadline(Milliseconds(options.gate ? 30 : 100)));
             if (options.gate) {
                 lock.unlock();
                 options.gate->service_control();
@@ -243,7 +247,7 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
                     break;
                 if (compute_suspended()) {
                     if (options.gate) options.gate->service_control();
-                    std::this_thread::sleep_for(Milliseconds(15));
+                    std::this_thread::sleep_until(work_deadline(Milliseconds(15)));
                     continue;
                 }
                 if (profile) profile->mark(AttemptProfile::start);
@@ -254,7 +258,7 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
                     std::unique_lock<std::mutex> lock(work_mu);
                     if (options.gate && !live.have) {
                         // Recheck memory pressure even if the pool is offline.
-                        work_cv.wait_for(lock, Milliseconds(30));
+                        work_cv.wait_until(lock, work_deadline(Milliseconds(30)));
                         continue;
                     }
                     wait_for_work(lock, [&] { return live.have; });

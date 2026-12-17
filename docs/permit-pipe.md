@@ -30,6 +30,14 @@ the normal bounded shutdown. A missing ACK invalidates the run. A hold
 arriving during journal I/O can still wait for that I/O to finish. The CPU
 tests check ordering and accounting. GPU latency requires separate trials.
 
+When drain events are enabled, waiting for a job, queue space, series
+rollover or manual resume uses the next control poll as a deadline.
+The 3 ms poll interval limits the requested sleep. Scheduling, host work
+and output may still delay an ACK. A scripted CPU test blocks the
+transport with a single-slot queue and two verified hits, checks that
+the hold is acknowledged while blocked, then requires exactly two sends
+and two responses after release.
+
 ## Single-GPU evidence
 
 [Measurements and executable hashes](permit-pipe-windows.json) from one
