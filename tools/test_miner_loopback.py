@@ -71,7 +71,7 @@ def verify(raw, reference, work, deadline):
             "unexpected official verifier report")
 
 
-def serve(conn, wallet, deadline):
+def serve(conn, wallet, deadline, state=None):
     pending = bytearray()
     ids = set()
 
@@ -101,6 +101,15 @@ def serve(conn, wallet, deadline):
     send(id=request, result=True, type="v2", error=None)
     send(method="mining.notify", params=JOB)
     proofs = []
+    def grant(seq, duty, release):
+        tmp = state.with_suffix(".tmp")
+        tmp.write_bytes(f"NIF1 {time.time_ns() // 1_000_000} {seq} {duty} {release}\n".encode("ascii"))
+        os.replace(tmp, state)
+
+    if state:
+        # One cold attempt followed by a sufficiently long no-launch interval.
+        # Pacing at 1/1000 leaves the peer time to revoke the permit.
+        grant(1, 1, 0)
     for _ in range(2):
         request, params = receive("mining.submit")
         require(params["job_id"] == JOB["job_id"], "wrong job_id")
@@ -111,6 +120,12 @@ def serve(conn, wallet, deadline):
         proofs.append((encoded, raw, proof))
         # A local receipt only. Independent verification completes after the miner exits.
         send(id=request, result=True, error=None)
+        if state and len(proofs) == 1:
+            import select
+            grant(2, 0, 1)
+            require(not pending and not select.select([conn], [], [], .6)[0],
+                    "unexpected frame or disconnect during reclaim")
+            grant(3, 1000, 0)
     return proofs
 
 
@@ -124,7 +139,11 @@ def run(args, work, deadline):
                       rows=1024, cols=1024, journal="test.ledger")
         (work / "test.json").write_text(json.dumps(config), encoding="ascii")
         env = dict(os.environ, NEURO_MAX_ATTEMPTS="2", NEURO_MAX_SECONDS=str(args.timeout))
-        miner = subprocess.Popen([args.miner, "--config", "test.json"], cwd=work, env=env,
+        command = [args.miner, "--config", "test.json"]
+        state = work / "test.state" if args.reclaim else None
+        if state:
+            command.extend(["--inference-state", state, "--release-context"])
+        miner = subprocess.Popen(command, cwd=work, env=env,
                                  stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                  stderr=subprocess.STDOUT)
         try:
@@ -138,7 +157,7 @@ def run(args, work, deadline):
                     continue
             with conn:
                 listener.close()
-                proofs = serve(conn, wallet, deadline)
+                proofs = serve(conn, wallet, deadline, state)
                 output, _ = miner.communicate(timeout=remaining(deadline))
             require(miner.returncode == 0, "miner did not exit successfully")
         finally:
@@ -165,10 +184,13 @@ def main():
     mode.add_argument("--capture-dir", type=Path)
     parser.add_argument("--backend", choices=("cpu", "cuda"), default="cpu")
     parser.add_argument("--device", type=int, default=0)
+    parser.add_argument("--reclaim", action="store_true", help="drop worker CUDA context between proofs")
     parser.add_argument("--timeout", type=int, default=45)
     args = parser.parse_args()
     if not 1 <= args.timeout <= 120 or args.device < 0:
         parser.error("timeout must be 1..120 seconds and device must be nonnegative")
+    if args.reclaim and (not args.miner or args.backend != "cuda"):
+        parser.error("--reclaim requires a CUDA miner")
     if args.verify_dir and not args.reference:
         parser.error("--verify-dir requires --reference")
     if args.reference:

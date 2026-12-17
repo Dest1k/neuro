@@ -28,7 +28,8 @@ private:
 
 class InferenceGate {
 public:
-    InferenceGate(std::filesystem::path path, std::atomic<int>& status);
+    using Reclaim = void (*)();
+    InferenceGate(std::filesystem::path path, std::atomic<int>& status, Reclaim reclaim = nullptr);
     ~InferenceGate();
     InferenceGate(const InferenceGate&) = delete;
     InferenceGate& operator=(const InferenceGate&) = delete;
@@ -40,6 +41,7 @@ private:
     using Clock = std::chrono::steady_clock;
     const std::filesystem::path path;
     std::atomic<int>& status;
+    const Reclaim reclaim;
     Heartbeat heartbeat;
     Grant grant;
     bool released = false;

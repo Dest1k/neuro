@@ -47,7 +47,10 @@ def arguments(argv):
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--state", help="Общий файл состояния или путь с подстановкой {device}")
     mode.add_argument("--standalone", action="store_true", help="Без контроля нагрузки инференса")
+    parser.add_argument("--release-context", action="store_true", help="Выгружать контекст при длительной паузе")
     args = parser.parse_args(argv)
+    if args.release_context and not args.state:
+        parser.error("--release-context требует --state")
     args.miner = args.miner.absolute()
     args.config = args.config.absolute()
     if not args.miner.is_file() or (os.name == "nt" and args.miner.suffix.lower() != ".exe"):
@@ -178,6 +181,8 @@ def main(argv=None):
                            "--journal-per-device", "--stop-file", stop_file]
                 if args.state is not None:
                     command.extend(["--inference-state", args.state.replace("{device}", str(device))])
+                if args.release_context:
+                    command.append("--release-context")
                 child = children[device] = launch(command)
                 status(device, "Запуск с контролем инференса" if args.state else "Автономный запуск")
                 reader = threading.Thread(target=relay, args=(device, child.stdout), daemon=True)

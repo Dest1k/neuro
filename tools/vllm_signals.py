@@ -21,7 +21,7 @@ from urllib.parse import urlsplit
 _MAX_BYTES = 2 * 1024 * 1024
 
 
-def _read(url: str, timeout: float, allow_remote: bool) -> str:
+def _read(url: str, timeout: float, allow_remote: bool, bearer: str | None) -> str:
     if (not isinstance(url, str) or len(url) > 4096 or not url.isascii()
             or any(ord(c) <= 32 or ord(c) == 127 for c in url)
             or any(c in url for c in "\\?#@")
@@ -32,7 +32,7 @@ def _read(url: str, timeout: float, allow_remote: bool) -> str:
     host = endpoint.hostname
     if not host or endpoint.scheme not in ("http", "https") or "%" in host:
         raise ValueError
-    # No resolver, environment proxy, credentials, or redirect handler.
+    # No resolver, environment proxy, URL credentials, or redirect handler.
     address = ipaddress.ip_address("127.0.0.1" if host == "localhost" else host)
     authority = f"[{host}]" if address.version == 6 else host
     if endpoint.port is not None:
@@ -40,6 +40,12 @@ def _read(url: str, timeout: float, allow_remote: bool) -> str:
     if (endpoint.netloc.lower() != authority or endpoint.port == 0
             or (not address.is_loopback and allow_remote is not True)):
         raise ValueError
+    auth = {}
+    if bearer is not None:
+        if ((not address.is_loopback and not tls) or not isinstance(bearer, str)
+                or not re.fullmatch(r"[!-~]{1,4096}", bearer)):
+            raise ValueError
+        auth["Authorization"] = "Bearer " + bearer
     port = endpoint.port or (443 if tls else 80)
     deadline = time.monotonic() + timeout
 
@@ -74,7 +80,7 @@ def _read(url: str, timeout: float, allow_remote: bool) -> str:
         timer.start()
         try:
             conn.request("GET", endpoint.path or "/", headers={
-                "Host": authority, "Accept": "text/plain; version=0.0.4",
+                **auth, "Host": authority, "Accept": "text/plain; version=0.0.4",
                 "Accept-Encoding": "identity", "Connection": "close",
             })
             with conn.getresponse() as response:
@@ -95,14 +101,14 @@ def _read(url: str, timeout: float, allow_remote: bool) -> str:
             timer.join()
 
 
-def read_metrics(url: str, timeout: float, *, allow_remote: bool = False) -> str:
+def read_metrics(url: str, timeout: float, *, allow_remote: bool = False, bearer: str | None = None) -> str:
     """GET a bounded plain-text scrape from localhost or a literal IP.
 
     Non-loopback IPs require explicit opt-in. TLS verifies the original host.
     Failures do not disclose the URL, response body, or exception details.
     """
     try:
-        return _read(url, timeout, allow_remote)
+        return _read(url, timeout, allow_remote, bearer)
     except (OSError, ValueError, OverflowError, http.client.HTTPException):
         raise ValueError("vLLM metrics unavailable or invalid") from None
 

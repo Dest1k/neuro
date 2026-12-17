@@ -165,6 +165,16 @@ class ReadTests(unittest.TestCase):
         self.assertNotIn(b"secret", wire.request)
         self.assertTrue(wire.closed)
 
+    def test_bearer_only_to_localhost_or_verified_https(self):
+        for url, token in (("http://192.0.2.1/metrics", "fixture"), ("http://127.0.0.1", "bad\r\nHost: inject"),
+                           ("http://127.0.0.1", "")):
+            with self.assertRaises(ValueError):
+                read_metrics(url, .4, allow_remote=True, bearer=token)
+        self.factory.assert_not_called()
+        self.factory.return_value = wire = Wire(b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nok\n")
+        self.assertEqual(read_metrics("http://127.0.0.1/metrics", .5, bearer="fixture"), "ok\n")
+        self.assertIn(b"Authorization: Bearer fixture\r\n", wire.request)
+
     def test_https_remote_explicit_and_ipv6(self):
         self.factory.return_value = wire = Wire(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"
                                                 b"3\r\nok\n\r\n0\r\n\r\n")

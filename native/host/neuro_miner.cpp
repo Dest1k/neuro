@@ -242,6 +242,7 @@ void print_usage() {
         << "Ручной запуск: --config путь к своему miner.local.json.\n"
         << "Образец miner.example.json не содержит пула и кошелька.\n"
         << "--inference-state FILE   Динамический приоритет инференса. Без свежего сигнала пауза.\n"
+        << "--release-context        Выгружать контекст CUDA при длительной паузе инференса.\n"
         << "--journal-per-device     Отдельный журнал для каждого номера GPU.\n"
         << "--stop-file FILE         Завершить работу при появлении файла.\n"
         << "Дополнительно: --device N выбирает GPU, --cpu считает на процессоре.\n";
@@ -258,7 +259,7 @@ const char* arg_value(int argc, char** argv, int& index) {
 
 int run(int argc, char** argv) {
     std::string config_path, inference_path, stop_path;
-    bool per_device = false;
+    bool per_device = false, release_context = false;
     int device_override = -1;
     bool force_cpu = false;
     for (int i = 1; i < argc; ++i) {
@@ -276,6 +277,7 @@ int run(int argc, char** argv) {
             stop_path = arg_value(argc, argv, i);
             if (stop_path.empty()) fail("Нужен путь к файлу остановки.");
         } else if (arg == "--journal-per-device") per_device = true;
+        else if (arg == "--release-context") release_context = true;
         else if (arg == "--cpu") force_cpu = true;
         else if (arg == "--help" || arg == "-h") {
             print_usage();
@@ -324,6 +326,8 @@ int run(int argc, char** argv) {
         if (!value.empty()) password = value;
     }
     const bool use_cuda = config.backend == "cuda";
+    if (release_context && (!use_cuda || inference_path.empty()))
+        fail("--release-context требует CUDA и --inference-state.");
 #ifndef NEURO_MINER_CUDA
     if (use_cuda) fail("В этой сборке нет CUDA. Запустите с --cpu или соберите Windows-пакет с CUDA.");
 #endif
@@ -376,7 +380,11 @@ int run(int argc, char** argv) {
     neuro::host::EngineStats stats;
     std::unique_ptr<neuro::host::InferenceGate> gate;
     if (!inference_path.empty()) {
-        gate = std::make_unique<neuro::host::InferenceGate>(inference_path, stats.inference_duty);
+        neuro::host::InferenceGate::Reclaim reclaim = nullptr;
+#ifdef NEURO_MINER_CUDA
+        if (release_context) reclaim = &neuro::host::reclaim_idle_cuda_context;
+#endif
+        gate = std::make_unique<neuro::host::InferenceGate>(inference_path, stats.inference_duty, reclaim);
         options.gate = gate.get();
     }
     const auto compute = [&](const neuro::fullk::Input& input) {

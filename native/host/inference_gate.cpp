@@ -75,8 +75,8 @@ Grant Heartbeat::accept(std::string_view frame, std::int64_t now_ms, std::int64_
     return last;
 }
 
-InferenceGate::InferenceGate(std::filesystem::path file, std::atomic<int>& state)
-    : path(std::move(file)), status(state) {
+InferenceGate::InferenceGate(std::filesystem::path file, std::atomic<int>& state, Reclaim drop)
+    : path(std::move(file)), status(state), reclaim(drop) {
     status.store(-1);
 #ifdef _WIN32
     timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
@@ -99,7 +99,8 @@ void InferenceGate::refresh(Clock::time_point now) {
     if (grant.permille > 0)
         poll = std::min(poll, Clock::time_point(milliseconds(heartbeat.expiry_ms())));
     if (grant.release && !released) {
-        trim_compute_buffers();
+        if (reclaim) reclaim();
+        else trim_compute_buffers();
         released = true;
     }
     if (grant.permille > 0) released = false;

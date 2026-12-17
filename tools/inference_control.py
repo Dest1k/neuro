@@ -194,6 +194,7 @@ def main():
     parser.add_argument("--state", type=Path, required=True)
     parser.add_argument("--engine", choices=("vllm", "sglang"), default="vllm")
     parser.add_argument("--url", default="http://127.0.0.1:8000/metrics")
+    parser.add_argument("--token-env", help="name of bearer token environment variable for loopback or HTTPS")
     parser.add_argument("--allow-remote", action="store_true")
     parser.add_argument("--ttft-ms", type=float)
     parser.add_argument("--itl-ms", type=float)
@@ -201,6 +202,13 @@ def main():
     args = parser.parse_args()
     if not 30 <= args.interval_ms <= 150:
         parser.error("interval must be 30..150 ms")
+    bearer = None
+    if args.token_env is not None:
+        if not re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_]*", args.token_env):
+            parser.error("invalid token environment variable name")
+        bearer = os.environ.get(args.token_env)
+        if not bearer:
+            parser.error("empty metrics token")
     factory = Collector
     if args.engine == "sglang":
         if __package__:
@@ -221,7 +229,7 @@ def main():
         while not halted:
             tick = time.perf_counter()
             try:
-                metrics = read_metrics(args.url, .14, allow_remote=args.allow_remote)
+                metrics = read_metrics(args.url, .14, allow_remote=args.allow_remote, bearer=bearer)
                 sample = collector.observe(metrics)
                 action = policy.update(now=time.perf_counter(), **vars(sample))
                 if time.perf_counter() - tick >= .2:

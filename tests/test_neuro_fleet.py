@@ -25,12 +25,13 @@ def dummy():
     parser.add_argument("--stop-file", type=Path, required=True)
     parser.add_argument("--journal-per-device", action="store_true", required=True)
     parser.add_argument("--inference-state")
+    parser.add_argument("--release-context", action="store_true")
     args = parser.parse_args(sys.argv[2:])
     config = json.loads(args.config.read_text(encoding="utf-8"))
     directory = args.config.parent
     device = args.device
     with (directory / f"ready-{device}").open("x", encoding="utf-8") as record:
-        json.dump({"state": args.inference_state, "stop": str(args.stop_file)}, record)
+        json.dump({"release": args.release_context, "state": args.inference_state, "stop": str(args.stop_file)}, record)
     sys.stdout.buffer.write((
         "\x1b[31m00:00:01  МАЙНИНГ  1.234 TH/s  5.0 попыток/с  заданий 1  отправлено 1"
         "  принято 1  отклонено 0\x1b[0m\n"
@@ -93,12 +94,13 @@ class FleetTests(unittest.TestCase):
     def test_device_mapping_and_clean_exit(self):
         self.extra = dict(leader=1, expected=[1, 3], exit=0)
         template = str(self.root / "GPU {device}.state")
-        self.assertEqual(self.invoke("1,3,01, 3", "--state", template), 0)
+        self.assertEqual(self.invoke("1,3,01, 3", "--state", template, "--release-context"), 0)
         self.assertEqual(len(self.children), 2)
         self.assertEqual(self.record(1)["stop"], self.record(3)["stop"])
         self.assertFalse(Path(self.record(1)["stop"]).exists())
         self.assertTrue((self.root / "stopped-3").is_file())
         for device in (1, 3):
+            self.assertTrue(self.record(device)["release"])
             self.assertEqual(self.record(device)["state"], str(self.root / f"GPU {device}.state"))
             self.assertIn(f"[GPU {device}] 00:00:01  МАЙНИНГ  1.234 TH/s", self.output.getvalue())
         self.assertNotIn("\x1b", self.output.getvalue())
@@ -175,7 +177,7 @@ class FleetTests(unittest.TestCase):
     def test_bad_arguments_never_start_a_process(self):
         for devices, mode in (("", ["--standalone"]), ("3,", ["--standalone"]),
                               ("-1", ["--standalone"]), ("0,2-3", ["--standalone"]),
-                              ("0", []), ("0", ["--standalone", "--state", "shared"]),
+                              ("0", []), ("0", ["--standalone", "--release-context"]), ("0", ["--standalone", "--state", "shared"]),
                               ("0", ["--state", "bad{index}"]), ("0", ["--state", ""])):
             with self.subTest(devices=devices, mode=mode), self.assertRaises(SystemExit):
                 self.invoke(devices, *mode)

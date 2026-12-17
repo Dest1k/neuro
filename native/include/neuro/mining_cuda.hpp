@@ -28,6 +28,9 @@ namespace neuro::host {
 // The library is built when NEURO_ENABLE_CUDA is enabled. The pool replay
 // client that links it still requires the proof library.
 fullk::Result compute_cuda(const fullk::Input& input, int device);
+// Exclusive executable only, between synchronous attempts on its sole GPU
+// worker. Never use inside an application sharing this CUDA context.
+void reclaim_idle_cuda_context();
 int cuda_device_count();
 std::string cuda_device_name(int device);
 std::string cuda_pci_bus(int device);

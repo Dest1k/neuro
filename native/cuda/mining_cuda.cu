@@ -319,6 +319,18 @@ int scan_resident_jackpot(const std::uint8_t seed[32], const std::uint8_t bound[
     return read_jackpot_index(resident, tiles, seed, bound);
 }
 
+void reclaim_idle_cuda_context() {
+    // All work in this standalone worker has already synchronized. Clear
+    // every cached pointer, stream and stamp before dropping its context.
+    std::lock_guard<std::mutex> lock(cache().mutex);
+    auto& resident = cache().resident;
+    if (resident.device < 0) return;
+    check(cudaSetDevice(resident.device), "select idle worker");
+    release(resident);
+    cache().checked_device = -1;
+    check(cudaDeviceReset(), "release idle worker context");
+}
+
 int cuda_device_count() {
     int count = 0;
     check(cudaGetDeviceCount(&count), "cudaGetDeviceCount");
