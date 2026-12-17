@@ -314,6 +314,52 @@ def _drains(data, controlled):
                 idle_recovery_ms=_distribution(recovery))
 
 
+def done_to_idle(data):
+    """Split the client's [DONE]-to-idle delay into integer nanoseconds.
+
+    The last [DONE] in the batch can precede HTTP EOF. During decode the
+    first resumed attempt can finish before the first full idle attempt.
+    """
+    try:
+        _, controlled = _arms(data)
+        _check_timeline(data["calls"])
+        _check(type(data["decode"]) is bool and isinstance(data["devices"], list))
+        _drains(data, controlled)
+        calls, drains = data["calls"], data["drains"]
+        _check(len(drains) == 3)
+        groups = []
+        for i, call in enumerate(calls[4:7], 4):
+            rows = call["batch"]
+            event = drains[i - 4]
+            epoch = event["epoch"]
+            _check(all(row["request_in_ns"] == event["request_in_ns"] and row["epoch"] == epoch
+                       for row in rows))
+            sequences = event["sequences"]
+            _check(isinstance(sequences, dict) and sequences.keys() == data["workers"].keys()
+                   and all(_integer(v) for v in sequences.values()))
+            done = max(row["done_ns"] for row in rows)
+            end = event["request_end_ns"]
+            next_entry = calls[i + 1]["batch"][0]["request_in_ns"]
+            # _drains binds four distinct workers by PID and checks done <= end <= idle.
+            acks = {ack["device"]: ack for ack in event["workers"]}
+            workers = []
+            for device in data["devices"]:
+                ack = acks[device]
+                idle = ack["idle_first_done_ns"]
+                _check(idle <= next_entry)
+                if ack["resume_grant_ns"] >= end:
+                    _check(ack["resume_first_done_ns"] == idle)
+                workers.append(dict(device=device, end_to_idle_ns=idle - end,
+                                    done_to_idle_ns=idle - done))
+            groups.append(dict(index=call["index"], epoch=epoch,
+                               done_to_end_ns=end - done,
+                               done_to_all_idle_ns=max(w["done_to_idle_ns"] for w in workers),
+                               workers=workers))
+        return groups
+    except (KeyError, TypeError, IndexError, AttributeError, OverflowError) as exc:
+        raise ValueError("invalid fleet evidence") from exc
+
+
 _PERMIT_TTL_NS = 350_000_000
 
 

@@ -7,7 +7,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from fleet_qualification import (Limits, _decode_brackets, _decode_ranges, client_intervals,
-                                 hold_to_client, qualify_window, stream_stats)
+                                 done_to_idle, hold_to_client, qualify_window, stream_stats)
 
 
 MS = 1_000_000
@@ -237,6 +237,78 @@ class QualificationTests(unittest.TestCase):
         del data["calls"][1]["batch"][0]["post_return_ns"]
         with self.assertRaises(ValueError):
             hold_to_client(data)
+
+    def test_done_to_idle_uses_last_done_and_slowest_worker(self):
+        data = self.window
+        group = data["calls"][6]["batch"]
+        group[0]["done_ns"] -= 3 * MS
+        group[1]["done_ns"] += 2 * MS
+        workers = data["drains"][2]["workers"]
+        for ack, extra in zip(workers, (1, 5, 2, 0)):
+            ack["idle_first_done_ns"] += extra
+            ack["resume_first_done_ns"] += extra
+        workers.reverse()
+        original = copy.deepcopy(data)
+        groups = done_to_idle(data)
+        self.assertEqual(data, original)
+        self.assertEqual([g["index"] for g in groups], [4, 5, 6])
+        self.assertEqual(groups[0]["done_to_end_ns"], 10 * MS)
+        self.assertEqual(groups[-1], dict(
+            index=6, epoch=6, done_to_end_ns=8 * MS, done_to_all_idle_ns=22 * MS + 5,
+            workers=[dict(device=d, end_to_idle_ns=14 * MS + n, done_to_idle_ns=22 * MS + n)
+                     for d, n in zip(data["devices"], (1, 5, 2, 0))]))
+        group.reverse()
+        self.assertEqual(done_to_idle(data), groups)
+
+    def test_done_to_idle_ignores_earlier_decode_completion(self):
+        self.window["decode"] = True
+        event = self.window["drains"][0]
+        t = event["request_in_ns"]
+        worker = event["workers"][0]
+        worker.update(resume_grant_ns=t + 20 * MS, resume_publish_end_ns=t + 21 * MS,
+                      resume_first_admitted_ns=t + 22 * MS, resume_first_done_ns=t + 24 * MS)
+        self.assertEqual(done_to_idle(self.window)[0]["workers"][0],
+                         dict(device=1, end_to_idle_ns=14 * MS, done_to_idle_ns=24 * MS))
+        del worker["idle_first_done_ns"]
+        with self.assertRaises(ValueError):
+            done_to_idle(self.window)
+
+    def test_done_to_idle_allows_touching_postcheck_but_not_crossing(self):
+        post = self.window["calls"][7]["batch"][0]["request_in_ns"]
+        ack = self.window["drains"][2]["workers"][1]
+        ack["resume_first_done_ns"] = ack["idle_first_done_ns"] = post
+        self.assertEqual(done_to_idle(self.window)[2]["done_to_all_idle_ns"], 60 * MS)
+        ack["resume_first_done_ns"] = ack["idle_first_done_ns"] = post + 1
+        with self.assertRaises(ValueError):
+            done_to_idle(self.window)
+
+    def test_done_to_idle_rejects_malformed_evidence(self):
+        for kind in ("mode", "sequence", "idle", "pid", "epoch", "entry", "end", "order", "worker"):
+            with self.subTest(kind=kind):
+                data = copy.deepcopy(self.window)
+                event = data["drains"][2]
+                worker = event["workers"][0]
+                row = data["calls"][6]["batch"][1]
+                if kind == "mode":
+                    data["decode"] = "false"
+                elif kind == "sequence":
+                    event["sequences"]["1"] = float(worker["sequence"])
+                elif kind == "idle":
+                    worker["idle_first_done_ns"] += 1
+                elif kind == "pid":
+                    worker["pid"] += 1
+                elif kind == "epoch":
+                    row["epoch"] += 1
+                elif kind == "entry":
+                    row["request_in_ns"] += 1
+                elif kind == "end":
+                    event["request_end_ns"] = row["done_ns"] - 1
+                elif kind == "order":
+                    data["drains"].reverse()
+                else:
+                    event["workers"].pop()
+                with self.assertRaises(ValueError):
+                    done_to_idle(data)
 
     def test_arrival_rejects_nonzero_duty_or_tile_growth_before_ack(self):
         self.assertTrue(self.evaluate()["qualified"])
