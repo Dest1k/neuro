@@ -44,10 +44,12 @@ def hit_intervals(times, entry, seen):
 
 def _summarize(epochs):
     matched = [e["matches"][0] for e in epochs if e["matched"]]
+    first = sum(m["first_hit"] for m in matched)
     window = sum(m["window_ns"] for m in matched)
     overlap = {k: sum(m["overlap_ns"][k] for m in matched) for k in STAGES}
     return dict(epochs=len(epochs), slow_epochs=sum(e["slow"] for e in epochs),
                 ties=sum(e["tie"] for e in epochs), matched=len(matched),
+                first_hit_epochs=first, later_hit_epochs=len(matched) - first,
                 unmatched=sum(e["unmatched"] for e in epochs), window_ns=window,
                 overlap_ns=overlap, uncovered_ns=window - sum(overlap.values()))
 
@@ -58,7 +60,9 @@ def summarize_slowest(drains, hits):
     The worst worker is selected by the largest raw ``drained_ack_ns``. All
     workers sharing that ACK are reported, even when their PIDs differ.
     Exact nonzero ``last_done_ns`` is looked up only in the same device's
-    NHIT1 table. A tie is never included in aggregate stage durations.
+    NHIT1 table. The zero-based hit index includes warm-up records even
+    when no drain observed them. Ties retain individual matches and are
+    excluded from the first/later epoch counts and stage durations.
     """
     epochs = []
     for event in drains:
@@ -71,10 +75,13 @@ def summarize_slowest(drains, hits):
         matches = []
         for worker in worst:
             done = worker["last_done_ns"]
-            times = hits[str(worker["device"])].get(done)
+            device_hits = hits[str(worker["device"])]
+            times = device_hits.get(done)
             if done and times is not None:
                 match = hit_intervals(times, entry, worker["hold_seen_ns"])
+                hit_index = sum(earlier < done for earlier in device_hits)
                 match.update(device=worker["device"], pid=worker["pid"],
+                             hit_index=hit_index, first_hit=hit_index == 0,
                              uncovered_ns=match["window_ns"] - sum(match["overlap_ns"].values()))
                 matches.append(match)
         tie = len(worst) != 1

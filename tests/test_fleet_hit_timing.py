@@ -69,6 +69,8 @@ class SlowAckTests(unittest.TestCase):
         self.assertTrue(all(not e["matches"] for e in result["epochs"]))
         self.assertEqual(result["all"]["unmatched"], 3)
         self.assertEqual(result["all"]["matched"], 0)
+        self.assertEqual(result["all"]["first_hit_epochs"], 0)
+        self.assertEqual(result["all"]["later_hit_epochs"], 0)
 
     def test_tie_reports_every_pid_but_adds_no_stage_time(self):
         hits = {"2": {100: hit(100)}, "7": {200: hit(200)}}
@@ -104,6 +106,10 @@ class SlowAckTests(unittest.TestCase):
         self.assertEqual(result["all"]["slow_epochs"], 1)
         self.assertEqual(result["slow"]["epochs"], 1)
         self.assertEqual(result["slow"]["matched"], 1)
+        self.assertEqual(result["all"]["first_hit_epochs"], 1)
+        self.assertEqual(result["all"]["later_hit_epochs"], 1)
+        self.assertEqual(result["slow"]["first_hit_epochs"], 0)
+        self.assertEqual(result["slow"]["later_hit_epochs"], 1)
 
         self.assertEqual(result["epochs"][1]["delay_ns"], 5_000_001)
         self.assertEqual(result["epochs"][1]["matches"][0]["done_ns"], done)
@@ -173,6 +179,67 @@ class SlowAckTests(unittest.TestCase):
         self.assertEqual(slow_sum["window_ns"], 400)
         self.assertEqual(result["threshold_ns"], SLOW_ACK_NS)
         self.assertEqual(result["stages"], list(STAGES))
+
+    def test_first_hit_index_uses_full_device_history_and_isolates_devices(self):
+        # A warm-up hit on device 0 never appears in drains. Scramble
+        # table insertion order and present the epochs out of order.
+        history = b"".join(
+            b"NHIT1 " + b" ".join(str(t).encode() for t in hit(done)) + b"\n"
+            for done in (1000, 2000, 20_002_000))
+        parsed = parse_hits(history, 3)
+        hits = {"0": dict(reversed(parsed.items())), "1": {2000: hit(2000)}}
+        drains = [
+            event(3, 20_002_000, [worker(0, 10, 20_002_000, 20_002_500, 26_002_000)]),
+            event(2, 10_002_000, [worker(1, 20, 2000, 10_002_500, 16_002_000)]),
+            event(1, 2000, [worker(0, 10, 2000, 2500, 6_002_000)]),
+        ]
+        result = summarize_slowest(drains, hits)
+        marks = [epoch["matches"][0] for epoch in result["epochs"]]
+        self.assertEqual([mark["hit_index"] for mark in marks], [2, 0, 1])
+        for mark in marks:
+            self.assertIs(mark["first_hit"], mark["hit_index"] == 0)
+        self.assertEqual(result["all"]["matched"], 3)
+        self.assertEqual(result["all"]["first_hit_epochs"], 1)
+        self.assertEqual(result["all"]["later_hit_epochs"], 2)
+        self.assertEqual(result["all"]["first_hit_epochs"] +
+                         result["all"]["later_hit_epochs"], result["all"]["matched"])
+
+    def test_first_hit_tie_preserves_each_match_but_not_epoch_aggregates(self):
+        hits = {"0": {100: hit(100), 1000: hit(1000)}, "1": {1200: hit(1200)}}
+        drains = [event(4, 900, [
+            worker(0, 10, 1000, 1500, 7_000_000),
+            worker(1, 20, 1200, 1600, 7_000_000),
+        ])]
+        result = summarize_slowest(drains, hits)
+        epoch = result["epochs"][0]
+        self.assertTrue(epoch["tie"])
+        self.assertFalse(epoch["matched"])
+        self.assertEqual([mark["hit_index"] for mark in epoch["matches"]], [1, 0])
+        self.assertEqual([mark["first_hit"] for mark in epoch["matches"]], [False, True])
+        for group in ("all", "slow"):
+            self.assertEqual(result[group]["first_hit_epochs"], 0)
+            self.assertEqual(result[group]["later_hit_epochs"], 0)
+
+    def test_first_hit_epochs_count_repeats_and_ignore_unmatched(self):
+        hits = {"0": {100: hit(100)}}
+        drains = [
+            event(1, 0, [worker(0, 10, 100, 200, 6_000_000)]),
+            event(2, 10_000_000, [worker(0, 10, 100, 10_000_300, 16_000_000)]),
+            event(3, 20_000_000, [worker(0, 10, 20_000_100, 20_000_200, 26_000_000)]),
+        ]
+        result = summarize_slowest(drains, hits)
+        self.assertEqual([epoch["matched"] for epoch in result["epochs"]],
+                         [True, True, False])
+        self.assertEqual([epoch["matches"][0]["hit_index"]
+                          for epoch in result["epochs"][:2]], [0, 0])
+        self.assertEqual([epoch["matches"][0]["first_hit"]
+                          for epoch in result["epochs"][:2]], [True, True])
+        self.assertEqual(result["all"]["matched"], 2)
+        self.assertEqual(result["all"]["first_hit_epochs"], 2)
+        self.assertEqual(result["all"]["later_hit_epochs"], 0)
+        self.assertEqual(result["all"]["unmatched"], 1)
+        self.assertEqual(result["slow"]["first_hit_epochs"], 2)
+        self.assertEqual(result["slow"]["later_hit_epochs"], 0)
 
 
 if __name__ == "__main__":

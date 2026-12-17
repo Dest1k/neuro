@@ -553,6 +553,10 @@ class VerificationTests(unittest.TestCase):
         self.assertEqual(last["pids"], [100, 101, 102, 103])
         self.assertEqual([m["pid"] for m in last["matches"]], [100])
         self.assertEqual(last["matches"][0]["done_ns"], done)
+        self.assertEqual(last["matches"][0]["hit_index"], 0)
+        self.assertIs(last["matches"][0]["first_hit"], True)
+        self.assertEqual(timing["all"]["first_hit_epochs"], 0)
+        self.assertEqual(timing["all"]["later_hit_epochs"], 0)
         for bad in (b"", hit * 2, b"NHIT1 OVERFLOW\n", hit.replace(b"NHIT1", b"NHIT2")):
             with self.subTest(bad=bad):
                 self.assertEqual(replay(bad), dict(baseline, timing_ok=False))
@@ -571,6 +575,7 @@ class VerificationTests(unittest.TestCase):
         self.assertFalse(slow["drain_ok"] or slow["qualified"])
         group = slow["hit_timing"]["slow"]
         self.assertEqual((group["epochs"], group["matched"], group["ties"]), (1, 1, 0))
+        self.assertEqual((group["first_hit_epochs"], group["later_hit_epochs"]), (1, 0))
         self.assertEqual(group["window_ns"], group["uncovered_ns"])
         self.assertGreater(group["uncovered_ns"], 0)
 

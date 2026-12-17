@@ -481,7 +481,15 @@ later of request entry and callback completion and ends when the worker
 observes the hold. Any remaining time in that interval is unattributed.
 Overlap alone does not establish a cause.
 
+Each match includes a zero-based `hit_index` in the worker's complete
+NHIT1 history, ordered by callback completion time. `first_hit` is true
+only at index zero. A warm-up hit counts even if it preceded every hold.
+This label describes the recording order and cannot establish cache state.
+
 `hit_timing.all` counts all groups once. `hit_timing.slow` selects worker
 ACK minus entry strictly over 5,000,000 ns, even when the ACK fails the
 screening limit. Only a single latest worker with a match contributes
 durations. Ties and unmatched groups have separate counts.
+In both summaries, `first_hit_epochs` and `later_hit_epochs` partition
+`matched`. Two holds linked to the same hit count as two epochs. Tied
+workers keep their individual hit labels without adding to either count.
