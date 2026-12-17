@@ -150,3 +150,33 @@ In nonbatch mode use `test_miner_loopback.py --reclaim` on separate
 in each run passed. These checks cover verification and recovery.
 The last [comparison with SRBMiner](compact-checkpoint.md) used test.12.
 This screening cannot establish parity or predict performance with vLLM.
+
+## Packaged binary
+
+The Windows package `v0.4.0-test.14-c0b8ba2` contained the tested executable.
+All 27 listed assets matched SHA-256 after installation. The personal pool
+profile stayed outside the package.
+
+A separate [offline capture](verified-receipts.md) used the same v3 job
+and target 2^210, `--seconds 110 --engine neuro --compact --batch`. Run the
+checker with `--compact`. All 114 solutions had distinct A roots and passed
+the pinned verifier. The first arrived at 0.4320 s and the last at 108.9593 s.
+There were 95 in the final 90 s. This check had no paired SRBMiner run.
+
+The following dedicated GPU checks used `start-compact.bat` with the
+private Kryptex EU profile, a separate lease for each invocation and
+`NEURO_MAX_SECONDS=118`. All trials are included in order. Each worker
+exited cleanly and the previous stopped state of SRBMiner was preserved.
+
+| Trial | Jobs | Attempts | Tiles | Found | Sent | Accepted | Rejected | Stale | Lost | Timer TH/s |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 6 | 277760 | 17065574400 | 0 | 0 | 0 | 0 | 0 | 0 | 75.824 |
+| 2 | 6 | 280768 | 17250385920 | 0 | 0 | 0 | 0 | 0 | 0 | 76.646 |
+| 3 | 6 | 285184 | 17521704960 | 0 | 0 | 0 | 0 | 0 | 0 | 77.851 |
+| 4 | 3 | 282624 | 17364418560 | 0 | 0 | 0 | 0 | 0 | 0 | 77.152 |
+| 5 | 2 | 284418 | 17474641920 | 1 | 1 | 1 | 0 | 0 | 0 | 77.642 |
+
+Over 590 configured seconds, the 1,410,754 completed attempts averaged
+77.023 TH/s. Over the combined 598.788 s launcher lifetime they averaged
+75.893 TH/s. The pool acknowledged 1 of 1 submissions. These trials
+measure arithmetic throughput and do not estimate long-term earnings.
