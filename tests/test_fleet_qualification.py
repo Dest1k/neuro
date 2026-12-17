@@ -6,7 +6,8 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from fleet_qualification import Limits, _decode_brackets, _decode_ranges, qualify_window, stream_stats
+from fleet_qualification import (Limits, _decode_brackets, _decode_ranges, client_intervals,
+                                 qualify_window, stream_stats)
 
 
 MS = 1_000_000
@@ -94,6 +95,90 @@ class QualificationTests(unittest.TestCase):
     def evaluate(self, window=None):
         return qualify_window(self.window if window is None else window, self.verified,
                               limits=self.limits, worker_evidence=self.samples)
+
+    def timed_window(self):
+        data = copy.deepcopy(self.window)
+        for call in data["calls"]:
+            entry = call["batch"][0]["request_in_ns"]
+            call.update(dispatch_ns=entry + 600_000, callback_ns=entry + 700_000)
+            for j, row in enumerate(call["batch"]):
+                row["start_ns"] += j
+                row.update(post_begin_ns=entry + 2 * MS, post_return_ns=entry + 3 * MS + j)
+        return data
+
+    def test_client_intervals_count_group_once_and_keep_each_stream(self):
+        data = self.timed_window()
+        original = copy.deepcopy(data)
+        # The last worker acknowledges after both POSTs have returned.
+        groups = client_intervals(data)
+        self.assertEqual(data, original)
+        self.assertEqual(len(groups), 6)
+        for i, group in enumerate(groups, 1):
+            streams = [dict(callback_to_start_ns=300_000 + j, start_to_post_ns=MS - j,
+                            post_call_ns=MS + j, return_to_first_ns=7 * MS - j)
+                       for j in range(2 if i in (3, 6) else 1)]
+            self.assertEqual(group, dict(index=i, controlled=i >= 4, entry_to_dispatch_ns=600_000,
+                                         dispatch_to_callback_ns=100_000, streams=streams))
+        self.assertEqual(self.evaluate(data), self.evaluate())
+
+    def test_client_intervals_distinguish_same_tick_from_missing_times(self):
+        data = self.timed_window()
+        call = data["calls"][1]
+        row = call["batch"][0]
+        call["dispatch_ns"] = call["callback_ns"] = row["start_ns"]
+        row["post_begin_ns"] = row["post_return_ns"] = row["first_ns"]
+        group = client_intervals(data)[0]
+        self.assertEqual(group["dispatch_to_callback_ns"], 0)
+        self.assertEqual(group["streams"], [dict(callback_to_start_ns=0, start_to_post_ns=9 * MS,
+                                                 post_call_ns=0, return_to_first_ns=0)])
+        with self.assertRaises(ValueError):
+            client_intervals(self.window)
+        self.assertTrue(self.evaluate()["qualified"])
+
+    def test_client_intervals_validate_all_groups_and_both_clients(self):
+        for i, j, key, value in (
+                (0, 0, "post_begin_ns", None), (7, None, "callback_ns", False),
+                (1, None, "dispatch_ns", 200 * MS - 1), (2, None, "callback_ns", 300 * MS),
+                (3, 1, "start_ns", 400 * MS), (3, 1, "post_begin_ns", 401 * MS),
+                (4, 0, "post_return_ns", 501 * MS), (5, 0, "post_return_ns", 610 * MS + 1),
+                (6, 1, "post_begin_ns", 702.0 * MS), (6, 1, "last_ns", None),
+                (6, 1, "epoch", 5), (6, 1, "request_in_ns", 700 * MS + 1)):
+            with self.subTest(group=i, stream=j, key=key):
+                data = self.timed_window()
+                target = data["calls"][i]
+                if j is not None:
+                    target = target["batch"][j]
+                if value is None:
+                    del target[key]
+                else:
+                    target[key] = value
+                with self.assertRaises(ValueError):
+                    client_intervals(data)
+
+    def test_client_intervals_bind_drains_before_dispatch(self):
+        for change in ("count", "order", "null", "epoch", "entry", "early", "late", "publish"):
+            with self.subTest(change=change):
+                data = self.timed_window()
+                drains = data["drains"]
+                event = drains[1]
+                if change == "count":
+                    drains.pop()
+                elif change == "order":
+                    drains.reverse()
+                elif change == "null":
+                    drains[1] = None
+                elif change == "epoch":
+                    event["epoch"] = data["calls"][5]["batch"][0]["epoch"] = drains[0]["epoch"]
+                elif change == "entry":
+                    event["request_in_ns"] += 1
+                elif change == "early":
+                    event["inhibit_published_ns"] = event["request_in_ns"] - 1
+                elif change == "late":
+                    event["inhibit_published_ns"] = data["calls"][5]["dispatch_ns"] + 1
+                else:
+                    event["publish_start_ns"] = event["inhibit_published_ns"] + 1
+                with self.assertRaises(ValueError):
+                    client_intervals(data)
 
     def test_arrival_rejects_nonzero_duty_or_tile_growth_before_ack(self):
         self.assertTrue(self.evaluate()["qualified"])

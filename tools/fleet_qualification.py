@@ -136,6 +136,59 @@ def _check_timeline(calls):
         previous_end = max(ends)
 
 
+def client_intervals(data):
+    """Split entry-to-first time into integer ns for measured groups 1–6.
+
+    Validate all eight groups. Reject incomplete timing data with ValueError.
+    This diagnostic neither waits for worker ACKs nor qualifies a window.
+    """
+    try:
+        _arms(data)
+        calls = data["calls"]
+        _check_timeline(calls)
+    except (KeyError, TypeError, AttributeError) as exc:
+        raise ValueError("invalid fleet evidence") from exc
+    drains = data.get("drains")
+    _check(isinstance(drains, list) and len(drains) == 3)
+    groups = []
+    previous_epoch = 0
+    for i, call in enumerate(calls):
+        rows = call["batch"]
+        entry = rows[0]["request_in_ns"]  # _check_timeline checks the shared entry.
+        dispatch, callback = call.get("dispatch_ns"), call.get("callback_ns")
+        _check(_integer(dispatch) and _integer(callback) and entry <= dispatch <= callback)
+        if call["controlled"]:
+            event = drains[i - 4]
+            _check(isinstance(event, dict))
+            epoch = event.get("epoch")
+            _check(_integer(epoch) and epoch > previous_epoch)
+            previous_epoch = epoch
+            published = event.get("inhibit_published_ns")
+            _check(_integer(event.get("request_in_ns")) and event["request_in_ns"] == entry
+                   and all(_integer(row.get("epoch")) and row["epoch"] == epoch for row in rows)
+                   and _integer(published) and entry <= published <= dispatch)
+            if "publish_start_ns" in event:
+                begin = event["publish_start_ns"]
+                _check(_integer(begin) and entry <= begin <= published)
+        streams = []
+        for row in rows:
+            start, post_begin, post_return, first = (row.get(k) for k in (
+                "start_ns", "post_begin_ns", "post_return_ns", "first_ns"))
+            _check(all(_integer(t) for t in (start, post_begin, post_return, first))
+                   and callback <= start <= post_begin <= post_return <= first)
+            streams.append(dict(
+                callback_to_start_ns=start - callback,
+                start_to_post_ns=post_begin - start,
+                post_call_ns=post_return - post_begin,
+                return_to_first_ns=first - post_return))
+        if 1 <= i <= 6:
+            groups.append(dict(index=i, controlled=call["controlled"],
+                               entry_to_dispatch_ns=dispatch - entry,
+                               dispatch_to_callback_ns=callback - dispatch,
+                               streams=streams))
+    return groups
+
+
 def _continues_idle(previous, admitted, done):
     """Check one synchronous worker's last attempt against its previous recovery."""
     if previous is None:
