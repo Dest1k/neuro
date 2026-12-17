@@ -23,6 +23,7 @@ struct Shape { int rows; int cols; };
 inline constexpr bool supported_extent(std::uint64_t rows, std::uint64_t cols) noexcept {
     return (rows > 0 && rows <= max_dimension && cols > 0 && cols <= max_dimension) ||
            (rows == 1024 && (cols == 2048 || cols == 4096 || cols == 8192 || cols == 16384)) ||
+           (rows == 1536 && cols == 5120) ||
            (cols == 8192 && (rows == 2048 || rows == 4096 || rows == 8192));
 }
 
@@ -39,10 +40,19 @@ inline constexpr bool valid_panel(Shape shape) noexcept {
     return valid_panel_dimensions(shape.rows, shape.cols);
 }
 
+inline constexpr bool compact_panel(Shape shape) noexcept {
+    return shape.rows == 1536 && shape.cols == 5120;
+}
+
+inline constexpr bool batch_panel(Shape shape) noexcept {
+    return (shape.rows == 1024 && shape.cols == 8192) || compact_panel(shape);
+}
+
 inline void validate_shape(Shape shape) {
     if (!valid_shape(shape)) {
         throw std::invalid_argument("expected multiples of 16 in [16,1024], 1024 rows with 2048, 4096, "
-                                    "8192 or 16384 columns, or 2048, 4096 or 8192 rows with 8192 columns");
+                                    "8192 or 16384 columns, 1536 rows with 5120 columns, "
+                                    "or 2048, 4096 or 8192 rows with 8192 columns");
     }
 }
 

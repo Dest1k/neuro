@@ -147,6 +147,16 @@ void check_replays(pearl::Request request) {
         blake3_hasher_update(&hasher, signal.data(), signal.size());
         blake3_hasher_finalize(&hasher, expected.data(), expected.size());
         check_digest(input.commitment_a, expected, "full keyed A after replay/resume");
+        if (request.shape.cols == 5120) {
+            // Bt spans 20480 chunks. Stream exactly its zero rows, without
+            // padding the donor's smaller trailing subtree to a power of two.
+            const std::array<std::int8_t, fullk::inner> zero_row{};
+            blake3_hasher_init_keyed(&hasher, input.job_key.data());
+            for (int col = 0; col < request.shape.cols; ++col)
+                blake3_hasher_update(&hasher, zero_row.data(), zero_row.size());
+            blake3_hasher_finalize(&hasher, expected.data(), expected.size());
+            check_digest(input.commitment_b, expected, "full keyed compact zero Bt");
+        }
         require(input.mutation_rows == mutations && input.changed_row == mutations.back() &&
                     input.signal_attempt == attempt, "wrong replay history");
         require(input.signal_stamp != 0 && (input.signal_stamp != stamp) == (upload == Upload::replay),
@@ -164,10 +174,14 @@ void check_replays(pearl::Request request) {
         }
         return mutations;
     };
-    for (const int rows : {1024, 8192}) {
-        request.shape = {rows, 8192};
+    for (const auto shape : std::array<fullk::Shape, 3>{{{1024, 8192}, {1536, 5120}, {8192, 8192}}}) {
+        request.shape = shape;
         auto mutations = check(63, Upload::replay);
-        if (rows == 1024) {
+        if (shape.rows == 1536) {
+            require(std::any_of(mutations.begin(), mutations.end(), [](int row) { return row >= 1024; }),
+                    "compact replay must mutate the final 2048-chunk subtree");
+        }
+        if (shape.rows == 1024) {
             std::sort(mutations.begin(), mutations.end());
             require(std::adjacent_find(mutations.begin(), mutations.end()) != mutations.end(),
                     "zero seed fixture must include a repeated row");
@@ -194,12 +208,13 @@ std::size_t check_invalid_requests(const pearl::Request& valid) {
     for (const std::size_t size : {std::size_t(0), std::size_t(31), std::size_t(33)}) {
         mutations.emplace_back([size](auto& request) { request.seed.resize(size); });
     }
-    for (const auto shape : std::array<fullk::Shape, 27>{{
+    for (const auto shape : std::array<fullk::Shape, 31>{{
              {0, 128}, {-128, 128}, {16, 128}, {127, 128}, {129, 128},
              {128, 0}, {128, 16}, {128, 127}, {128, 129},
              {1152, 128}, {128, 1152},
              {1024, 1152}, {1024, 3072}, {1024, 4224}, {896, 2048}, {896, 4096},
              {1024, 12288}, {1024, 16512}, {896, 8192}, {896, 16384},
+             {1408, 5120}, {1664, 5120}, {1536, 4992}, {1536, 5248},
              {1152, 8192}, {3072, 8192}, {8192, 8320}, {8192, 16384}, {16384, 8192},
              {std::numeric_limits<int>::max(), 128},
              {128, std::numeric_limits<int>::min()}}}) {

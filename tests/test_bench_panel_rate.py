@@ -39,11 +39,13 @@ class PanelTests(unittest.TestCase):
     def worker(self, command, cwd, **kwargs):
         config = json.loads((cwd / command[2]).read_bytes())
         self.profile = config
-        wide = "--wide" in command
+        wide, compact = "--wide" in command, "--compact" in command
+        suffix = ".compact1536" if compact else ".wide8192" if wide else ""
         if not self.missing_ledger:
-            (cwd / (config["journal"] + (".wide8192" if wide else ""))).write_bytes(b"fixture")
+            (cwd / (config["journal"] + suffix)).write_bytes(b"fixture")
         count = int(kwargs["env"]["NEURO_MAX_ATTEMPTS"] or 2)
-        tiles = count * config["rows"] * (8192 if wide else config["cols"]) // 128
+        rows, cols = (1536, 5120) if compact else (config["rows"], 8192 if wide else config["cols"])
+        tiles = count * rows * cols // 128
         if self.wrong_count:
             tiles //= 2
         tail = f"{count} {count} {count} 0 0 0" if config["worker"] == "loopback" else "0 0 0 0 0 0"
@@ -102,6 +104,23 @@ class PanelTests(unittest.TestCase):
                 self.assertEqual(self.profile["journal"], "job.ledger")
                 self.assertNotIn("batch", self.profile)
 
+    def test_compact_rate_and_exact_tile_check(self):
+        for flags in (["--compact"], ["--rows", 1536, "--cols", 5120]):
+            with self.subTest(flags=flags), patch.object(rate.time, "perf_counter", side_effect=[10., 15.]):
+                result = self.run_cli(rate, "--miner", __file__, "--seconds", 5, "--batch", *flags)
+                sample = result["samples"][0]
+                self.assertEqual((sample["rows"], sample["cols"]), (1536, 5120))
+                self.assertEqual(sample["checked_tiles"], 2 * 61440)
+                self.assertEqual((self.profile["rows"], self.profile["cols"]),
+                                 (1024, 1024) if "--compact" in flags else (1536, 5120))
+                command = self.spawn.call_args.args[0]
+                self.assertNotIn("--wide", command)
+                self.assertEqual("--compact" in command, "--compact" in flags)
+                self.assertIn("--batch", command)
+        self.wrong_count = True
+        with patch.object(rate.time, "perf_counter", side_effect=[10., 15.]), self.assertRaises(RuntimeError):
+            rate.measure(__file__, 5, 0, 5120, rows=1536, compact=True, batch=True)
+
     def test_batch_rollover_and_unmodified_checker_contract(self):
         def replay(conn, wallet, deadline, state, cols, rows, *, count):
             self.assertEqual(count, 66)
@@ -122,34 +141,56 @@ class PanelTests(unittest.TestCase):
             self.assertEqual(options["--nbits"], "0x1e080000")
             self.assertEqual(options["--cert-version"], "3")
             raw = base64.b64decode((cwd / options["--proof-base64-file"]).read_bytes(), validate=True)
-            self.assertEqual(struct.unpack_from("<2Q", raw), (1024, 8192))
+            self.assertEqual(struct.unpack_from("<2Q", raw), (height, width))
             report = dict(verified=True, stage="verified", upstream_commit=loop.REFERENCE,
                           cert_version=3, nbits=loop.NBITS, proof_bytes=len(raw))
             return SimpleNamespace(returncode=0, stdout=json.dumps(report))
 
         self.served.side_effect = replay
-        for wide in (False, True):
-            with self.subTest(wide=wide), patch("subprocess.run", side_effect=checker) as verify:
-                target = self.work / str(wide)
-                result = self.run_cli(loop, "--miner", __file__, "--backend", "cuda", "--cols", 8192,
-                                      "--batch", "--rollover", "--capture-dir", target,
-                                      *(["--wide"] if wide else []))
+        for height, width, flags in ((1024, 8192, ["--cols", 8192]),
+                                     (1024, 8192, ["--wide", "--cols", 8192]),
+                                     (1536, 5120, ["--compact"]),
+                                     (1536, 5120, ["--rows", 1536, "--cols", 5120])):
+            with self.subTest(flags=flags), patch("subprocess.run", side_effect=checker) as verify:
+                target = self.work / flags[0]
+                result = self.run_cli(loop, "--miner", __file__, "--backend", "cuda", "--batch",
+                                      "--rollover", "--capture-dir", target, *flags)
                 self.assertEqual(self.profile["journal"], "test.ledger")
-                self.assertEqual(self.profile["cols"], 1024 if wide else 8192)
+                preset = "--wide" in flags or "--compact" in flags
+                self.assertEqual((self.profile["rows"], self.profile["cols"]),
+                                 (1024, 1024) if preset else (height, width))
                 command = self.spawn.call_args.args[0]
+                self.assertEqual("--compact" in command, "--compact" in flags)
+                self.assertEqual("--wide" in command, "--wide" in flags)
                 self.assertEqual(command.count("--batch"), 1)
                 self.assertNotIn("--inference-state", command)
                 self.assertNotIn("--release-context", command)
                 self.assertTrue(result["batch"])
                 self.assertEqual(result["loopback_acks"], 66)
-                self.assertEqual(result["tiles"], 66 * 1024 * 8192 // 128)
+                self.assertEqual(result["tiles"], 66 * height * width // 128)
                 self.assertFalse(result["verified"])
                 verify.assert_not_called()
                 checked = self.run_cli(loop, "--verify-dir", target, "--reference", __file__,
-                                       "--cols", 8192, "--rollover")
+                                       "--rows", height, "--cols", width, "--rollover")
                 self.assertTrue(checked["passed"])
                 self.assertEqual(checked["proofs"], result["proofs"])
                 self.assertEqual(verify.call_count, 66)
+
+    def test_invalid_compact_combinations_before_launch(self):
+        for module, extra in ((rate, []), (loop, ["--backend", "cuda", "--capture-dir", self.work])):
+            for flags in (["--compact"], ["--compact", "--batch", "--wide"],
+                          ["--compact", "--batch", "--cols", 8192], ["--rows", 1536, "--cols", 5120],
+                          ["--rows", 1536, "--cols", 8192, "--batch"], ["--cols", 5120, "--batch"]):
+                with self.subTest(flags=flags), self.assertRaises(SystemExit), redirect_stderr(io.StringIO()):
+                    self.run_cli(module, "--miner", __file__, *extra, *flags)
+        for flags in (["--backend", "cpu"], ["--backend", "cuda", "--reclaim"]):
+            with self.assertRaises(SystemExit), redirect_stderr(io.StringIO()):
+                self.run_cli(loop, "--miner", __file__, "--capture-dir", self.work, "--compact", "--batch", *flags)
+        self.socket.assert_not_called()
+        self.spawn.assert_not_called()
+        for rows, cols in ((1024, 5120), (1536, 8192)):
+            with self.assertRaises(ValueError):
+                loop.decode(capture(rows, cols, 1), cols, rows)
 
     def test_batch_rejects_mixed_or_protected_work_before_launch(self):
         for flags in (["--cols", 8192, 4096], ["--cols", 8192, "--rows", 2048]):

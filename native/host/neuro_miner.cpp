@@ -246,7 +246,8 @@ void print_usage() {
         << "Ручной запуск: --config путь к своему miner.local.json.\n"
         << "Образец miner.example.json не содержит пула и кошелька.\n"
         << "--wide                   CUDA 1024×8192 для профиля 1024×1024, отдельный журнал.\n"
-        << "--batch                  До 8 попыток за один цикл CUDA 1024×8192 без инференса.\n"
+        << "--batch                  До 8 попыток CUDA, 1024×8192 или 1536×5120 без инференса.\n"
+        << "--compact --batch        CUDA 1536×5120 для профиля 1024×1024, отдельный журнал.\n"
         << "--progress               Счётчики NPROG1 для локальных замеров каждые 50 мс.\n"
         << "--inference-state FILE   Динамический приоритет инференса. Без свежего сигнала пауза.\n"
         << "--release-context        Выгружать контекст CUDA при длительной паузе инференса.\n"
@@ -266,7 +267,8 @@ const char* arg_value(int argc, char** argv, int& index) {
 
 int run(int argc, char** argv) {
     std::string config_path, inference_path, stop_path;
-    bool per_device = false, release_context = false, progress = false, wide = false, batch = false;
+    bool per_device = false, release_context = false, progress = false, wide = false;
+    bool compact = false, batch = false;
     int device_override = -1;
     bool force_cpu = false;
     for (int i = 1; i < argc; ++i) {
@@ -286,6 +288,7 @@ int run(int argc, char** argv) {
         } else if (arg == "--journal-per-device") per_device = true;
         else if (arg == "--wide") wide = true;
         else if (arg == "--batch") batch = true;
+        else if (arg == "--compact") compact = true;
         else if (arg == "--progress") progress = true;
         else if (arg == "--release-context") release_context = true;
         else if (arg == "--cpu") force_cpu = true;
@@ -314,6 +317,13 @@ int run(int argc, char** argv) {
     }
     if (device_override >= 0) config.device = device_override;
     if (force_cpu) config.backend = "cpu";
+    if (compact) {
+        if (wide || !batch || config.backend != "cuda" || config.rows != 1024 || config.cols != 1024)
+            fail("--compact требует --batch и исходного профиля CUDA 1024×1024 без --wide.");
+        config.rows = 1536;
+        config.cols = 5120;
+        config.journal += ".compact1536";
+    }
     if (wide) {
         if (config.backend != "cuda" || config.rows != 1024 || config.cols != 1024)
             fail("--wide требует исходного профиля CUDA 1024×1024.");
@@ -340,16 +350,20 @@ int run(int argc, char** argv) {
         (config.backend == "cpu" && (config.rows > neuro::fullk::max_dimension ||
                                      config.cols > neuro::fullk::max_dimension)))
         fail("Допустимы размеры от 128 до 1024 с шагом 128. На CUDA при 1024 строках дополнительно доступны "
-             "2048, 4096, 8192 и 16384 столбцов, а при 8192 столбцах — 2048, 4096 и 8192 строк.");
+             "2048, 4096, 8192 и 16384 столбцов, а при 8192 столбцах — 2048, 4096 и 8192 строк. "
+             "В режиме --batch также доступен размер 1536×5120.");
     std::string password = "x";
     if (!config.password_env.empty()) {
         const auto value = env_or_empty(config.password_env);
         if (!value.empty()) password = value;
     }
     const bool use_cuda = config.backend == "cuda";
+    const neuro::fullk::Shape panel{config.rows, config.cols};
+    if (neuro::fullk::compact_panel(panel) && !batch)
+        fail("Для размера 1536×5120 нужен --batch.");
     if (batch && (!use_cuda || !inference_path.empty() || release_context ||
-                  config.rows != 1024 || config.cols != 8192))
-        fail("--batch требует CUDA 1024×8192 без --inference-state и --release-context.");
+                  !neuro::fullk::batch_panel(panel)))
+        fail("--batch требует CUDA 1024×8192 или 1536×5120 без --inference-state и --release-context.");
     if (release_context && (!use_cuda || inference_path.empty()))
         fail("--release-context требует CUDA и --inference-state.");
 #ifndef NEURO_MINER_CUDA

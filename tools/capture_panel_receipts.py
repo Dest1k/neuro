@@ -12,6 +12,7 @@ import json
 import os
 from pathlib import Path
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -30,7 +31,7 @@ MAX_FRAME = 4 << 20
 MAX_RAW = 3_000_000
 
 
-def decode(token):
+def decode(token, *, compact=False):
     payload = base64.b64decode(token, validate=True)
     if payload.startswith(b"\x1f\x8b"):
         decoder = zlib.decompressobj(31)
@@ -40,10 +41,13 @@ def decode(token):
         raw = payload
         payload = gzip.compress(raw, 1, mtime=0)
     require(40 < len(raw) <= MAX_RAW, "invalid proof size")
+    if compact:
+        require(raw[:40] == struct.pack("<5Q", 1536, 5120, 4096, 128, 32),
+                "expected a compact NEURO proof")
     return payload, len(raw), hashlib.sha256(raw).hexdigest()
 
 
-def capture(sock, seconds, folder, *, drain=False):
+def capture(sock, seconds, folder, *, drain=False, compact=False):
     def send(**fields):
         sock.sendall((json.dumps(dict(jsonrpc="2.0", **fields)) + "\n").encode())
 
@@ -79,7 +83,7 @@ def capture(sock, seconds, folder, *, drain=False):
             ids.add(request)
             if elapsed <= seconds:
                 require(len(rows) < 384, "receipt limit reached")
-                payload, length, digest = decode(frame["params"]["plain_proof"])
+                payload, length, digest = decode(frame["params"]["plain_proof"], compact=compact)
                 require(digest not in digests, "repeated proof")
                 digests.add(digest)
                 with (folder / f"p{len(rows):03d}.gz").open("xb") as out:
@@ -89,8 +93,14 @@ def capture(sock, seconds, folder, *, drain=False):
     return rows
 
 
-def command(mode, exe, port, work, batch=False):
+def validate_mode(mode, batch, compact):
+    require(mode in ("n", "s"), "unknown engine")
     require(not batch or mode == "n", "--batch is only available for NEURO")
+    require(not compact or batch, "--compact requires NEURO --batch")
+
+
+def command(mode, exe, port, work, batch=False, compact=False):
+    validate_mode(mode, batch, compact)
     if mode == "s":
         return [exe, "--disable-cpu", "--algorithm", "pearl", "--gpu-intensity", "31",
                 "--pool", f"127.0.0.1:{port}", "--wallet", WALLET,
@@ -99,11 +109,11 @@ def command(mode, exe, port, work, batch=False):
                   worker="fixture", backend="cuda", rows=1024, cols=1024,
                   device=0, journal="probe.ledger")
     (work / "profile.json").write_text(json.dumps(config), encoding="ascii")
-    return [exe, "--config", "profile.json", "--wide"] + (["--batch"] if batch else [])
+    return [exe, "--config", "profile.json", "--compact" if compact else "--wide"] + (["--batch"] if batch else [])
 
 
-def trial(mode, exe, seconds, folder, batch=False):
-    require(not batch or mode == "n", "--batch is only available for NEURO")
+def trial(mode, exe, seconds, folder, batch=False, compact=False):
+    validate_mode(mode, batch, compact)
     # NEURO counts startup and shutdown against its 120 s process timer.
     require(20 <= seconds <= 120 and (mode != "n" or seconds <= 117),
             "timed NEURO captures allow 20..117 s plus 3 s for startup and shutdown")
@@ -114,12 +124,15 @@ def trial(mode, exe, seconds, folder, batch=False):
         listener.bind(("127.0.0.1", 0))
         listener.listen(1)
         listener.settimeout(30)
-        args = command(mode, exe, listener.getsockname()[1], Path(root), batch)
+        work = Path(root)
+        args = command(mode, exe, listener.getsockname()[1], work, batch, compact)
+        if compact:
+            profile = (work / "profile.json").read_bytes()
         with subprocess.Popen(args, cwd=root, env=env, stdin=subprocess.DEVNULL,
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as proc:
             try:
                 with listener.accept()[0] as link:
-                    rows = capture(link, seconds, folder, drain=mode == "n")
+                    rows = capture(link, seconds, folder, drain=mode == "n", compact=compact)
                     if mode == "n":
                         # No receipt after the cutoff participates in the sample.
                         require(proc.wait(timeout=2) == 0, "miner did not exit cleanly")
@@ -131,6 +144,11 @@ def trial(mode, exe, seconds, folder, batch=False):
                     except subprocess.TimeoutExpired:
                         proc.kill()
                         proc.wait(timeout=5)
+        if compact:
+            journal = work / "probe.ledger.compact1536"
+            require((work / "profile.json").read_bytes() == profile and not (work / "probe.ledger").exists()
+                    and journal.is_file() and journal.stat().st_size > 0,
+                    "expected an unchanged profile and separate compact journal")
     with (folder / "manifest.json").open("x", encoding="ascii") as out:
         json.dump([mode, seconds, rows], out)
     return len(rows)
@@ -143,16 +161,20 @@ def main():
     parser.add_argument("--engine", choices=("neuro", "srb"), required=True)
     parser.add_argument("--seconds", type=int, default=62)
     parser.add_argument("--batch", action="store_true")
+    parser.add_argument("--compact", action="store_true", help="use NEURO 1536x5120 with --batch")
     parser.add_argument("--capture-dir", required=True, type=Path)
     args = parser.parse_args()
+    if args.compact and (not args.batch or args.engine != "neuro"):
+        parser.error("--compact requires --engine neuro --batch")
     exe = args.miner.resolve(strict=True)
     with exe.open("rb") as src:
         sha = hashlib.file_digest(src, "sha256").hexdigest()
     require(args.sha256.lower() == sha, "unexpected miner executable")
     mode = "n" if args.engine == "neuro" else "s"
-    count = trial(mode, exe, args.seconds, args.capture_dir, batch=args.batch)
+    count = trial(mode, exe, args.seconds, args.capture_dir, batch=args.batch, compact=args.compact)
     print(json.dumps(dict(engine=args.engine, batch=args.batch, receipts=count, seconds=args.seconds,
-                          executable_sha256=sha, verified=False, pool_acceptance_checked=False)))
+                          executable_sha256=sha, verified=False, pool_acceptance_checked=False,
+                          **({"compact": True} if args.compact else {}))))
 
 
 if __name__ == "__main__":

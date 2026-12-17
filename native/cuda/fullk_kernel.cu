@@ -239,12 +239,15 @@ cudaError_t launch_fullk(const std::int8_t* a, const std::int8_t* bt,
         if (shape.cols == 1024) {
             fullk_kernel_fast<64, 64, 1, true><<<dim3(16, 16), 128, 0, stream>>>(
                 a, bt, transcript, final_c, shape);
-        } else if (shape.rows > 1024 || shape.cols == 16384) {
+        } else if (!compact_panel(shape) && (shape.rows > 1024 || shape.cols == 16384)) {
             const dim3 stripe(shape.cols / 128 * 8, shape.rows / 1024);
             fullk_kernel_lane<128, 128, 2, false, 8><<<stripe, 128, 0, stream>>>(
                 a, bt, transcript, final_c, shape);
         } else {
-            fullk_kernel_lane<128, 128, 2, false><<<dim3(shape.cols / 128, 8), 128, 0, stream>>>(
+            // Twelve rows of CTAs in the compact profile. An eight-CTA
+            // stripe here would omit the final 512 rows.
+            const dim3 grid(shape.cols / 128, shape.rows / 128);
+            fullk_kernel_lane<128, 128, 2, false><<<grid, 128, 0, stream>>>(
                 a, bt, transcript, final_c, shape);
         }
         return cudaGetLastError();

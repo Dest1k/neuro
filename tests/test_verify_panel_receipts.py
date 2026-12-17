@@ -47,7 +47,7 @@ class PanelReceiptTests(unittest.TestCase):
                       cert_version=3, upstream_commit=panel.REFERENCE, nbits=panel.NBITS, proof_bytes=len(raw))
         return SimpleNamespace(returncode=0, stdout=json.dumps(report).encode())
 
-    def replay(self, mode, proofs, alter=None):
+    def replay(self, mode, proofs, alter=None, *, compact=False):
         root = Path("capture")
         files = {root / f"p{i:03d}.gz": gzip.compress(raw) for i, raw in enumerate(proofs)}
         records = [[i, hashlib.sha256(raw).hexdigest(), len(raw)] for i, raw in enumerate(proofs)]
@@ -56,7 +56,7 @@ class PanelReceiptTests(unittest.TestCase):
         files[root / "manifest.json"] = json.dumps([mode, 20, records]).encode()
         with (patch.object(panel, "_read", side_effect=lambda path, limit: files[path]),
               patch.object(Path, "glob", return_value=[p for p in files if p.suffix == ".gz"])):
-            return panel.verify_panel(root, self.ref)
+            return panel.verify_panel(root, self.ref, compact=compact)
 
     def test_srb_multiple_tiles_same_root(self):
         result = self.replay("s", [proof("s", 0), proof("s", 12)])
@@ -76,6 +76,19 @@ class PanelReceiptTests(unittest.TestCase):
         self.assertFalse(self.replay("n", [proof("n", 0), proof("n", 16)])["passed"])
         with self.assertRaises(ValueError):
             self.replay("s", [proof("n", 0)])
+
+    def test_compact_requires_explicit_neuro_geometry(self):
+        compact = proof("compact", 0)
+        for mode, data, flag in (("n", compact, False), ("n", proof("n", 0), True),
+                                 ("s", compact, True), ("compact", compact, True)):
+            with self.subTest(mode=mode, flag=flag), self.assertRaises(ValueError):
+                self.replay(mode, [data], compact=flag)
+        self.checker.assert_not_called()
+        checked = self.replay("n", [compact, proof("compact", 16, 3)], compact=True)
+        self.assertTrue(checked["passed"])
+        self.assertEqual(checked["shape"], (1536, 5120, 4096, 128))
+        self.assertEqual(checked["verified"], 2)
+        self.assertFalse(self.replay("n", [compact, proof("compact", 16)], compact=True)["passed"])
 
     def test_bad_manifest_or_extra_gzip_member(self):
         raw = proof("n", 0)

@@ -35,6 +35,23 @@ def check(exe):
             if list(Path(work).iterdir()) != [profile]:
                 raise RuntimeError("an invalid batch launch created a file")
 
+        for args in (["--compact"], ["--compact", "--wide", "--batch"],
+                     ["--compact", "--batch", "--cpu"],
+                     ["--compact", "--batch", "--release-context"],
+                     ["--compact", "--batch", "--inference-state", "probe.state"]):
+            run = subprocess.run([exe, "--config", str(profile), *args], cwd=work, env=env,
+                                 stdin=subprocess.DEVNULL, capture_output=True, timeout=4)
+            if (run.returncode != 2 or not (b"--compact" in run.stderr or b"--batch" in run.stderr)
+                    or list(Path(work).iterdir()) != [profile]):
+                raise RuntimeError(f"incompatible compact launch accepted {args!r}")
+
+        config = json.loads(profile.read_text())
+        profile.write_text(json.dumps({**config, "rows": 1536, "cols": 5120}))
+        run = subprocess.run([exe, "--config", str(profile)], cwd=work, env=env,
+                             stdin=subprocess.DEVNULL, capture_output=True, timeout=4)
+        if run.returncode != 2 or b"--batch" not in run.stderr or list(Path(work).iterdir()) != [profile]:
+            raise RuntimeError("compact dimensions must require explicit batching")
+
 
 if __name__ == "__main__":
     check(Path(sys.argv[1]).resolve(strict=True))

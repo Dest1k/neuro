@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "neuro/mining_cuda.hpp"
 #include "neuro/mining_job.hpp"
-#include <cstring>
-#include <exception>
 #include "neuro/compute_suspend.hpp"
 #include "neuro/fullk_cuda.cuh"
 #include "neuro/pearl_input.hpp"
@@ -13,6 +11,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
+#include <exception>
 #include <mutex>
 #include <stdexcept>
 #include <string>
@@ -326,7 +326,11 @@ std::vector<int> scan_cuda_batch(std::uint32_t count, const NextPanel& next, int
     ComputeLease lease;
     std::lock_guard<std::mutex> lock(cache().mutex);
     select_device(device);
-    constexpr fullk::Shape shape{1024, 8192};
+    const auto* first = next();
+    if (!first) return {};
+    const auto shape = first->shape;
+    if (!fullk::batch_panel(shape))
+        throw std::invalid_argument("unsupported CUDA batch dimensions");
     const int tiles = static_cast<int>(fullk::tile_count(shape));
     Resident& resident = cache().resident;
     ensure_resident(resident, device, shape, shape.rows * fullk::inner, shape.cols * fullk::inner,
@@ -345,7 +349,7 @@ std::vector<int> scan_cuda_batch(std::uint32_t count, const NextPanel& next, int
         check(cudaMemsetAsync(resident.jackpot, 0xff, count * sizeof(unsigned), resident.stream),
               "clear batch indices");
         for (; used < count; ++used) {
-            const auto* panel = next();
+            const auto* panel = used == 0 ? first : next();
             if (!panel) break;
             if (panel->shape.rows != shape.rows || panel->shape.cols != shape.cols ||
                 !panel->device_fuse_a || !panel->device_jackpot)

@@ -21,8 +21,9 @@ else:
 
 NBITS = "0x1b040000"  # 0x040000 << (8 * (0x1b - 3)) == 2**210
 CHECKER_SHA256 = "bc0fa4bdfbc5b0d811831c011547db01a90dc3426b4c03604dc8158af91e8452"
-SHAPES = {"s": (17922, 62976, 65536, 128), "n": (1024, 8192, 4096, 128)}
-TILES = {"s": (16, 12), "n": (8, 16)}
+SHAPES = {"s": (17922, 62976, 65536, 128), "n": (1024, 8192, 4096, 128),
+          "compact": (1536, 5120, 4096, 128)}
+TILES = {"s": (16, 12), "n": (8, 16), "compact": (8, 16)}
 MAX_RAW = 2 * 1024 * 1024
 
 
@@ -93,7 +94,7 @@ def _official(raw, checker, deadline):
             and report.get("proof_bytes") == len(raw))
 
 
-def verify_panel(verify_dir, reference):
+def verify_panel(verify_dir, reference, *, compact=False):
     root, checker = Path(verify_dir), Path(reference).resolve(strict=True)
     require(checker.is_file() and hashlib.sha256(checker.read_bytes()).hexdigest() == CHECKER_SHA256,
             "unexpected reference binary")
@@ -102,6 +103,8 @@ def verify_panel(verify_dir, reference):
     mode, seconds, records = manifest
     require(mode in ("s", "n") and type(seconds) in (float, int) and 20 <= seconds <= 120
             and type(records) is list and 1 <= len(records) <= 384, "invalid series")
+    require(not compact or mode == "n", "--compact only verifies NEURO captures")
+    geometry = "compact" if compact else mode
     files = [root / f"p{i:03d}.gz" for i in range(len(records))]
     require(set(root.glob("p*.gz")) == set(files), "unexpected proof file set")
     deadline = time.monotonic() + 300
@@ -117,7 +120,7 @@ def verify_panel(verify_dir, reference):
         raw = decoder.decompress(_read(file, MAX_RAW + 65536), length + 1)
         require(len(raw) == length and decoder.eof and not decoder.unused_data
                 and hashlib.sha256(raw).hexdigest() == digest, "receipt bytes differ")
-        solution = _solution(raw, mode)
+        solution = _solution(raw, geometry)
         solutions.add(solution)
         roots.add(solution[0][0])
         digests.add(digest)
@@ -127,7 +130,7 @@ def verify_panel(verify_dir, reference):
     count = len(records)
     passed = (verified == len(solutions) == len(digests) == count
               and (mode == "s" or len(roots) == count))
-    return dict(passed=passed, mode=mode, seconds=seconds, shape=SHAPES[mode], receipts=count,
+    return dict(passed=passed, mode=mode, seconds=seconds, shape=SHAPES[geometry], receipts=count,
                 verified=verified, unique_solutions=len(solutions), unique_a_roots=len(roots),
                 unique_raw_proofs=len(digests), raw_bytes=total_bytes, nbits=NBITS, cert_version=3,
                 upstream_commit=REFERENCE, reference_sha256=CHECKER_SHA256, pool_acceptance_checked=False)
@@ -137,9 +140,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--verify-dir", required=True, type=Path)
     parser.add_argument("--reference", required=True, type=Path)
+    parser.add_argument("--compact", action="store_true", help="require NEURO 1536x5120 proofs")
     args = parser.parse_args()
     try:
-        result = verify_panel(args.verify_dir, args.reference)
+        result = verify_panel(args.verify_dir, args.reference, compact=args.compact)
     except (OSError, ValueError, RecursionError, zlib.error, subprocess.TimeoutExpired):
         result = dict(passed=False, error="invalid_capture_or_verifier_failure")
     print(json.dumps(result, allow_nan=False))

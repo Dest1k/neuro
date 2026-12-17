@@ -83,7 +83,8 @@ void require_panel_shape(int rows, int cols) {
     if (!fullk::valid_panel({rows, cols})) {
         throw std::invalid_argument(
             "panel rows and cols must be multiples of 128 in [128, 1024] or "
-            "1024 rows with 2048, 4096, 8192 or 16384 columns, or 2048, 4096 or 8192 rows with 8192 columns");
+            "1024 rows with 2048, 4096, 8192 or 16384 columns, 1536 rows with 5120 columns, "
+            "or 2048, 4096 or 8192 rows with 8192 columns");
     }
 }
 

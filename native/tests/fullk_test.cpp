@@ -46,13 +46,15 @@ void require_invalid(Callable&& action, const std::string& name) {
 std::size_t validate_bad_inputs() {
     // Test invalid shape before any input access or allocation. Maximum-sized
     // valid shapes are checked as metadata only, not expensive dense GEMMs.
-    const std::array<fullk::Shape, 34> bad_shapes{{
+    const std::array<fullk::Shape, 41> bad_shapes{{
         {-16, 16}, {0, 16}, {15, 16}, {17, 16},
         {16, -16}, {16, 0}, {16, 15}, {16, 17},
         {1040, 16}, {16, 1040},
         {1024, 1152}, {1024, 3072}, {1024, 4224}, {1024, 8064},
         {1024, 8320}, {1024, 12288}, {1024, 16512}, {1024, 32768},
         {896, 8192}, {896, 16384},
+        {1408, 5120}, {1664, 5120}, {1536, 4992}, {1536, 5248},
+        {1024, 5120}, {1536, 8192}, {5120, 1536},
         {1152, 8192}, {3072, 8192}, {8064, 8192}, {8320, 8192}, {16384, 8192},
         {2048, 4096}, {4096, 16384}, {8192, 8064}, {8192, 8320},
         {896, 2048}, {16, 4096}, {2048, 1024},
@@ -61,6 +63,8 @@ std::size_t validate_bad_inputs() {
     }};
     std::size_t rejected = 0;
     for (const auto shape : bad_shapes) {
+        require(!fullk::valid_panel(shape) && !fullk::compact_panel(shape) && !fullk::batch_panel(shape),
+                "unsupported shape passed panel selection");
         const fullk::Input input{shape, {}, {}};
         require_invalid([&] { (void)fullk::make_input(shape, fullk::Pattern::zeros); },
                         "make_input invalid shape");
@@ -69,17 +73,25 @@ std::size_t validate_bad_inputs() {
         rejected += 3;
     }
 
-    for (const auto shape : std::array<fullk::Shape, 11>{{
+    for (const auto shape : std::array<fullk::Shape, 12>{{
              {16, 16}, {16, fullk::max_dimension},
              {fullk::max_dimension, 16}, {fullk::max_dimension, fullk::max_dimension},
              {1024, 2048}, {1024, 4096}, {1024, 8192}, {1024, 16384},
-             {2048, 8192}, {4096, 8192}, {8192, 8192}}}) {
+             {1536, 5120}, {2048, 8192}, {4096, 8192}, {8192, 8192}}}) {
         fullk::validate_shape(shape);
+        const bool compact = shape.rows == 1536 && shape.cols == 5120;
+        const bool wide = shape.rows == 1024 && shape.cols == 8192;
+        require(fullk::compact_panel(shape) == compact && fullk::batch_panel(shape) == (compact || wide),
+                "wrong compact or batch selection");
         require(fullk::transcript_words(shape) ==
                     static_cast<std::size_t>(fullk::milestones) *
                     (shape.rows / 8) * (shape.cols / 16),
                 "valid shape transcript length");
     }
+    require(fullk::valid_panel({1536, 5120}) && fullk::tile_count({1536, 5120}) == 61440 &&
+                !fullk::valid_panel_dimensions((1ull << 32) + 1536, 5120) &&
+                !fullk::valid_panel_dimensions(1536, (1ull << 32) + 5120),
+            "compact dimensions must match at their serialized width");
 
     const auto valid = fullk::make_input({16, 16}, fullk::Pattern::zeros);
     for (int mutation = 0; mutation < 6; ++mutation) {

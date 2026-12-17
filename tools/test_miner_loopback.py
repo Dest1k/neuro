@@ -24,8 +24,16 @@ TARGET = (1 << 235).to_bytes(32, "big").hex()
 REFERENCE = "0dbdb2ffd8b81193a5079bb67a59aecc10ad501c"
 JOB = {"job_id": "loopback-1024", "header": HEADER, "target": TARGET, "cert_version": 3}
 LIMIT = 1024 * 1024
-HEIGHTS = (1024, 2048, 4096, 8192)
-WIDTHS = (1024, 2048, 4096, 8192, 16384)
+COMPACT = (1536, 5120)
+WIDE = (1024, 8192)
+HEIGHTS = (1024, 1536, 2048, 4096, 8192)
+WIDTHS = (1024, 2048, 4096, 5120, 8192, 16384)
+
+
+def supported_panel(rows, cols):
+    if rows == 1536 or cols == 5120:
+        return (rows, cols) == COMPACT
+    return rows in HEIGHTS and cols in WIDTHS and (rows == 1024 or cols == 8192)
 
 
 def require(ok, message):
@@ -41,8 +49,7 @@ def remaining(deadline):
 
 
 def decode(encoded, cols=1024, rows=1024):
-    require(rows in HEIGHTS and cols in WIDTHS and (rows == 1024 or cols == 8192),
-            "unsupported proof panel")
+    require(supported_panel(rows, cols), "unsupported proof panel")
     require(len(encoded) <= LIMIT, "oversized encoded proof")
     wire = base64.b64decode(encoded, validate=True)
     decoder = zlib.decompressobj(16 + zlib.MAX_WBITS)
@@ -134,27 +141,43 @@ def serve(conn, wallet, deadline, state=None, cols=1024, rows=1024, *, count=2):
     return proofs
 
 
-def batch_supported(args):
-    return (args.miner and args.backend == "cuda" and not args.reclaim
-            and (args.rows, args.cols) == (1024, 8192))
+def valid_mode(args):
+    shape = (args.rows, args.cols)
+    batch = getattr(args, "batch", False)
+    compact = getattr(args, "compact", False)
+    if not supported_panel(*shape):
+        return False
+    if not args.miner:
+        return not (args.wide or compact or batch or args.reclaim)
+    if args.wide and shape != WIDE or compact and shape != COMPACT:
+        return False
+    if shape == COMPACT and not batch:
+        return False
+    if batch and (shape not in (WIDE, COMPACT) or args.reclaim):
+        return False
+    return args.backend == "cuda" or (shape == (1024, 1024) and not args.reclaim)
 
 
 def run(args, work, deadline):
     batch = getattr(args, "batch", False)
-    require(not batch or batch_supported(args), "invalid batch profile")
+    compact = getattr(args, "compact", False)
+    require(valid_mode(args), "invalid miner profile")
     wallet = "fixture-" + secrets.token_hex(8)
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
         listener.bind(("127.0.0.1", 0))
         listener.listen(1)
         config = dict(pool_host="127.0.0.1", pool_port=listener.getsockname()[1], tls=False,
                       wallet=wallet, worker="loopback", backend=args.backend, device=args.device,
-                      rows=args.rows, cols=1024 if args.wide else args.cols, journal="test.ledger")
+                      rows=1024 if compact else args.rows, cols=1024 if args.wide or compact else args.cols,
+                      journal="test.ledger")
         (work / "test.json").write_text(json.dumps(config), encoding="ascii")
         count = 66 if getattr(args, "rollover", False) else 2
         env = dict(os.environ, NEURO_MAX_ATTEMPTS=str(count), NEURO_MAX_SECONDS=str(args.timeout))
         command = [args.miner, "--config", "test.json"]
         if args.wide:
             command.append("--wide")
+        if compact:
+            command.append("--compact")
         if batch:
             command.append("--batch")
         state = work / "test.state" if args.reclaim else None
@@ -182,10 +205,11 @@ def run(args, work, deadline):
                 miner.kill()
                 miner.wait(timeout=3)
             miner.stdout.close()
-    journal = work / ("test.ledger.wide8192" if args.wide else "test.ledger")
+    suffix = ".compact1536" if compact else ".wide8192" if args.wide else ""
+    journal = work / ("test.ledger" + suffix)
     require(json.loads((work / "test.json").read_text(encoding="ascii")) == config
             and journal.is_file() and journal.stat().st_size > 0
-            and (not args.wide or not (work / "test.ledger").exists()),
+            and (not suffix or not (work / "test.ledger").exists()),
             "expected unchanged profile and separate nonempty journal")
     lines = output.decode("utf-8", errors="replace").strip().splitlines()
     counters = [int(x) for x in re.findall(r"\d+", lines[-1])] if lines else []
@@ -207,9 +231,10 @@ def main():
     mode.add_argument("--capture-dir", type=Path)
     parser.add_argument("--backend", choices=("cpu", "cuda"), default="cpu")
     parser.add_argument("--wide", action="store_true", help="test --wide on a 1024 square profile")
-    parser.add_argument("--batch", action="store_true", help="batch standalone CUDA 1024x8192 attempts")
-    parser.add_argument("--rows", type=int, choices=HEIGHTS, default=1024)
-    parser.add_argument("--cols", type=int, choices=WIDTHS, default=1024)
+    parser.add_argument("--compact", action="store_true", help="test 1536x5120 from a square profile with --batch")
+    parser.add_argument("--batch", action="store_true", help="batch standalone CUDA 1024x8192 or 1536x5120 attempts")
+    parser.add_argument("--rows", type=int, choices=HEIGHTS)
+    parser.add_argument("--cols", type=int, choices=WIDTHS)
     parser.add_argument("--device", type=int, default=0)
     parser.add_argument("--rollover", action="store_true",
                         help="exercise one complete 64-attempt series and two attempts with a new seed")
@@ -218,16 +243,10 @@ def main():
     args = parser.parse_args()
     if not 1 <= args.timeout <= 120 or args.device < 0:
         parser.error("timeout must be 1..120 seconds and device must be nonnegative")
-    if args.rows != 1024 and args.cols != 8192:
-        parser.error("panels above 1024 rows require --cols 8192")
-    if args.batch and not batch_supported(args):
-        parser.error("--batch requires --miner --backend cuda --rows 1024 --cols 8192 without --reclaim")
-    if args.wide and (not args.miner or args.backend != "cuda" or (args.rows, args.cols) != (1024, 8192)):
-        parser.error("--wide requires --miner --backend cuda --rows 1024 --cols 8192")
-    if args.miner and args.backend == "cpu" and (args.rows, args.cols) != (1024, 1024):
-        parser.error("non-default panels require CUDA")
-    if args.reclaim and (not args.miner or args.backend != "cuda"):
-        parser.error("--reclaim requires a CUDA miner")
+    args.rows = args.rows or (COMPACT[0] if args.compact else 1024)
+    args.cols = args.cols or (COMPACT[1] if args.compact else 1024)
+    if not valid_mode(args):
+        parser.error("unsupported mode or shape. 1536x5120 mining needs CUDA --batch without --wide or --reclaim")
     if args.verify_dir and not args.reference:
         parser.error("--verify-dir requires --reference")
     if args.reference:

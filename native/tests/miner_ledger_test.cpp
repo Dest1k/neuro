@@ -414,6 +414,7 @@ int main() {
         continuation(dir.root / "continue.ledger");
         panel_identity(dir.root / "panel.ledger", {1024, 2048}, {1024, 4096});
         panel_identity(dir.root / "xwide.ledger", {1024, 8192}, {1024, 16384});
+        panel_identity(dir.root / "compact.ledger", {1536, 5120}, {1024, 8192});
         panel_identity(dir.root / "tall.ledger", {1024, 8192}, {2048, 8192});
         panel_identity(dir.root / "xtall.ledger", {4096, 8192}, {8192, 8192});
         uncertain_is_not_resubmitted(dir.root / "uncertain.ledger");
