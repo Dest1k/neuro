@@ -25,12 +25,15 @@ REFERENCE = "0dbdb2ffd8b81193a5079bb67a59aecc10ad501c"
 JOB = {"job_id": "loopback-1024", "header": HEADER, "target": TARGET, "cert_version": 3}
 LIMIT = 1024 * 1024
 COMPACT = (1536, 5120)
+GEO1 = (1536, 6016)
 WIDE = (1024, 8192)
 HEIGHTS = (1024, 1536, 2048, 4096, 8192)
 WIDTHS = (1024, 2048, 4096, 5120, 8192, 16384)
 
 
-def supported_panel(rows, cols):
+def supported_panel(rows, cols, experimental_gb202geo1=False):
+    if experimental_gb202geo1 and (rows, cols) == GEO1:
+        return True
     if rows == 1536 or cols == 5120:
         return (rows, cols) == COMPACT
     return rows in HEIGHTS and cols in WIDTHS and (rows == 1024 or cols == 8192)
@@ -48,8 +51,8 @@ def remaining(deadline):
     return seconds
 
 
-def decode(encoded, cols=1024, rows=1024):
-    require(supported_panel(rows, cols), "unsupported proof panel")
+def decode(encoded, cols=1024, rows=1024, experimental_gb202geo1=False):
+    require(supported_panel(rows, cols, experimental_gb202geo1), "unsupported proof panel")
     require(len(encoded) <= LIMIT, "oversized encoded proof")
     wire = base64.b64decode(encoded, validate=True)
     decoder = zlib.decompressobj(16 + zlib.MAX_WBITS)
@@ -82,7 +85,8 @@ def verify(raw, reference, work, deadline, *, header=HEADER):
             "unexpected official verifier report")
 
 
-def serve(conn, wallet, deadline, state=None, cols=1024, rows=1024, *, count=2, receipt_ms=None):
+def serve(conn, wallet, deadline, state=None, cols=1024, rows=1024, *, count=2, receipt_ms=None,
+          experimental_gb202geo1=False):
     pending = bytearray()
     ids = set()
 
@@ -131,7 +135,7 @@ def serve(conn, wallet, deadline, state=None, cols=1024, rows=1024, *, count=2, 
         encoded = params["plain_proof"].encode("ascii")
         if receipt_ms is not None:
             receipt_ms.append(round((time.perf_counter_ns() - started) / 1e6, 3))
-        raw, proof = decode(encoded, cols, rows)
+        raw, proof = decode(encoded, cols, rows, experimental_gb202geo1)
         require(proof["root_a"] not in roots, "share repeats the A commitment")
         roots.add(proof["root_a"])
         proofs.append((encoded, raw, proof))
@@ -150,18 +154,19 @@ def valid_mode(args):
     shape = (args.rows, args.cols)
     batch = getattr(args, "batch", False)
     compact = getattr(args, "compact", False)
-    if not supported_panel(*shape):
+    experimental = getattr(args, "experimental_gb202geo1", False)
+    if (experimental and shape != GEO1) or not supported_panel(*shape, experimental):
         return False
     if not args.miner:
         return not (args.wide or compact or batch or args.reclaim)
     if args.wide and shape != WIDE or compact and shape != COMPACT:
         return False
-    if shape == COMPACT and not (batch or args.reclaim):
+    if shape in (COMPACT, GEO1) and not (batch or args.reclaim):
         return False
     # The reclaim peer grants two attempts and does not refresh the final permit.
     if args.reclaim and getattr(args, "rollover", False):
         return False
-    if batch and (shape not in (WIDE, COMPACT) or args.reclaim):
+    if batch and (shape not in (WIDE, COMPACT, GEO1) or args.reclaim):
         return False
     return args.backend == "cuda" or (shape == (1024, 1024) and not args.reclaim)
 
@@ -206,8 +211,9 @@ def run(args, work, deadline):
             with conn:
                 listener.close()
                 receipt_ms = []
+                options = {"experimental_gb202geo1": True} if getattr(args, "experimental_gb202geo1", False) else {}
                 proofs = serve(conn, wallet, deadline, state, args.cols, args.rows,
-                               count=count, receipt_ms=receipt_ms)
+                               count=count, receipt_ms=receipt_ms, **options)
                 output, _ = miner.communicate(timeout=remaining(deadline))
             require(miner.returncode == 0, "miner did not exit successfully")
         finally:
@@ -244,9 +250,11 @@ def main():
     parser.add_argument("--wide", action="store_true", help="test --wide on a 1024 square profile")
     parser.add_argument("--compact", action="store_true",
                         help="test 1536x5120 from a square profile with --batch or --reclaim")
-    parser.add_argument("--batch", action="store_true", help="batch standalone CUDA 1024x8192 or 1536x5120 attempts")
+    parser.add_argument("--batch", action="store_true", help="batch standalone CUDA attempts on a supported panel")
+    parser.add_argument("--experimental-gb202geo1", action="store_true",
+                        help="allow only the separately compiled 1536x6016 experiment")
     parser.add_argument("--rows", type=int, choices=HEIGHTS)
-    parser.add_argument("--cols", type=int, choices=WIDTHS)
+    parser.add_argument("--cols", type=int, choices=WIDTHS + (GEO1[1],))
     parser.add_argument("--device", type=int, default=0)
     parser.add_argument("--rollover", action="store_true",
                         help="exercise one complete 64-attempt series and two attempts with a new seed")
@@ -259,7 +267,7 @@ def main():
     args.rows = args.rows or (COMPACT[0] if args.compact else 1024)
     args.cols = args.cols or (COMPACT[1] if args.compact else 1024)
     if not valid_mode(args):
-        parser.error("unsupported mode or shape. 1536x5120 mining needs CUDA with either --batch or --reclaim. "
+        parser.error("unsupported mode or shape. 1536-row mining needs CUDA with --batch or --reclaim. "
                      "--reclaim excludes --batch and --rollover")
     if args.verify_dir and not args.reference:
         parser.error("--verify-dir requires --reference")
@@ -279,7 +287,8 @@ def main():
                 require(path.is_file() and not path.is_symlink(), "invalid capture artifact")
                 with path.open("rb") as source_file:
                     encoded = source_file.read(LIMIT + 1)
-                proofs.append((encoded, *decode(encoded, args.cols, args.rows)))
+                proofs.append((encoded, *decode(encoded, args.cols, args.rows,
+                                                args.experimental_gb202geo1)))
             require(len({p[2]["root_a"] for p in proofs}) == len(names), "duplicate A commitment")
         require(len(proofs) == len(names), "incomplete loopback proof set")
         if args.capture_dir:
@@ -293,6 +302,7 @@ def main():
                 verify(raw, args.reference, work, deadline)
             result.update(status="verified", verified=True, passed=True, upstream_commit=REFERENCE)
         result.update(size=args.rows, rows=args.rows, cols=args.cols, cert_version=3, gzip=True,
+                      experimental_gb202geo1=args.experimental_gb202geo1,
                       pool_acceptance_checked=False,
                       proofs=[p[2] for p in proofs])
     print(json.dumps(result))

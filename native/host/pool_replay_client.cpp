@@ -131,8 +131,13 @@ Options options(int argc, char** argv) {
         else if (flag == "--max-submissions") result.max_submissions = integer(value, 1, 8, flag);
         else if (flag == "--max-attempts") result.max_attempts = integer(value, 1, neuro::pearl::max_attempts, flag);
         else if (flag == "--stop-on-attempt-limit") result.stop_on_attempt_limit = integer(value, 0, 1, flag) != 0;
+#ifdef NEURO_GB202GEO1
+        else if (flag == "--rows") result.shape.rows = integer(value, 128, 6016, flag);
+        else if (flag == "--cols") result.shape.cols = integer(value, 128, 6016, flag);
+#else
         else if (flag == "--rows") result.shape.rows = integer(value, 128, 256, flag);
         else if (flag == "--cols") result.shape.cols = integer(value, 128, 256, flag);
+#endif
         else if (flag == "--seed-hex") result.seed = seed_from_hex(value);
         else if (flag == "--report") result.report = value;
         else if (flag == "--journal") result.journal = value;
@@ -145,8 +150,10 @@ Options options(int argc, char** argv) {
         else if (flag == "--pause-attempt-index") result.pause_attempt_index = integer(value, 0, neuro::pearl::max_attempts - 1, flag);
         else throw std::invalid_argument("Unknown option: " + flag);
     }
-    if (!result.port || result.shape.rows % 128 || result.shape.cols % 128)
-        throw std::invalid_argument("Replay needs --port and 128/256 matrix dimensions");
+    const auto [rows, cols] = result.shape;
+    const bool fixture = (rows == 128 || rows == 256) && (cols == 128 || cols == 256);
+    if (!result.port || !(fixture || neuro::fullk::gb202geo1_extent(rows, cols)))
+        throw std::invalid_argument("Replay needs --port and a supported replay panel");
     if (result.backend != "cpu" && result.backend != "cuda")
         throw std::invalid_argument("Backend must be cpu or cuda");
 #ifndef NEURO_REPLAY_CUDA

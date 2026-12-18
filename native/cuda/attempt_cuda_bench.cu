@@ -4,6 +4,9 @@
 // Not a hashrate and not a pool share.
 #include "neuro/jackpot.hpp"
 #include "jackpot.cuh"
+#ifdef NEURO_GB202GEO1
+#include "noise_fuse.cuh"
+#endif
 #include "neuro/mining_cuda.hpp"
 #include "neuro/pearl_input.hpp"
 
@@ -97,10 +100,17 @@ std::uint64_t run_sample(Path path, std::vector<std::uint64_t>& digests, double&
     return sink;
 }
 
-void audit_compact_reload() {
-    constexpr neuro::fullk::Shape shape{1536, 5120};
+neuro::fullk::Shape audit_shape(int argc, char** argv) {
+    if (argc == 2) return {1536, 5120};
+#ifdef NEURO_GB202GEO1
+    if (argc == 3 && std::strcmp(argv[2], "--gb202geo1") == 0) return {1536, 6016};
+#endif
+    throw std::invalid_argument("unsupported compact audit option");
+}
+
+void audit_compact_reload(neuro::fullk::Shape shape) {
     constexpr std::size_t row = neuro::fullk::inner;
-    constexpr std::size_t matrix = shape.rows * row;
+    constexpr std::size_t matrix = 1536 * row;
     struct Step {
         const char* name;
         std::uint32_t attempt;
@@ -208,7 +218,7 @@ void audit_compact_reload() {
         }
     }
     if (!nonzero_winners) throw std::runtime_error("no nonzero winner offsets exercised");
-    std::cout << "bench=compact_reload shape=1536x5120 cases=" << cases
+    std::cout << "bench=compact_reload shape=1536x" << shape.cols << " cases=" << cases
               << " nonzero_winners=" << nonzero_winners
               << " words_per_case=" << words << " compared_words=" << compared
               << " transcript_equal=true gpu_execution_observed=true live_pool=false\n";
@@ -219,15 +229,16 @@ __global__ void audit_digests_kernel(JackpotScan scan, std::uint8_t* output) {
     if (tile < scan.tiles) jackpot_tile_digest<true>(scan, tile, output + tile * 32);
 }
 
-void audit_digests(const std::vector<std::uint32_t>& transcript, const neuro::pearl::Digest& seed) {
-    constexpr int tiles = 61440;
+void audit_digests(const std::vector<std::uint32_t>& transcript, const neuro::pearl::Digest& seed,
+                   neuro::fullk::Shape shape) {
+    const int tiles = static_cast<int>(neuro::fullk::tile_count(shape));
     static_assert(neuro::fullk::milestones == 32);
     if (transcript.size() != tiles * 32u) throw std::runtime_error("unexpected audit field");
     const auto checked = [](cudaError_t status) {
         if (status != cudaSuccess) throw std::runtime_error(cudaGetErrorString(status));
     };
-    constexpr std::size_t input_bytes = tiles * 32u * sizeof(std::uint32_t);
-    constexpr std::size_t output_bytes = tiles * 32u;
+    const std::size_t input_bytes = tiles * 32u * sizeof(std::uint32_t);
+    const std::size_t output_bytes = tiles * 32u;
     std::vector<std::uint8_t> actual(output_bytes);
     std::uint32_t* device = nullptr;
     checked(cudaMalloc(&device, input_bytes + output_bytes));
@@ -236,7 +247,7 @@ void audit_digests(const std::vector<std::uint32_t>& transcript, const neuro::pe
     checked(cudaMemcpy(device, transcript.data(), input_bytes, cudaMemcpyHostToDevice));
     JackpotScan scan{device, nullptr, tiles, {}, {}};
     std::memcpy(scan.seed, seed.data(), sizeof scan.seed);
-    audit_digests_kernel<<<tiles / 128, 128>>>(scan, out);
+    audit_digests_kernel<<<(tiles + 127) / 128, 128>>>(scan, out);
     checked(cudaGetLastError());
     checked(cudaMemcpy(actual.data(), out, output_bytes, cudaMemcpyDeviceToHost));
     for (int tile = 0; tile < tiles; ++tile) {
@@ -246,10 +257,54 @@ void audit_digests(const std::vector<std::uint32_t>& transcript, const neuro::pe
         if (!std::equal(expected, expected + 32, actual.data() + tile * 32))
             throw std::runtime_error("fixed schedule digest mismatch at tile " + std::to_string(tile));
     }
+#ifdef NEURO_GB202GEO1
+    // A normal hit is often near the start. Force the only match to the
+    // final tile, then exercise the actual fused previous-transcript scan.
+    if (neuro::fullk::gb202geo1_extent(shape.rows, shape.cols)) {
+        int minimum = 0;
+        std::fill_n(scan.bound, 32, 0xff);
+        for (int tile = 0; tile < tiles; ++tile) {
+            const auto* hash = actual.data() + tile * 32;
+            if (neuro::jackpot::hash_at_most(hash, scan.bound)) {
+                std::reverse_copy(hash, hash + 32, scan.bound);
+                minimum = tile;
+            }
+        }
+        auto moved = transcript;
+        for (int step = 0; step < neuro::fullk::milestones; ++step)
+            std::swap(moved[step * tiles + minimum], moved[step * tiles + tiles - 1]);
+        if (neuro::jackpot::first_tile_at_most(moved.data(), shape.rows, shape.cols, scan.seed,
+                                                scan.bound) != tiles - 1)
+            throw std::runtime_error("fused scan fixture lacks a unique final winner");
+        checked(cudaMemcpy(device, moved.data(), input_bytes, cudaMemcpyHostToDevice));
+        // Reuse the digest output as aligned scratch after the blocking copy.
+        scan.winner = reinterpret_cast<unsigned*>(out);
+        auto* pairs = reinterpret_cast<std::uint32_t*>(out + 16);
+        auto* uniform = reinterpret_cast<std::int8_t*>(pairs + neuro::fullk::inner * 2);
+        if (output_bytes < 16 + neuro::fullk::inner * 2 * sizeof(*pairs) +
+                               shape.rows * neuro::fullk::rank)
+            throw std::runtime_error("insufficient scan scratch");
+        checked(cudaMemset(scan.winner, 0xff, sizeof(unsigned)));
+        constexpr int inner = neuro::fullk::inner;
+        constexpr int slots = neuro::pearl::max_attempts;
+        std::int8_t* signal = nullptr;
+        checked(cudaMalloc(&signal, (slots + shape.rows) * inner));
+        std::unique_ptr<std::int8_t, decltype(&cudaFree)> storage(signal, &cudaFree);
+        checked(cudaMemset(signal, 0, slots * inner));
+        CompactRows rows{};
+        checked(launch_fuse_noisy_a(signal, scan.seed, PEARL_SEED_LABEL_A, shape.rows, inner,
+                                    neuro::fullk::rank, pairs, uniform, signal + slots * inner,
+                                    nullptr, &rows, true, &scan));
+        unsigned winner = 0;
+        checked(cudaMemcpy(&winner, scan.winner, sizeof(winner), cudaMemcpyDeviceToHost));
+        if (winner != static_cast<unsigned>(tiles - 1))
+            throw std::runtime_error("fused scan missed final tile");
+        std::cout << "fused_synthetic_last_winner=" << winner << '\n';
+    }
+#endif
 }
 
-void audit_compact_batch() {
-    constexpr neuro::fullk::Shape shape{1536, 5120};
+void audit_compact_batch(neuro::fullk::Shape shape) {
     constexpr std::uint32_t group = 32;
     constexpr std::uint32_t attempts = neuro::pearl::max_attempts;
     static_assert(attempts == 2 * group);
@@ -280,7 +335,7 @@ void audit_compact_batch() {
             throw std::runtime_error("incomplete compact batch reference");
         auto& ref = expected[i];
         ref.seed = input.a_noise_seed;
-        if (i == 0 || i == attempts - 1) audit_digests(result.transcript, ref.seed);
+        if (i == 0 || i == attempts - 1) audit_digests(result.transcript, ref.seed, shape);
         if (i && ref.seed == expected[i - 1].seed)
             throw std::runtime_error("repeated compact batch noise seed");
         // Alternate misses, tile zero and different nontrivial bounds.
@@ -343,9 +398,9 @@ void audit_compact_batch() {
     check(11, 4, 4); // Continue on the same stream after the producer failed.
     check(0, group, group);
     check(group, group, group);
-    std::cout << "bench=compact_batch_check shape=1536x5120 reference_attempts=" << attempts
+    std::cout << "bench=compact_batch_check shape=1536x" << shape.cols << " reference_attempts=" << attempts
               << " reference_misses=" << misses << " reference_nonzero=" << nonzero
-              << " compared_indices=" << compared << " checked_digests=122880"
+              << " compared_indices=" << compared << " checked_digests=" << (2 * neuro::fullk::tile_count(shape))
               << " winners_equal=true gpu_execution_observed=true live_pool=false\n";
 }
 
@@ -397,13 +452,11 @@ void audit_attempt0() {
 int main(int argc, char** argv) {
     try {
         if (argc > 1 && std::strcmp(argv[1], "--compact-batch-check") == 0) {
-            if (argc != 2) throw std::invalid_argument("usage: neuro_attempt_cuda_bench --compact-batch-check");
-            audit_compact_batch();
+            audit_compact_batch(audit_shape(argc, argv));
             return 0;
         }
         if (argc > 1 && std::strcmp(argv[1], "--compact-reload") == 0) {
-            if (argc != 2) throw std::invalid_argument("usage: neuro_attempt_cuda_bench --compact-reload");
-            audit_compact_reload();
+            audit_compact_reload(audit_shape(argc, argv));
             return 0;
         }
         const bool jackpot_only = argc > 1 && std::strcmp(argv[1], "jackpot") == 0;

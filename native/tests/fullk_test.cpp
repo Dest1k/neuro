@@ -138,6 +138,18 @@ std::size_t validate_bad_inputs() {
                 !fullk::valid_panel_dimensions((1ull << 32) + 1536, 5120) &&
                 !fullk::valid_panel_dimensions(1536, (1ull << 32) + 5120),
             "compact dimensions must match at their serialized width");
+#ifdef NEURO_GB202GEO1
+    require(fullk::valid_panel({1536, 6016}) && fullk::compact_panel({1536, 6016}) &&
+                fullk::batch_panel({1536, 6016}) && fullk::tile_count({1536, 6016}) == 72192 &&
+                !fullk::valid_panel({3072, 6016}) &&
+                !fullk::valid_panel_dimensions((1ull << 32) + 1536, 6016) &&
+                !fullk::valid_panel_dimensions(1536, (1ull << 32) + 6016),
+            "experimental GB202 geometry boundary");
+#else
+    require(!fullk::valid_panel({1536, 6016}) && !fullk::compact_panel({1536, 6016}) &&
+                !fullk::batch_panel({1536, 6016}) && !fullk::valid_panel({3072, 6016}),
+            "standard build must not expose experimental geometry");
+#endif
 
     const auto valid = fullk::make_input({16, 16}, fullk::Pattern::zeros);
     for (int mutation = 0; mutation < 6; ++mutation) {

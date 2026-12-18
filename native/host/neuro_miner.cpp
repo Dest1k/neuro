@@ -248,6 +248,9 @@ void print_usage() {
         << "Образец miner.example.json не содержит пула и кошелька.\n"
         << "--wide                   CUDA 1024×8192 для профиля 1024×1024, отдельный журнал.\n"
         << "--batch                  Без инференса. До 8 попыток при 1024×8192, до 32 при 1536×5120.\n"
+#if defined(NEURO_GB202GEO1) && defined(NEURO_MINER_CUDA)
+        << "GB202GEO1                Эксперимент 1536×6016 задаётся явными rows и cols, отдельным журналом и --batch или контроллером.\n"
+#endif
         << "--compact                CUDA 1536×5120 для профиля 1024×1024, отдельный журнал.\n"
         << "                         С --inference-state одна попытка за раз, без него нужен --batch.\n"
         << "--progress               Счётчики NPROG1 для локальных замеров каждые 50 мс.\n"
@@ -387,10 +390,18 @@ int run(int argc, char** argv) {
     // A controlled compact worker goes through the single-attempt gate.
     // Never queue a standalone group behind a revocable inference grant.
     if (neuro::fullk::compact_panel(panel) && !batch && !controlled)
+#ifdef NEURO_GB202GEO1
+        fail("Для размера 1536×5120 или 1536×6016 нужен --batch или контроллер.");
+#else
         fail("Для размера 1536×5120 нужен --batch или контроллер.");
+#endif
     if (batch && (!use_cuda || controlled || release_context ||
                   !neuro::fullk::batch_panel(panel)))
+#ifdef NEURO_GB202GEO1
+        fail("--batch требует CUDA 1024×8192, 1536×5120 или 1536×6016 без контроллера и --release-context.");
+#else
         fail("--batch требует CUDA 1024×8192 или 1536×5120 без контроллера и --release-context.");
+#endif
     if (release_context && (!use_cuda || !controlled))
         fail("--release-context требует CUDA и контроллер.");
 #ifndef NEURO_MINER_CUDA

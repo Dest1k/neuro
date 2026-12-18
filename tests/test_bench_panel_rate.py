@@ -236,6 +236,28 @@ class PanelTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     loop.decode(encoded, 8192, 2048 if rows == 1024 else 1024)
 
+    def test_geo1_requires_explicit_mode_and_checks_wire_shape(self):
+        args = SimpleNamespace(rows=1536, cols=6016, backend="cuda", device=0, miner=__file__,
+                               wide=False, batch=True, reclaim=False, timeout=5)
+        self.assertFalse(loop.valid_mode(args))
+        args.experimental_gb202geo1 = True
+        self.assertTrue(loop.valid_mode(args))
+        _, result = loop.run(args, self.work, loop.time.monotonic() + 5)
+        self.assertEqual(result["tiles"], 144384)
+        self.assertTrue(self.served.call_args.kwargs["experimental_gb202geo1"])
+        encoded = capture(1536, 6016, 1)
+        self.assertEqual(loop.decode(encoded, 6016, 1536, True)[1]["root_a"], "01" * 32)
+        with self.assertRaises(ValueError):
+            loop.decode(encoded, 6016, 1536)
+        with self.assertRaises(ValueError):
+            loop.decode(capture(1536, 5120, 1), 6016, 1536, True)
+        args.batch = False
+        self.assertFalse(loop.valid_mode(args))
+        args.reclaim = True
+        self.assertTrue(loop.valid_mode(args))
+        for args.rows, args.cols in [(1536, 5120), (3072, 6016), (1536, 6144), (1024, 6016)]:
+            self.assertFalse(loop.valid_mode(args))
+
     def test_wide_still_uses_base_profile(self):
         self.measure(1024, wide=True)
         self.assertEqual((self.profile["rows"], self.profile["cols"]), (1024, 1024))

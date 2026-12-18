@@ -10,10 +10,8 @@
 namespace {
 
 constexpr int compact_rows = 1536;
-constexpr int compact_cols = 5120;
-static_assert(neuro::fullk::compact_panel({compact_rows, compact_cols}));
-constexpr int compact_tiles = (compact_rows / neuro::fullk::hash_rows) *
-                              (compact_cols / neuro::fullk::hash_cols);
+constexpr int compact_tile_rows = compact_rows / neuro::fullk::hash_rows;
+static_assert(neuro::fullk::compact_panel({compact_rows, 5120}));
 
 struct NoiseWords {
     std::uint8_t key[32];
@@ -208,7 +206,9 @@ cudaError_t launch_fuse_noisy_a(const std::int8_t* signal, const std::uint8_t ke
         reinterpret_cast<std::uintptr_t>(noisy) % 4 == 0;
     if (packed_output && !packed) return cudaErrorInvalidValue;
     if (previous && (!packed_output || !previous->transcript || !previous->winner ||
-                     previous->tiles != compact_tiles))
+                     previous->tiles <= 0 || previous->tiles % compact_tile_rows != 0 ||
+                     !neuro::fullk::compact_panel({compact_rows,
+                         previous->tiles / compact_tile_rows * neuro::fullk::hash_cols})))
         return cudaErrorInvalidValue;
     if (packed) {
         if (!vectorized || rows != compact_rows) return cudaErrorInvalidValue;
