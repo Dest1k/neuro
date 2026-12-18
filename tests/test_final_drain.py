@@ -189,6 +189,27 @@ class FinalDrainTests(unittest.TestCase):
                     with self.assertRaisesRegex(RuntimeError, why):
                         probe._audit(root, report)
 
+    def test_observer_cannot_read_before_broadcast_ends(self):
+        root, report = self.fixture(snapshots=True)
+        report["observe_drain"] = True
+        phase = report["phases"][-1]
+        frame = report["frames"][phase["frame"]]
+        frame["end_ns"] = 220 * MS
+        phase["reads"] = {}
+        for key in report["workers"]:
+            raw = (root / key / "output").read_bytes()
+            line = next(r for r in raw.splitlines(keepends=True) if r.startswith(b"NDRAIN2 4 "))
+            self.assertLess(int(line.split()[6]), frame["end_ns"] - 1)
+            phase["reads"][key] = {
+                "read_ns": frame["end_ns"],
+                "end_offset": raw.index(line) + len(line),
+                "line_sha256": hashlib.sha256(line).hexdigest(),
+            }
+        probe._audit(root, report)
+        phase["reads"]["0"]["read_ns"] -= 1
+        with self.assertRaisesRegex(ValueError, "wrong drain read time"):
+            probe._audit(root, report)
+
     def test_ack_age_uses_the_worker_write_and_observation(self):
         frame = {
             "start_ns": 0,

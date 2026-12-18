@@ -69,6 +69,13 @@ def _audit(root, report, *, through_ns=None):
     frames, phases = report["frames"], report["phases"]
     geometry = FleetGeometry.from_manifest(report)
     generations = report.get("drain_generations", {})
+    observe = report.get("observe_drain", False)
+    require(type(observe) is bool and (not observe or generations), "invalid observation mode")
+    if observe:
+        if __package__:
+            from .drain_observation import checked_read
+        else:
+            from drain_observation import checked_read
     if "drain_generations" in report:
         require(type(generations) is dict and set(generations) == {str(d) for d in report["devices"]}
                 and all(type(g) is str for g in generations.values())
@@ -127,11 +134,18 @@ def _audit(root, report, *, through_ns=None):
                 previous_done = done
                 row = dict(sequence=seq, seen_ns=seen, admitted_ns=admit, submit_ns=submit,
                            done_ns=done, ack_ns=edge)
+                if observe and "request_in_ns" in phase:
+                    reads = phase.get("reads")
+                    require(isinstance(reads, dict) and reads.keys() == generations.keys(),
+                            "incomplete drain observations")
+                    received = checked_read(output, reads[key], seq, max(edge, frames[first]["end_ns"]), end)
+                    row.update(read_ns=received, stamp_to_read_ns=received - edge)
             rows = [(t, n, duty) for t, n, duty in samples if edge <= t < until]
             stamps = [edge, *(t for t, _, _ in rows), until]
-            require(start <= edge < end <= until and len(rows) >= 2
-                    and max(b - a for a, b in zip(stamps, stamps[1:])) <= 200_000_000,
-                    "insufficient progress coverage")
+            longest = max(b - a for a, b in zip(stamps, stamps[1:]))
+            require(start <= edge < end <= until and len(rows) >= 2 and longest <= 200_000_000,
+                    f"insufficient progress coverage device={key} phase={phase['name']} "
+                    f"rows={len(rows)} max_gap_ns={longest}")
             require(all(duty == (1000 if active else 0) for _, _, duty in rows), "lost permit")
             if active:
                 require(rows[-1][1] > rows[0][1] >= previous_tiles, "no active progress")
@@ -165,6 +179,10 @@ def _audit(root, report, *, through_ns=None):
         if "request_in_ns" in phase:
             require(phase["request_in_ns"] <= frames[phase["frame"]]["start_ns"], "wrong arrival")
             phase["drain_ns"] = phase["first_ns"] - phase["request_in_ns"]
+            if observe:
+                reader = max(workers, key=lambda d: workers[d]["read_ns"])
+                phase["last_read_device"] = int(reader)
+                phase["arrival_to_read_ns"] = workers[reader]["read_ns"] - phase["request_in_ns"]
 
 
 def _attribute(report, hits):
@@ -188,7 +206,8 @@ def _attribute(report, hits):
 
 
 def run(root, miner, devices, *, cycles=None, panel="square", available=None,
-        attempt_timing=False, zero_seconds=None, stock_difficulty=False, drain_tiles=False):
+        attempt_timing=False, zero_seconds=None, stock_difficulty=False, drain_tiles=False,
+        observe_drain=False):
     """available() may raise to revoke the trial. A revoked trial cannot resume."""
     require(sys.platform == "linux" and os.geteuid() != 0, "use non-root Linux")
     require(len(devices) == 4 and len(set(devices)) == 4
@@ -196,6 +215,8 @@ def run(root, miner, devices, *, cycles=None, panel="square", available=None,
     require(panel in ("square", "compact"), "invalid plan")
     require(type(stock_difficulty) is bool, "invalid difficulty mode")
     require(type(drain_tiles) is bool, "invalid drain mode")
+    require(type(observe_drain) is bool and (not observe_drain or drain_tiles),
+            "drain observation requires tile snapshots")
     if zero_seconds is None:
         cycles = 3 if cycles is None else cycles
         require(type(cycles) is int and 3 <= cycles <= 8, "invalid plan")
@@ -214,6 +235,9 @@ def run(root, miner, devices, *, cycles=None, panel="square", available=None,
     if drain_tiles:
         # Public observation IDs, independent of OS PID reuse.
         report["drain_generations"] = {str(d): secrets.token_hex(16) for d in devices}
+    observer = None
+    if observe_drain:
+        report["observe_drain"] = True
     root.mkdir(mode=0o700)
     workers, peers, writers = {}, {}, {}
     clock = time.perf_counter_ns
@@ -267,6 +291,9 @@ def run(root, miner, devices, *, cycles=None, panel="square", available=None,
         item = dict(name=name, workers={}, frame=len(report["frames"]))
         active = name in ("warmup", "resume")
         if name in ("warm_hold", "hold"):
+            if observer:
+                observer.arm()
+                item["reads"] = {}
             ticket, = gate.arrive()
             require(not gate.failed, "failed to revoke all grants")
             item.update(request_in_ns=ticket.request_in_ns, epoch=ticket.epoch)
@@ -284,7 +311,10 @@ def run(root, miner, devices, *, cycles=None, panel="square", available=None,
         report["phases"].append(item)
         until = clock() + int(seconds * 1e9)
         while True:
-            time.sleep(.05)
+            if "reads" in item:
+                observer.wait(.05, report["frames"][item["frame"]]["sequences"], item["reads"])
+            else:
+                time.sleep(.05)
             check()
             if clock() >= until:
                 break
@@ -330,6 +360,12 @@ def run(root, miner, devices, *, cycles=None, panel="square", available=None,
                     check()
                     require(clock() < startup, "startup timeout")
                     time.sleep(.05)
+                if observe_drain:
+                    if __package__:
+                        from .drain_observation import observe
+                    else:
+                        from drain_observation import observe
+                    observer = stack.enter_context(observe({str(d): root / str(d) / "output" for d in devices}))
                 phase("cold", 1.)
                 phase("warmup", 2.)
                 if zero_seconds is None:
@@ -397,6 +433,9 @@ def run(root, miner, devices, *, cycles=None, panel="square", available=None,
             _attribute(report, {key: parse_hits((root / key / "output").read_bytes(), worker["counters"][3])
                                 for key, worker in report["workers"].items()})
         drains = [p for p in report["phases"] if "drain_ns" in p]
+        if observe_drain:
+            report["synthetic_arrival_to_read_ms"] = _distribution(
+                [p["arrival_to_read_ns"] / 1e6 for p in drains])
         worst = max(drains, key=lambda p: p["drain_ns"])
         authorized()  # The shutdown above created our own stop file.
         report.update(finished=True, synthetic_drain_ms=_distribution([p["drain_ns"] / 1e6 for p in drains]),
@@ -417,9 +456,13 @@ def main():
     parser.add_argument("--panel", choices=("square", "compact"), default="square")
     parser.add_argument("--attempt-timing", action="store_true", help="diagnostic NHIT1 and CUDA events")
     parser.add_argument("--drain-tiles", action="store_true", help="require NDRAIN2 tile snapshots at every ACK")
+    parser.add_argument("--observe-drain", action="store_true",
+                        help="also timestamp complete HOLD reads during synthetic requests (requires --drain-tiles)")
     parser.add_argument("--stock-difficulty", action="store_true",
                         help="diagnostic 2**203 target, also pass --stock-difficulty to the verifier")
     args = parser.parse_args()
+    if args.observe_drain and not args.drain_tiles:
+        parser.error("--observe-drain requires --drain-tiles")
     if args.stock_difficulty and args.zero_seconds is not None:
         parser.error("--stock-difficulty cannot be used with --zero-seconds")
     revoked = False
@@ -435,8 +478,12 @@ def main():
     signal.signal(signal.SIGINT, stop)
     data = run(args.root, args.miner, args.devices, cycles=args.cycles, panel=args.panel, available=guard,
                attempt_timing=args.attempt_timing, zero_seconds=args.zero_seconds,
-               stock_difficulty=args.stock_difficulty, drain_tiles=args.drain_tiles)
-    print(json.dumps({k: data[k] for k in ("finished", "synthetic_drain_ms", "worst_device", "worst_epoch")}))
+               stock_difficulty=args.stock_difficulty, drain_tiles=args.drain_tiles,
+               observe_drain=args.observe_drain)
+    summary = {k: data[k] for k in ("finished", "synthetic_drain_ms", "worst_device", "worst_epoch")}
+    if args.observe_drain:
+        summary["synthetic_arrival_to_read_ms"] = data["synthetic_arrival_to_read_ms"]
+    print(json.dumps(summary))
 
 
 if __name__ == "__main__":

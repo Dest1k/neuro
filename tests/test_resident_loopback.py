@@ -124,6 +124,86 @@ class ResidentTests(unittest.TestCase):
         self.assertFalse((self.root / "zero.json").exists())
         self.assertFalse(self.result()["finished"])
 
+    def test_observe_drain_requires_generation(self):
+        with self.assertRaisesRegex(RuntimeError, "requires tile snapshots"):
+            probe.run(self.root, self.exe, self.devices, observe_drain=True)
+        self.assertFalse(self.root.exists())
+
+    def test_observed_reads_stay_fixed_through_zero(self):
+        probe.run(self.root, self.exe, self.devices, zero_seconds=1,
+                  drain_tiles=True, observe_drain=True)
+        data = self.result()
+        self.assertTrue(data["finished"])
+        zero = data["zero"]
+        warm = data["phases"][-1]
+        self.assertEqual(zero["workers"], warm["workers"])
+        for worker in zero["workers"].values():
+            self.assertLessEqual(worker["ack_ns"], worker["read_ns"])
+            self.assertLessEqual(worker["read_ns"], zero["ready_ns"])
+        target = warm["reads"]["0"]
+        target["read_ns"] = data["frames"][warm["frame"]]["end_ns"] - 1
+        with self.assertRaisesRegex(ValueError, "wrong drain read time"):
+            probe._audit(self.root, data)
+
+    def test_missing_read_prevents_resume(self):
+        from drain_observation import _Observer
+
+        original = _Observer.wait
+
+        def drop(observer, seconds, sequences, reads):
+            original(observer, seconds, sequences, reads)
+            reads.pop("2", None)
+
+        with (
+            patch.object(_Observer, "wait", drop),
+            self.assertRaisesRegex(RuntimeError, "incomplete drain observations"),
+        ):
+            probe.run(self.root, self.exe, self.devices, drain_tiles=True, observe_drain=True)
+        data = self.result()
+        self.assertFalse(data["finished"])
+        self.assertEqual([p["name"] for p in data["phases"]], ["cold", "warmup", "warm_hold"])
+        for frame in data["frames"][data["phases"][-1]["frame"]:]:
+            self.assertEqual(frame["duty"], [0] * 4)
+
+    def test_read_follows_newline_without_changing_drain(self):
+        # Device 2 writes an otherwise complete ACK during each request. Only
+        # the next zero heartbeat releases its LF and the two progress lines.
+        changed = WORKER.replace("    for line in sys.stdin:", """    partial = False
+    for line in sys.stdin:
+        if partial:
+            print()
+            print("NPROG1", now(), tiles, 0, flush=True)
+            partial = False""").replace("            active = 0", """            if active and Path.cwd().name == "2":
+                print("NDRAIN2", seq, now(), admit, admit, done, now(), tiles, generation, end="", flush=True)
+                partial = True
+                active = 0
+                continue
+            active = 0""")
+        self.exe.write_text(changed, encoding="utf-8")
+        probe.run(self.root, self.exe, self.devices, cycles=3, drain_tiles=True, observe_drain=True)
+        data = self.result()
+        self.assertTrue(data["finished"])
+        requests = [p for p in data["phases"] if "request_in_ns" in p]
+        self.assertEqual(len(requests), 3)
+        for phase in requests:
+            after = data["frames"][phase["frame"] + 1]["writes"]["2"][0]
+            row = phase["workers"]["2"]
+            self.assertGreaterEqual(row["read_ns"], after)
+            for key, w in phase["workers"].items():
+                self.assertEqual(w["read_ns"], phase["reads"][key]["read_ns"])
+                self.assertEqual(w["stamp_to_read_ns"], w["read_ns"] - w["ack_ns"])
+                self.assertGreaterEqual(w["stamp_to_read_ns"], 0)
+            for latency, edge in (("drain_ns", "ack_ns"), ("arrival_to_read_ns", "read_ns")):
+                self.assertEqual(phase[latency], max(w[edge] for w in phase["workers"].values())
+                                 - phase["request_in_ns"])
+        for summary, delay in (("synthetic_drain_ms", "drain_ns"),
+                               ("synthetic_arrival_to_read_ms", "arrival_to_read_ns")):
+            self.assertEqual(data[summary]["p99"], max(p[delay] for p in requests) / 1e6)
+        probe._audit(self.root, data)
+        del requests[0]["reads"]["2"]
+        with self.assertRaisesRegex(RuntimeError, "incomplete drain observations"):
+            probe._audit(self.root, data)
+
     def test_withdraw_zero(self):
         marker = self.root / "zero.json"
         def check():

@@ -16,6 +16,9 @@ Keep decode disabled until a separately authorized idle-only run passes.
 The [DRAIN4 replay](gb202-drain4-20261218.md) checks each observed HOLD
 against its own worker's write interval. A fresh renewal cannot replace
 the required first ACK of a phase. A fresh stamp cannot prove delivery.
+Linux loopback can also record [the first complete read of each required
+ACK](gb202-drain-observation-20261218.md) during a synthetic request with
+`--drain-tiles --observe-drain`. This is a separate timing distribution.
 
 ## Ordering on a verified hit
 
