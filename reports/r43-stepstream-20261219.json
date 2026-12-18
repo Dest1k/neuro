@@ -1,0 +1,2004 @@
+{
+  "captures": {
+    "after_stop_on_detailed": {
+      "capture": {
+        "state": "invalid"
+      },
+      "events": [
+        "group1",
+        "role",
+        "content1",
+        "group2",
+        "content2+finish",
+        "source_error",
+        "error",
+        "DONE",
+        "exhausted"
+      ],
+      "frames": [
+        "data: {\"id\":\"synthetic\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null}],\"prompt_token_ids\":null,\"prompt_text\":null}\n\n",
+        "data: {\"id\":\"synthetic\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Первая\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}]}\n\n",
+        "data: {\"id\":\"synthetic\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" группа\"},\"logprobs\":null,\"finish_reason\":\"stop\",\"stop_reason\":null,\"token_ids\":null,\"weight_versions\":null}]}\n\n",
+        "data: {\"error\":{\"message\":\"synthetic\",\"type\":\"fixture\",\"param\":null,\"code\":0}}\n\n",
+        "data: [DONE]\n\n"
+      ],
+      "metadata": null,
+      "usage_counts": []
+    },
+    "close_finish_off_detailed": {
+      "capture": {
+        "state": "invalid"
+      },
+      "events": [
+        "group1",
+        "role",
+        "content1",
+        "group2",
+        "content2+finish",
+        "closed"
+      ],
+      "frames": [
+        "data: {\"id\":\"synthetic\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null}],\"prompt_token_ids\":null,\"prompt_text\":null}\n\n",
+        "data: {\"id\":\"synthetic\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Первая\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}]}\n\n",
+        "data: {\"id\":\"synthetic\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" группа\"},\"logprobs\":null,\"finish_reason\":\"stop\",\"stop_reason\":null,\"token_ids\":null,\"weight_versions\":null}]}\n\n"
+      ],
+      "metadata": null,
+      "usage_counts": []
+    },
+    "close_finish_on_detailed": {
+      "capture": {
+        "state": "invalid"
+      },
+      "events": [
+        "group1",
+        "role",
+        "content1",
+        "group2",
+        "content2+finish",
+        "closed"
+      ],
+      "frames": [
+        "data: {\"id\":\"synthetic\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null}],\"prompt_token_ids\":null,\"prompt_text\":null}\n\n",
+        "data: {\"id\":\"synthetic\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Первая\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}]}\n\n",
+        "data: {\"id\":\"synthetic\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" группа\"},\"logprobs\":null,\"finish_reason\":\"stop\",\"stop_reason\":null,\"token_ids\":null,\"weight_versions\":null}]}\n\n"
+      ],
+      "metadata": null,
+      "usage_counts": []
+    },
+    "close_usage_on_detailed": {
+      "capture": {
+        "state": "invalid"
+      },
+      "events": [
+        "group1",
+        "role",
+        "content1",
+        "group2",
+        "content2+finish",
+        "source_end",
+        "build",
+        "usage",
+        "closed"
+      ],
+      "frames": [
+        "data: {\"id\":\"synthetic\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null}],\"prompt_token_ids\":null,\"prompt_text\":null}\n\n",
+        "data: {\"id\":\"synthetic\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Первая\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}]}\n\n",
+        "data: {\"id\":\"synthetic\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" группа\"},\"logprobs\":null,\"finish_reason\":\"stop\",\"stop_reason\":null,\"token_ids\":null,\"weight_versions\":null}]}\n\n",
+        "data: {\"id\":\"synthetic\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"test-model\",\"choices\":[],\"usage\":{\"prompt_tokens\":4,\"total_tokens\":9,\"completion_tokens\":5},\"metrics\":{\"speculative_decoding\":{\"mean_acceptance_length\":2.5,\"draft_acceptance_rate\":0.3,\"acceptance_histogram\":[0,1,1,0,0,0],\"num_spec_steps\":2,\"num_accepted_draft_tokens\":3,\"num_draft_tokens\":10,\"num_spec_tokens\":5,\"per_step_accepted\":[1,2],\"per_step_drafted\":[5,5]}}}\n\n"
+      ],
+      "metadata": null,
+      "usage_counts": [
+        5
+      ]
+    },
+    "continuous_off_detailed": {
+      "capture": {
+        "state": "no_usage"
+      },
+      "events": [
+        "group1",
+        "role",
+        "content1",
+        "group2",
+        "content2+finish",
+        "source_end",
+        "metadata",
+        "DONE",
+        "exhausted"
+      ],
+      "frames": [
+        "data: {\"id\":\"synthetic\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null}],\"prompt_token_ids\":null,\"prompt_text\":null}\n\n",
+        "data: {\"id\":\"synthetic\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Первая\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}]}\n\n",
+        "data: {\"id\":\"synthetic\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" группа\"},\"logprobs\":null,\"finish_reason\":\"stop\",\"stop_reason\":null,\"token_ids\":null,\"weight_versions\":null}]}\n\n",
+        "data: [DONE]\n\n"
+      ],
+      "metadata": [
+        4,
+        5,
+        9
+      ],
+      "usage_counts": []
+    },
+    "continuous_on_detailed": {
+      "capture": {
+        "accepted": 3,
+        "completion_tokens": 5,
+        "drafted": 10,
+        "k": 5,
+        "per_step_accepted": [
+          1,
+          2
+        ],
+        "per_step_drafted": [
+          5,
+          5
+        ],
+        "state": "detailed",
+        "steps": 2
+      },
+      "events": [
+        "group1",
+        "role",
+        "content1",
+        "group2",
+        "content2+finish",
+        "source_end",
+        "build",
+        "usage",
+        "metadata",
+        "DONE",
+        "exhausted"
+      ],
+      "frames": [
+        "data: {\"id\":\"synthetic\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null}],\"usage\":{\"prompt_tokens\":4,\"total_tokens\":4,\"completion_tokens\":0,\"completion_tokens_details\":null},\"prompt_token_ids\":null,\"prompt_text\":null}\n\n",
+        "data: {\"id\":\"synthetic\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Первая\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"usage\":{\"prompt_tokens\":4,\"total_tokens\":6,\"completion_tokens\":2,\"completion_tokens_details\":null}}\n\n",
+        "data: {\"id\":\"synthetic\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" группа\"},\"logprobs\":null,\"finish_reason\":\"stop\",\"stop_reason\":null,\"token_ids\":null,\"weight_versions\":null}],\"usage\":{\"prompt_tokens\":4,\"total_tokens\":9,\"completion_tokens\":5,\"completion_tokens_details\":null}}\n\n",
+        "data: {\"id\":\"synthetic\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"test-model\",\"choices\":[],\"usage\":{\"prompt_tokens\":4,\"total_tokens\":9,\"completion_tokens\":5},\"metrics\":{\"speculative_decoding\":{\"mean_acceptance_length\":2.5,\"draft_acceptance_rate\":0.3,\"acceptance_histogram\":[0,1,1,0,0,0],\"num_spec_steps\":2,\"num_accepted_draft_tokens\":3,\"num_draft_tokens\":10,\"num_spec_tokens\":5,\"per_step_accepted\":[1,2],\"per_step_drafted\":[5,5]}}}\n\n",
+        "data: [DONE]\n\n"
+      ],
+      "metadata": [
+        4,
+        5,
+        9
+      ],
+      "usage_counts": [
+        0,
+        2,
+        5,
+        5
+      ]
+    },
+    "empty_tail_on_detailed": {
+      "capture": {
+        "completion_tokens": 5,
+        "state": "missing"
+      },
+      "events": [
+        "group1",
+        "role",
+        "content1",
+        "group2",
+        "content2+finish",
+        "empty_tail",
+        "source_end",
+        "build",
+        "usage",
+        "metadata",
+        "DONE",
+        "exhausted"
+      ],
+      "frames": [
+        "data: {\"id\":\"synthetic\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null}],\"prompt_token_ids\":null,\"prompt_text\":null}\n\n",
+        "data: {\"id\":\"synthetic\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Первая\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}]}\n\n",
+        "data: {\"id\":\"synthetic\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" группа\"},\"logprobs\":null,\"finish_reason\":\"stop\",\"stop_reason\":null,\"token_ids\":null,\"weight_versions\":null}]}\n\n",
+        "data: {\"id\":\"synthetic\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"test-model\",\"choices\":[],\"usage\":{\"prompt_tokens\":4,\"total_tokens\":9,\"completion_tokens\":5}}\n\n",
+        "data: [DONE]\n\n"
+      ],
+      "metadata": [
+        4,
+        5,
+        9
+      ],
+      "usage_counts": [
+        5
+      ]
+    },
+    "fault_off_detailed": {
+      "capture": {
+        "state": "invalid"
+      },
+      "events": [
+        "group1",
+        "role",
+        "content1",
+        "source_error",
+        "error",
+        "DONE",
+        "exhausted"
+      ],
+      "frames": [
+        "data: {\"id\":\"synthetic\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null}],\"prompt_token_ids\":null,\"prompt_text\":null}\n\n",
+        "data: {\"id\":\"synthetic\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Первая\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}]}\n\n",
+        "data: {\"error\":{\"message\":\"synthetic\",\"type\":\"fixture\",\"param\":null,\"code\":0}}\n\n",
+        "data: [DONE]\n\n"
+      ],
+      "metadata": null,
+      "usage_counts": []
+    },
+    "fault_on_detailed": {
+      "capture": {
+        "state": "invalid"
+      },
+      "events": [
+        "group1",
+        "role",
+        "content1",
+        "source_error",
+        "error",
+        "DONE",
+        "exhausted"
+      ],
+      "frames": [
+        "data: {\"id\":\"synthetic\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null}],\"prompt_token_ids\":null,\"prompt_text\":null}\n\n",
+        "data: {\"id\":\"synthetic\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Первая\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}]}\n\n",
+        "data: {\"error\":{\"message\":\"synthetic\",\"type\":\"fixture\",\"param\":null,\"code\":0}}\n\n",
+        "data: [DONE]\n\n"
+      ],
+      "metadata": null,
+      "usage_counts": []
+    },
+    "first_only_on_detailed": {
+      "capture": {
+        "completion_tokens": 5,
+        "state": "missing"
+      },
+      "events": [
+        "group1",
+        "role",
+        "content1",
+        "group2",
+        "content2+finish",
+        "source_end",
+        "build",
+        "usage",
+        "metadata",
+        "DONE",
+        "exhausted"
+      ],
+      "frames": [
+        "data: {\"id\":\"synthetic\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null}],\"prompt_token_ids\":null,\"prompt_text\":null}\n\n",
+        "data: {\"id\":\"synthetic\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Первая\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}]}\n\n",
+        "data: {\"id\":\"synthetic\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" группа\"},\"logprobs\":null,\"finish_reason\":\"stop\",\"stop_reason\":null,\"token_ids\":null,\"weight_versions\":null}]}\n\n",
+        "data: {\"id\":\"synthetic\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"test-model\",\"choices\":[],\"usage\":{\"prompt_tokens\":4,\"total_tokens\":9,\"completion_tokens\":5}}\n\n",
+        "data: [DONE]\n\n"
+      ],
+      "metadata": [
+        4,
+        5,
+        9
+      ],
+      "usage_counts": [
+        5
+      ]
+    },
+    "force_off_detailed": {
+      "capture": {
+        "accepted": 3,
+        "completion_tokens": 5,
+        "drafted": 10,
+        "k": 5,
+        "per_step_accepted": [
+          1,
+          2
+        ],
+        "per_step_drafted": [
+          5,
+          5
+        ],
+        "state": "detailed",
+        "steps": 2
+      },
+      "events": [
+        "group1",
+        "role",
+        "content1",
+        "group2",
+        "content2+finish",
+        "source_end",
+        "build",
+        "usage",
+        "metadata",
+        "DONE",
+        "exhausted"
+      ],
+      "frames": [
+        "data: {\"id\":\"synthetic\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null}],\"usage\":{\"prompt_tokens\":4,\"total_tokens\":4,\"completion_tokens\":0,\"completion_tokens_details\":null},\"prompt_token_ids\":null,\"prompt_text\":null}\n\n",
+        "data: {\"id\":\"synthetic\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Первая\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"usage\":{\"prompt_tokens\":4,\"total_tokens\":6,\"completion_tokens\":2,\"completion_tokens_details\":null}}\n\n",
+        "data: {\"id\":\"synthetic\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" группа\"},\"logprobs\":null,\"finish_reason\":\"stop\",\"stop_reason\":null,\"token_ids\":null,\"weight_versions\":null}],\"usage\":{\"prompt_tokens\":4,\"total_tokens\":9,\"completion_tokens\":5,\"completion_tokens_details\":null}}\n\n",
+        "data: {\"id\":\"synthetic\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"test-model\",\"choices\":[],\"usage\":{\"prompt_tokens\":4,\"total_tokens\":9,\"completion_tokens\":5},\"metrics\":{\"speculative_decoding\":{\"mean_acceptance_length\":2.5,\"draft_acceptance_rate\":0.3,\"acceptance_histogram\":[0,1,1,0,0,0],\"num_spec_steps\":2,\"num_accepted_draft_tokens\":3,\"num_draft_tokens\":10,\"num_spec_tokens\":5,\"per_step_accepted\":[1,2],\"per_step_drafted\":[5,5]}}}\n\n",
+        "data: [DONE]\n\n"
+      ],
+      "metadata": [
+        4,
+        5,
+        9
+      ],
+      "usage_counts": [
+        0,
+        2,
+        5,
+        5
+      ]
+    },
+    "full_off_detailed": {
+      "capture": {
+        "state": "no_usage"
+      },
+      "events": [
+        "group1",
+        "role",
+        "content1",
+        "group2",
+        "content2+finish",
+        "source_end",
+        "metadata",
+        "DONE",
+        "exhausted"
+      ],
+      "frames": [
+        "data: {\"id\":\"synthetic\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null}],\"prompt_token_ids\":null,\"prompt_text\":null}\n\n",
+        "data: {\"id\":\"synthetic\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Первая\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}]}\n\n",
+        "data: {\"id\":\"synthetic\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" группа\"},\"logprobs\":null,\"finish_reason\":\"stop\",\"stop_reason\":null,\"token_ids\":null,\"weight_versions\":null}]}\n\n",
+        "data: [DONE]\n\n"
+      ],
+      "metadata": [
+        4,
+        5,
+        9
+      ],
+      "usage_counts": []
+    },
+    "full_on_detailed": {
+      "capture": {
+        "accepted": 3,
+        "completion_tokens": 5,
+        "drafted": 10,
+        "k": 5,
+        "per_step_accepted": [
+          1,
+          2
+        ],
+        "per_step_drafted": [
+          5,
+          5
+        ],
+        "state": "detailed",
+        "steps": 2
+      },
+      "events": [
+        "group1",
+        "role",
+        "content1",
+        "group2",
+        "content2+finish",
+        "source_end",
+        "build",
+        "usage",
+        "metadata",
+        "DONE",
+        "exhausted"
+      ],
+      "frames": [
+        "data: {\"id\":\"synthetic\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null}],\"prompt_token_ids\":null,\"prompt_text\":null}\n\n",
+        "data: {\"id\":\"synthetic\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Первая\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}]}\n\n",
+        "data: {\"id\":\"synthetic\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" группа\"},\"logprobs\":null,\"finish_reason\":\"stop\",\"stop_reason\":null,\"token_ids\":null,\"weight_versions\":null}]}\n\n",
+        "data: {\"id\":\"synthetic\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"test-model\",\"choices\":[],\"usage\":{\"prompt_tokens\":4,\"total_tokens\":9,\"completion_tokens\":5},\"metrics\":{\"speculative_decoding\":{\"mean_acceptance_length\":2.5,\"draft_acceptance_rate\":0.3,\"acceptance_histogram\":[0,1,1,0,0,0],\"num_spec_steps\":2,\"num_accepted_draft_tokens\":3,\"num_draft_tokens\":10,\"num_spec_tokens\":5,\"per_step_accepted\":[1,2],\"per_step_drafted\":[5,5]}}}\n\n",
+        "data: [DONE]\n\n"
+      ],
+      "metadata": [
+        4,
+        5,
+        9
+      ],
+      "usage_counts": [
+        5
+      ]
+    },
+    "full_on_no_steps": {
+      "capture": {
+        "accepted": 0,
+        "completion_tokens": 5,
+        "drafted": 0,
+        "k": 5,
+        "state": "no_steps",
+        "steps": 0
+      },
+      "events": [
+        "group1",
+        "role",
+        "content1",
+        "group2",
+        "content2+finish",
+        "source_end",
+        "build",
+        "usage",
+        "metadata",
+        "DONE",
+        "exhausted"
+      ],
+      "frames": [
+        "data: {\"id\":\"synthetic\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null}],\"prompt_token_ids\":null,\"prompt_text\":null}\n\n",
+        "data: {\"id\":\"synthetic\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Первая\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}]}\n\n",
+        "data: {\"id\":\"synthetic\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" группа\"},\"logprobs\":null,\"finish_reason\":\"stop\",\"stop_reason\":null,\"token_ids\":null,\"weight_versions\":null}]}\n\n",
+        "data: {\"id\":\"synthetic\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"test-model\",\"choices\":[],\"usage\":{\"prompt_tokens\":4,\"total_tokens\":9,\"completion_tokens\":5},\"metrics\":{\"speculative_decoding\":{\"mean_acceptance_length\":1.0,\"draft_acceptance_rate\":0.0,\"acceptance_histogram\":[0,0,0,0,0,0],\"num_spec_steps\":0,\"num_accepted_draft_tokens\":0,\"num_draft_tokens\":0,\"num_spec_tokens\":5}}}\n\n",
+        "data: [DONE]\n\n"
+      ],
+      "metadata": [
+        4,
+        5,
+        9
+      ],
+      "usage_counts": [
+        5
+      ]
+    },
+    "full_on_none": {
+      "capture": {
+        "completion_tokens": 5,
+        "state": "missing"
+      },
+      "events": [
+        "group1",
+        "role",
+        "content1",
+        "group2",
+        "content2+finish",
+        "source_end",
+        "build",
+        "usage",
+        "metadata",
+        "DONE",
+        "exhausted"
+      ],
+      "frames": [
+        "data: {\"id\":\"synthetic\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null}],\"prompt_token_ids\":null,\"prompt_text\":null}\n\n",
+        "data: {\"id\":\"synthetic\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Первая\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}]}\n\n",
+        "data: {\"id\":\"synthetic\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" группа\"},\"logprobs\":null,\"finish_reason\":\"stop\",\"stop_reason\":null,\"token_ids\":null,\"weight_versions\":null}]}\n\n",
+        "data: {\"id\":\"synthetic\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"test-model\",\"choices\":[],\"usage\":{\"prompt_tokens\":4,\"total_tokens\":9,\"completion_tokens\":5}}\n\n",
+        "data: [DONE]\n\n"
+      ],
+      "metadata": [
+        4,
+        5,
+        9
+      ],
+      "usage_counts": [
+        5
+      ]
+    },
+    "full_on_summary": {
+      "capture": {
+        "accepted": 3,
+        "completion_tokens": 5,
+        "drafted": 10,
+        "k": 5,
+        "state": "summary",
+        "steps": 2
+      },
+      "events": [
+        "group1",
+        "role",
+        "content1",
+        "group2",
+        "content2+finish",
+        "source_end",
+        "build",
+        "usage",
+        "metadata",
+        "DONE",
+        "exhausted"
+      ],
+      "frames": [
+        "data: {\"id\":\"synthetic\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null}],\"prompt_token_ids\":null,\"prompt_text\":null}\n\n",
+        "data: {\"id\":\"synthetic\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Первая\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}]}\n\n",
+        "data: {\"id\":\"synthetic\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" группа\"},\"logprobs\":null,\"finish_reason\":\"stop\",\"stop_reason\":null,\"token_ids\":null,\"weight_versions\":null}]}\n\n",
+        "data: {\"id\":\"synthetic\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"test-model\",\"choices\":[],\"usage\":{\"prompt_tokens\":4,\"total_tokens\":9,\"completion_tokens\":5},\"metrics\":{\"speculative_decoding\":{\"mean_acceptance_length\":2.5,\"draft_acceptance_rate\":0.3,\"acceptance_histogram\":[0,1,1,0,0,0],\"num_spec_steps\":2,\"num_accepted_draft_tokens\":3,\"num_draft_tokens\":10,\"num_spec_tokens\":5}}}\n\n",
+        "data: [DONE]\n\n"
+      ],
+      "metadata": [
+        4,
+        5,
+        9
+      ],
+      "usage_counts": [
+        5
+      ]
+    },
+    "serialization_control": {
+      "capture": {
+        "state": "invalid"
+      },
+      "events": [
+        "group1",
+        "role",
+        "content1",
+        "group2",
+        "content2+finish",
+        "source_end",
+        "build",
+        "failed_usage_dump",
+        "serialization_error_response",
+        "DONE",
+        "exhausted"
+      ],
+      "frames": [
+        "data: {\"id\":\"synthetic\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null}],\"prompt_token_ids\":null,\"prompt_text\":null}\n\n",
+        "data: {\"id\":\"synthetic\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Первая\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}]}\n\n",
+        "data: {\"id\":\"synthetic\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" группа\"},\"logprobs\":null,\"finish_reason\":\"stop\",\"stop_reason\":null,\"token_ids\":null,\"weight_versions\":null}]}\n\n",
+        "data: {\"error\": {\"message\": \"synthetic\", \"type\": \"fixture\", \"param\": null, \"code\": 0}}\n\n",
+        "data: [DONE]\n\n"
+      ],
+      "metadata": null,
+      "usage_counts": []
+    }
+  },
+  "original": {
+    "close_finish_off_detailed": {
+      "raw": {
+        "build_returns": [],
+        "events": [
+          "group1",
+          "role",
+          "content1",
+          "group2",
+          "content2+finish",
+          "closed"
+        ],
+        "groups": 2,
+        "meta": null,
+        "raw_suspended": false,
+        "serialized": [],
+        "source_suspended": true,
+        "visible": [
+          [
+            "role",
+            null
+          ],
+          [
+            "content1",
+            null
+          ],
+          [
+            "content2+finish",
+            null
+          ]
+        ]
+      },
+      "sse": {
+        "build_returns": [],
+        "events": [
+          "group1",
+          "role",
+          "content1",
+          "group2",
+          "content2+finish",
+          "closed"
+        ],
+        "groups": 2,
+        "meta": null,
+        "raw_suspended": true,
+        "serialized": [
+          {
+            "choices": [
+              {
+                "delta": {
+                  "content": "",
+                  "role": "assistant"
+                },
+                "finish_reason": null,
+                "index": 0,
+                "logprobs": null
+              }
+            ],
+            "created": 123456,
+            "id": "synthetic",
+            "model": "test-model",
+            "object": "chat.completion.chunk",
+            "prompt_text": null,
+            "prompt_token_ids": null
+          },
+          {
+            "choices": [
+              {
+                "delta": {
+                  "content": "Первая"
+                },
+                "finish_reason": null,
+                "index": 0,
+                "logprobs": null,
+                "token_ids": null
+              }
+            ],
+            "created": 123456,
+            "id": "synthetic",
+            "model": "test-model",
+            "object": "chat.completion.chunk"
+          },
+          {
+            "choices": [
+              {
+                "delta": {
+                  "content": " группа"
+                },
+                "finish_reason": "stop",
+                "index": 0,
+                "logprobs": null,
+                "stop_reason": null,
+                "token_ids": null,
+                "weight_versions": null
+              }
+            ],
+            "created": 123456,
+            "id": "synthetic",
+            "model": "test-model",
+            "object": "chat.completion.chunk"
+          }
+        ],
+        "source_suspended": true,
+        "visible": [
+          [
+            "role",
+            null
+          ],
+          [
+            "content1",
+            null
+          ],
+          [
+            "content2+finish",
+            null
+          ]
+        ]
+      }
+    },
+    "close_finish_on_detailed": {
+      "raw": {
+        "build_returns": [],
+        "events": [
+          "group1",
+          "role",
+          "content1",
+          "group2",
+          "content2+finish",
+          "closed"
+        ],
+        "groups": 2,
+        "meta": null,
+        "raw_suspended": false,
+        "serialized": [],
+        "source_suspended": true,
+        "visible": [
+          [
+            "role",
+            null
+          ],
+          [
+            "content1",
+            null
+          ],
+          [
+            "content2+finish",
+            null
+          ]
+        ]
+      },
+      "sse": {
+        "build_returns": [],
+        "events": [
+          "group1",
+          "role",
+          "content1",
+          "group2",
+          "content2+finish",
+          "closed"
+        ],
+        "groups": 2,
+        "meta": null,
+        "raw_suspended": true,
+        "serialized": [
+          {
+            "choices": [
+              {
+                "delta": {
+                  "content": "",
+                  "role": "assistant"
+                },
+                "finish_reason": null,
+                "index": 0,
+                "logprobs": null
+              }
+            ],
+            "created": 123456,
+            "id": "synthetic",
+            "model": "test-model",
+            "object": "chat.completion.chunk",
+            "prompt_text": null,
+            "prompt_token_ids": null
+          },
+          {
+            "choices": [
+              {
+                "delta": {
+                  "content": "Первая"
+                },
+                "finish_reason": null,
+                "index": 0,
+                "logprobs": null,
+                "token_ids": null
+              }
+            ],
+            "created": 123456,
+            "id": "synthetic",
+            "model": "test-model",
+            "object": "chat.completion.chunk"
+          },
+          {
+            "choices": [
+              {
+                "delta": {
+                  "content": " группа"
+                },
+                "finish_reason": "stop",
+                "index": 0,
+                "logprobs": null,
+                "stop_reason": null,
+                "token_ids": null,
+                "weight_versions": null
+              }
+            ],
+            "created": 123456,
+            "id": "synthetic",
+            "model": "test-model",
+            "object": "chat.completion.chunk"
+          }
+        ],
+        "source_suspended": true,
+        "visible": [
+          [
+            "role",
+            null
+          ],
+          [
+            "content1",
+            null
+          ],
+          [
+            "content2+finish",
+            null
+          ]
+        ]
+      }
+    },
+    "close_usage_on_detailed": {
+      "raw": {
+        "build_returns": [
+          {
+            "acceptance_histogram": [
+              0,
+              1,
+              1,
+              0,
+              0,
+              0
+            ],
+            "draft_acceptance_rate": 0.3,
+            "mean_acceptance_length": 2.5,
+            "num_accepted_draft_tokens": 3,
+            "num_draft_tokens": 10,
+            "num_spec_steps": 2,
+            "num_spec_tokens": 5,
+            "per_step_accepted": [
+              1,
+              2
+            ],
+            "per_step_drafted": [
+              5,
+              5
+            ]
+          }
+        ],
+        "events": [
+          "group1",
+          "role",
+          "content1",
+          "group2",
+          "content2+finish",
+          "source_end",
+          "build",
+          "usage",
+          "closed"
+        ],
+        "groups": 2,
+        "meta": null,
+        "raw_suspended": false,
+        "serialized": [],
+        "source_suspended": false,
+        "visible": [
+          [
+            "role",
+            null
+          ],
+          [
+            "content1",
+            null
+          ],
+          [
+            "content2+finish",
+            null
+          ],
+          [
+            "usage",
+            null
+          ]
+        ]
+      },
+      "sse": {
+        "build_returns": [
+          {
+            "acceptance_histogram": [
+              0,
+              1,
+              1,
+              0,
+              0,
+              0
+            ],
+            "draft_acceptance_rate": 0.3,
+            "mean_acceptance_length": 2.5,
+            "num_accepted_draft_tokens": 3,
+            "num_draft_tokens": 10,
+            "num_spec_steps": 2,
+            "num_spec_tokens": 5,
+            "per_step_accepted": [
+              1,
+              2
+            ],
+            "per_step_drafted": [
+              5,
+              5
+            ]
+          }
+        ],
+        "events": [
+          "group1",
+          "role",
+          "content1",
+          "group2",
+          "content2+finish",
+          "source_end",
+          "build",
+          "usage",
+          "closed"
+        ],
+        "groups": 2,
+        "meta": null,
+        "raw_suspended": true,
+        "serialized": [
+          {
+            "choices": [
+              {
+                "delta": {
+                  "content": "",
+                  "role": "assistant"
+                },
+                "finish_reason": null,
+                "index": 0,
+                "logprobs": null
+              }
+            ],
+            "created": 123456,
+            "id": "synthetic",
+            "model": "test-model",
+            "object": "chat.completion.chunk",
+            "prompt_text": null,
+            "prompt_token_ids": null
+          },
+          {
+            "choices": [
+              {
+                "delta": {
+                  "content": "Первая"
+                },
+                "finish_reason": null,
+                "index": 0,
+                "logprobs": null,
+                "token_ids": null
+              }
+            ],
+            "created": 123456,
+            "id": "synthetic",
+            "model": "test-model",
+            "object": "chat.completion.chunk"
+          },
+          {
+            "choices": [
+              {
+                "delta": {
+                  "content": " группа"
+                },
+                "finish_reason": "stop",
+                "index": 0,
+                "logprobs": null,
+                "stop_reason": null,
+                "token_ids": null,
+                "weight_versions": null
+              }
+            ],
+            "created": 123456,
+            "id": "synthetic",
+            "model": "test-model",
+            "object": "chat.completion.chunk"
+          },
+          {
+            "choices": [],
+            "created": 123456,
+            "id": "synthetic",
+            "metrics": {
+              "speculative_decoding": {
+                "acceptance_histogram": [
+                  0,
+                  1,
+                  1,
+                  0,
+                  0,
+                  0
+                ],
+                "draft_acceptance_rate": 0.3,
+                "mean_acceptance_length": 2.5,
+                "num_accepted_draft_tokens": 3,
+                "num_draft_tokens": 10,
+                "num_spec_steps": 2,
+                "num_spec_tokens": 5,
+                "per_step_accepted": [
+                  1,
+                  2
+                ],
+                "per_step_drafted": [
+                  5,
+                  5
+                ]
+              }
+            },
+            "model": "test-model",
+            "object": "chat.completion.chunk",
+            "usage": {
+              "completion_tokens": 5,
+              "prompt_tokens": 4,
+              "total_tokens": 9
+            }
+          }
+        ],
+        "source_suspended": false,
+        "visible": [
+          [
+            "role",
+            null
+          ],
+          [
+            "content1",
+            null
+          ],
+          [
+            "content2+finish",
+            null
+          ],
+          [
+            "usage",
+            null
+          ]
+        ]
+      }
+    },
+    "fault_off_detailed": {
+      "raw": {
+        "build_returns": [],
+        "events": [
+          "group1",
+          "role",
+          "content1",
+          "source_error",
+          "error",
+          "exhausted"
+        ],
+        "groups": 1,
+        "meta": null,
+        "raw_suspended": false,
+        "serialized": [],
+        "source_suspended": false,
+        "visible": [
+          [
+            "role",
+            null
+          ],
+          [
+            "content1",
+            null
+          ],
+          [
+            "error",
+            null
+          ]
+        ]
+      },
+      "sse": {
+        "build_returns": [],
+        "events": [
+          "group1",
+          "role",
+          "content1",
+          "source_error",
+          "error",
+          "DONE",
+          "exhausted"
+        ],
+        "groups": 1,
+        "meta": null,
+        "raw_suspended": false,
+        "serialized": [
+          {
+            "choices": [
+              {
+                "delta": {
+                  "content": "",
+                  "role": "assistant"
+                },
+                "finish_reason": null,
+                "index": 0,
+                "logprobs": null
+              }
+            ],
+            "created": 123456,
+            "id": "synthetic",
+            "model": "test-model",
+            "object": "chat.completion.chunk",
+            "prompt_text": null,
+            "prompt_token_ids": null
+          },
+          {
+            "choices": [
+              {
+                "delta": {
+                  "content": "Первая"
+                },
+                "finish_reason": null,
+                "index": 0,
+                "logprobs": null,
+                "token_ids": null
+              }
+            ],
+            "created": 123456,
+            "id": "synthetic",
+            "model": "test-model",
+            "object": "chat.completion.chunk"
+          },
+          {
+            "error": {
+              "code": 0,
+              "message": "synthetic",
+              "param": null,
+              "type": "fixture"
+            }
+          }
+        ],
+        "source_suspended": false,
+        "visible": [
+          [
+            "role",
+            null
+          ],
+          [
+            "content1",
+            null
+          ],
+          [
+            "error",
+            null
+          ],
+          [
+            "DONE",
+            null
+          ]
+        ]
+      }
+    },
+    "fault_on_detailed": {
+      "raw": {
+        "build_returns": [],
+        "events": [
+          "group1",
+          "role",
+          "content1",
+          "source_error",
+          "error",
+          "exhausted"
+        ],
+        "groups": 1,
+        "meta": null,
+        "raw_suspended": false,
+        "serialized": [],
+        "source_suspended": false,
+        "visible": [
+          [
+            "role",
+            null
+          ],
+          [
+            "content1",
+            null
+          ],
+          [
+            "error",
+            null
+          ]
+        ]
+      },
+      "sse": {
+        "build_returns": [],
+        "events": [
+          "group1",
+          "role",
+          "content1",
+          "source_error",
+          "error",
+          "DONE",
+          "exhausted"
+        ],
+        "groups": 1,
+        "meta": null,
+        "raw_suspended": false,
+        "serialized": [
+          {
+            "choices": [
+              {
+                "delta": {
+                  "content": "",
+                  "role": "assistant"
+                },
+                "finish_reason": null,
+                "index": 0,
+                "logprobs": null
+              }
+            ],
+            "created": 123456,
+            "id": "synthetic",
+            "model": "test-model",
+            "object": "chat.completion.chunk",
+            "prompt_text": null,
+            "prompt_token_ids": null
+          },
+          {
+            "choices": [
+              {
+                "delta": {
+                  "content": "Первая"
+                },
+                "finish_reason": null,
+                "index": 0,
+                "logprobs": null,
+                "token_ids": null
+              }
+            ],
+            "created": 123456,
+            "id": "synthetic",
+            "model": "test-model",
+            "object": "chat.completion.chunk"
+          },
+          {
+            "error": {
+              "code": 0,
+              "message": "synthetic",
+              "param": null,
+              "type": "fixture"
+            }
+          }
+        ],
+        "source_suspended": false,
+        "visible": [
+          [
+            "role",
+            null
+          ],
+          [
+            "content1",
+            null
+          ],
+          [
+            "error",
+            null
+          ],
+          [
+            "DONE",
+            null
+          ]
+        ]
+      }
+    },
+    "full_off_detailed": {
+      "raw": {
+        "build_returns": [],
+        "events": [
+          "group1",
+          "role",
+          "content1",
+          "group2",
+          "content2+finish",
+          "source_end",
+          "metadata",
+          "exhausted"
+        ],
+        "groups": 2,
+        "meta": [
+          4,
+          5,
+          9
+        ],
+        "raw_suspended": false,
+        "serialized": [],
+        "source_suspended": false,
+        "visible": [
+          [
+            "role",
+            null
+          ],
+          [
+            "content1",
+            null
+          ],
+          [
+            "content2+finish",
+            null
+          ]
+        ]
+      },
+      "sse": {
+        "build_returns": [],
+        "events": [
+          "group1",
+          "role",
+          "content1",
+          "group2",
+          "content2+finish",
+          "source_end",
+          "metadata",
+          "DONE",
+          "exhausted"
+        ],
+        "groups": 2,
+        "meta": [
+          4,
+          5,
+          9
+        ],
+        "raw_suspended": false,
+        "serialized": [
+          {
+            "choices": [
+              {
+                "delta": {
+                  "content": "",
+                  "role": "assistant"
+                },
+                "finish_reason": null,
+                "index": 0,
+                "logprobs": null
+              }
+            ],
+            "created": 123456,
+            "id": "synthetic",
+            "model": "test-model",
+            "object": "chat.completion.chunk",
+            "prompt_text": null,
+            "prompt_token_ids": null
+          },
+          {
+            "choices": [
+              {
+                "delta": {
+                  "content": "Первая"
+                },
+                "finish_reason": null,
+                "index": 0,
+                "logprobs": null,
+                "token_ids": null
+              }
+            ],
+            "created": 123456,
+            "id": "synthetic",
+            "model": "test-model",
+            "object": "chat.completion.chunk"
+          },
+          {
+            "choices": [
+              {
+                "delta": {
+                  "content": " группа"
+                },
+                "finish_reason": "stop",
+                "index": 0,
+                "logprobs": null,
+                "stop_reason": null,
+                "token_ids": null,
+                "weight_versions": null
+              }
+            ],
+            "created": 123456,
+            "id": "synthetic",
+            "model": "test-model",
+            "object": "chat.completion.chunk"
+          }
+        ],
+        "source_suspended": false,
+        "visible": [
+          [
+            "role",
+            null
+          ],
+          [
+            "content1",
+            null
+          ],
+          [
+            "content2+finish",
+            null
+          ],
+          [
+            "DONE",
+            [
+              4,
+              5,
+              9
+            ]
+          ]
+        ]
+      }
+    },
+    "full_on_detailed": {
+      "raw": {
+        "build_returns": [
+          {
+            "acceptance_histogram": [
+              0,
+              1,
+              1,
+              0,
+              0,
+              0
+            ],
+            "draft_acceptance_rate": 0.3,
+            "mean_acceptance_length": 2.5,
+            "num_accepted_draft_tokens": 3,
+            "num_draft_tokens": 10,
+            "num_spec_steps": 2,
+            "num_spec_tokens": 5,
+            "per_step_accepted": [
+              1,
+              2
+            ],
+            "per_step_drafted": [
+              5,
+              5
+            ]
+          }
+        ],
+        "events": [
+          "group1",
+          "role",
+          "content1",
+          "group2",
+          "content2+finish",
+          "source_end",
+          "build",
+          "usage",
+          "metadata",
+          "exhausted"
+        ],
+        "groups": 2,
+        "meta": [
+          4,
+          5,
+          9
+        ],
+        "raw_suspended": false,
+        "serialized": [],
+        "source_suspended": false,
+        "visible": [
+          [
+            "role",
+            null
+          ],
+          [
+            "content1",
+            null
+          ],
+          [
+            "content2+finish",
+            null
+          ],
+          [
+            "usage",
+            null
+          ]
+        ]
+      },
+      "sse": {
+        "build_returns": [
+          {
+            "acceptance_histogram": [
+              0,
+              1,
+              1,
+              0,
+              0,
+              0
+            ],
+            "draft_acceptance_rate": 0.3,
+            "mean_acceptance_length": 2.5,
+            "num_accepted_draft_tokens": 3,
+            "num_draft_tokens": 10,
+            "num_spec_steps": 2,
+            "num_spec_tokens": 5,
+            "per_step_accepted": [
+              1,
+              2
+            ],
+            "per_step_drafted": [
+              5,
+              5
+            ]
+          }
+        ],
+        "events": [
+          "group1",
+          "role",
+          "content1",
+          "group2",
+          "content2+finish",
+          "source_end",
+          "build",
+          "usage",
+          "metadata",
+          "DONE",
+          "exhausted"
+        ],
+        "groups": 2,
+        "meta": [
+          4,
+          5,
+          9
+        ],
+        "raw_suspended": false,
+        "serialized": [
+          {
+            "choices": [
+              {
+                "delta": {
+                  "content": "",
+                  "role": "assistant"
+                },
+                "finish_reason": null,
+                "index": 0,
+                "logprobs": null
+              }
+            ],
+            "created": 123456,
+            "id": "synthetic",
+            "model": "test-model",
+            "object": "chat.completion.chunk",
+            "prompt_text": null,
+            "prompt_token_ids": null
+          },
+          {
+            "choices": [
+              {
+                "delta": {
+                  "content": "Первая"
+                },
+                "finish_reason": null,
+                "index": 0,
+                "logprobs": null,
+                "token_ids": null
+              }
+            ],
+            "created": 123456,
+            "id": "synthetic",
+            "model": "test-model",
+            "object": "chat.completion.chunk"
+          },
+          {
+            "choices": [
+              {
+                "delta": {
+                  "content": " группа"
+                },
+                "finish_reason": "stop",
+                "index": 0,
+                "logprobs": null,
+                "stop_reason": null,
+                "token_ids": null,
+                "weight_versions": null
+              }
+            ],
+            "created": 123456,
+            "id": "synthetic",
+            "model": "test-model",
+            "object": "chat.completion.chunk"
+          },
+          {
+            "choices": [],
+            "created": 123456,
+            "id": "synthetic",
+            "metrics": {
+              "speculative_decoding": {
+                "acceptance_histogram": [
+                  0,
+                  1,
+                  1,
+                  0,
+                  0,
+                  0
+                ],
+                "draft_acceptance_rate": 0.3,
+                "mean_acceptance_length": 2.5,
+                "num_accepted_draft_tokens": 3,
+                "num_draft_tokens": 10,
+                "num_spec_steps": 2,
+                "num_spec_tokens": 5,
+                "per_step_accepted": [
+                  1,
+                  2
+                ],
+                "per_step_drafted": [
+                  5,
+                  5
+                ]
+              }
+            },
+            "model": "test-model",
+            "object": "chat.completion.chunk",
+            "usage": {
+              "completion_tokens": 5,
+              "prompt_tokens": 4,
+              "total_tokens": 9
+            }
+          }
+        ],
+        "source_suspended": false,
+        "visible": [
+          [
+            "role",
+            null
+          ],
+          [
+            "content1",
+            null
+          ],
+          [
+            "content2+finish",
+            null
+          ],
+          [
+            "usage",
+            null
+          ],
+          [
+            "DONE",
+            [
+              4,
+              5,
+              9
+            ]
+          ]
+        ]
+      }
+    },
+    "full_on_none": {
+      "raw": {
+        "build_returns": [
+          null
+        ],
+        "events": [
+          "group1",
+          "role",
+          "content1",
+          "group2",
+          "content2+finish",
+          "source_end",
+          "build",
+          "usage",
+          "metadata",
+          "exhausted"
+        ],
+        "groups": 2,
+        "meta": [
+          4,
+          5,
+          9
+        ],
+        "raw_suspended": false,
+        "serialized": [],
+        "source_suspended": false,
+        "visible": [
+          [
+            "role",
+            null
+          ],
+          [
+            "content1",
+            null
+          ],
+          [
+            "content2+finish",
+            null
+          ],
+          [
+            "usage",
+            null
+          ]
+        ]
+      },
+      "sse": {
+        "build_returns": [
+          null
+        ],
+        "events": [
+          "group1",
+          "role",
+          "content1",
+          "group2",
+          "content2+finish",
+          "source_end",
+          "build",
+          "usage",
+          "metadata",
+          "DONE",
+          "exhausted"
+        ],
+        "groups": 2,
+        "meta": [
+          4,
+          5,
+          9
+        ],
+        "raw_suspended": false,
+        "serialized": [
+          {
+            "choices": [
+              {
+                "delta": {
+                  "content": "",
+                  "role": "assistant"
+                },
+                "finish_reason": null,
+                "index": 0,
+                "logprobs": null
+              }
+            ],
+            "created": 123456,
+            "id": "synthetic",
+            "model": "test-model",
+            "object": "chat.completion.chunk",
+            "prompt_text": null,
+            "prompt_token_ids": null
+          },
+          {
+            "choices": [
+              {
+                "delta": {
+                  "content": "Первая"
+                },
+                "finish_reason": null,
+                "index": 0,
+                "logprobs": null,
+                "token_ids": null
+              }
+            ],
+            "created": 123456,
+            "id": "synthetic",
+            "model": "test-model",
+            "object": "chat.completion.chunk"
+          },
+          {
+            "choices": [
+              {
+                "delta": {
+                  "content": " группа"
+                },
+                "finish_reason": "stop",
+                "index": 0,
+                "logprobs": null,
+                "stop_reason": null,
+                "token_ids": null,
+                "weight_versions": null
+              }
+            ],
+            "created": 123456,
+            "id": "synthetic",
+            "model": "test-model",
+            "object": "chat.completion.chunk"
+          },
+          {
+            "choices": [],
+            "created": 123456,
+            "id": "synthetic",
+            "model": "test-model",
+            "object": "chat.completion.chunk",
+            "usage": {
+              "completion_tokens": 5,
+              "prompt_tokens": 4,
+              "total_tokens": 9
+            }
+          }
+        ],
+        "source_suspended": false,
+        "visible": [
+          [
+            "role",
+            null
+          ],
+          [
+            "content1",
+            null
+          ],
+          [
+            "content2+finish",
+            null
+          ],
+          [
+            "usage",
+            null
+          ],
+          [
+            "DONE",
+            [
+              4,
+              5,
+              9
+            ]
+          ]
+        ]
+      }
+    },
+    "full_on_summary": {
+      "raw": {
+        "build_returns": [
+          {
+            "acceptance_histogram": [
+              0,
+              1,
+              1,
+              0,
+              0,
+              0
+            ],
+            "draft_acceptance_rate": 0.3,
+            "mean_acceptance_length": 2.5,
+            "num_accepted_draft_tokens": 3,
+            "num_draft_tokens": 10,
+            "num_spec_steps": 2,
+            "num_spec_tokens": 5
+          }
+        ],
+        "events": [
+          "group1",
+          "role",
+          "content1",
+          "group2",
+          "content2+finish",
+          "source_end",
+          "build",
+          "usage",
+          "metadata",
+          "exhausted"
+        ],
+        "groups": 2,
+        "meta": [
+          4,
+          5,
+          9
+        ],
+        "raw_suspended": false,
+        "serialized": [],
+        "source_suspended": false,
+        "visible": [
+          [
+            "role",
+            null
+          ],
+          [
+            "content1",
+            null
+          ],
+          [
+            "content2+finish",
+            null
+          ],
+          [
+            "usage",
+            null
+          ]
+        ]
+      },
+      "sse": {
+        "build_returns": [
+          {
+            "acceptance_histogram": [
+              0,
+              1,
+              1,
+              0,
+              0,
+              0
+            ],
+            "draft_acceptance_rate": 0.3,
+            "mean_acceptance_length": 2.5,
+            "num_accepted_draft_tokens": 3,
+            "num_draft_tokens": 10,
+            "num_spec_steps": 2,
+            "num_spec_tokens": 5
+          }
+        ],
+        "events": [
+          "group1",
+          "role",
+          "content1",
+          "group2",
+          "content2+finish",
+          "source_end",
+          "build",
+          "usage",
+          "metadata",
+          "DONE",
+          "exhausted"
+        ],
+        "groups": 2,
+        "meta": [
+          4,
+          5,
+          9
+        ],
+        "raw_suspended": false,
+        "serialized": [
+          {
+            "choices": [
+              {
+                "delta": {
+                  "content": "",
+                  "role": "assistant"
+                },
+                "finish_reason": null,
+                "index": 0,
+                "logprobs": null
+              }
+            ],
+            "created": 123456,
+            "id": "synthetic",
+            "model": "test-model",
+            "object": "chat.completion.chunk",
+            "prompt_text": null,
+            "prompt_token_ids": null
+          },
+          {
+            "choices": [
+              {
+                "delta": {
+                  "content": "Первая"
+                },
+                "finish_reason": null,
+                "index": 0,
+                "logprobs": null,
+                "token_ids": null
+              }
+            ],
+            "created": 123456,
+            "id": "synthetic",
+            "model": "test-model",
+            "object": "chat.completion.chunk"
+          },
+          {
+            "choices": [
+              {
+                "delta": {
+                  "content": " группа"
+                },
+                "finish_reason": "stop",
+                "index": 0,
+                "logprobs": null,
+                "stop_reason": null,
+                "token_ids": null,
+                "weight_versions": null
+              }
+            ],
+            "created": 123456,
+            "id": "synthetic",
+            "model": "test-model",
+            "object": "chat.completion.chunk"
+          },
+          {
+            "choices": [],
+            "created": 123456,
+            "id": "synthetic",
+            "metrics": {
+              "speculative_decoding": {
+                "acceptance_histogram": [
+                  0,
+                  1,
+                  1,
+                  0,
+                  0,
+                  0
+                ],
+                "draft_acceptance_rate": 0.3,
+                "mean_acceptance_length": 2.5,
+                "num_accepted_draft_tokens": 3,
+                "num_draft_tokens": 10,
+                "num_spec_steps": 2,
+                "num_spec_tokens": 5
+              }
+            },
+            "model": "test-model",
+            "object": "chat.completion.chunk",
+            "usage": {
+              "completion_tokens": 5,
+              "prompt_tokens": 4,
+              "total_tokens": 9
+            }
+          }
+        ],
+        "source_suspended": false,
+        "visible": [
+          [
+            "role",
+            null
+          ],
+          [
+            "content1",
+            null
+          ],
+          [
+            "content2+finish",
+            null
+          ],
+          [
+            "usage",
+            null
+          ],
+          [
+            "DONE",
+            [
+              4,
+              5,
+              9
+            ]
+          ]
+        ]
+      }
+    },
+    "serialization_control": {
+      "events": [
+        "group1",
+        "role",
+        "content1",
+        "group2",
+        "content2+finish",
+        "source_end",
+        "build",
+        "failed_usage_dump",
+        "serialization_error_response",
+        "DONE"
+      ],
+      "meta": null,
+      "usage_built": true,
+      "usage_serialized": false
+    }
+  }
+}
