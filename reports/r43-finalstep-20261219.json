@@ -1,0 +1,551 @@
+{
+  "delta_packets": {
+    "interval_1": [
+      1,
+      2,
+      2,
+      1
+    ],
+    "interval_4": [
+      1,
+      4,
+      1
+    ]
+  },
+  "examples": {
+    "cancel_removed": {
+      "accepted_drafts": null,
+      "checked": 0,
+      "computed_rollback_after_entry": 0,
+      "engine_reason": null,
+      "frontend_abort": null,
+      "frontend_calls": [],
+      "frontend_width": null,
+      "num_nans_in_logits": null,
+      "queue_reason": null,
+      "queue_width": null,
+      "raw": 6,
+      "scheduler_width": 0,
+      "status": "FINISHED_ABORTED",
+      "string_matched": false
+    },
+    "cancel_retained": {
+      "accepted_drafts": null,
+      "checked": 0,
+      "computed_rollback_after_entry": 0,
+      "engine_reason": null,
+      "frontend_abort": null,
+      "frontend_calls": [],
+      "frontend_width": null,
+      "num_nans_in_logits": null,
+      "queue_reason": null,
+      "queue_width": null,
+      "raw": 6,
+      "scheduler_width": 0,
+      "status": "FINISHED_ABORTED",
+      "string_matched": false
+    },
+    "corrupt": {
+      "accepted_drafts": 5,
+      "checked": 4,
+      "computed_rollback_after_entry": 2,
+      "engine_reason": "length",
+      "frontend_abort": false,
+      "frontend_calls": [
+        [
+          "stats",
+          4
+        ],
+        [
+          "detokenize",
+          4
+        ],
+        [
+          "make",
+          2
+        ],
+        [
+          "queue",
+          2
+        ]
+      ],
+      "frontend_width": 2,
+      "num_nans_in_logits": 1,
+      "queue_reason": "stop",
+      "queue_width": 2,
+      "raw": 6,
+      "scheduler_width": 4,
+      "status": "FINISHED_LENGTH_CAPPED",
+      "string_matched": true
+    },
+    "empty": {
+      "accepted_drafts": null,
+      "checked": 0,
+      "computed_rollback_after_entry": 0,
+      "engine_reason": null,
+      "frontend_abort": null,
+      "frontend_calls": [],
+      "frontend_width": null,
+      "num_nans_in_logits": null,
+      "queue_reason": null,
+      "queue_width": null,
+      "raw": 0,
+      "scheduler_width": 0,
+      "status": "RUNNING",
+      "string_matched": false
+    },
+    "eos": {
+      "accepted_drafts": 5,
+      "checked": 3,
+      "computed_rollback_after_entry": 3,
+      "engine_reason": "stop",
+      "frontend_abort": false,
+      "frontend_calls": [
+        [
+          "stats",
+          3
+        ],
+        [
+          "detokenize",
+          3
+        ],
+        [
+          "make",
+          3
+        ],
+        [
+          "queue",
+          3
+        ]
+      ],
+      "frontend_width": 3,
+      "num_nans_in_logits": 0,
+      "queue_reason": "stop",
+      "queue_width": 3,
+      "raw": 6,
+      "scheduler_width": 3,
+      "status": "FINISHED_STOPPED",
+      "string_matched": false
+    },
+    "final_only_open": {
+      "accepted_drafts": 5,
+      "checked": 6,
+      "computed_rollback_after_entry": 0,
+      "engine_reason": null,
+      "frontend_abort": false,
+      "frontend_calls": [
+        [
+          "stats",
+          6
+        ],
+        [
+          "detokenize",
+          6
+        ]
+      ],
+      "frontend_width": 6,
+      "num_nans_in_logits": 0,
+      "queue_reason": null,
+      "queue_width": null,
+      "raw": 6,
+      "scheduler_width": 6,
+      "status": "RUNNING",
+      "string_matched": false
+    },
+    "frontend_gone": {
+      "accepted_drafts": 5,
+      "checked": 6,
+      "computed_rollback_after_entry": 0,
+      "engine_reason": null,
+      "frontend_abort": null,
+      "frontend_calls": [],
+      "frontend_width": null,
+      "num_nans_in_logits": 0,
+      "queue_reason": null,
+      "queue_width": null,
+      "raw": 6,
+      "scheduler_width": 6,
+      "status": "RUNNING",
+      "string_matched": false
+    },
+    "full": {
+      "accepted_drafts": 5,
+      "checked": 6,
+      "computed_rollback_after_entry": 0,
+      "engine_reason": null,
+      "frontend_abort": false,
+      "frontend_calls": [
+        [
+          "stats",
+          6
+        ],
+        [
+          "detokenize",
+          6
+        ],
+        [
+          "make",
+          6
+        ],
+        [
+          "queue",
+          6
+        ]
+      ],
+      "frontend_width": 6,
+      "num_nans_in_logits": 0,
+      "queue_reason": null,
+      "queue_width": 6,
+      "raw": 6,
+      "scheduler_width": 6,
+      "status": "RUNNING",
+      "string_matched": false
+    },
+    "grammar_error": {
+      "accepted_drafts": 5,
+      "checked": 3,
+      "computed_rollback_after_entry": 3,
+      "engine_reason": "error",
+      "frontend_abort": null,
+      "frontend_calls": [],
+      "frontend_width": null,
+      "num_nans_in_logits": 0,
+      "queue_reason": null,
+      "queue_width": null,
+      "raw": 6,
+      "scheduler_width": 3,
+      "status": "FINISHED_ERROR",
+      "string_matched": false
+    },
+    "length": {
+      "accepted_drafts": 3,
+      "checked": 2,
+      "computed_rollback_after_entry": 4,
+      "engine_reason": "length",
+      "frontend_abort": false,
+      "frontend_calls": [
+        [
+          "stats",
+          2
+        ],
+        [
+          "detokenize",
+          2
+        ],
+        [
+          "make",
+          2
+        ],
+        [
+          "queue",
+          2
+        ]
+      ],
+      "frontend_width": 2,
+      "num_nans_in_logits": 0,
+      "queue_reason": "length",
+      "queue_width": 2,
+      "raw": 4,
+      "scheduler_width": 2,
+      "status": "FINISHED_LENGTH_CAPPED",
+      "string_matched": false
+    },
+    "masked_error": {
+      "accepted_drafts": 5,
+      "checked": 3,
+      "computed_rollback_after_entry": 3,
+      "engine_reason": "error",
+      "frontend_abort": false,
+      "frontend_calls": [
+        [
+          "stats",
+          3
+        ],
+        [
+          "detokenize",
+          3
+        ],
+        [
+          "make",
+          2
+        ],
+        [
+          "queue",
+          2
+        ]
+      ],
+      "frontend_width": 2,
+      "num_nans_in_logits": 0,
+      "queue_reason": "stop",
+      "queue_width": 2,
+      "raw": 6,
+      "scheduler_width": 3,
+      "status": "FINISHED_ERROR",
+      "string_matched": true
+    },
+    "partial": {
+      "accepted_drafts": 3,
+      "checked": 4,
+      "computed_rollback_after_entry": 2,
+      "engine_reason": null,
+      "frontend_abort": false,
+      "frontend_calls": [
+        [
+          "stats",
+          4
+        ],
+        [
+          "detokenize",
+          4
+        ],
+        [
+          "make",
+          4
+        ],
+        [
+          "queue",
+          4
+        ]
+      ],
+      "frontend_width": 4,
+      "num_nans_in_logits": 0,
+      "queue_reason": null,
+      "queue_width": 4,
+      "raw": 4,
+      "scheduler_width": 4,
+      "status": "RUNNING",
+      "string_matched": false
+    },
+    "preempt_deliver": {
+      "accepted_drafts": 3,
+      "checked": 2,
+      "computed_rollback_after_entry": 0,
+      "engine_reason": "stop",
+      "frontend_abort": false,
+      "frontend_calls": [
+        [
+          "stats",
+          2
+        ],
+        [
+          "detokenize",
+          2
+        ],
+        [
+          "make",
+          2
+        ],
+        [
+          "queue",
+          2
+        ]
+      ],
+      "frontend_width": 2,
+      "num_nans_in_logits": 0,
+      "queue_reason": "stop",
+      "queue_width": 2,
+      "raw": 4,
+      "scheduler_width": 2,
+      "status": "FINISHED_STOPPED",
+      "string_matched": false
+    },
+    "preempt_drop": {
+      "accepted_drafts": null,
+      "checked": 0,
+      "computed_rollback_after_entry": 0,
+      "engine_reason": null,
+      "frontend_abort": null,
+      "frontend_calls": [],
+      "frontend_width": null,
+      "num_nans_in_logits": null,
+      "queue_reason": null,
+      "queue_width": null,
+      "raw": 4,
+      "scheduler_width": 0,
+      "status": "PREEMPTED",
+      "string_matched": false
+    },
+    "single": {
+      "accepted_drafts": null,
+      "checked": 1,
+      "computed_rollback_after_entry": 0,
+      "engine_reason": null,
+      "frontend_abort": false,
+      "frontend_calls": [
+        [
+          "stats",
+          1
+        ],
+        [
+          "detokenize",
+          1
+        ],
+        [
+          "make",
+          1
+        ],
+        [
+          "queue",
+          1
+        ]
+      ],
+      "frontend_width": 1,
+      "num_nans_in_logits": 0,
+      "queue_reason": null,
+      "queue_width": 1,
+      "raw": 1,
+      "scheduler_width": 1,
+      "status": "RUNNING",
+      "string_matched": false
+    },
+    "string": {
+      "accepted_drafts": 5,
+      "checked": 6,
+      "computed_rollback_after_entry": 0,
+      "engine_reason": null,
+      "frontend_abort": true,
+      "frontend_calls": [
+        [
+          "stats",
+          6
+        ],
+        [
+          "detokenize",
+          6
+        ],
+        [
+          "make",
+          2
+        ],
+        [
+          "queue",
+          2
+        ]
+      ],
+      "frontend_width": 2,
+      "num_nans_in_logits": 0,
+      "queue_reason": "stop",
+      "queue_width": 2,
+      "raw": 6,
+      "scheduler_width": 6,
+      "status": "RUNNING",
+      "string_matched": true
+    },
+    "two_cuts": {
+      "accepted_drafts": 5,
+      "checked": 4,
+      "computed_rollback_after_entry": 2,
+      "engine_reason": "length",
+      "frontend_abort": false,
+      "frontend_calls": [
+        [
+          "stats",
+          4
+        ],
+        [
+          "detokenize",
+          4
+        ],
+        [
+          "make",
+          2
+        ],
+        [
+          "queue",
+          2
+        ]
+      ],
+      "frontend_width": 2,
+      "num_nans_in_logits": 0,
+      "queue_reason": "stop",
+      "queue_width": 2,
+      "raw": 6,
+      "scheduler_width": 4,
+      "status": "FINISHED_LENGTH_CAPPED",
+      "string_matched": true
+    }
+  },
+  "reconciliation": {
+    "rejected": [
+      "abort",
+      "after_end",
+      "bool_as_count",
+      "duplicate",
+      "error",
+      "excess",
+      "false_drop",
+      "gap",
+      "missing_empty",
+      "not_terminal",
+      "offset",
+      "order",
+      "unexplained_trim",
+      "usage"
+    ],
+    "sequence": [
+      {
+        "front": 0,
+        "offset": 0,
+        "ordinal": 1,
+        "outcome": "empty",
+        "raw": 0,
+        "sched": 0
+      },
+      {
+        "front": 1,
+        "offset": 0,
+        "ordinal": 2,
+        "outcome": "emit",
+        "raw": 1,
+        "sched": 1
+      },
+      {
+        "front": 6,
+        "offset": 1,
+        "ordinal": 3,
+        "outcome": "emit",
+        "raw": 6,
+        "sched": 6
+      },
+      {
+        "front": 2,
+        "offset": 7,
+        "ordinal": 4,
+        "outcome": "length",
+        "raw": 4,
+        "sched": 2
+      }
+    ],
+    "totals": {
+      "between_group_boundaries": 2,
+      "inside_groups": 6,
+      "nonempty_groups": 3,
+      "tokens": 9,
+      "widths": [
+        1,
+        6,
+        2
+      ]
+    }
+  },
+  "scope": "synthetic only, fixture stop and detokenizer, no clocks",
+  "sweep": {
+    "normal_eos": 21,
+    "normal_length": 21,
+    "preempt_deliver_eos": 21,
+    "preempt_deliver_length": 21,
+    "preempt_drop_eos": 21,
+    "preempt_drop_length": 21,
+    "string": 15
+  },
+  "two_pending": {
+    "deliver": [
+      2,
+      2
+    ],
+    "drop": [
+      0,
+      0
+    ]
+  }
+}
