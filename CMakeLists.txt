@@ -310,6 +310,13 @@ if(NEURO_GB202GEO1 AND NEURO_BUILD_CPU_CHECKS)
     add_test(NAME neuro_gb202geo1_switch COMMAND neuro_gb202geo1_switch_test)
     set_tests_properties(neuro_gb202geo1_switch PROPERTIES TIMEOUT 60)
 
+    add_executable(neuro_gb202geo1_lease_test tools/experiments/gb202/geo1_lease.cpp)
+    target_include_directories(neuro_gb202geo1_lease_test PRIVATE native)
+    target_compile_options(neuro_gb202geo1_lease_test PRIVATE -Wall -Wextra -Werror)
+    target_link_libraries(neuro_gb202geo1_lease_test PRIVATE neuro_mining_job)
+    add_test(NAME neuro_gb202geo1_lease COMMAND neuro_gb202geo1_lease_test)
+    set_tests_properties(neuro_gb202geo1_lease PROPERTIES TIMEOUT 60)
+
     # Separate CPU-only loopback experiment. Keep the existing replay gate intact.
     add_executable(neuro_gb202_dual_replay EXCLUDE_FROM_ALL native/host/pool_replay_client.cpp)
     target_compile_definitions(neuro_gb202_dual_replay PRIVATE NEURO_GB202_DUAL_REPLAY=1)
