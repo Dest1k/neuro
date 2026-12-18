@@ -26,6 +26,11 @@ int main() {
     for (auto b : request.header)
         std::cerr << std::hex << std::setfill('0') << std::setw(2) << unsigned(b);
     std::cerr << std::dec << "\nindex attempt build_ns verify_ns\n";
+#ifdef NEURO_TEST_PROOF_TIMES
+    // Keep clock reads and the measured region identical to the stock series.
+    struct Bounds { Clock::time_point start, built, end; };
+    Bounds trace[40];
+#endif
     for (int k = 0; k < 40; ++k) {
         request.attempt_index = (k * 17) % pearl::max_attempts;
         auto input = pearl::prepare_zero_b(request);
@@ -36,11 +41,21 @@ int main() {
         const auto built = Clock::now();
         const auto result = proof::verify_plain(request.header, raw, target, request.cert_version);
         const auto end = Clock::now();
+#ifdef NEURO_TEST_PROOF_TIMES
+        trace[k] = {start, built, end};
+#endif
         if (!result.valid) throw std::runtime_error(result.error);
         std::cout << raw << '\n';
         std::cerr << k << ' ' << request.attempt_index << ' '
                   << std::chrono::duration_cast<std::chrono::nanoseconds>(built - start).count() << ' '
                   << std::chrono::duration_cast<std::chrono::nanoseconds>(end - built).count() << '\n';
     }
+#ifdef NEURO_TEST_PROOF_TIMES
+    const auto ns = [](Clock::time_point t) {
+        return std::chrono::duration_cast<std::chrono::nanoseconds>(t.time_since_epoch()).count();
+    };
+    for (const auto& t : trace)
+        std::cerr << "bounds " << ns(t.start) << ' ' << ns(t.built) << ' ' << ns(t.end) << '\n';
+#endif
     return std::cout && std::cerr ? 0 : 1;
 }
