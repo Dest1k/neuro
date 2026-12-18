@@ -18,6 +18,9 @@ else:
 NBITS = "0x1b400000"  # 0x400000 << (8 * (0x1b - 3)) == 2**214
 TARGET = (1 << 214).to_bytes(32, "big").hex()
 JOB = dict(job_id="bench-214", header=HEADER, target=TARGET, cert_version=3)
+# miner_engine.cpp displays 2**224 / (target + 1). The alternate synthetic
+# job approximates the observed 2**21 difficulty, 2048 times the stress case.
+STOCK_JOB = dict(job_id="bench-203", target=f"{1 << 203:064x}", nbits="0x1a080000")
 MAX_PROOFS = 2048
 TIMEOUT = 120
 LOOPBACK = "127.0.0.1"
@@ -35,11 +38,12 @@ class Peer:
     Inspect error after context exit, then independently verify every receipt.
     """
 
-    def __init__(self, work: Path, device: int, cols=None, *, rows=None, panel_mode=None):
+    def __init__(self, work: Path, device: int, cols=None, *, rows=None, panel_mode=None, stock_difficulty=False):
         if type(device) is not int or device < 0:
             raise ValueError("invalid device")
         self.geometry = FleetGeometry.select(panel_mode=panel_mode, rows=rows, cols=cols)
         self.work, self.device = Path(work), device
+        self._stock_difficulty = stock_difficulty
         self.profile = self.work / "profile.json"
         self.receipts = []
         self.error = None
@@ -112,6 +116,8 @@ class Peer:
 
         ids, roots, hashes = set(), set(), set()
         pending = bytearray()
+        job = (dict(JOB, job_id=STOCK_JOB["job_id"], target=STOCK_JOB["target"])
+               if self._stock_difficulty else JOB)
         authorized = False
         while not self._stop.is_set():
             self._remaining()
@@ -144,12 +150,16 @@ class Peer:
                 if params.get("wallet") != self._wallet or params.get("type") != "v2":
                     raise _Invalid("authorization")
                 send(id=request, result=True, type="v2", error=None)
-                send(method="mining.notify", params=JOB)
+                send(method="mining.notify", params=job)
+                if self._stock_difficulty:
+                    with (self.work / "stock-job.json").open("x", encoding="ascii") as out:
+                        json.dump(dict(job_id=job["job_id"], target=job["target"],
+                                       nbits=STOCK_JOB["nbits"]), out)
                 authorized = True
                 continue
             if len(self.receipts) >= MAX_PROOFS:
                 raise _Invalid("proof_limit")
-            if params.get("job_id") != JOB["job_id"]:
+            if params.get("job_id") != job["job_id"]:
                 raise _Invalid("wrong_job")
             try:
                 encoded = params["plain_proof"].encode("ascii")

@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import bench_resident_loopback as probe
+from verify_fleet_window import verify_window
 
 
 # No CUDA or external address. One completed grid per granted heartbeat.
@@ -117,11 +118,46 @@ class ResidentTests(unittest.TestCase):
         self.assertFalse(self.result()["finished"])
 
     def test_invalid_zero(self):
-        for opt in (dict(cycles=4), dict(attempt_timing=True), dict(zero_seconds=31),
+        for opt in (dict(cycles=4), dict(attempt_timing=True), dict(stock_difficulty=True), dict(zero_seconds=31),
                     dict(zero_seconds=False), dict(zero_seconds=0)):
             with self.assertRaisesRegex(RuntimeError, "invalid zero plan"):
                 probe.run(self.root, self.exe, self.devices, **(dict(zero_seconds=3) | opt))
         self.assertFalse(self.root.exists())
+
+    def test_stock_difficulty_without_receipts(self):
+        job = dict(job_id="bench-203", target=f"{1 << 203:064x}", nbits="0x1a080000")
+        offer = WORKER.replace('assert json.loads(stream.readline())["params"]["job_id"] == "bench-214"',
+                               """params = json.loads(stream.readline())["params"]
+    assert params["job_id"] == "bench-203" and int(params["target"], 16) == 1 << 203""")
+        self.exe.write_text(offer)
+        probe.run(self.root, self.exe, self.devices, panel="compact", stock_difficulty=True,
+                  attempt_timing=True)
+        data = self.result()
+        self.assertEqual(data["stock_job"], job)
+        for key in data["workers"]:
+            self.assertEqual(json.loads((self.root / key / "stock-job.json").read_text()), job)
+        with self.assertRaisesRegex(ValueError, "mode mismatch"):
+            verify_window(self.root, __file__)
+        result = verify_window(self.root, __file__, stock_difficulty=True)
+        self.assertEqual(result["nbits"], job["nbits"])
+        self.assertEqual(result["verified"], 0)
+        self.assertFalse(result["ok"])
+        self.assertFalse(result["qualified"])
+        with self.assertRaises(ValueError):
+            verify_window(self.root, __file__, stock_difficulty=True, limits=object())
+        sidecar = self.root / "1" / "stock-job.json"
+        for key in job:
+            bad = dict(job, **{key: "wrong"})
+            sidecar.write_text(json.dumps(bad))
+            with self.assertRaisesRegex(ValueError, "stock job mismatch"):
+                verify_window(self.root, __file__, stock_difficulty=True)
+        sidecar.unlink()
+        with self.assertRaises(ValueError):
+            verify_window(self.root, __file__, stock_difficulty=True)
+        data.pop("stock_job")
+        (self.root / "result.json").write_text(json.dumps(data))
+        with self.assertRaisesRegex(ValueError, "unexpected stock job"):
+            verify_window(self.root, __file__)
 
     def test_exact_hit_with_reversed_worker_order(self):
         def row(done):

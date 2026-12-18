@@ -53,21 +53,49 @@ class VerificationTests(unittest.TestCase):
         (self.root / "result.json").write_text(json.dumps(result))
         self.seen = []
         self.shape = (1024, 2048)
+        self.nbits = "0x1b400000"
         self.runner = self.enterContext(patch.object(fleet.subprocess, "run", side_effect=self.reference))
 
     def reference(self, cmd, cwd, **_):
         args = dict(zip(cmd[1::2], cmd[2::2]))
         self.assertEqual(args["--header-hex"], bytes((11 + 7 * i) % 256 for i in range(76)).hex())
         self.assertEqual(args["--cert-version"], "3")
-        self.assertEqual(args["--nbits"], "0x1b400000")
+        self.assertEqual(args["--nbits"], self.nbits)
         raw = base64.b64decode((cwd / args["--proof-base64-file"]).read_bytes(), validate=True)
         self.assertEqual(struct.unpack_from("<5Q", raw), (*self.shape, 4096, 128, 32))
         self.seen.append(raw[40 + 32 * 1032 + 8 + 32 * 8 + 8])
         answer = dict(verified=True, verifier="official_pearl_verify_plain_proof", stage="verified",
-                      upstream_commit=fleet.REFERENCE, cert_version=3, nbits=fleet.NBITS, proof_bytes=len(raw))
+                      upstream_commit=fleet.REFERENCE, cert_version=3, nbits=self.nbits, proof_bytes=len(raw))
         if self.seen[-1] == 99:
             answer["nbits"] = "0x1e080000"
         return SimpleNamespace(returncode=0, stdout=json.dumps(answer).encode())
+
+    def test_stock_job_pins_reference_and_never_qualifies(self):
+        path = self.root / "result.json"
+        report = json.loads(path.read_bytes())
+        with self.assertRaisesRegex(ValueError, "mode mismatch"):
+            fleet.verify_window(self.root, __file__, stock_difficulty=True)
+        self.nbits = "0x1a080000"
+        n = int(self.nbits, 16)
+        self.assertEqual((n & 0x7fffff) << (8 * ((n >> 24) - 3)), 1 << 203)
+        job = dict(job_id="bench-203", target=f"{1 << 203:064x}", nbits=self.nbits)
+        report.update(stock_job=job, calls=[], devices=list(range(4)), synthetic_arrivals=True)
+        for key in ("2", "3"):
+            (self.root / key).mkdir()
+            report["workers"][key] = dict(exit=0, error=None, receipts=[], counters=[1, 1, 16384] + [0]*6)
+        for key in report["workers"]:
+            (self.root / key / "stock-job.json").write_text(json.dumps(job))
+        path.write_text(json.dumps(dict(report, stock_job=dict(job, nbits=fleet.NBITS))))
+        with self.assertRaisesRegex(ValueError, "expected synthetic"):
+            fleet.verify_window(self.root, __file__, stock_difficulty=True)
+        self.runner.assert_not_called()
+        path.write_text(json.dumps(report))
+        result = fleet.verify_window(self.root, __file__, stock_difficulty=True)
+        self.assertTrue(result["ok"])
+        self.assertFalse(result["qualified"])
+        self.assertEqual(result["verified"], 6)
+        (self.root / "1/proof-1.b64").write_bytes(proof(99))
+        self.assertFalse(fleet.verify_window(self.root, __file__, stock_difficulty=True)["ok"])
 
     def test_compact_requires_real_shape_and_correct_tile_count(self):
         path = self.root / "result.json"

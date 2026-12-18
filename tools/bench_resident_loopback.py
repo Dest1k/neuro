@@ -24,6 +24,7 @@ from types import SimpleNamespace
 
 if __package__:
     from .bench_fleet_window import Peer, FleetGeometry, _reap_workers, require
+    from .bench_pearl_peer import STOCK_JOB
     from .fleet_hit_timing import hit_intervals, parse_hits
     from .fleet_drain import _commands, _records
     from .fleet_qualification import _distribution
@@ -32,6 +33,7 @@ if __package__:
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from bench_fleet_window import Peer, FleetGeometry, _reap_workers, require
+    from bench_pearl_peer import STOCK_JOB
     from fleet_hit_timing import hit_intervals, parse_hits
     from fleet_drain import _commands, _records
     from fleet_qualification import _distribution
@@ -134,18 +136,19 @@ def _attribute(report, hits):
 
 
 def run(root, miner, devices, *, cycles=None, panel="square", available=None,
-        attempt_timing=False, zero_seconds=None):
+        attempt_timing=False, zero_seconds=None, stock_difficulty=False):
     """available() may raise to revoke the trial. A revoked trial cannot resume."""
     require(sys.platform == "linux" and os.geteuid() != 0, "use non-root Linux")
     require(len(devices) == 4 and len(set(devices)) == 4
             and all(type(d) is int and 0 <= d <= 31 for d in devices), "four distinct GPUs required")
     require(panel in ("square", "compact"), "invalid plan")
+    require(type(stock_difficulty) is bool, "invalid difficulty mode")
     if zero_seconds is None:
         cycles = 3 if cycles is None else cycles
         require(type(cycles) is int and 3 <= cycles <= 8, "invalid plan")
     else:
         require(type(zero_seconds) is int and 1 <= zero_seconds <= 30
-                and cycles is None and not attempt_timing, "invalid zero plan")
+                and cycles is None and not attempt_timing and not stock_difficulty, "invalid zero plan")
         cycles = 0
     root, miner = Path(root).resolve(), Path(miner).resolve(strict=True)
     geometry = FleetGeometry.select(panel_mode=panel)
@@ -153,6 +156,8 @@ def run(root, miner, devices, *, cycles=None, panel="square", available=None,
                   exe_sha256=hashlib.sha256(miner.read_bytes()).hexdigest(), synthetic_arrivals=True,
                   pool_acceptance_checked=False, calls=[], decode=False, drain_events=True,
                   pipe=True, attempt_timing=attempt_timing, finished=False, proof_ok=None)
+    if stock_difficulty:
+        report["stock_job"] = STOCK_JOB.copy()
     root.mkdir(mode=0o700)
     workers, peers, writers = {}, {}, {}
     clock = time.perf_counter_ns
@@ -245,7 +250,8 @@ def run(root, miner, devices, *, cycles=None, panel="square", available=None,
                 for d in devices:
                     check()
                     work = root / str(d)
-                    peer = peers[d] = stack.enter_context(Peer(work, d, panel_mode=panel))
+                    peer = peers[d] = stack.enter_context(Peer(
+                        work, d, panel_mode=panel, stock_difficulty=stock_difficulty))
                     writer = writers[d] = channels.enter_context(InferencePipe().owned())
                     out = stack.enter_context((work / "output").open("xb"))
                     cmd = [miner, "--config", peer.profile, "--progress", "--drain-events",
@@ -352,7 +358,11 @@ def main():
     plan.add_argument("--zero-seconds", type=int, help="warm once, hold for 1 to 30 seconds, never resume")
     parser.add_argument("--panel", choices=("square", "compact"), default="square")
     parser.add_argument("--attempt-timing", action="store_true", help="diagnostic NHIT1 and CUDA events")
+    parser.add_argument("--stock-difficulty", action="store_true",
+                        help="diagnostic 2**203 target, also pass --stock-difficulty to the verifier")
     args = parser.parse_args()
+    if args.stock_difficulty and args.zero_seconds is not None:
+        parser.error("--stock-difficulty cannot be used with --zero-seconds")
     revoked = False
 
     def stop(*_):
@@ -365,7 +375,8 @@ def main():
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
     data = run(args.root, args.miner, args.devices, cycles=args.cycles, panel=args.panel, available=guard,
-               attempt_timing=args.attempt_timing, zero_seconds=args.zero_seconds)
+               attempt_timing=args.attempt_timing, zero_seconds=args.zero_seconds,
+               stock_difficulty=args.stock_difficulty)
     print(json.dumps({k: data[k] for k in ("finished", "synthetic_drain_ms", "worst_device", "worst_epoch")}))
 
 
