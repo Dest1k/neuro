@@ -152,7 +152,15 @@ Options options(int argc, char** argv) {
     }
     const auto [rows, cols] = result.shape;
     const bool fixture = (rows == 128 || rows == 256) && (cols == 128 || cols == 256);
-    if (!result.port || !(fixture || neuro::fullk::gb202geo1_extent(rows, cols)))
+#ifdef NEURO_GB202_DUAL_REPLAY
+#if !defined(NEURO_GB202GEO1) || defined(NEURO_REPLAY_CUDA)
+#error "Dual replay requires the isolated GEO1 CPU client"
+#endif
+    const bool baseline = rows == 1536 && cols == 5120 && result.backend == "cpu";
+#else
+    constexpr bool baseline = false;
+#endif
+    if (!result.port || !(fixture || neuro::fullk::gb202geo1_extent(rows, cols) || baseline))
         throw std::invalid_argument("Replay needs --port and a supported replay panel");
     if (result.backend != "cpu" && result.backend != "cuda")
         throw std::invalid_argument("Backend must be cpu or cuda");

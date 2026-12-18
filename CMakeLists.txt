@@ -295,6 +295,13 @@ if(NEURO_GB202GEO1 AND NEURO_ENABLE_CUDA)
 endif()
 
 if(NEURO_GB202GEO1 AND NEURO_BUILD_CPU_CHECKS)
+  # Separate CPU-only loopback experiment. Keep the existing replay gate intact.
+  if(NOT NEURO_ENABLE_CUDA)
+    add_executable(neuro_gb202_dual_replay EXCLUDE_FROM_ALL native/host/pool_replay_client.cpp)
+    target_compile_definitions(neuro_gb202_dual_replay PRIVATE NEURO_GB202_DUAL_REPLAY=1)
+    target_link_libraries(neuro_gb202_dual_replay PRIVATE neuro_pool_wire)
+  endif()
+
   add_executable(neuro_gb202geo1_arithmetic_test native/tests/gb202geo1_arithmetic_test.cpp
     native/reference/fullk_reference.cpp native/reference/fullk_warp.cpp
     "${CPPMINER}/src/cpu/gemm/case33_gemm_xor.cpp"

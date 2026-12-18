@@ -29,9 +29,10 @@ from replay_pool import (
     stop_child,
     strict_object,
 )
-from replay_recovery import Phase, RecoveryPhase, independent_case
+from replay_recovery import Phase, RecoveryPhase, check_outcomes, independent_case
 
 GEO1 = (1536, 6016)
+BASELINE = (1536, 5120)
 ALTERNATE = (256, 256)
 SMALL = (128, 128)
 SCENARIOS = (
@@ -42,6 +43,8 @@ SCENARIOS = (
     "torn_journal",
     "negative_128",
 )
+# Only the explicit CPU experiment target supports both compact widths.
+DUAL_SCENARIOS = ("dual_shape_change", "dual_uncertain", "dual_wrong_shape")
 GEO_ERROR = "GEO1 geometry mismatch:"
 DEFAULT_ORACLE = ROOT / "build/geo1-recovery/geo1_recovery_oracle"
 
@@ -59,7 +62,10 @@ def expected_commitments(
     fixture: dict, index: int, rows: int, cols: int, oracle: Path | None = None
 ) -> dict[str, str]:
     """Recompute only signal roots; never repeat the expensive dense arithmetic."""
-    require((rows, cols) in (GEO1, ALTERNATE, SMALL), "Invalid independent geometry")
+    require(
+        (rows, cols) in (GEO1, BASELINE, ALTERNATE, SMALL),
+        "Invalid independent geometry",
+    )
     executable = (oracle or DEFAULT_ORACLE).resolve()
     process = run_command(
         [
@@ -175,7 +181,7 @@ class GeoRecoveryPhase(RecoveryPhase):
         **kwargs,
     ):
         super().__init__(*args, **kwargs)
-        require(shape in (GEO1, ALTERNATE, SMALL), "Invalid recovery panel")
+        require(shape in (GEO1, BASELINE, ALTERNATE, SMALL), "Invalid recovery panel")
         self.panel_shape = shape
         self.expected_shape = expected_shape or shape
         self.oracle = oracle or DEFAULT_ORACLE
@@ -289,6 +295,33 @@ def scenario_plan(name: str, job: Job) -> list[PlannedPhase]:
             PlannedPhase(Phase("changed", job, (0,), (0,), {"accepted": 2}), ALTERNATE),
             PlannedPhase(Phase("return", job, (1,), (1,), {"accepted": 3}), GEO1),
         ]
+    if name in ("dual_shape_change", "dual_uncertain"):
+        lost = name == "dual_uncertain"
+        first, other = (GEO1, BASELINE) if lost else (BASELINE, GEO1)
+        plan = []
+        for i, (stage, shape) in enumerate(
+            zip(
+                ("first", "changed", "return", "return_other"),
+                (first, other, first, other),
+                strict=True,
+            )
+        ):
+            attempts = (i // 2,)
+            if lost and i == 0:
+                phase = Phase(
+                    stage, job, attempts, attempts, acknowledgement="kill_after_receive"
+                )
+            else:
+                outcomes = (
+                    {"accepted": i, "uncertain": 1} if lost else {"accepted": i + 1}
+                )
+                phase = Phase(stage, job, attempts, attempts, outcomes)
+            plan.append(PlannedPhase(phase, shape))
+        return plan
+    if name == "dual_wrong_shape":
+        # A genuine 6016 proof must not satisfy a 5120 expectation, even
+        # when both workloads use the same header, rows and attempt index.
+        return [PlannedPhase(Phase("negative", job, (0,), (0,)), GEO1, BASELINE)]
     if name in ("corrupt_journal", "torn_journal"):
         return [
             PlannedPhase(Phase("first", job, (0,), (0,), {"accepted": 1}), GEO1),
@@ -343,25 +376,96 @@ def load_inputs(native: Path, reference: Path) -> tuple[dict, dict, dict, str]:
     return config, fixture, attempt_fixtures, config["reference_commit"]
 
 
-def check_negative(phase: dict, observations: list[dict]) -> None:
+def check_negative(
+    phase: dict, observations: list[dict], expected=GEO1, actual=SMALL
+) -> None:
     """Only the intended shape mismatch is a valid negative control."""
     require(
         phase.get("passed") is False
         and "cleanup_error" not in phase
         and phase.get("error")
-        == f"{GEO_ERROR} observed {list(SMALL)}, expected {list(GEO1)}"
+        == f"{GEO_ERROR} observed {list(actual)}, expected {list(expected)}"
         and len(observations) == 1,
-        "Missing or unexpected rejection of the 128 control",
+        "Missing or unexpected rejection of the wrong-shape control",
     )
     item = observations[0]
     require(
-        item["observed_shape"] == list(SMALL)
-        and item["expected_shape"] == list(GEO1)
+        item["observed_shape"] == list(actual)
+        and item["expected_shape"] == list(expected)
         and item["shape_matches"] is False
         and item["official_verified"] is True
         and item["commitments_match"] is True
         and item["tile_valid"] is True,
-        "The 128 control must be valid apart from its shape",
+        "The wrong-shape control must be valid apart from its shape",
+    )
+
+
+def check_dual(name: str, phases: list[dict]) -> None:
+    """Cross-check both widths against one another, including the peer's lost ACK."""
+    lost = name == "dual_uncertain"
+    shapes = (GEO1, BASELINE) if lost else (BASELINE, GEO1)
+    roots_a, roots_b, last_connection = {}, {}, {}
+    proof_ids, jobs = set(), set()
+    require(len(phases) == 4, "Both compact panels must resume")
+    for i, phase in enumerate(phases):
+        index, slot = divmod(i, 2)
+        bound = [e for e in phase["events"] if e["event"] == "journal_bound"]
+        require(len(bound) == 1, "Missing or duplicate work binding")
+        binding = bound[0]
+        for field, value in (
+            ("work_id", slot + 1),
+            ("connection", i + 1),
+            ("next_attempt", index),
+        ):
+            require(
+                type(binding[field]) is int and binding[field] == value,
+                "Incorrect dual binding",
+            )
+        require(binding["resumed"] is bool(index), "Incorrect resume flag")
+        last_connection[slot + 1] = i + 1
+        require(len(phase["submitted_proofs"]) == 1, "Expected exactly one wire proof")
+        proof = phase["submitted_proofs"][0]
+        jobs.add((proof["job_id"], proof["header_sha256"], proof["target_be_hex"]))
+        proof_ids.add(proof["proof_sha256"])
+        require(
+            proof["proof_shape"] == list(shapes[slot])
+            and type(proof["expected_attempt_index"]) is int
+            and proof["expected_attempt_index"] == index,
+            "Unexpected panel or attempt",
+        )
+        # A depends on the attempt with fixed rows. Zero B depends on the width.
+        a, b = proof["proof_signal_commitment_a"], proof["proof_signal_commitment_b"]
+        require(
+            roots_a.setdefault(index, a) == a and roots_b.setdefault(slot, b) == b,
+            "Inconsistent signal roots across restarts",
+        )
+        if lost and i == 0:
+            require(
+                proof["synthetic_peer_accepted"] is None
+                and "native_report" not in phase,
+                "Unexpected ACK or report for interrupted process",
+            )
+            continue
+        require(
+            proof["synthetic_peer_accepted"] is True, "Missing peer acknowledgement"
+        )
+        report = phase["native_report"]
+        check_outcomes(report, {"accepted": i + 1 - int(lost), "uncertain": int(lost)})
+        journal = report["journal"]
+        require(
+            journal["poisoned"] is False
+            and type(journal["attempts_consumed"]) is int
+            and type(journal["connections"]) is int
+            and journal["connections"] == i + 1
+            and all(type(w["last_connection"]) is int for w in journal["works"])
+            and {w["work_id"]: w["last_connection"] for w in journal["works"]}
+            == last_connection,
+            "Durable connection history differs from the issued sequence",
+        )
+    require(len(jobs) == 1 and len(proof_ids) == 4, "Job changed or proof repeated")
+    require(
+        len(set(roots_a.values())) == len(set(roots_b.values())) == 2,
+        "Distinct attempts or panel widths collapsed",
     )
 
 
@@ -380,7 +484,7 @@ def check_restart(name: str, phases: list[dict]) -> None:
         ]
         require(errors == ["search journal: " + reason], "Wrong journal failure")
         return
-    if name == "negative_128":
+    if name in ("negative_128", "dual_wrong_shape"):
         return
     ids = []
     for phase in phases:
@@ -394,7 +498,10 @@ def check_restart(name: str, phases: list[dict]) -> None:
             "Invalid work binding",
         )
         ids.append(bound[0])
-    if name == "shape_change":
+    if name in ("dual_shape_change", "dual_uncertain"):
+        check_dual(name, phases)
+        expected = [{1: 1}, {1: 1, 2: 1}, {1: 2, 2: 1}, {1: 2, 2: 2}]
+    elif name == "shape_change":
         require(
             len(ids) == 3 and ids[0] != ids[1] and ids[2] == ids[0],
             "Shape switch did not restore the original work identity",
@@ -404,7 +511,7 @@ def check_restart(name: str, phases: list[dict]) -> None:
         require(len(ids) == 2 and ids[0] == ids[1], "Restart changed work identity")
         expected = [{ids[0]: 1}, {ids[0]: 2}]
     for phase, positions in zip(phases, expected, strict=True):
-        if name == "uncertain_no_repeat" and phase is phases[0]:
+        if name in ("uncertain_no_repeat", "dual_uncertain") and phase is phases[0]:
             continue  # intentionally killed before a completion report
         works = phase["native_report"]["journal"]["works"]
         require(
@@ -440,8 +547,8 @@ def replay(args) -> dict:
     args.work_dir.mkdir(parents=True, exist_ok=True)
     run_dir = Path(tempfile.mkdtemp(prefix="run-", dir=args.work_dir.resolve()))
     results = []
-    for name in SCENARIOS:
-        if args.scenario and name not in args.scenario:
+    for name in SCENARIOS + DUAL_SCENARIOS:
+        if name not in (args.scenario or SCENARIOS):
             continue
         work = run_dir / name
         work.mkdir()
@@ -491,8 +598,13 @@ def replay(args) -> dict:
                 observed = runner.run_on_listener(listener)
                 result["geometry_observations"].extend(runner.geometry_observations)
                 result["phases"].append(observed)
-                if name == "negative_128":
-                    check_negative(observed, runner.geometry_observations)
+                if planned.expected_shape is not None:
+                    check_negative(
+                        observed,
+                        runner.geometry_observations,
+                        planned.expected_shape,
+                        planned.shape,
+                    )
                     observed["expected_rejection"] = True
                     continue
                 if damaged is not None:
@@ -532,7 +644,9 @@ def replay(args) -> dict:
         "passed": bool(results) and all(result["passed"] for result in results),
         "transport": "isolated_loopback_fresh_processes",
         "backend": "cpu",
-        "expected_shape": list(GEO1),
+        "expected_shape": None
+        if any(r["name"] in DUAL_SCENARIOS for r in results)
+        else list(GEO1),
         "scenarios_run": len(results),
         "process_phases_run": len(phases),
         "scenarios": results,
@@ -569,7 +683,9 @@ def main() -> int:
     parser.add_argument(
         "--output", type=Path, default=ROOT / "artifacts/geo1-recovery.json"
     )
-    parser.add_argument("--scenario", action="append", choices=SCENARIOS)
+    parser.add_argument(
+        "--scenario", action="append", choices=SCENARIOS + DUAL_SCENARIOS
+    )
     parser.add_argument("--deadline-ms", type=int, default=15000)
     args = parser.parse_args()
     try:
