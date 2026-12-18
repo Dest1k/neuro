@@ -213,8 +213,15 @@ Grant Heartbeat::accept(std::string_view frame, std::int64_t now_ms, std::int64_
 }
 
 InferenceGate::InferenceGate(std::filesystem::path file, std::atomic<int>& state, Reclaim drop,
-                             std::ostream* drain_events, int pipe_fd)
-    : path(std::move(file)), status(state), reclaim(drop), events(drain_events) {
+                             std::ostream* drain_events, int pipe_fd,
+                             const std::atomic<std::uint64_t>* tiles, std::string generation)
+    : path(std::move(file)), status(state), reclaim(drop), events(drain_events),
+      drain_tiles(tiles), worker_generation(std::move(generation)) {
+    if (drain_tiles || !worker_generation.empty()) {
+        if (!drain_tiles || !events || pipe_fd < 0 || worker_generation.size() != 32 ||
+            worker_generation.find_first_not_of("0123456789abcdef") != std::string::npos)
+            throw std::invalid_argument("invalid drain snapshot source or worker generation");
+    }
     if (pipe_fd >= 0) {
         if (!path.empty()) throw std::invalid_argument("ambiguous inference control source");
         pipe = std::make_unique<PermitPipe>(pipe_fd);
@@ -292,11 +299,16 @@ void InferenceGate::refresh(Clock::time_point now, std::int64_t* read_ns) {
         // returned here, including its readback, or there has been no work.
         if (new_hold) {
             const std::lock_guard<std::mutex> lock(progress_output);
+            // The synchronous issuer is the sole writer of the tile count.
+            // The output lock also orders this observation against NPROG1.
+            const auto completed = drain_tiles ? drain_tiles->load() : 0;
             const auto ack = ns(Clock::now());
-            if (!write_locked(*events, "NDRAIN1 " + std::to_string(heartbeat.sequence()) +
+            auto line = (drain_tiles ? "NDRAIN2 " : "NDRAIN1 ") + std::to_string(heartbeat.sequence()) +
                     " " + std::to_string(seen) + " " + std::to_string(last.admitted) +
                     " " + std::to_string(last.submit) + " " + std::to_string(last.done) +
-                    " " + std::to_string(ack)))
+                    " " + std::to_string(ack);
+            if (drain_tiles) line += " " + std::to_string(completed) + " " + worker_generation;
+            if (!write_locked(*events, line))
                 throw std::runtime_error("drain event write failed");
             status.store(0);
             return;

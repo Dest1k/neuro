@@ -97,6 +97,10 @@ if(NEURO_BUILD_CPU_CHECKS)
   target_link_libraries(neuro_inference_gate_test PRIVATE neuro_miner_engine)
   add_test(NAME neuro_inference_gate COMMAND neuro_inference_gate_test)
   set_tests_properties(neuro_inference_gate PROPERTIES TIMEOUT 20)
+  add_test(NAME neuro_drain_wire
+           COMMAND "${Python3_EXECUTABLE}" -IB "${CMAKE_SOURCE_DIR}/native/tests/drain_wire.py"
+                   "$<TARGET_FILE:neuro_inference_gate_test>")
+  set_tests_properties(neuro_drain_wire PROPERTIES TIMEOUT 20)
 
   add_executable(neuro_miner_console_test native/tests/miner_console_test.cpp)
   target_link_libraries(neuro_miner_console_test PRIVATE neuro_miner_console)

@@ -21,6 +21,16 @@ def check(exe):
         if list(Path(work).iterdir()):
             raise RuntimeError("an invalid launch created a file")
 
+        # Snapshot mode needs a single well-formed generation and a permit pipe.
+        for args in (["--drain-tiles", "1" * 32],
+                     ["--inference-pipe", "--drain-tiles", "0" * 31],
+                     ["--inference-pipe", "--drain-tiles", "z" * 32],
+                     ["--inference-pipe", "--drain-tiles", "a" * 32, "--drain-tiles", "b" * 32]):
+            run = subprocess.run([exe, "--config", "absent.json", *args], cwd=work, env=env,
+                                 stdin=subprocess.DEVNULL, capture_output=True, timeout=4)
+            if run.returncode != 2 or b"--drain-tiles" not in run.stderr or list(Path(work).iterdir()):
+                raise RuntimeError(f"invalid drain generation accepted {args!r}")
+
         # An incompatible fast path must stop before CUDA, journal or network.
         profile = Path(work) / "standalone.json"
         profile.write_text(json.dumps(dict(pool_host="127.0.0.1", pool_port=1, wallet="fixture",

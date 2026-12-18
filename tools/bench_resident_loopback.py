@@ -16,6 +16,7 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
 import signal
 import subprocess
 import sys
@@ -26,7 +27,7 @@ if __package__:
     from .bench_fleet_window import Peer, FleetGeometry, _reap_workers, require
     from .bench_pearl_peer import STOCK_JOB
     from .fleet_hit_timing import hit_intervals, parse_hits
-    from .fleet_drain import _commands, _records
+    from .fleet_drain import _commands, _read_output, _record_bytes
     from .fleet_qualification import _distribution
     from .inference_control import Decision, InferencePipe, Policy, RequestGate
     from .verify_fleet_window import _progress, _totals_match
@@ -35,7 +36,7 @@ else:
     from bench_fleet_window import Peer, FleetGeometry, _reap_workers, require
     from bench_pearl_peer import STOCK_JOB
     from fleet_hit_timing import hit_intervals, parse_hits
-    from fleet_drain import _commands, _records
+    from fleet_drain import _commands, _read_output, _record_bytes
     from fleet_qualification import _distribution
     from inference_control import Decision, InferencePipe, Policy, RequestGate
     from verify_fleet_window import _progress, _totals_match
@@ -50,12 +51,25 @@ def _audit(root, report, *, through_ns=None):
     """Check all closed phases before granting again, then replay through exit."""
     frames, phases = report["frames"], report["phases"]
     geometry = FleetGeometry.from_manifest(report)
+    generations = report.get("drain_generations", {})
+    if "drain_generations" in report:
+        require(type(generations) is dict and set(generations) == {str(d) for d in report["devices"]}
+                and all(type(g) is str for g in generations.values())
+                and len(set(generations.values())) == len(generations), "invalid drain generations")
+    if "pipe_shutdown_ns" in report:
+        shutdown = report["pipe_shutdown_ns"]
+        require(frames and phases and phases[-1]["name"] in ("warm_hold", "final")
+                and type(shutdown) is int and type(phases[-1]["last_ns"]) is int
+                and frames[-1]["end_ns"] <= phases[-1]["last_ns"] <= shutdown < 2**63,
+                "invalid final hold order")
     for i, device in enumerate(report["devices"]):
         key = str(device)
         path = root / key / "output"
         commands = _commands(frames, i, key)
-        events = _records(path, commands, shutdown_ns=report.get("pipe_shutdown_ns"))
-        samples = _progress(path.read_bytes(), {})
+        output = _read_output(path)
+        events, snapshots = _record_bytes(output, commands, shutdown_ns=report.get("pipe_shutdown_ns"),
+                                          generation=generations.get(key))
+        samples = _progress(output, {})
         first_grant = next((start for start, _, duty in commands.values() if duty), None)
         startup = [(t, n, duty) for t, n, duty in samples if first_grant is None or t < first_grant]
         require(startup and all(t > 0 and n == 0 and duty in (-1, 0) for t, n, duty in startup),
@@ -100,9 +114,24 @@ def _audit(root, report, *, through_ns=None):
                 require(rows[-1][1] > rows[0][1] >= previous_tiles, "no active progress")
             else:
                 require(rows[0][1] == rows[-1][1] and (done or not rows[0][1]), "work during HOLD")
+                if generations:
+                    require(snapshots[seq] == rows[0][1], "work between ACK and first held sample")
+                    row["ack_tiles"] = snapshots[seq]
             previous_tiles = rows[-1][1]
             phase["workers"][key] = dict(row, first_tiles=rows[0][1], last_tiles=previous_tiles)
         if "pipe_shutdown_ns" in report:
+            # Keep both required samples inside the phase. Continue the same
+            # coverage rule to shutdown, then check only observed rows.
+            last_stamp = rows[-1][0]
+            for t, n, duty in samples:
+                if t < end:
+                    continue
+                require(n == previous_tiles and (duty == 0 or (t >= shutdown and duty == -1)),
+                        "unexpected progress after final hold")
+                if t < shutdown:
+                    require(t - last_stamp <= 200_000_000, "final hold coverage gap")
+                    last_stamp = t
+            require(shutdown - last_stamp <= 200_000_000, "final hold coverage gap")
             require(report["workers"][key]["counters"][2] == previous_tiles, "work after final ACK")
 
     for phase in phases:
@@ -136,13 +165,14 @@ def _attribute(report, hits):
 
 
 def run(root, miner, devices, *, cycles=None, panel="square", available=None,
-        attempt_timing=False, zero_seconds=None, stock_difficulty=False):
+        attempt_timing=False, zero_seconds=None, stock_difficulty=False, drain_tiles=False):
     """available() may raise to revoke the trial. A revoked trial cannot resume."""
     require(sys.platform == "linux" and os.geteuid() != 0, "use non-root Linux")
     require(len(devices) == 4 and len(set(devices)) == 4
             and all(type(d) is int and 0 <= d <= 31 for d in devices), "four distinct GPUs required")
     require(panel in ("square", "compact"), "invalid plan")
     require(type(stock_difficulty) is bool, "invalid difficulty mode")
+    require(type(drain_tiles) is bool, "invalid drain mode")
     if zero_seconds is None:
         cycles = 3 if cycles is None else cycles
         require(type(cycles) is int and 3 <= cycles <= 8, "invalid plan")
@@ -158,6 +188,9 @@ def run(root, miner, devices, *, cycles=None, panel="square", available=None,
                   pipe=True, attempt_timing=attempt_timing, finished=False, proof_ok=None)
     if stock_difficulty:
         report["stock_job"] = STOCK_JOB.copy()
+    if drain_tiles:
+        # Public observation IDs, independent of OS PID reuse.
+        report["drain_generations"] = {str(d): secrets.token_hex(16) for d in devices}
     root.mkdir(mode=0o700)
     workers, peers, writers = {}, {}, {}
     clock = time.perf_counter_ns
@@ -256,6 +289,8 @@ def run(root, miner, devices, *, cycles=None, panel="square", available=None,
                     out = stack.enter_context((work / "output").open("xb"))
                     cmd = [miner, "--config", peer.profile, "--progress", "--drain-events",
                            "--inference-pipe", "--stop-file", stop]
+                    if drain_tiles:
+                        cmd.extend(["--drain-tiles", report["drain_generations"][str(d)]])
                     if attempt_timing:
                         cmd.append("--attempt-timing")
                     workers[d] = subprocess.Popen(
@@ -358,6 +393,7 @@ def main():
     plan.add_argument("--zero-seconds", type=int, help="warm once, hold for 1 to 30 seconds, never resume")
     parser.add_argument("--panel", choices=("square", "compact"), default="square")
     parser.add_argument("--attempt-timing", action="store_true", help="diagnostic NHIT1 and CUDA events")
+    parser.add_argument("--drain-tiles", action="store_true", help="require NDRAIN2 tile snapshots at every ACK")
     parser.add_argument("--stock-difficulty", action="store_true",
                         help="diagnostic 2**203 target, also pass --stock-difficulty to the verifier")
     args = parser.parse_args()
@@ -376,7 +412,7 @@ def main():
     signal.signal(signal.SIGINT, stop)
     data = run(args.root, args.miner, args.devices, cycles=args.cycles, panel=args.panel, available=guard,
                attempt_timing=args.attempt_timing, zero_seconds=args.zero_seconds,
-               stock_difficulty=args.stock_difficulty)
+               stock_difficulty=args.stock_difficulty, drain_tiles=args.drain_tiles)
     print(json.dumps({k: data[k] for k in ("finished", "synthetic_drain_ms", "worst_device", "worst_epoch")}))
 
 

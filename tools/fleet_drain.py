@@ -15,9 +15,24 @@ def _ns(x):
     return type(x) is int and 0 <= x < 2**63
 
 
-def _records(path, commands, *, shutdown_ns=None):
+def _read_output(path):
     _check(path.is_file() and not path.is_symlink() and path.stat().st_size <= 16 * 1024**2)
+    return path.read_bytes()
+
+
+def _records(path, commands, *, shutdown_ns=None):
+    events, _ = _record_bytes(_read_output(path), commands, shutdown_ns=shutdown_ns)
+    return events
+
+
+def _record_bytes(output, commands, *, shutdown_ns=None, generation=None):
+    """Replay one immutable read. The caller chooses the expected wire version."""
     _check(commands)
+    if generation is not None:
+        _check(type(generation) is str and len(generation) == 32
+               and all(c in "0123456789abcdef" for c in generation))
+    snapshots = {}
+    last_tiles = 0
     initial_seq = min(commands) - 1
     initial_hold = False
     held_work = None
@@ -25,7 +40,7 @@ def _records(path, commands, *, shutdown_ns=None):
     result = {}
     last_seq = last_clock = last_done = 0
     closed = False
-    for line in path.read_bytes().splitlines():
+    for line in output.splitlines():
         if b"NPIPE" in line:
             fields = line.split()
             _check(not closed and len(fields) == 3 and fields[:2] == [b"NPIPE1", b"CLOSED"]
@@ -37,12 +52,22 @@ def _records(path, commands, *, shutdown_ns=None):
             continue
         _check(not closed)
         tag, *fields = line.split()
-        drain = tag == b"NDRAIN1"
+        drain = tag == (b"NDRAIN1" if generation is None else b"NDRAIN2")
+        if drain and generation is not None:
+            _check(len(fields) == 8 and fields[-1] == generation.encode("ascii"))
+            raw_tiles = fields[-2]
+            _check(raw_tiles.isdigit() and len(raw_tiles) <= 19)
+            tiles = int(raw_tiles)
+            _check(_ns(tiles) and tiles >= last_tiles and (held_work is None or tiles == last_tiles))
+            fields = fields[:-2]
         _check((drain or tag == b"NRESUME1") and len(fields) == (6 if drain else 4)
                and all(v.isdigit() and len(v) <= 19 for v in fields))
         seq, *times = map(int, fields)
         _check(_ns(seq) and seq > last_seq and all(_ns(t) for t in times))
         last_seq = seq
+        if drain and generation is not None:
+            _check(times[3] != 0 or tiles == 0)
+            snapshots[seq] = last_tiles = tiles
         # The optional pre-spawn trim is outside the request frames. Its ACK
         # bounds subsequent observations, even if a command was already sent.
         if seq == initial_seq:
@@ -88,7 +113,7 @@ def _records(path, commands, *, shutdown_ns=None):
             last_clock = done
         last_done = done
         result[seq] = times
-    return result
+    return result, snapshots
 
 
 def _commands(frames, index, key):

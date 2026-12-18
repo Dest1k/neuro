@@ -51,13 +51,53 @@ struct ControlPair {
     }
 };
 
-void check_pipe() {
+void check_pipe(bool emit_snapshots = false) {
     const auto frame = [](int seq, int rate, int age = 0) {
         const auto now = duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count();
         return "NIF1 " + std::to_string(now - age) + " " + std::to_string(seq)
              + " " + std::to_string(rate) + (seq == 1 ? " 1\n" : " 0\n");
     };
     std::atomic<int> state{-2};
+    for (bool hit : {false, true}) {
+        ControlPair pair;
+        std::ostringstream events;
+        std::atomic<std::uint64_t> tiles{0};
+        const std::string generation(32, 'b');
+        InferenceGate gate({}, state, nullptr, &events, pair.fds[0], &tiles, generation);
+        pair.send(frame(1, 0));
+        pair.send(frame(2, 1000));
+        require(!gate.admit_prepared() && gate.admit_prepared(), "missing initial state");
+        const auto done = gate.finish(gate.begin_compute());
+        pair.send(frame(3, 0));
+        if (hit) tiles.store(61440);
+        gate.confirm_attempt(hit);
+        if (!hit) {
+            // A miss is accounted after confirmation but before the next refresh.
+            tiles.store(61440);
+            require(!gate.admit_prepared(), "miss retained grant");
+        }
+        pair.send(frame(4, 0));
+        require(!gate.admit_prepared() && state == 0, "renewal lost hold");
+        std::istringstream lines(events.str());
+        for (int seq = 1; seq <= 4; ++seq) {
+            std::string line;
+            require(bool(std::getline(lines, line)), "missing drain line");
+            if (seq == 2) {
+                require(line.rfind("NRESUME1 2 ", 0) == 0, "missing resume before drain");
+                continue;
+            }
+            std::istringstream row(line);
+            std::string tag, id, extra;
+            std::int64_t n, seen, admit, submit, completed, ack, count;
+            require(bool(row >> tag >> n >> seen >> admit >> submit >> completed >> ack >> count >> id)
+                        && !(row >> extra) && tag == "NDRAIN2" && n == seq && id == generation
+                        && count == (seq == 1 ? 0 : 61440) && seen <= ack
+                        && completed == (seq == 1 ? 0 : duration_cast<nanoseconds>(done.time_since_epoch()).count()),
+                    "wrong snapshot at ACK");
+        }
+        if (emit_snapshots) std::cout << events.str() << '\n';
+    }
+    if (emit_snapshots) return;
     for (int test = 0; test < 11; ++test) {
         ControlPair pair;
         std::ostringstream events;
@@ -253,7 +293,11 @@ void check_duty_timer() {
     }
 }
 }
-int main() {
+int main(int argc, char** argv) {
+    if (argc == 2 && std::string_view(argv[1]) == "--drain-trace") {
+        check_pipe(true);
+        return 0;
+    }
     check_duty_timer();
     Heartbeat parser;
     for (const auto* invalid : {"", "NIF1 ", "NIF1 1 1 999 0", "NIF1 1 1 99 0\nbad",

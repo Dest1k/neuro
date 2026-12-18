@@ -253,6 +253,7 @@ void print_usage() {
         << "--progress               Счётчики NPROG1 для локальных замеров каждые 50 мс.\n"
         << "--attempt-timing         Замеры этапов попытки с --drain-events.\n"
         << "--drain-events           NDRAIN1 и NRESUME1 для CUDA с --progress и контроллером.\n"
+        << "--drain-tiles ID         NDRAIN2 со счётчиком на уступке для --inference-pipe. ID — 32 знака 0–9, a–f.\n"
         << "--inference-pipe         NIF1 через отдельный stdin. Нужны --progress и --drain-events.\n"
         << "--inference-state FILE   Динамический приоритет инференса. Без свежего сигнала пауза.\n"
         << "--release-context        Выгружать контекст CUDA при длительной паузе инференса.\n"
@@ -274,6 +275,7 @@ int run(int argc, char** argv) {
     std::string config_path, inference_path, stop_path;
     bool per_device = false, release_context = false, progress = false, wide = false;
     bool compact = false, batch = false, drain_events = false, timing = false, pipe = false;
+    std::string drain_generation;
     int device_override = -1;
     bool force_cpu = false;
     for (int i = 1; i < argc; ++i) {
@@ -298,6 +300,13 @@ int run(int argc, char** argv) {
         else if (arg == "--inference-pipe") pipe = true;
         else if (arg == "--attempt-timing") timing = true;
         else if (arg == "--drain-events") drain_events = true;
+        else if (arg == "--drain-tiles") {
+            if (!drain_generation.empty()) fail("Повтор --drain-tiles.");
+            drain_generation = arg_value(argc, argv, i);
+            if (drain_generation.size() != 32 ||
+                drain_generation.find_first_not_of("0123456789abcdef") != std::string::npos)
+                fail("Для --drain-tiles нужен идентификатор из 32 знаков 0–9, a–f.");
+        }
         else if (arg == "--release-context") release_context = true;
         else if (arg == "--cpu") force_cpu = true;
         else if (arg == "--help" || arg == "-h") {
@@ -308,6 +317,7 @@ int run(int argc, char** argv) {
         }
     }
     // Reject malformed bounds before opening the profile, GPU or ledger.
+    if (!drain_generation.empty() && !pipe) fail("--drain-tiles требует --inference-pipe.");
     const int max_seconds = bounded_env("NEURO_MAX_SECONDS", 120);
     const int max_attempts = bounded_env("NEURO_MAX_ATTEMPTS", 100000);
     if (config_path.empty()) {
@@ -451,7 +461,8 @@ int run(int argc, char** argv) {
         if (release_context) reclaim = &neuro::host::reclaim_idle_cuda_context;
 #endif
         gate = std::make_unique<neuro::host::InferenceGate>(
-            inference_path, stats.inference_duty, reclaim, drain_events ? &std::cout : nullptr, pipe ? 0 : -1);
+            inference_path, stats.inference_duty, reclaim, drain_events ? &std::cout : nullptr, pipe ? 0 : -1,
+            drain_generation.empty() ? nullptr : &stats.tiles, drain_generation);
         options.gate = gate.get();
     }
     const auto compute = [&](const neuro::fullk::Input& input) {

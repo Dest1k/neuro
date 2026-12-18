@@ -38,6 +38,31 @@ transport with a single-slot queue and two verified hits, checks that
 the hold is acknowledged while blocked, then requires exactly two sends
 and two responses after release.
 
+## Tile snapshots for resident trials
+
+The resident harness accepts `--drain-tiles` with a matching worker build.
+It supplies `--drain-tiles ID` to each worker together with
+`--inference-pipe --progress --drain-events`. Each ID consists of 32 lowercase
+hexadecimal characters. It labels one worker invocation in the report and
+its output. Process identity still needs independent verification.
+
+```text
+NDRAIN2 seq seen_ns admitted_ns submit_ns done_ns ack_ns tiles ID
+```
+
+The first six fields after the tag retain the NDRAIN1 semantics. The single
+compute thread reads the same counter as NPROG1 immediately before stamping
+the ACK under the progress output lock. Only that thread increments the
+counter. Keep that ownership if proof work moves to another thread. An
+output lock alone cannot serialize an independent writer of the counter.
+There is one flush per ACK. NRESUME1 remains unchanged.
+
+The resident reader requires a matching ID and version throughout the log.
+It rejects a change in tiles across renewed holds or between an ACK and
+the first held sample. The original NDRAIN1 mode and fleet reader remain
+available for existing recordings. They cannot establish the exact tile
+count at ACK. No ACK certifies a proof or a pool submission.
+
 ## Single-GPU evidence
 
 [Measurements and executable hashes](permit-pipe-windows.json) from one

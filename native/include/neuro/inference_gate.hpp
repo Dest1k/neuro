@@ -53,7 +53,8 @@ class InferenceGate {
 public:
     using Reclaim = void (*)();
     InferenceGate(std::filesystem::path path, std::atomic<int>& status, Reclaim reclaim = nullptr,
-                  std::ostream* drain_events = nullptr, int pipe_fd = -1);
+                  std::ostream* drain_events = nullptr, int pipe_fd = -1,
+                  const std::atomic<std::uint64_t>* tiles = nullptr, std::string generation = {});
     ~InferenceGate();
     InferenceGate(const InferenceGate&) = delete;
     InferenceGate& operator=(const InferenceGate&) = delete;
@@ -84,6 +85,8 @@ private:
     std::atomic<int>& status;
     const Reclaim reclaim;
     std::ostream* const events;
+    const std::atomic<std::uint64_t>* const drain_tiles;
+    const std::string worker_generation;
     std::int64_t pending_resume = 0;
     struct Timing {
         std::int64_t admitted = 0, submit = 0, done = 0;

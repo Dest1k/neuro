@@ -22,6 +22,7 @@ import sys
 from time import perf_counter_ns as now
 config = json.loads(Path(sys.argv[2]).read_text())
 assert sys.argv[3:7] == ["--progress", "--drain-events", "--inference-pipe", "--stop-file"]
+generation = sys.argv[sys.argv.index("--drain-tiles") + 1] if "--drain-tiles" in sys.argv else None
 assert config["pool_host"] == "127.0.0.1" and config["wallet"].startswith("fixture-")
 with socket.create_connection(("127.0.0.1", config["pool_port"]), timeout=2) as sock:
     auth = dict(jsonrpc="2.0", method="mining.authorize", id=1,
@@ -36,7 +37,10 @@ with socket.create_connection(("127.0.0.1", config["pool_port"]), timeout=2) as 
         assert tag == "NIF1" and duty in ("0", "1000")
         if duty == "0":
             active = 0
-            print("NDRAIN1", seq, now(), admit, admit, done, now())
+            if generation is None:
+                print("NDRAIN1", seq, now(), admit, admit, done, now())
+            else:
+                print("NDRAIN2", seq, now(), admit, admit, done, now(), tiles, generation)
         else:
             previous, admit, done = done, now(), now()
             if not active:
@@ -94,6 +98,19 @@ class ResidentTests(unittest.TestCase):
         for key, w in z["workers"].items():
             self.assertEqual(w["last_tiles"], data["workers"][key]["counters"][2])
             self.assertGreater(w["done_ns"], 0)
+
+    def test_zero_snapshot_per_worker_generation(self):
+        probe.run(self.root, self.exe, self.devices, zero_seconds=1, drain_tiles=True)
+        data = self.result()
+        self.assertTrue(data["finished"])
+        ids = data["drain_generations"]
+        self.assertEqual(len(set(ids.values())), 4)
+        for key, row in data["zero"]["workers"].items():
+            self.assertEqual(row["ack_tiles"], data["workers"][key]["counters"][2])
+            self.assertGreater(row["ack_tiles"], 0)
+        ids["0"], ids["1"] = ids["1"], ids["0"]
+        with self.assertRaises(ValueError):
+            probe._audit(self.root, data)
 
     def test_zero_jump_at_marker(self):
         changed = WORKER.replace("            active = 0", """            active = 0
