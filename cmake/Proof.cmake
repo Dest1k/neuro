@@ -106,6 +106,20 @@ if(NEURO_BUILD_CPU_CHECKS)
   target_include_directories(neuro_compact_proof_times PRIVATE native)
   target_compile_definitions(neuro_compact_proof_times PRIVATE NEURO_TEST_PROOF_TIMES=1)
   target_link_libraries(neuro_compact_proof_times PRIVATE neuro_pearl_proof)
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT NEURO_ENABLE_CUDA AND NOT NEURO_COMPACT_WITNESS)
+    # Keep single-threaded diagnostic stamps out of the regular proof library.
+    set(ffi_trace_dir "${CMAKE_CURRENT_BINARY_DIR}/proof_ffi")
+    set(ffi_trace_sources "${ffi_trace_dir}/pearl_proof.cpp" "${ffi_trace_dir}/compact_proof_series.cpp")
+    add_custom_command(OUTPUT ${ffi_trace_sources}
+      COMMAND "${Python3_EXECUTABLE}" -IB "${CMAKE_SOURCE_DIR}/native/tests/instrument_proof_ffi.py"
+              "${CMAKE_SOURCE_DIR}/native" "${ffi_trace_dir}"
+      DEPENDS native/tests/instrument_proof_ffi.py native/proof/pearl_proof.cpp native/tests/compact_proof_series.cpp
+      VERBATIM)
+    add_executable(neuro_compact_proof_ffi EXCLUDE_FROM_ALL ${ffi_trace_sources})
+    target_compile_definitions(neuro_compact_proof_ffi PRIVATE NEURO_TEST_PROOF_TIMES=1)
+    target_include_directories(neuro_compact_proof_ffi PRIVATE native native/proof)
+    target_link_libraries(neuro_compact_proof_ffi PRIVATE neuro_pearl_input neuro_fullk_reference neuro_rust_proof)
+  endif()
   add_executable(neuro_pearl_proof_test native/tests/pearl_proof_test.cpp)
   target_include_directories(neuro_pearl_proof_test PRIVATE native)
   target_link_libraries(neuro_pearl_proof_test PRIVATE neuro_pearl_proof)
