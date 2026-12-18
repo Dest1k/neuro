@@ -1,5 +1,7 @@
 """Offline coverage of one stock miner on four GPUs. No drain or work inference."""
 
+import re
+
 
 def _all_enabled(mask):
     """The guest uses integer GPU indices. JSON object keys are strings."""
@@ -15,7 +17,7 @@ def _run_scope(sample):
         return None
     status = sample["scope"]
     if (not isinstance(status, dict) or status.get("srb_state") != "running"
-            or status.get("miner_running") is not True
+            or status.get("miner_running") is not True or status.get("miner_pause_mode") is not None
             or any(status.get(k) is not False for k in ("miner_paused", "gpu_unknown", "stop_failed"))
             or type(status.get("boot")) is not str or not status["boot"]
             or any(type(status.get(k)) is not int or status[k] < 0
@@ -29,6 +31,7 @@ def coverage(samples, start_ns, end_ns, limit_ns):
 
     Supply every miner_gpu observation in order, preserving missing rows as None.
     Use either raw records with scope or host-checked records throughout.
+    For complete collector rows use collected_coverage to retain generation checks.
     Window bounds must come from an independent observer on the same boot.
     This checks point observations only, never ownership between observations.
     """
@@ -70,3 +73,35 @@ def coverage(samples, start_ns, end_ns, limit_ns):
     if peak > limit_ns:
         raise ValueError("coverage gap")
     return {"samples": count, "max_separation_bound_ns": peak}
+
+
+def collected_coverage(rows, start_ns, end_ns, limit_ns, *, boot_id):
+    """Check full schema-1 records against the independent window's boot.
+
+    Keep the outer generations even though the collector removes the raw scope.
+    Only miner evidence is assessed. Missing unrelated metrics do not imply a gap.
+    """
+    if type(boot_id) is not str or not boot_id:
+        raise ValueError("missing observer boot")
+
+    def observations():
+        for row in rows:
+            if (not isinstance(row, dict) or type(row.get("schema")) is not int
+                    or row["schema"] != 1
+                    or any(key in row for key in ("poll_error", "ssh_exit", "miner_parse_error",
+                                                  "miner_gpu_parse_error"))):
+                raise ValueError("invalid collector row")
+            clock, missing = row.get("clock"), row.get("missing")
+            if (type(clock) is not list or len(clock) != 2 or clock[1] != boot_id
+                    or type(missing) is not list
+                    or any(key in missing for key in ("clock", "miner", "miner_gpu"))):
+                raise ValueError("missing or inconsistent collector evidence")
+            status, obs = row.get("miner"), row.get("miner_gpu")
+            if (not isinstance(status, dict) or not isinstance(obs, dict)
+                    or "scope" in obs or "witness" in obs
+                    or type(obs.get("run_token")) is not str
+                    or not re.fullmatch(r"[a-f0-9]{64}", obs["run_token"])):
+                raise ValueError("invalid collector identity")
+            yield dict(obs, scope=dict(status, boot=boot_id))
+
+    return coverage(observations(), start_ns, end_ns, limit_ns)

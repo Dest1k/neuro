@@ -6,7 +6,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools/experiments/gb202"))
-from stock_observation import coverage
+from stock_observation import collected_coverage, coverage
 
 
 def series():
@@ -118,6 +118,58 @@ class CoverageTests(unittest.TestCase):
         for args in ((50, 0, 13), (False, 50, 13), (0, 50, 0), (0, 42, 13)):
             with self.assertRaises(ValueError):
                 coverage(series(), *args)
+
+
+def records():
+    state = dict(srb_state="running", miner_running=True, miner_paused=False,
+                 miner_generation=2, runtime_generation=5, gpu_unknown=False, stop_failed=False)
+    return [dict(schema=1, clock=["UTC", "boot-a"], miner=state.copy(), missing=["cpu"],
+                 miner_gpu=dict(sample, run_token="a" * 64))
+            for sample in json.loads(json.dumps(series()))]
+
+
+class CollectorTests(unittest.TestCase):
+    def test_batch_is_anchored_to_the_observer_boot(self):
+        rows = records()
+        original = json.dumps(rows)
+        self.assertEqual(collected_coverage(iter(rows), 0, 50, 13, boot_id="boot-a"),
+                         {"samples": 4, "max_separation_bound_ns": 13})
+        self.assertEqual(json.dumps(rows), original)
+        for boot in ("boot-b", None, "", 1):
+            with self.subTest(boot=boot), self.assertRaises(ValueError):
+                collected_coverage(rows, 0, 50, 13, boot_id=boot)
+
+    def test_repeated_token_cannot_join_different_generations(self):
+        for changed in (dict(runtime_generation=6), dict(miner_generation=3),
+                        dict(miner_generation=True), dict(miner_paused=True),
+                        dict(gpu_unknown=True), dict(miner_pause_mode="freeze")):
+            rows = records()
+            rows[2]["miner"].update(changed)
+            with self.subTest(changed=changed), self.assertRaises(ValueError):
+                collected_coverage(rows, 0, 50, 13, boot_id="boot-a")
+
+    def test_incomplete_or_failed_record_never_falls_back_to_inner_sample(self):
+        for changed in (dict(schema=True), dict(clock=["UTC", "boot-b"]), dict(clock=[]),
+                        dict(miner=None), dict(miner_gpu=None), dict(missing=["miner"]),
+                        dict(miner_parse_error=True), dict(miner_gpu_parse_error=True),
+                        dict(poll_error="timeout"), dict(ssh_exit=1)):
+            rows = records()
+            rows[1].update(changed)
+            with self.subTest(changed=changed), self.assertRaises(ValueError):
+                collected_coverage(rows, 0, 50, 13, boot_id="boot-a")
+
+    def test_reject_raw_fields_or_broken_identity_in_collected_samples(self):
+        for changed in (dict(scope=None), dict(witness={}), dict(enabled_count=3),
+                        dict(run_token="b" * 64), dict(run_token="invalid")):
+            rows = records()
+            rows[1]["miner_gpu"].update(changed)
+            with self.subTest(changed=changed), self.assertRaises(ValueError):
+                collected_coverage(rows, 0, 50, 13, boot_id="boot-a")
+        rows = records()
+        for row in rows:
+            row["miner_gpu"]["run_token"] = "invalid"
+        with self.assertRaises(ValueError):
+            collected_coverage(rows, 0, 50, 13, boot_id="boot-a")
 
 
 if __name__ == "__main__":
