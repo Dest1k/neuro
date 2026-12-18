@@ -1,0 +1,461 @@
+{
+  "archive_sha256": "4a0dd9755424fe2d6fa13287454e0f4ec049f6132d6df031877875ec190b1eb7",
+  "observations": 32,
+  "matched": 13,
+  "intersecting": 10,
+  "timeline": {
+    "n": 413,
+    "active_ns": [
+      9629410250,
+      2729263710,
+      1784778920,
+      553596005,
+      71493290
+    ],
+    "union_ns": 5139131925,
+    "worker_ns": 8245582725,
+    "four_pct_union": 1.391155,
+    "shared_worker_pct": 66.900293
+  },
+  "excluding_first_hit_per_worker": {
+    "n": 409,
+    "active_ns": [
+      9678373184,
+      2659426976,
+      1750109962,
+      546785521,
+      71493290
+    ],
+    "union_ns": 5027815749,
+    "worker_ns": 8085976623,
+    "four_pct_union": 1.421955,
+    "shared_worker_pct": 67.110627
+  },
+  "stages": {
+    "build": {
+      "all": {
+        "n": 413,
+        "total_ns": 4811753921,
+        "shared_ns": 3188820031,
+        "shared_pct": 66.271469,
+        "min_ns": 5702813,
+        "max_ns": 32451934,
+        "p50_ns": 11571984,
+        "p95_ns": 12372152,
+        "gt5ms": 413
+      },
+      "by_start": [
+        {
+          "n": 144,
+          "total_ns": 1712082642,
+          "shared_ns": 522008997,
+          "shared_pct": 30.489708,
+          "min_ns": 7209214,
+          "max_ns": 32451934,
+          "p50_ns": 11557234.5,
+          "p95_ns": 13013359,
+          "gt5ms": 144
+        },
+        {
+          "n": 178,
+          "total_ns": 2053755613,
+          "shared_ns": 1655287152,
+          "shared_pct": 80.598059,
+          "min_ns": 5702813,
+          "max_ns": 32441131,
+          "p50_ns": 11571534.0,
+          "p95_ns": 11982426,
+          "gt5ms": 178
+        },
+        {
+          "n": 75,
+          "total_ns": 863769965,
+          "shared_ns": 830701810,
+          "shared_pct": 96.171648,
+          "min_ns": 7565377,
+          "max_ns": 13350243,
+          "p50_ns": 11586789,
+          "p95_ns": 11933960,
+          "gt5ms": 75
+        },
+        {
+          "n": 16,
+          "total_ns": 182145701,
+          "shared_ns": 180822072,
+          "shared_pct": 99.273313,
+          "min_ns": 7245482,
+          "max_ns": 13229252,
+          "p50_ns": 11593662.0,
+          "p95_ns": 13229252,
+          "gt5ms": 16
+        }
+      ],
+      "alone": {
+        "n": 52,
+        "total_ns": 594280050,
+        "shared_ns": 0,
+        "shared_pct": 0.0,
+        "min_ns": 7532810,
+        "max_ns": 13027120,
+        "p50_ns": 11543656.0,
+        "p95_ns": 11933967,
+        "gt5ms": 52
+      },
+      "joined_later": {
+        "n": 92,
+        "total_ns": 1117802592,
+        "shared_ns": 522008997,
+        "shared_pct": 46.699569,
+        "min_ns": 7209214,
+        "max_ns": 32451934,
+        "p50_ns": 11572033.5,
+        "p95_ns": 13203856,
+        "gt5ms": 92
+      }
+    },
+    "verify": {
+      "all": {
+        "n": 413,
+        "total_ns": 3433828804,
+        "shared_ns": 2327498984,
+        "shared_pct": 67.781451,
+        "min_ns": 3533141,
+        "max_ns": 9781893,
+        "p50_ns": 8442130,
+        "p95_ns": 8653692,
+        "gt5ms": 404
+      },
+      "by_start": [
+        {
+          "n": 125,
+          "total_ns": 1043763910,
+          "shared_ns": 258527493,
+          "shared_pct": 24.768771,
+          "min_ns": 4969144,
+          "max_ns": 9720435,
+          "p50_ns": 8435140,
+          "p95_ns": 8629810,
+          "gt5ms": 123
+        },
+        {
+          "n": 189,
+          "total_ns": 1561393484,
+          "shared_ns": 1290667784,
+          "shared_pct": 82.661276,
+          "min_ns": 3533141,
+          "max_ns": 9021200,
+          "p50_ns": 8435885,
+          "p95_ns": 8627409,
+          "gt5ms": 183
+        },
+        {
+          "n": 89,
+          "total_ns": 745336388,
+          "shared_ns": 695295709,
+          "shared_pct": 93.286162,
+          "min_ns": 4706295,
+          "max_ns": 9781893,
+          "p50_ns": 8467760,
+          "p95_ns": 8700095,
+          "gt5ms": 88
+        },
+        {
+          "n": 10,
+          "total_ns": 83335022,
+          "shared_ns": 83007998,
+          "shared_pct": 99.607579,
+          "min_ns": 6689949,
+          "max_ns": 9056632,
+          "p50_ns": 8441092.0,
+          "p95_ns": 9056632,
+          "gt5ms": 10
+        }
+      ],
+      "alone": {
+        "n": 71,
+        "total_ns": 593406600,
+        "shared_ns": 0,
+        "shared_pct": 0.0,
+        "min_ns": 4969144,
+        "max_ns": 9720435,
+        "p50_ns": 8429324,
+        "p95_ns": 8627217,
+        "gt5ms": 70
+      },
+      "joined_later": {
+        "n": 54,
+        "total_ns": 450357310,
+        "shared_ns": 258527493,
+        "shared_pct": 57.404973,
+        "min_ns": 4997483,
+        "max_ns": 8753648,
+        "p50_ns": 8439714.0,
+        "p95_ns": 8639506,
+        "gt5ms": 53
+      }
+    },
+    "both": {
+      "all": {
+        "n": 413,
+        "total_ns": 8245582725,
+        "shared_ns": 5516319015,
+        "shared_pct": 66.900293,
+        "min_ns": 9250348,
+        "max_ns": 40355418,
+        "p50_ns": 19995577,
+        "p95_ns": 21244482,
+        "gt5ms": 413
+      },
+      "by_start": [
+        {
+          "n": 144,
+          "total_ns": 2915369193,
+          "shared_ns": 1434258597,
+          "shared_pct": 49.196465,
+          "min_ns": 11908614,
+          "max_ns": 40355418,
+          "p50_ns": 19989296.0,
+          "p95_ns": 21537488,
+          "gt5ms": 144
+        },
+        {
+          "n": 178,
+          "total_ns": 3528935016,
+          "shared_ns": 2601747722,
+          "shared_pct": 73.726144,
+          "min_ns": 9250348,
+          "max_ns": 40348778,
+          "p50_ns": 20001660.5,
+          "p95_ns": 20638272,
+          "gt5ms": 178
+        },
+        {
+          "n": 75,
+          "total_ns": 1487159376,
+          "shared_ns": 1218473294,
+          "shared_pct": 81.932933,
+          "min_ns": 12589275,
+          "max_ns": 22127572,
+          "p50_ns": 19990719,
+          "p95_ns": 20509476,
+          "gt5ms": 75
+        },
+        {
+          "n": 16,
+          "total_ns": 314119140,
+          "shared_ns": 261839402,
+          "shared_pct": 83.356717,
+          "min_ns": 11951777,
+          "max_ns": 21905440,
+          "p50_ns": 20020860.5,
+          "p95_ns": 21905440,
+          "gt5ms": 16
+        }
+      ],
+      "alone": {
+        "n": 21,
+        "total_ns": 412194840,
+        "shared_ns": 0,
+        "shared_pct": 0.0,
+        "min_ns": 12578316,
+        "max_ns": 21330765,
+        "p50_ns": 19951564,
+        "p95_ns": 20186255,
+        "gt5ms": 21
+      },
+      "joined_later": {
+        "n": 123,
+        "total_ns": 2503174353,
+        "shared_ns": 1434258597,
+        "shared_pct": 57.297591,
+        "min_ns": 11908614,
+        "max_ns": 40355418,
+        "p50_ns": 19995116,
+        "p95_ns": 21583572,
+        "gt5ms": 123
+      }
+    }
+  },
+  "cycles": [
+    {
+      "cycle": 1,
+      "slow": 2,
+      "active_at_entry": 2,
+      "peak_through_last_seen": 2,
+      "max_entry_seen_ns": 15278292,
+      "max_entry_ack_ns": 15278879
+    },
+    {
+      "cycle": 2,
+      "slow": 1,
+      "active_at_entry": 1,
+      "peak_through_last_seen": 1,
+      "max_entry_seen_ns": 21788902,
+      "max_entry_ack_ns": 21789469
+    },
+    {
+      "cycle": 3,
+      "slow": 0,
+      "active_at_entry": 0,
+      "peak_through_last_seen": 0,
+      "max_entry_seen_ns": 690447,
+      "max_entry_ack_ns": 691007
+    },
+    {
+      "cycle": 4,
+      "slow": 0,
+      "active_at_entry": 0,
+      "peak_through_last_seen": 0,
+      "max_entry_seen_ns": 355920,
+      "max_entry_ack_ns": 356249
+    },
+    {
+      "cycle": 5,
+      "slow": 0,
+      "active_at_entry": 0,
+      "peak_through_last_seen": 0,
+      "max_entry_seen_ns": 2989291,
+      "max_entry_ack_ns": 2989867
+    },
+    {
+      "cycle": 6,
+      "slow": 0,
+      "active_at_entry": 2,
+      "peak_through_last_seen": 2,
+      "max_entry_seen_ns": 4628864,
+      "max_entry_ack_ns": 4629296
+    },
+    {
+      "cycle": 7,
+      "slow": 3,
+      "active_at_entry": 1,
+      "peak_through_last_seen": 3,
+      "max_entry_seen_ns": 21839679,
+      "max_entry_ack_ns": 21840244
+    },
+    {
+      "cycle": 8,
+      "slow": 0,
+      "active_at_entry": 1,
+      "peak_through_last_seen": 1,
+      "max_entry_seen_ns": 317058,
+      "max_entry_ack_ns": 317365
+    }
+  ],
+  "slow": [
+    {
+      "build_start_others": 1,
+      "build_ns": 6830355,
+      "build_shared_ns": 6830355,
+      "verify_start_others": 1,
+      "verify_ns": 8426280,
+      "verify_shared_ns": 7572517,
+      "both_start_others": 1,
+      "both_ns": 15256635,
+      "both_shared_ns": 14402872,
+      "cycle": 1,
+      "ack_rank": 1,
+      "entry_ack_ns": 15278879,
+      "entry_seen_ns": 15278292,
+      "seen_ack_ns": 587,
+      "entry_seen_shared_ns": 14402872
+    },
+    {
+      "build_start_others": 0,
+      "build_ns": 5902339,
+      "build_shared_ns": 5902339,
+      "verify_start_others": 1,
+      "verify_ns": 8500533,
+      "verify_shared_ns": 8500533,
+      "both_start_others": 0,
+      "both_ns": 14402872,
+      "both_shared_ns": 14402872,
+      "cycle": 1,
+      "ack_rank": 2,
+      "entry_ack_ns": 14425968,
+      "entry_seen_ns": 14425435,
+      "seen_ack_ns": 533,
+      "entry_seen_shared_ns": 14425435
+    },
+    {
+      "build_start_others": 0,
+      "build_ns": 11482488,
+      "build_shared_ns": 0,
+      "verify_start_others": 0,
+      "verify_ns": 8340260,
+      "verify_shared_ns": 0,
+      "both_start_others": 0,
+      "both_ns": 19822748,
+      "both_shared_ns": 0,
+      "cycle": 2,
+      "ack_rank": 1,
+      "entry_ack_ns": 21789469,
+      "entry_seen_ns": 21788902,
+      "seen_ack_ns": 567,
+      "entry_seen_shared_ns": 18262
+    },
+    {
+      "build_start_others": 2,
+      "build_ns": 11755860,
+      "build_shared_ns": 11755860,
+      "verify_start_others": 1,
+      "verify_ns": 8447318,
+      "verify_shared_ns": 7144904,
+      "both_start_others": 2,
+      "both_ns": 20203178,
+      "both_shared_ns": 18900764,
+      "cycle": 7,
+      "ack_rank": 1,
+      "entry_ack_ns": 21840244,
+      "entry_seen_ns": 21839679,
+      "seen_ack_ns": 565,
+      "entry_seen_shared_ns": 20516512
+    },
+    {
+      "build_start_others": 1,
+      "build_ns": 11600600,
+      "build_shared_ns": 11600600,
+      "verify_start_others": 2,
+      "verify_ns": 8450499,
+      "verify_shared_ns": 8450499,
+      "both_start_others": 1,
+      "both_ns": 20051099,
+      "both_shared_ns": 20051099,
+      "cycle": 7,
+      "ack_rank": 2,
+      "entry_ack_ns": 20538610,
+      "entry_seen_ns": 20537995,
+      "seen_ack_ns": 615,
+      "entry_seen_shared_ns": 20537995
+    },
+    {
+      "build_start_others": 0,
+      "build_ns": 4296888,
+      "build_shared_ns": 3831475,
+      "verify_start_others": 2,
+      "verify_ns": 8669987,
+      "verify_shared_ns": 8669987,
+      "both_start_others": 0,
+      "both_ns": 12966875,
+      "both_shared_ns": 12501462,
+      "cycle": 7,
+      "ack_rank": 3,
+      "entry_ack_ns": 12988813,
+      "entry_seen_ns": 12988168,
+      "seen_ack_ns": 645,
+      "entry_seen_shared_ns": 12522755
+    }
+  ],
+  "slow_totals": {
+    "build_ns": 51868530,
+    "build_shared_ns": 39920629,
+    "verify_ns": 50834877,
+    "verify_shared_ns": 40338440,
+    "both_ns": 102703407,
+    "both_shared_ns": 80259069,
+    "entry_ack_ns": 106861983,
+    "entry_seen_ns": 106858471,
+    "seen_ack_ns": 3512,
+    "entry_seen_shared_ns": 82423831
+  }
+}
