@@ -76,7 +76,7 @@ std::int64_t ns(Clock::time_point t) {
 enum class Outcome { verified, replaced, checkpoint_error, rejected };
 
 void trial(const fs::path& path, const char* name, Stage boundary, unsigned index,
-           Outcome outcome = Outcome::verified, int hold_ms = 12) {
+           Outcome outcome = Outcome::verified, int hold_ms = 12, bool replace_on_error = false) {
     const bool replaced = outcome == Outcome::replaced;
     const bool invalid = outcome == Outcome::rejected;
     const bool error = outcome == Outcome::checkpoint_error || invalid;
@@ -140,7 +140,7 @@ void trial(const fs::path& path, const char* name, Stage boundary, unsigned inde
     const auto begin = Clock::now();
     const int size = channel.send(3, 0);
     const auto written = Clock::now();
-    if (replaced) {
+    if (replaced || replace_on_error) {
         pool.push(notify("replacement", miss_target()));
         require(wait_until([&] { return stats.jobs == 2; }, 2000), "job did not change");
     }
@@ -152,7 +152,7 @@ void trial(const fs::path& path, const char* name, Stage boundary, unsigned inde
     require(wait_until([&] {
         // An unexpected success on an error path must fail with its cause,
         // without waiting for the accepted count to stop at the old value.
-        if (error) return stats.fatal.load() || records.count > int(1 + index);
+        if (error) return stats.fatal.load() || records.count >= 3;
         return stats.fatal || (records.count == 3 && stats.inference_duty == 0 &&
                                stats.accepted == expected && stats.cancelled == unsigned(replaced));
     }, 5000), "neither final HOLD nor fatal error observed");
@@ -164,6 +164,15 @@ void trial(const fs::path& path, const char* name, Stage boundary, unsigned inde
     worker.join();
     observe = {};
     require(rejection_observed == invalid, "unexpected verification verdict for wrong job");
+    if (replace_on_error) {
+        std::cout << name << " index=" << index << " verifier_rejected=" << rejection_observed
+                  << " fatal=" << stats.fatal.load() << " cancelled=" << stats.cancelled.load()
+                  << " ack=" << (records.str().find("NDRAIN2 3 ") != std::string::npos)
+                  << " accepted=" << stats.accepted.load()
+                  << " next=" << report_field(ledger.report_json(), "drain", "next") << '\n';
+        require(error && stats.fatal && !stats.cancelled && records.count == int(1 + index),
+                "replacement masked failure or emitted a success event");
+    }
     require(stops == 1 && released <= departed && channel.queued() == (error ? size : 0),
             "unexpected checkpoint return or control consumption");
     require(calls == index + 1 && stats.fatal == error && stats.errors == unsigned(error)
@@ -187,10 +196,11 @@ void trial(const fs::path& path, const char* name, Stage boundary, unsigned inde
     };
     drain(1, 0);
     require(!admit && !submit && !done, "trim counted work");
-    if (expected) {
+    if (expected || replaced) {
+        const auto first_done = expected ? timing.hits.front().done : callback_done;
         require((trace >> tag >> seq >> resume >> first >> previous) && tag == "NRESUME1"
                 && seq == 2 && !previous && first >= ack && first <= resume
-                && resume == ns(timing.hits.front().done), "missing or stale first resume");
+                && resume == ns(first_done), "missing or stale first resume");
     }
     if (error) {
         const char* cause = invalid ? "real proof verification failed:" : "injected checkpoint error";
@@ -245,6 +255,22 @@ int main() {
         trial(dir.root / "initial", "initial_error", Stage::after_verify, 0, Outcome::checkpoint_error);
         trial(dir.root / "reject", "reject", Stage::after_verify, 1, Outcome::rejected);
         trial(dir.root / "initial_reject", "initial_reject", Stage::after_verify, 0, Outcome::rejected);
+        trial(dir.root / "late_first", "late_first", Stage::after_verify, 0, Outcome::replaced, 0);
+        for (unsigned index : {0u, 1u}) {
+            const auto replace = [&](const char* name, Stage boundary, Outcome outcome) {
+                const auto path = dir.root / (std::string(name) + std::to_string(index));
+                trial(path, name, boundary, index, outcome, 0, true);
+                MinerLedger reopened(path, "proof-drain");
+                require(reopened.healthy() &&
+                        report_field(reopened.report_json(), "drain", "next") == int(index + 1) &&
+                        report_field(reopened.report_json(), "drain", "uncertain") == 0,
+                        "failed index lost on reopen");
+            };
+            replace("reject_replace", Stage::after_verify, Outcome::rejected);
+            replace("checkpoint_replace", Stage::after_verify, Outcome::checkpoint_error);
+            replace("built_replace", Stage::after_proof, Outcome::checkpoint_error);
+            replace("tile_replace", Stage::before_proof, Outcome::checkpoint_error);
+        }
         std::cout << "PASS proof-drain checks=" << checks << '\n';
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';

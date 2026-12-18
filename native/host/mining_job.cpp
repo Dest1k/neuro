@@ -352,6 +352,7 @@ Result Coordinator::evaluate_claimed(const Ticket& ticket, const Compute& comput
                                      bool defer_a_noise, const std::function<bool()>& allow_launch) {
     Result result;
     result.ticket = ticket;
+    bool checking_hit = false;
     const auto stale = [&] {
         if (current(ticket)) return false;
         result.status = Status::cancelled;
@@ -459,6 +460,9 @@ Result Coordinator::evaluate_claimed(const Ticket& ticket, const Compute& comput
             if (!stale()) result.status = Status::miss;
             return result;
         }
+        // A replacement may cancel work at a checkpoint. Once checking a
+        // hit, a failure must survive that cancellation and prevent an ACK.
+        checking_hit = true;
         const auto panel = defer_a_noise
             ? pearl::materialize_proof_panel(prepared, tile.row, tile.col)
             : extract_panel(prepared.noisy, tile);
@@ -470,19 +474,20 @@ Result Coordinator::evaluate_claimed(const Ticket& ticket, const Compute& comput
         if (!step(Stage::after_proof)) return result;
         const auto verification = proof::verify_plain(request.header, raw_proof,
                                                       ticket.job->target, request.cert_version);
-        if (!step(Stage::after_verify)) return result;
+        const bool still_current = step(Stage::after_verify);
         if (!verification.valid)
             throw std::runtime_error("real proof verification failed: " + verification.error);
+        if (!still_current) return result;
         result.share = std::make_shared<const Share>(Share{ticket, tile, hash, std::move(raw_proof)});
         result.verified_share_ = result.share;
         result.status = Status::found;
     } catch (const std::exception& error) {
-        if (!stale()) {
+        if (checking_hit || !stale()) {
             result.status = Status::error;
             result.error = error.what();
         }
     } catch (...) {
-        if (!stale()) {
+        if (checking_hit || !stale()) {
             result.status = Status::error;
             result.error = "unknown backend or checkpoint exception";
         }

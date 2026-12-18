@@ -113,6 +113,8 @@ public:
     // A Compute exception remains an error even after concurrent invalidation;
     // a damaged CUDA worker must not be reused as if it had only been cancelled.
     // A found tile's 32 transcript words are independently checked on CPU.
+    // Replacement cancels a stale hit, but cannot clear an error during
+    // the tile check, proof construction or verification of that hit.
     // A miss does not establish correctness of all the backend's other tiles.
     // defer_a_noise asks the backend to scan the jackpot. A reported miss
     // returns before the transcript-size check. A reported hit still requires

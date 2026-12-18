@@ -1,0 +1,662 @@
+--- a/native/host/inference_gate.cpp
++++ b/native/host/inference_gate.cpp
+@@ -263,27 +263,53 @@
+     }
+     rate = permille;
+ }
+
++void InferenceGate::capture_after_proof() {
++    if (!events || !pipe || !current.submit) return;
++    if (!current.done || held_seen) throw std::logic_error("unexpected proof boundary");
++    const auto previous = heartbeat.sequence();
++    auto frame = pipe->read_latest(); // Stops at the first HOLD, retains its suffix.
++    const auto now = Clock::now();
++    const auto sample = heartbeat.accept(frame,
++        duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count(),
++        duration_cast<milliseconds>(now.time_since_epoch()).count());
++    if (sample.permille < 0) {
++        // Preserve the loss transition before applying a grant in the suffix.
++        pipe->discard();
++        frame.clear();
++    }
++    if (sample.permille < 0 || (sample.permille == 0 && heartbeat.sequence() != previous)) {
++        held_frame = std::move(frame);
++        held_seen = ns(Clock::now());
++    }
++    // Leave the permission display, reclaim, current and pending_resume alone.
++    // On error the engine terminates without confirmation. A positive sample
++    // remains in the pipe's last record, subject to its original monotonic TTL.
++}
++
+ void InferenceGate::refresh(Clock::time_point now, std::int64_t* read_ns) {
+     if (now < poll) return;
+     if (events && current.submit)
+         throw std::logic_error("cannot acknowledge an unfinished compute");
+     const auto previous = heartbeat.sequence();
+     const bool paused = grant.permille <= 0;
+     const auto before_read = read_ns ? Clock::now() : Clock::time_point{};
+-    const bool pipe_was_open = pipe && !pipe->failed();
+-    const auto frame = pipe ? pipe->read_latest() : read_frame(path);
++    const auto captured = std::exchange(held_seen, 0);
++    const auto frame = captured ? std::move(held_frame) :
++                       pipe ? pipe->read_latest() : read_frame(path);
+     now = Clock::now();
+     if (read_ns) *read_ns = duration_cast<nanoseconds>(now - before_read).count();
+     grant = heartbeat.accept(frame, duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count(),
+                              duration_cast<milliseconds>(now.time_since_epoch()).count());
+     if (pipe && grant.permille < 0) pipe->discard();
+-    if (pipe_was_open && pipe->failed() && events &&
+-        !write_progress_line(*events, "NPIPE1 CLOSED " + std::to_string(ns(now))))
+-        throw std::runtime_error("pipe closure event write failed");
+-    const bool new_hold = events && grant.permille == 0 && heartbeat.sequence() != previous;
+-    const auto seen = new_hold ? ns(Clock::now()) : 0;
++    if (pipe && pipe->failed() && events && !closure_reported) {
++        closure_reported = true;
++        if (!write_progress_line(*events, "NPIPE1 CLOSED " + std::to_string(ns(now))))
++            throw std::runtime_error("pipe closure event write failed");
++    }
++    const bool new_hold = events && grant.permille == 0 && (captured || heartbeat.sequence() != previous);
++    const auto seen = captured ? captured : new_hold ? ns(Clock::now()) : 0;
+     pacing.update(now, grant.permille);
+     poll = now + interval;
+     if (grant.permille > 0)
+         poll = std::min(poll, Clock::time_point(milliseconds(heartbeat.expiry_ms())));
+@@ -301,9 +327,19 @@
+             const std::lock_guard<std::mutex> lock(progress_output);
+             // The synchronous issuer is the sole writer of the tile count.
+             // The output lock also orders this observation against NPROG1.
+             const auto completed = drain_tiles ? drain_tiles->load() : 0;
+-            const auto ack = ns(Clock::now());
++            // A slow reclaim or blocked output may have consumed the remaining TTL.
++            const auto stamp = Clock::now();
++            if (captured && heartbeat.accept(frame,
++                    duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count(),
++                    duration_cast<milliseconds>(stamp.time_since_epoch()).count()).permille != 0) {
++                pipe->discard();
++                grant = {};
++                status.store(-1);
++                return;
++            }
++            const auto ack = ns(stamp);
+             auto line = (drain_tiles ? "NDRAIN2 " : "NDRAIN1 ") + std::to_string(heartbeat.sequence()) +
+                     " " + std::to_string(seen) + " " + std::to_string(last.admitted) +
+                     " " + std::to_string(last.submit) + " " + std::to_string(last.done) +
+                     " " + std::to_string(ack);
+@@ -336,13 +372,15 @@
+     refresh(Clock::now());
+ }
+
+ bool InferenceGate::permitted() {
++    if (held_seen) return false;
+     service_control();
+     return grant.permille > 0;
+ }
+
+ bool InferenceGate::admit_prepared(std::int64_t* read_ns) {
++    if (held_seen) return false;
+     // Polling may be cached while waiting. The final check must observe
+     // revocation during preparation even when drain reporting is disabled.
+     poll = {};
+     refresh(Clock::now(), read_ns);
+@@ -357,8 +395,9 @@
+     return begin;
+ }
+
+ bool InferenceGate::wait(const std::atomic<bool>& stop) {
++    if (held_seen) return false;
+     while (!stop.load()) {
+         const auto now = Clock::now();
+         refresh(now);
+         if (grant.permille > 0 && (grant.permille == 1000 || now >= pacing.next()))
+@@ -389,9 +428,9 @@
+         pending_resume = 0;
+     }
+     last = current;
+     current = {};
+-    if (check_hold) {
++    if (check_hold || held_seen) {
+         // A verified hit may block on durable storage or a full submit queue.
+         // Check for a queued hold now, without admitting another callback.
+         poll = {};
+         refresh(Clock::now());
+--- a/native/host/miner_engine.cpp
++++ b/native/host/miner_engine.cpp
+@@ -209,11 +209,13 @@
+                    (!options.gate || options.gate->admit_prepared(profile ? &profile->read_ns : nullptr));
+         };
+         try {
+             Checkpoint proof_timing;
+-            if (profile) {
+-                profile->hits.reserve(AttemptProfile::hit_limit);
+-                proof_timing = [profile](Stage stage, const Ticket&) {
++            if (profile) profile->hits.reserve(AttemptProfile::hit_limit);
++            if (profile || (options.gate && compute && options.gate->reports_drains())) {
++                proof_timing = [profile, gate = options.gate](Stage stage, const Ticket&) {
++                    if (stage == Stage::after_proof) gate->capture_after_proof();
++                    if (!profile) return;
+                     using Clock = AttemptProfile::Clock;
+                     auto& hit = profile->pending;
+                     switch (stage) {
+                     case Stage::before_proof: hit.before_proof = Clock::now(); break;
+--- a/native/host/mining_job.cpp
++++ b/native/host/mining_job.cpp
+@@ -351,8 +351,9 @@
+ Result Coordinator::evaluate_claimed(const Ticket& ticket, const Compute& compute, const Checkpoint& checkpoint,
+                                      bool defer_a_noise, const std::function<bool()>& allow_launch) {
+     Result result;
+     result.ticket = ticket;
++    bool proof_boundary = false;
+     const auto stale = [&] {
+         if (current(ticket)) return false;
+         result.status = Status::cancelled;
+         result.error.clear();
+@@ -466,24 +467,28 @@
+         check_selected_tile(panel, request.shape, arithmetic, tile);
+         if (stale()) return result;
+         auto raw_proof = defer_a_noise ? proof::build_deferred_plain(request, prepared, tile)
+                                       : proof::build_plain(request, prepared, tile);
++        proof_boundary = true;
+         if (!step(Stage::after_proof)) return result;
+         const auto verification = proof::verify_plain(request.header, raw_proof,
+                                                       ticket.job->target, request.cert_version);
+-        if (!step(Stage::after_verify)) return result;
++        const bool same_job = step(Stage::after_verify);
+         if (!verification.valid)
+             throw std::runtime_error("real proof verification failed: " + verification.error);
++        proof_boundary = false;
++        if (!same_job) return result;
+         result.share = std::make_shared<const Share>(Share{ticket, tile, hash, std::move(raw_proof)});
+         result.verified_share_ = result.share;
+         result.status = Status::found;
+     } catch (const std::exception& error) {
+-        if (!stale()) {
++        // A control error or verifier rejection must survive replacement.
++        if (proof_boundary || !stale()) {
+             result.status = Status::error;
+             result.error = error.what();
+         }
+     } catch (...) {
+-        if (!stale()) {
++        if (proof_boundary || !stale()) {
+             result.status = Status::error;
+             result.error = "unknown backend or checkpoint exception";
+         }
+     }
+--- a/native/include/neuro/inference_gate.hpp
++++ b/native/include/neuro/inference_gate.hpp
+@@ -78,8 +78,10 @@
+     Clock::time_point finish(Clock::time_point compute_start);
+     // Called after the coordinator has ruled out backend and result errors.
+     bool reports_drains() const noexcept { return events != nullptr; }
+     void confirm_attempt(bool check_hold = false);
++    // Compute owner only. Observe a pipe revocation after build; no output here.
++    void capture_after_proof();
+ private:
+     const std::filesystem::path path;
+     std::unique_ptr<PermitPipe> pipe;
+     std::atomic<int>& status;
+@@ -87,8 +89,11 @@
+     std::ostream* const events;
+     const std::atomic<std::uint64_t>* const drain_tiles;
+     const std::string worker_generation;
+     std::int64_t pending_resume = 0;
++    std::string held_frame;
++    std::int64_t held_seen = 0;
++    bool closure_reported = false;
+     struct Timing {
+         std::int64_t admitted = 0, submit = 0, done = 0;
+     } current, last;
+     Heartbeat heartbeat;
+--- a/cmake/Host.cmake
++++ b/cmake/Host.cmake
+@@ -132,8 +132,12 @@
+     add_executable(neuro_proof_drain_test native/tests/miner_engine_test.cpp "${drain_symbols}" "${drain_flags}")
+     target_compile_definitions(neuro_proof_drain_test PRIVATE NEURO_TEST_PROOF_DRAIN=1)
+     target_include_directories(neuro_proof_drain_test PRIVATE native "${CMAKE_CURRENT_BINARY_DIR}")
+     target_link_options(neuro_proof_drain_test PRIVATE "LINKER:@${drain_flags}")
++    if(NEURO_TEST_DRAIN3)
++      target_compile_definitions(neuro_proof_drain_test PRIVATE NEURO_TEST_DRAIN3=1)
++      target_link_options(neuro_proof_drain_test PRIVATE "LINKER:--wrap=cp_proof_build")
++    endif()
+     target_link_libraries(neuro_proof_drain_test PRIVATE neuro_miner_engine)
+     add_test(NAME neuro_proof_drain COMMAND neuro_proof_drain_test)
+     set_tests_properties(neuro_proof_drain PROPERTIES TIMEOUT 30 ENVIRONMENT "RAYON_NUM_THREADS=2")
+   endif()
+--- /dev/null
++++ b/native/tests/proof_capture.inc
+@@ -0,0 +1,367 @@
++// SPDX-License-Identifier: MIT
++// DRAIN3 test only. No added reader, protocol or simulated proof success.
++#include "cp_proof.h"
++
++extern "C" decltype(cp_proof_build) __real_cp_proof_build;
++extern "C" int __wrap_cp_proof_build(const uint8_t* h, size_t hs, const uint8_t* config,
++    size_t cs, const int8_t* a, const int8_t* bt, int m, int n, int k, int rank, int row, int col,
++    int layout, char* out, size_t cap, char* err, size_t ec) {
++    // Inside build_deferred_plain / build_checked, immediately before the real FFI.
++    if (proof_drain::build_barrier) proof_drain::build_barrier();
++    return __real_cp_proof_build(h, hs, config, cs, a, bt, m, n, k, rank, row, col,
++                                 layout, out, cap, err, ec);
++}
++static_assert(std::is_same_v<decltype(cp_proof_build), decltype(__wrap_cp_proof_build)>);
++
++namespace proof_drain {
++using Time = Clock::time_point;
++std::string frame(int seq, int rate) {
++    const auto now = duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count();
++    return "NIF1 " + std::to_string(now) + " " + std::to_string(seq)
++           + " " + std::to_string(rate) + " 0\n";
++}
++void burst(Channel& pipe, const std::string& data) {
++    require(::write(pipe.fd[1],data.data(),data.size()) == ssize_t(data.size()), "short burst");
++}
++struct Trace : std::stringbuf {
++    std::atomic<int> lines{0};
++    struct Point { Time at; std::uint64_t tiles, attempts, submits; };
++    std::vector<Point> flushed;
++    EngineStats& stats;
++    explicit Trace(EngineStats& s) : stats(s) {}
++    int sync() override {
++        flushed.push_back({Clock::now(),stats.tiles.load(),stats.attempts.load(),stats.submits.load()});
++        ++lines;
++        return 0;
++    }
++};
++enum class Path { pass, reject, replaced, late, reject_late, tail, no_profile };
++void exercise(const fs::path& path, const char* name, unsigned index, Path test) {
++    const bool late = test==Path::late || test==Path::reject_late;
++    const bool invalid = test==Path::reject || test==Path::reject_late;
++    const bool early = test==Path::replaced;
++    const bool cancelled = early || test==Path::late;
++    const bool tail = test==Path::tail;
++    const bool profile = test!=Path::no_profile;
++    const auto expected = index + unsigned(!invalid && !cancelled);
++    ScriptPool pool;
++    pool.acknowledge_submits(SubmitBurst::normal);
++    Coordinator coordinator;
++    MinerLedger ledger(path,"proof-capture");
++    EngineStats stats;
++    AttemptProfile timing;
++    Trace record(stats);
++    std::ostream events(&record);
++    Channel channel;
++    const std::string generation(32,'b');
++    InferenceGate gate({},stats.inference_duty,nullptr,&events,channel.fd[0],&stats.tiles,generation);
++    auto opt=options();
++    opt.gate=&gate;
++    opt.timing=profile ? &timing : nullptr;
++    opt.defer_a_noise=true;
++    opt.max_attempts=3;
++    const auto grid=neuro::fullk::tile_count(opt.shape);
++    require(grid==128,"unexpected DRAIN2 geometry");
++    Gate barrier;
++    std::atomic<bool> stop{false};
++    std::atomic<unsigned> calls{0};
++    unsigned builder_calls=0, captures=0, checks_blocked=0, verified=0;
++    bool real_rejection=false, valid=false;
++    int queued_at_capture=-1;
++    Time done{}, builder{}, ffi_in{}, capture_begin{}, capture_end{}, pre_verify{},
++         verify_in{}, verify_out{}, after_verify{}, settled{};
++    const auto blocked=[&] {
++        // Only the owner executes these probes. Neither may consume a successor.
++        if (gate.permitted() || gate.admit_prepared()) throw std::runtime_error("HOLD not enforced");
++        ++checks_blocked;
++    };
++    pre_checkpoint=[&](Stage stage,const Ticket& ticket) {
++        if (ticket.attempt && ticket.attempt->index==index && stage==Stage::after_proof)
++            capture_begin=Clock::now();
++    };
++    observe=[&](Stage stage,const Ticket& ticket) {
++        if (!ticket.attempt || ticket.attempt->index!=index) return;
++        if (index && stage==Stage::before_prepare &&
++            !wait_until([&]{return stats.accepted==1 || stop.load();},2000))
++            throw std::runtime_error("first submit missing");
++        if (stage==Stage::before_proof) {
++            if (profile) done=timing.pending.done;
++            build_barrier=[&] {
++                ++builder_calls;
++                builder=Clock::now();
++                barrier.mark();
++                barrier.pass();
++                ffi_in=Clock::now();
++            };
++        } else if (stage==Stage::after_proof) {
++            capture_end=Clock::now();
++            ++captures;
++            if (::ioctl(channel.fd[1],FIONREAD,&queued_at_capture) || queued_at_capture)
++                throw std::runtime_error("unread HOLD before owner probes");
++            build_barrier={};
++            blocked();
++            barrier.mark();
++            barrier.pass();
++            blocked();
++            if (invalid) reject_once=&real_rejection;
++            verdict_time=[&](bool returned,bool result) {
++                if (!returned) verify_in=Clock::now();
++                else { verify_out=Clock::now(); ++verified; valid=result; }
++            };
++            pre_verify=Clock::now();
++        } else if (stage==Stage::after_verify) {
++            after_verify=Clock::now();
++            verdict_time={};
++            blocked();
++            barrier.mark();
++            barrier.pass();
++            blocked();
++            settled=Clock::now();
++        }
++    };
++    const Compute compute=[&](const neuro::fullk::Input& x) {
++        ++calls;
++        return deferred_hit(x);
++    };
++    channel.send(1,0);
++    std::thread worker([&] { run_miner(coordinator,ledger,pool,compute,opt,stop,stats); });
++    StopJoin join{stop,worker,&barrier};
++    require(wait_until([&] {return record.lines==1 && stats.inference_duty==0;},2000),"startup trim");
++    pool.push(notify("drain",easy_target()));
++    channel.send(2,1000);
++    const auto frozen=[&]{
++        return record.lines==int(1+index) && calls==index+1 && stats.inference_duty==1000 &&
++            stats.attempts==index && stats.tiles==index*grid && stats.found==index &&
++            stats.accepted==index && stats.submits==index && stats.cancelled==0 && !stats.fatal &&
++            pool.count_method("mining.submit")==int(index);
++    };
++    require(barrier.wait_finished(1,5000) && frozen(),"builder not paused");
++    auto bytes=frame(3,0);
++    if (tail) bytes+=frame(4,0); // Evaluate wall stamps in wire order.
++    const auto start=Clock::now();
++    burst(channel,bytes);
++    const auto written=Clock::now();
++    require(channel.queued()==int(bytes.size()) && frozen(),"HOLD not queued during build");
++    const auto release_build=Clock::now();
++    barrier.release(1);
++    require(barrier.wait_finished(2,5000),"before-verify barrier missing");
++    const auto observed=Clock::now();
++    require(queued_at_capture==0 && channel.queued()==0 && frozen() && checks_blocked==1 && verified==0,
++            "early credit, ACK, verification or unread HOLD");
++    const auto replace=[&]{
++        pool.push(notify("replacement",miss_target()));
++        require(wait_until([&]{return stats.jobs==2;},2000),"replacement missing");
++    };
++    if (early) replace();
++    // Deliberate dwell, never used to detect a transition.
++    std::this_thread::sleep_for(milliseconds(8));
++    require(channel.queued()==0 && frozen(),"early progress during verification barrier");
++    const auto release_verify=Clock::now();
++    barrier.release(1);
++    Time release_result{};
++    if (!early) {
++        require(barrier.wait_finished(3,5000) && verified==1 && checks_blocked==3 &&
++                valid!=invalid && real_rejection==invalid && frozen(),"credit before result handling");
++        if (late) replace();
++        require(frozen(),"ACK on unresolved result");
++        release_result=Clock::now();
++        barrier.release(1);
++    }
++    const auto ready=[&]{
++        if (invalid) return stats.fatal.load() || record.lines>int(1+index);
++        return stats.fatal || (record.lines==3+int(tail) && stats.inference_duty==0 &&
++               stats.accepted==expected && stats.cancelled==unsigned(cancelled));
++    };
++    if (!wait_until(ready,3500)) throw std::runtime_error(std::string("no outcome: ")+name+
++        " lines="+std::to_string(record.lines.load())+" duty="+std::to_string(stats.inference_duty.load())+
++        " accepted="+std::to_string(stats.accepted.load()));
++    if (!invalid) {
++        channel.send(tail ? 5 : 4,0);
++        require(wait_until([&]{return record.lines==4+int(tail);},2000),"renewal missing");
++    }
++    stop.store(true);
++    worker.join();
++    observe={}; pre_checkpoint={};
++    require(calls==index+1 && builder_calls==1 && captures==1 && verified==unsigned(!early) &&
++            checks_blocked==(early ? 2u : 4u) && real_rejection==invalid && channel.queued()==0,
++            "relaunch, lost command or wrong verifier calls");
++    require(stats.fatal==invalid && stats.errors==unsigned(invalid) &&
++            stats.found==expected && stats.accepted==expected && stats.submits==expected &&
++            stats.tiles==expected*grid && stats.attempts==expected && stats.cancelled==unsigned(cancelled) &&
++            !stats.stale && !stats.unknown && !stats.misses && !stats.rejected && !stats.unmatched_responses &&
++            pool.count_method("mining.submit")==int(expected) && stats.jobs==(late||early ? 2u:1u) &&
++            timing.hits.size()==(profile ? expected : 0u),"incorrect result, credit or submission");
++    require(ledger.healthy() && report_field(ledger.report_json(),"drain","next")==int(index+1) &&
++            report_field(ledger.report_json(),"drain","uncertain")==0,"ledger prefix");
++    require(builder<=start && start<=written && written<=release_build && release_build<=ffi_in &&
++            ffi_in<capture_begin && capture_begin<=capture_end && capture_end<=observed &&
++            observed<=release_verify && release_verify<=pre_verify &&
++            (early || (pre_verify<=verify_in && verify_in<verify_out && verify_out<=after_verify &&
++             after_verify<=release_result && release_result<=settled)), "stage order");
++    std::istringstream trace(record.str());
++    std::string tag,id;
++    std::int64_t seq,seen,admit,submit,completed,ack,first=0,resume=0,previous;
++    std::uint64_t tiles;
++    auto drain=[&](int n, std::uint64_t total) {
++        require((trace>>tag>>seq>>seen>>admit>>submit>>completed>>ack>>tiles>>id) &&
++                tag=="NDRAIN2" && seq==n && id==generation && tiles==total &&
++                seen>0 && admit<=submit && submit<=completed && completed<=seen && seen<=ack,
++                "wrong drain snapshot");
++    };
++    drain(1,0);
++    require(!admit && !submit && !completed,"initial work");
++    if (index || !invalid) {
++        require((trace>>tag>>seq>>resume>>first>>previous) && tag=="NRESUME1" && seq==2 &&
++                !previous && first>=ack && first<=resume,"missing first resume");
++        if (profile) require(resume==ns(index ? timing.hits.front().done : done),"wrong first done");
++    }
++    std::int64_t captured=0,publication=0,flushed=0,ledger_begin=0,callback=ns(done);
++    if (invalid) {
++        require(record.lines==int(1+index) &&
++                stats.last_error.find("real proof verification failed:")!=std::string::npos,
++                "verifier rejection was masked or acknowledged");
++    } else {
++        drain(3,expected*grid);
++        captured=seen; publication=ack; callback=completed;
++        const auto& point=record.flushed.at(2);
++        flushed=ns(point.at);
++        require((!profile || completed==ns(done)) && completed>0 && completed<=ns(builder) &&
++                ns(capture_begin)<=seen && seen<=ns(capture_end) &&
++                (index ? admit>resume : admit==first) && ack>=ns(early ? pre_verify : settled) &&
++                ack<=flushed && point.tiles==expected*grid && point.attempts==index &&
++                point.submits==index, "wrong seen/ACK or publication order");
++        require(index ? ns(record.flushed.at(1).at)<ns(start) :
++                ns(record.flushed.at(1).at)>=ns(early ? pre_verify : settled), "premature resume");
++        if (profile && !cancelled) {
++            const auto& hit=timing.hits.at(index);
++            ledger_begin=ns(hit.ledger_begin);
++            require(hit.done==done && done<=hit.before_proof && hit.before_proof<=builder &&
++                    capture_begin<=hit.after_proof && hit.after_proof<=capture_end &&
++                    verify_out<=hit.after_verify && hit.after_verify<=after_verify &&
++                    flushed<=ledger_begin && hit.ledger_begin<=hit.ledger_end &&
++                    hit.ledger_end<=hit.finish,"profile order");
++        }
++        const auto a=admit, s=submit;
++        for (int n=4;n<=4+int(tail);++n) {
++            const auto last_ack=ack;
++            drain(n,expected*grid);
++            require(seen>=last_ack && admit==a && submit==s && completed==callback,
++                    "tail out of sequence or changed snapshot");
++        }
++    }
++    require(!(trace>>tag),"extra event");
++    std::cout << name << " index=" << index << " jobs=" << stats.jobs << " launches=" << calls
++        << " bytes=" << bytes.size() << " queued_at_capture=" << queued_at_capture << " denies=" << checks_blocked
++        << " done=" << callback << " builder=" << ns(builder) << " write_start=" << ns(start)
++        << " written=" << ns(written) << " release_build=" << ns(release_build)
++        << " ffi_in=" << ns(ffi_in) << " capture_begin=" << ns(capture_begin)
++        << " seen=" << captured << " capture_end=" << ns(capture_end)
++        << " observed=" << ns(observed) << " release_verify=" << ns(release_verify)
++        << " pre_verify=" << ns(pre_verify) << " verify_in=" << ns(verify_in)
++        << " verify_out=" << ns(verify_out) << " valid=" << valid
++        << " release_result=" << ns(release_result) << " settled=" << ns(settled)
++        << " ack=" << publication << " flushed=" << flushed << " ledger_begin=" << ledger_begin
++        << " resumes=" << unsigned(index || !invalid) << " lines=" << record.lines.load()
++        << " fatal=" << stats.fatal << " cancelled=" << stats.cancelled << " tiles=" << stats.tiles
++        << " submits=" << stats.submits << " accepted=" << stats.accepted << " next=" << index+1 << '\n';
++}
++
++// No arithmetic, ledger or second reader. Use actual pipe and the admitting thread.
++void follow_up(int scenario) {
++    std::atomic<int> state{-2};
++    std::atomic<std::uint64_t> tiles{0};
++    Channel ch;
++    std::ostringstream events;
++    InferenceGate gate({},state,nullptr,&events,ch.fd[0],&tiles,std::string(32,'d'));
++    ch.send(1,0); ch.send(2,1000);
++    require(!gate.admit_prepared() && gate.admit_prepared(),"direct startup");
++    gate.finish(gate.begin_compute());
++    auto msg=frame(3,0);
++    if (scenario==3) std::this_thread::sleep_for(milliseconds(390)); // Age a valid seq=3.
++    if (scenario==4) {
++        ::close(ch.fd[1]); ch.fd[1]=-1;
++    } else if (scenario==5) {
++        burst(ch,frame(3,500));
++    } else if (scenario==7) {
++        const auto older=frame(4,0);
++        std::this_thread::sleep_for(milliseconds(4));
++        burst(ch,frame(3,0)+older); // Intentional backward timestamp on seq=4.
++    } else if (scenario!=6) {
++        burst(ch,msg+frame(4,600));
++    }
++    gate.capture_after_proof();
++    if (scenario==6) ch.send(3,0); // Arrived during verify, after the early poll.
++    if (scenario<=2) {
++        require(ch.queued()==0 && !gate.permitted() && !gate.admit_prepared(),"grant overtook HOLD");
++        require(events.str().find("NDRAIN2 3 ")==std::string::npos &&
++                events.str().find("NRESUME1")==std::string::npos,"early event");
++    }
++    if (scenario==1 || scenario==5) std::this_thread::sleep_for(milliseconds(390));
++    if (scenario==2) std::this_thread::sleep_for(milliseconds(115));
++    tiles=128;
++    const auto confirm_start=Clock::now();
++    gate.confirm_attempt(true);
++    const auto text=events.str();
++    const auto resumed=text.find("NRESUME1 2 ");
++    const auto drain=text.find("NDRAIN2 3 ");
++    require(resumed!=text.npos,"lost resume");
++    if (scenario==7) {
++        require(state==0 && drain!=text.npos && resumed<drain,"lost current HOLD");
++        require(!gate.admit_prepared() && state==-1 &&
++                events.str().find("NPIPE1 CLOSED ")!=std::string::npos &&
++                events.str().find("NDRAIN2 4 ")==std::string::npos,"backwards timestamp survived");
++    } else if (scenario==0 || scenario==2 || scenario==6) {
++        require(state==0 && drain!=text.npos && resumed<drain,"lost HOLD");
++        if (scenario!=6) {
++            require(gate.admit_prepared() && state==600 && events.str()==text,"lost queued grant");
++            if (scenario==2) {
++                std::this_thread::sleep_for(milliseconds(260));
++                require(!gate.admit_prepared() && state==-1,"renewed grant TTL from confirmation");
++                auto elapsed=duration_cast<microseconds>(Clock::now()-confirm_start).count();
++                require(elapsed>=260000 && elapsed<345000,"inconclusive grant TTL test");
++                std::cout << "ttl_post_confirm_us=" << elapsed << '\n';
++            }
++        }
++    } else {
++        require(state==-1 && drain==text.npos,"stale HOLD ACK or stale grant");
++        if (scenario==3) {
++            require(gate.admit_prepared() && state==600,"fresh grant behind stale HOLD lost");
++            gate.finish(gate.begin_compute());
++            gate.confirm_attempt();
++            require(events.str().find("NRESUME1 4 ")!=text.npos,"lost post-stale resume");
++        } else {
++            require(!gate.admit_prepared() && state==-1 && events.str()==text,"grant survived expiry");
++        }
++        if (scenario==4) require(text.find("NPIPE1 CLOSED ")>resumed &&
++                                    text.find("NPIPE1 CLOSED ")!=text.npos,"lost pipe closure");
++    }
++    std::cout<<"pipe case="<<scenario<<" pass=1\n";
++}
++} // namespace proof_drain
++
++int main() {
++    using namespace proof_drain;
++    try {
++        TemporaryDirectory dir;
++        const auto run=[&](const char* name, unsigned i, Path mode) {
++            const auto path=dir.root/name;
++            exercise(path,name,i,mode);
++            MinerLedger again(path,"proof-capture");
++            require(again.healthy() && report_field(again.report_json(),"drain","next")==int(i+1) &&
++                    report_field(again.report_json(),"drain","uncertain")==0,"spent index lost on reopen");
++        };
++        run("first",0,Path::pass); run("second",1,Path::pass);
++        run("bad_first",0,Path::reject); run("bad_second",1,Path::reject);
++        run("replace_first",0,Path::replaced); run("replace_second",1,Path::replaced);
++        run("late_first",0,Path::late); run("late_second",1,Path::late);
++        run("bad_late_first",0,Path::reject_late); run("bad_late_second",1,Path::reject_late);
++        run("burst_first",0,Path::tail); run("burst_second",1,Path::tail);
++        run("plain_first",0,Path::no_profile); run("plain_second",1,Path::no_profile);
++        for (int n=0;n<8;++n) follow_up(n);
++        std::cout<<"PASS DRAIN3 scenarios=14 pipe=8 checks="<<checks<<'\n';
++    } catch (const std::exception& e) {
++        std::cerr<<e.what()<<'\n';
++        return 1;
++    }
++    return 0;
++}
+--- a/native/tests/proof_drain.inc
++++ b/native/tests/proof_drain.inc
+@@ -15,12 +15,20 @@
+ using Attempt = Result(Coordinator*, const Ticket&, const Seed&, std::uint32_t, const Compute&,
+                        const Checkpoint&, bool, const Launch&);
+ extern Attempt original asm("__real_" NEURO_TEST_RUN_ATTEMPT);
+ extern Attempt wrapped asm("__wrap_" NEURO_TEST_RUN_ATTEMPT);
++#ifdef NEURO_TEST_DRAIN3
++Checkpoint pre_checkpoint;
++thread_local std::function<void()> build_barrier;
++thread_local std::function<void(bool, bool)> verdict_time;
++#endif
+ Checkpoint observe;  // Installed before starting the only engine, cleared after join.
+ Result wrapped(Coordinator* self, const Ticket& job, const Seed& seed, std::uint32_t index,
+                const Compute& compute, const Checkpoint& timing, bool defer, const Launch& allow) {
+     return original(self, job, seed, index, compute, [&](Stage stage, const Ticket& ticket) {
++#ifdef NEURO_TEST_DRAIN3
++        pre_checkpoint(stage, ticket);
++#endif
+         if (timing) timing(stage, ticket);
+         observe(stage, ticket);
+     }, defer, allow);
+ }
+@@ -33,14 +41,26 @@
+ thread_local bool* reject_once = nullptr;
+ neuro::proof::Verification test_verify(const std::vector<std::uint8_t>& header,
+                                       std::string_view proof, const neuro::proof::Target& target,
+                                       int version) {
++#ifdef NEURO_TEST_DRAIN3
++    if (verdict_time) verdict_time(false, false);
++    if (!reject_once) {
++        const auto verdict = real_verify(header, proof, target, version);
++        if (verdict_time) verdict_time(true, verdict.valid);
++        return verdict;
++    }
++#else
+     if (!reject_once) return real_verify(header, proof, target, version);
++#endif
+     auto* observed = reject_once;
+     reject_once = nullptr;
+     auto other = header;
+     other.at(0) ^= 1;
+     const auto verdict = real_verify(other, proof, target, version);
++#ifdef NEURO_TEST_DRAIN3
++    if (verdict_time) verdict_time(true, verdict.valid);
++#endif
+     *observed = !verdict.valid && !verdict.error.empty();
+     return verdict;
+ }
+
+@@ -229,8 +249,11 @@
+     std::cout << " renewed=1\n";
+ }
+ } // namespace proof_drain
+
++#ifdef NEURO_TEST_DRAIN3
++#include "proof_capture.inc"
++#else
+ int main() {
+     using namespace proof_drain;
+     try {
+         TemporaryDirectory dir;
+@@ -251,4 +274,5 @@
+         return 1;
+     }
+     return 0;
+ }
++#endif
