@@ -102,6 +102,41 @@ class CaptureTests(unittest.TestCase):
         self.assertEqual([r.get("id") for r in sock.replies], [1, None, 2, 3, 4, 5])
         self.assertFalse((self.work / "p003.gz").exists())
 
+    def test_receipt_and_frame_limits_during_shutdown(self):
+        # Synthetic frames exercise capture only. Each packet fits one recv.
+        stop = 20_000_000_000
+        submissions = [share(i + 2, struct.pack("<6Q", 1536, 5120, 4096, 128, 32, i))
+                       for i in range(513)]
+        for inside, late, error in ((384, 128, None), (384, 129, "frame limit reached"),
+                                    (385, 0, "receipt limit reached")):
+            with self.subTest(inside=inside, late=late):
+                folder = self.work / f"{inside}-{late}"
+                folder.mkdir()
+                packets, ticks = [], [0]
+                for frames, stamp in ((submissions[:inside], stop - 1),
+                                      (submissions[inside:inside + late], stop)):
+                    for offset in range(0, len(frames), 64):
+                        packets.append(b"".join(frames[offset:offset + 64]))
+                        self.assertLessEqual(len(packets[-1]), 65536)
+                        ticks.extend((ticks[-1], stamp))
+                sock = Socket(packets + [b""])
+                timing = folder / "receipt_ns.json"
+                with patch.object(trial.time, "perf_counter_ns", side_effect=ticks + [stop, stop]):
+                    if error:
+                        with self.assertRaisesRegex(ValueError, error):
+                            trial.capture(sock, 20, folder, compact=True, drain=True)
+                        self.assertFalse(timing.exists())
+                    else:
+                        rows = trial.capture(sock, 20, folder, compact=True, drain=True)
+                        self.assertEqual(len(rows), 384)
+                        saved = json.loads(timing.read_bytes())
+                        self.assertEqual(saved["acknowledged_frames"], 512)
+                        self.assertEqual(saved["receipt_ns"], [stop - 1] * 384)
+                self.assertEqual(len(list(folder.glob("p*.gz"))), 384)
+                # Skip both handshake messages. The overflow frame has no ACK.
+                self.assertEqual([r["id"] for r in sock.replies[2:]],
+                                 list(range(2, 2 + 384 + min(late, 128))))
+
     def test_malformed_header_before_launch(self):
         for bad in ("aa" * 75, "ff" * 75 + "  ", "ZZ" * 76):
             with self.assertRaises(ValueError):

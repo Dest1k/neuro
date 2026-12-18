@@ -67,6 +67,40 @@ do
 done
 ```
 
+## Capture limits and shutdown, 18 December 2026
+
+The local clock starts immediately after sending the job. A frame's
+timestamp comes from the read that receives its terminating newline.
+Only frames in `[0,T)` enter the proof set. Frames received at or after
+`T` can still consume an acknowledgement slot. NEURO allows up to seven
+extra seconds for reading outstanding frames. Its process timer is
+`T + 3` seconds including startup and shutdown. SRBMiner has no extra
+read period, but a read begun before the cutoff can finish after it.
+
+The [synthetic test](../tests/test_capture_panel_receipts.py) uses a
+20-second clock, distinct IDs and simulated frames. The last in-window
+frames arrive at `T − 1 ns`, the late frames at exactly `T`.
+
+| In window | Late | ACKs sent | Capture result |
+|---:|---:|---:|---|
+| 384 | 128 | 512 | 384 receipts saved for independent verification |
+| 384 | 129 | 512 | Frame 513 rejected, no timing file |
+| 385 | 0 | 384 | Receipt 385 rejected, no timing file |
+
+Run `python3 -IB -m unittest discover -s tests -p test_capture_panel_receipts.py`.
+These are boundary cases. They establish neither an overflow on hardware
+nor a verified solution rate. Keep a failed trial and its reason separate
+from performance estimates. Never count leftover files from a partial
+capture. Finish shutdown before starting the next process, since the
+timestamp overlap check covers only the nominal measurement window.
+
+For a mirrored comparison, pass all directories in launch order to a
+single [verification](../tools/verify_panel_receipts.py) using repeated
+`--verify-dir` arguments. This also rejects duplicate solutions across
+the saved captures. Late frames have no saved proof to compare. Apply
+the same time range to both engines, including startup for the primary
+estimate. Local ACKs and pool credits are separate measurements.
+
 ## Additional release checks
 
 A separate 116 s run of test.4 on the EU endpoint of Kryptex completed
