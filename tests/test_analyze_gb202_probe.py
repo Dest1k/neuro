@@ -1,0 +1,150 @@
+"""Synthetic gb202_probe output only. No CUDA, hardware measurements or miner runs."""
+from contextlib import redirect_stdout
+import io
+import json
+from pathlib import Path
+import sys
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+import analyze_gb202_probe as probe
+
+
+CASES = [(1536, 5120, 480, 0x21C29048), (1536, 5888, 552, 0x87D9D309),
+         (1536, 6016, 564, 0x244A3FB5), (1536, 6144, 576, 0x64705143),
+         (3072, 6016, 1128, 0xDB0A1A53)]
+FULL, LAST = "transcript", "mma_final_xor"
+
+
+def synthetic(pairs=3):
+    rows = [dict(type="cpu", m=m, n=n, ctas=c, mac_per_panel=m*n*4096, fingerprint=f)
+            for m, n, c, f in CASES]
+    rows.append(dict(type="device", ordinal=7, name="synthetic-private-device", pci_bus_id="0000:be:00.0",
+                     sm_count=188, cuda_driver_api=13000, cuda_runtime=13000))
+    for mode, active in ((FULL, 3), (LAST, 2)):
+        rows.append(dict(type="kernel", variant=mode, threads_per_cta=128, num_regs=166,
+                         shared_bytes=32784, local_bytes=0, binary_version=120, ptx_version=120,
+                         max_cta_per_sm=active, capacity_ctas=188*active))
+    for m, n, _, _ in CASES:
+        rows.append(dict(type="verified", m=m, n=n, transcript_words=m*n//4,
+                         final_xor_words=m*n//128, sampled_cells=384))
+
+    start = 1_800_000_000_000_000_000
+    order = CASES.copy()
+    for pair in range(pairs):
+        modes = (FULL, LAST) if pair % 2 else (LAST, FULL)
+        first = [(m, n, c, mode) for m, n, c, _ in order for mode in modes]
+        for pos, (m, n, c, mode) in enumerate(first + first[::-1]):
+            capacity = 564 if mode == FULL else 376
+            # Change drift, mirror asymmetry and relative speed independently.
+            scale = (1, 3, 10)[pair % 3]
+            ratio = (0.5, 2, 4)[pair % 3] if n == 6016 else 1.0
+            us = 100 * scale * (c / 480) / ratio * (1.25 if mode == FULL else 1)
+            us *= 0.75 if pos < 10 else 1.25
+            ms = us * 16 / 1000
+            end = start + int(ms * 1e6) + 1000
+            rows.append(dict(type="sample", pair=pair, position=pos, variant=mode, m=m, n=n, k=4096,
+                             ctas=c, waves=(c+capacity-1)//capacity, last_wave_ctas=c % capacity or capacity,
+                             start_unix_ns=start, end_unix_ns=end, reps=16, event_ms=ms,
+                             us_per_panel=us, mac_per_panel=m*n*4096,
+                             nominal_tmac_s=float(format(m*n*4096 / (us*1e6), ".12g"))))
+            start = end + 1000
+        order.append(order.pop(0))
+    rows.append(dict(type="complete", samples=20*pairs, gpu_observed=True))
+    return rows
+
+
+def stream(rows):
+    return io.BytesIO(b"".join(json.dumps(r).encode() + b"\n" for r in rows))
+
+
+def analyze(rows, pairs=3, reps=16, sms=188):
+    return probe.analyze(stream(rows), pairs=pairs, reps=reps, sms=sms)
+
+
+class AnalysisTests(unittest.TestCase):
+    def test_pair_first_and_normalize_mac_count(self):
+        result = analyze(synthetic())
+        self.assertEqual(result["scope"], "resident_kernel_only")
+        self.assertEqual(result["samples"], 60)
+        self.assertEqual(result["kernels"][LAST]["capacity_ctas"], 376)
+        rows = result["shapes"]
+        self.assertEqual(len(rows), 5)
+        baseline = rows[0]["variants"][LAST]
+        self.assertAlmostEqual(baseline["us_per_panel"]["median"], 300)
+        self.assertAlmostEqual(baseline["kernel_tmac_s"]["median"], 32212254720 / 300e6)
+        for row in rows:
+            self.assertAlmostEqual(row["transcript_time_overhead_pct"]["median"], 25)
+            for metrics in row["variants"].values():
+                ratio = metrics["rate_ratio_to_1536x5120"]
+                if row["n"] == 6016:
+                    self.assertAlmostEqual(ratio["median"], 2)
+                    self.assertAlmostEqual(ratio["mad"], 1.5)
+                    self.assertAlmostEqual(ratio["min"], 0.5)
+                    self.assertAlmostEqual(ratio["max"], 4)
+                else:
+                    self.assertAlmostEqual(ratio["median"], 1)
+
+    def test_reject_wrong_record_fields_types_or_counts(self):
+        changes = {
+            0: dict(fingerprint=1, ctas=481, n=4096, mac_per_panel=0),
+            5: dict(pci_bus_id="bad", sm_count=60, cuda_driver_api=False, ordinal=-1),
+            6: dict(binary_version=100, threads_per_cta=256, num_regs=0, local_bytes=-1,
+                    capacity_ctas=563, max_cta_per_sm=3.0),
+            7: dict(variant=FULL),
+            8: dict(transcript_words=0, final_xor_words=0, sampled_cells=128),
+            13: dict(position=1, pair=False, variant=FULL, k=65536, m=3072, ctas=564, reps=15,
+                     last_wave_ctas=480, waves=1, event_ms=0, nominal_tmac_s=1, us_per_panel=1),
+            14: dict(start_unix_ns=1, end_unix_ns=1, event_ms=float("nan"),
+                     nominal_tmac_s=float("inf"), us_per_panel=True),
+            -1: dict(samples=59, gpu_observed=1, type="failed"),
+        }
+        for index, fields in changes.items():
+            for field, value in fields.items():
+                with self.subTest(index=index, field=field), self.assertRaises(ValueError):
+                    rows = synthetic()
+                    rows[index][field] = value
+                    analyze(rows)
+
+    def test_reject_missing_duplicate_or_reordered_rows(self):
+        rows = synthetic()
+        for broken in (rows[:-1], rows + rows[-1:], rows[:5] + [dict(type="complete", samples=0, gpu_observed=False)],
+                       rows[:11] + rows[12:], rows[:17] + rows[18:], rows[:17] + rows[16:],
+                       rows[:13] + rows[33:53] + rows[13:33] + rows[53:]):
+            with self.assertRaises(ValueError):
+                analyze(broken)
+        for options in (dict(pairs=2), dict(pairs=4), dict(reps=8), dict(sms=60)):
+            with self.assertRaises(ValueError):
+                analyze(rows, **options)
+
+    def test_rotation_and_mirrored_order_are_part_of_plan(self):
+        for i, j in ((13, 14), (31, 32), (33, 35)):
+            rows = synthetic()
+            for key in ("position", "start_unix_ns", "end_unix_ns"):
+                rows[i][key], rows[j][key] = rows[j][key], rows[i][key]
+            rows[i], rows[j] = rows[j], rows[i]
+            with self.assertRaises(ValueError):
+                analyze(rows)
+
+    def test_cli_synthetic_and_sanitized_errors(self):
+        data = stream(synthetic(10)).getvalue()
+        for payload, code in ((data, 0), (data[:-1], 1), (data + b"\n", 1),
+                              (data.replace(b'"samples":', b'"samples":200,"samples":'), 1),
+                              (data.replace(b'"ordinal":', b'"unknown":1,"ordinal":'), 1)):
+            output = io.StringIO()
+            with patch.object(Path, "open", return_value=io.BytesIO(payload)), redirect_stdout(output):
+                status = probe.main(["private-input", "--pairs", "10", "--reps", "16", "--sms", "188"])
+            self.assertEqual(status, code)
+            text = output.getvalue()
+            for hidden in ("private", "pci_bus_id", "be:00", "ordinal", "unix_ns", "fingerprint"):
+                self.assertNotIn(hidden, text)
+            report = json.loads(text)
+            if code:
+                self.assertEqual(set(report), {"error"})
+            else:
+                self.assertEqual(report["samples"], 200)
+
+
+if __name__ == "__main__":
+    unittest.main()
