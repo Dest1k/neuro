@@ -59,11 +59,60 @@ def stream(rows):
     return io.BytesIO(b"".join(json.dumps(r).encode() + b"\n" for r in rows))
 
 
+def synthetic_ptxas():
+    rows = synthetic()
+    for row in rows:
+        if row["type"] == "verified":
+            del row["final_xor_words"]
+            row["second_transcript_words"] = row["transcript_words"]
+        if "variant" in row:
+            row["variant"] = {FULL: "ptxas_o3", LAST: "ptxas_o1"}[row["variant"]]
+        if row["type"] == "sample" and (row["pair"], row["variant"]) in ((1, "ptxas_o1"), (2, "ptxas_o3")):
+            row["event_ms"] /= 2
+            row["us_per_panel"] /= 2
+            row["nominal_tmac_s"] *= 2
+    return rows
+
+
 def analyze(rows, pairs=3, reps=16, sms=188):
     return probe.analyze(stream(rows), pairs=pairs, reps=reps, sms=sms)
 
 
 class AnalysisTests(unittest.TestCase):
+    def test_ptxas_paired_speedup_and_regression(self):
+        data = stream(synthetic_ptxas()).getvalue()
+        output = io.StringIO()
+        with patch.object(Path, "open", return_value=io.BytesIO(data)), redirect_stdout(output):
+            status = probe.main(["synthetic", "--pairs", "3", "--reps", "16", "--sms", "188", "--ptxas-pair"])
+        self.assertEqual(status, 0)
+        report = json.loads(output.getvalue())
+        self.assertEqual(set(report["kernels"]), {"ptxas_o3", "ptxas_o1"})
+        self.assertEqual(len(report["shapes"]), 5)
+        for row in report["shapes"]:
+            self.assertNotIn("transcript_time_overhead_pct", row)
+            # Paired speedups are +25%, +150%, -37.5%. Ratio of medians would differ.
+            speedup = row["ptxas_o1_speedup_vs_o3_pct"]
+            for key, value in dict(median=25, mad=62.5, min=-37.5, max=150).items():
+                self.assertAlmostEqual(speedup[key], value)
+        times = report["shapes"][0]["mirrored_us_per_panel"]
+        self.assertEqual(times, {"ptxas_o3": [125, 375, 625], "ptxas_o1": [100, 150, 1000]})
+
+    def test_ptxas_rejects_mixed_formats(self):
+        legacy, paired = synthetic(), synthetic_ptxas()
+        with self.assertRaises(ValueError):
+            analyze(paired)
+        for index in (6, 7, 8, 12, 13, 14, -2):
+            for mode, source, other in ((False, legacy, paired), (True, paired, legacy)):
+                rows = source.copy()
+                rows[index] = other[index]
+                with self.subTest(index=index, ptxas_pair=mode), self.assertRaises(ValueError):
+                    probe.analyze(stream(rows), pairs=3, reps=16, sms=188, ptxas_pair=mode)
+        for extra in (dict(second_transcript_words=61440), dict(final_xor_words=61440)):
+            rows = synthetic_ptxas()
+            rows[8].update(extra)
+            with self.assertRaises(ValueError):
+                probe.analyze(stream(rows), pairs=3, reps=16, sms=188, ptxas_pair=True)
+
     def test_pair_first_and_normalize_mac_count(self):
         result = analyze(synthetic())
         self.assertEqual(result["scope"], "resident_kernel_only")

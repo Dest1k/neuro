@@ -205,6 +205,20 @@ if(NEURO_ENABLE_CUDA)
     target_compile_options(neuro_gb202_probe PRIVATE -Xptxas=-v)
     set_target_properties(neuro_gb202_probe PROPERTIES CUDA_STANDARD 17 CUDA_STANDARD_REQUIRED ON)
     add_test(NAME neuro_gb202_host COMMAND neuro_gb202_probe --host-only)
+
+    # Two explicitly compiled variants of the same kernel in one process.
+    add_library(neuro_gb202_o1 OBJECT native/cuda/fullk_kernel.cu)
+    target_compile_definitions(neuro_gb202_o1 PRIVATE NEURO_GB202_O1_OBJECT=1)
+    target_compile_options(neuro_gb202_o1 PRIVATE -Xptxas=-v,-O1)
+    add_executable(neuro_gb202_ptxas_pair native/cuda/gb202_probe.cu
+      $<TARGET_OBJECTS:neuro_gb202_o1>)
+    target_compile_definitions(neuro_gb202_ptxas_pair PRIVATE NEURO_GB202_PTXAS_PAIR=1)
+    target_compile_options(neuro_gb202_ptxas_pair PRIVATE -Xptxas=-v,-O3)
+    foreach(target IN ITEMS neuro_gb202_o1 neuro_gb202_ptxas_pair)
+      target_include_directories(${target} PRIVATE native/include)
+      set_target_properties(${target} PROPERTIES CUDA_STANDARD 17 CUDA_STANDARD_REQUIRED ON)
+    endforeach()
+    add_test(NAME neuro_gb202_pair_host COMMAND neuro_gb202_ptxas_pair --host-only)
   endif()
 
   add_executable(neuro_pearl_probe native/cuda/pearl_probe.cu)

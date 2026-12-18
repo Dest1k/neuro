@@ -225,6 +225,13 @@ void fullk_kernel_staged(const std::int8_t* a, const std::int8_t* bt,
 
 } // namespace
 
+#if defined(NEURO_GB202_O1_OBJECT)
+// Only linked into the isolated paired probe. Export the O1 stub without
+// defining another copy of the public production launch functions.
+const void* gb202_o1_kernel() {
+    return reinterpret_cast<const void*>(fullk_kernel_lane<128, 128, 1, false, 2, true>);
+}
+#else
 cudaError_t launch_fullk(const std::int8_t* a, const std::int8_t* bt,
                         std::uint32_t* transcript, std::int32_t* final_c,
                         Shape shape, cudaStream_t stream) {
@@ -282,4 +289,5 @@ cudaError_t launch_packed_fullk(const std::int8_t* a, const std::int8_t* bt,
     return cudaGetLastError();
 }
 
+#endif
 } // namespace neuro::fullk

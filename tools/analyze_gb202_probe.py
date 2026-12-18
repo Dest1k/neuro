@@ -5,6 +5,8 @@ Each pair has two mirrored visits per shape and variant. Pool their event
 times for equal work before computing ratios within that pair. The summary
 describes kernel arithmetic on resident operands. mma_final_xor still writes
 the last XOR, so the time delta includes any change in compiler scheduling.
+With --ptxas-pair both kernels write the full transcript. O1 speedup in
+percent is 100 * (time_O3 / time_O1 - 1) within each mirrored pair.
 Device identity, process exit and external test conditions need separate checks.
 """
 import argparse
@@ -24,6 +26,7 @@ CASES = (
     (3072, 6016, 0xDB0A1A53),
 )
 FULL, LAST = "transcript", "mma_final_xor"
+PTXAS = ("ptxas_o3", "ptxas_o1")
 K = 4096
 
 
@@ -58,7 +61,7 @@ def _positive(value):
     return float(value)
 
 
-def _device(stream, sms):
+def _device(stream, sms, variants):
     device = _read(stream, dict(type="device", sm_count=sms),
                    "ordinal", "name", "pci_bus_id", "cuda_driver_api", "cuda_runtime")
     _integer(device["ordinal"], 0, 65535)
@@ -69,7 +72,7 @@ def _device(stream, sms):
     _require(isinstance(pci, str) and re.fullmatch(r"[a-fA-F0-9]{4,8}:[a-fA-F0-9]{2}:[a-fA-F0-9]{2}\.[0-7]", pci),
              "invalid PCI address")
     kernels = {}
-    for variant in (FULL, LAST):
+    for variant in variants:
         row = _read(stream, dict(type="kernel", variant=variant, binary_version=120, threads_per_cta=128),
                     "num_regs", "shared_bytes", "local_bytes", "ptx_version", "max_cta_per_sm", "capacity_ctas")
         _integer(row["num_regs"], 1, 255)
@@ -89,7 +92,7 @@ def _spread(values):
                 min=min(values), max=max(values))
 
 
-def analyze(stream, *, pairs, reps, sms):
+def analyze(stream, *, pairs, reps, sms, ptxas_pair=False):
     """Read binary JSONL. Reject partial runs and any deviation from the planned visit order."""
     _integer(pairs, 1, 128)
     _integer(reps, 1, 32)
@@ -99,12 +102,17 @@ def analyze(stream, *, pairs, reps, sms):
         panel = dict(m=m, n=n, ctas=(m // 128) * (n // 128), mac_per_panel=m * n * K)
         _read(stream, dict(type="cpu", fingerprint=fingerprint, **panel))
         panels.append(panel)
-    kernels = _device(stream, sms)
+    first, second = PTXAS if ptxas_pair else (FULL, LAST)
+    kernels = _device(stream, sms, (first, second))
     for panel in panels:
         m, n = panel["m"], panel["n"]
         tiles = (m // 8) * (n // 16)
-        _read(stream, dict(type="verified", m=m, n=n, sampled_cells=384,
-                           final_xor_words=tiles, transcript_words=tiles * 32))
+        verification = dict(type="verified", m=m, n=n, sampled_cells=384, transcript_words=tiles * 32)
+        if ptxas_pair:
+            verification["second_transcript_words"] = tiles * 32
+        else:
+            verification["final_xor_words"] = tiles
+        _read(stream, verification)
 
     visits = 4 * len(panels)
     elapsed = [{name: [0.0] * pairs for name in kernels} for _ in panels]
@@ -114,7 +122,7 @@ def analyze(stream, *, pairs, reps, sms):
             step = min(position, visits - 1 - position)
             index = (pair + step // 2) % len(panels)
             panel = panels[index]
-            variant = FULL if (step + pair) % 2 else LAST
+            variant = first if (step + pair) % 2 else second
             capacity = kernels[variant]["capacity_ctas"]
             waves, tail = divmod(panel["ctas"] - 1, capacity)
             row = _read(stream, dict(type="sample", pair=pair, position=position, variant=variant,
@@ -136,11 +144,13 @@ def analyze(stream, *, pairs, reps, sms):
     _read(stream, dict(type="complete", gpu_observed=True, samples=visits * pairs))
     _require(not stream.read(1), "data after completion")
 
-    return summarize(panels, elapsed, pairs, reps, sms, kernels)
+    return summarize(panels, elapsed, pairs, reps, sms, kernels, ptxas_pair=ptxas_pair)
 
 
-def summarize(panels, elapsed, pairs, reps, sms, kernels):
+def summarize(panels, elapsed, pairs, reps, sms, kernels, *, ptxas_pair=False):
     """Use only the two-visit means to make the arithmetic separately reproducible."""
+    first, second = PTXAS if ptxas_pair else (FULL, LAST)
+    metric = "ptxas_o1_speedup_vs_o3_pct" if ptxas_pair else "transcript_time_overhead_pct"
     results = []
     for panel, times in zip(panels, elapsed):
         metrics = {}
@@ -150,9 +160,8 @@ def summarize(panels, elapsed, pairs, reps, sms, kernels):
             ratios = [work_ratio * base / us for base, us in zip(elapsed[0][name], durations)]
             metrics[name] = dict(us_per_panel=_spread(durations), kernel_tmac_s=_spread(rate),
                                  rate_ratio_to_1536x5120=_spread(ratios))
-        overhead = [100 * (t / x - 1) for t, x in zip(times[FULL], times[LAST])]
-        results.append(dict(**panel, variants=metrics, transcript_time_overhead_pct=_spread(overhead),
-                            mirrored_us_per_panel=times))
+        delta = [100 * (a / b - 1) for a, b in zip(times[first], times[second])]
+        results.append(dict(**panel, variants=metrics, **{metric: _spread(delta)}, mirrored_us_per_panel=times))
     return dict(scope="resident_kernel_only", pairs=pairs, reps=reps, sm_count=sms,
                 k=K, samples=4 * len(panels) * pairs, kernels=kernels, shapes=results)
 
@@ -160,12 +169,13 @@ def summarize(panels, elapsed, pairs, reps, sms, kernels):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("path", type=Path)
+    parser.add_argument("--ptxas-pair", action="store_true", help="compare full-transcript O3 and O1")
     for option in ("pairs", "reps", "sms"):
         parser.add_argument("--" + option, type=int, required=True)
     args = parser.parse_args(argv)
     try:
         with args.path.open("rb") as stream:
-            result = analyze(stream, pairs=args.pairs, reps=args.reps, sms=args.sms)
+            result = analyze(stream, pairs=args.pairs, reps=args.reps, sms=args.sms, ptxas_pair=args.ptxas_pair)
         output = json.dumps(result, allow_nan=False)
     except (OSError, ValueError, ArithmeticError, RecursionError):
         # Never echo filenames, input lines or private device details.

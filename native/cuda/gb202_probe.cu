@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// One isolated TU. Include the actual anonymous kernels without exporting a
+// Include the actual anonymous kernels without exporting a
 // new launch API or adding experiments to the miner's shape whitelist.
 #include "fullk_kernel.cu"
 #include "compact_layout.cuh"
@@ -16,6 +16,13 @@
 #include <vector>
 
 namespace neuro::fullk {
+#ifdef NEURO_GB202_PTXAS_PAIR
+const void* gb202_o1_kernel();
+constexpr bool paired_ptxas = true;
+#else
+constexpr bool paired_ptxas = false;
+#endif
+
 namespace {
 
 struct Case {
@@ -200,27 +207,45 @@ struct Inputs {
     std::uint32_t* out;
 };
 
-template<bool All>
+template<bool Primary>
+const void* kernel_address() {
+#ifdef NEURO_GB202_PTXAS_PAIR
+    if constexpr (!Primary) return gb202_o1_kernel();
+#endif
+    return reinterpret_cast<const void*>(
+        fullk_kernel_lane<128, 128, 1, false, 2, true, Primary || paired_ptxas>);
+}
+
+template<bool Primary>
 void launch(Inputs inputs, Shape s, std::int32_t* final_c = nullptr) {
     checkpoint();
     const dim3 grid(s.cols / 128 * 2, s.rows / 256);
-    fullk_kernel_lane<128, 128, 1, false, 2, true, All><<<grid, threads>>>(
+#ifdef NEURO_GB202_PTXAS_PAIR
+    const auto* bt = inputs.bt + (s.rows - min_m) * inner;
+    void* args[] = {&inputs.a, &bt, &inputs.out, &final_c, &s};
+    check(cudaLaunchKernel(kernel_address<Primary>(), grid, dim3(threads), args, 0, nullptr));
+#else
+    fullk_kernel_lane<128, 128, 1, false, 2, true, Primary><<<grid, threads>>>(
         inputs.a, inputs.bt + (s.rows - min_m) * inner, inputs.out, final_c, s);
     check(cudaGetLastError());
+#endif
 }
 
-const char* variant(bool all) { return all ? "transcript" : "mma_final_xor"; }
+const char* variant(bool primary) {
+    if constexpr (paired_ptxas) return primary ? "ptxas_o3" : "ptxas_o1";
+    return primary ? "transcript" : "mma_final_xor";
+}
 
-template<bool All>
+template<bool Primary>
 int describe(const cudaDeviceProp& gpu) {
     cudaFuncAttributes f{};
-    auto kernel = fullk_kernel_lane<128, 128, 1, false, 2, true, All>;
+    const auto kernel = kernel_address<Primary>();
     check(cudaFuncGetAttributes(&f, kernel));
     int active = 0;
     check(cudaOccupancyMaxActiveBlocksPerMultiprocessor(&active, kernel, threads, 0));
     require(active > 0 && f.binaryVersion == 120, "requires resident SM120 kernel");
     const int capacity = active * gpu.multiProcessorCount;
-    std::cout << R"({"type":"kernel","variant":)" << std::quoted(variant(All))
+    std::cout << R"({"type":"kernel","variant":)" << std::quoted(variant(Primary))
               << R"(,"threads_per_cta":)" << threads << R"(,"num_regs":)" << f.numRegs
               << R"(,"shared_bytes":)" << f.sharedSizeBytes << R"(,"local_bytes":)" << f.localSizeBytes
               << R"(,"binary_version":)" << f.binaryVersion << R"(,"ptx_version":)" << f.ptxVersion
@@ -247,19 +272,20 @@ void make_reference(Panel& panel, const std::int8_t* dense, std::uint32_t* out) 
 
 // One untimed validation with final C and one with the exact timed arguments.
 // Use different poison values for reference and candidate to expose omissions.
-template<bool All>
+template<bool Primary>
 void verify(const Panel& panel, Inputs inputs, std::int32_t* final_c) {
     const auto s = panel.spec.shape;
     const auto bytes = panel.reference.size() * sizeof(std::uint32_t);
     check(cudaMemset(inputs.out, 0x5a, bytes));
     if (final_c) check(cudaMemset(final_c, 0x5a, s.rows * s.cols * sizeof(*final_c)));
-    launch<All>(inputs, s, final_c);
+    launch<Primary>(inputs, s, final_c);
     std::vector<std::uint32_t> actual(panel.reference.size());
     check(cudaMemcpy(actual.data(), inputs.out, bytes, cudaMemcpyDeviceToHost));
     for (std::size_t i = 0; i < actual.size(); ++i) {
-        const auto expected = All || i >= actual.size() - tiles(s) ? panel.reference[i] : 0x5a5a5a5au;
+        const bool written = Primary || paired_ptxas || i >= actual.size() - tiles(s);
+        const auto expected = written ? panel.reference[i] : 0x5a5a5a5au;
         if (actual[i] != expected) throw std::runtime_error(
-            std::string(variant(All)) + " mismatch at word " + std::to_string(i));
+            std::string(variant(Primary)) + " mismatch at word " + std::to_string(i));
     }
     if (final_c) {
         for (const auto& t : panel.sampled) {
@@ -277,15 +303,15 @@ std::int64_t unix_ns() {
     return duration_cast<nanoseconds>(system_clock::now().time_since_epoch()).count();
 }
 
-template<bool All>
+template<bool Primary>
 void visit(const Panel& panel, Inputs inputs, const Options& o, int pair, int position,
            int capacity, Event& begin, Event& end) {
     const auto s = panel.spec.shape;
-    for (int i = 0; i < 2; ++i) launch<All>(inputs, s);
+    for (int i = 0; i < 2; ++i) launch<Primary>(inputs, s);
     check(cudaDeviceSynchronize());
     const auto start_ns = unix_ns();
     check(cudaEventRecord(begin.e));
-    for (int i = 0; i < o.reps; ++i) launch<All>(inputs, s);
+    for (int i = 0; i < o.reps; ++i) launch<Primary>(inputs, s);
     check(cudaEventRecord(end.e));
     check(cudaEventSynchronize(end.e));
     const auto end_ns = unix_ns();
@@ -296,7 +322,7 @@ void visit(const Panel& panel, Inputs inputs, const Options& o, int pair, int po
     const double us = double(ms) * 1000 / o.reps;
     const int ctas = panel.spec.ctas;
     std::cout << R"({"type":"sample","pair":)" << pair << R"(,"position":)" << position
-              << R"(,"variant":)" << std::quoted(variant(All))
+              << R"(,"variant":)" << std::quoted(variant(Primary))
               << R"(,"m":)" << s.rows << R"(,"n":)" << s.cols << R"(,"k":)" << inner
               << R"(,"ctas":)" << ctas << R"(,"waves":)" << (ctas + capacity - 1) / capacity
               << R"(,"last_wave_ctas":)" << 1 + (ctas - 1) % capacity
@@ -321,7 +347,8 @@ void measure(const Options& o, const Bytes& dense, const Bytes& pa, const Bytes&
     std::cout << R"({"type":"device","ordinal":)" << o.device << R"(,"pci_bus_id":)" << std::quoted(pci)
               << R"(,"name":)" << std::quoted(gpu.name) << R"(,"sm_count":)" << gpu.multiProcessorCount
               << R"(,"cuda_driver_api":)" << driver << R"(,"cuda_runtime":)" << runtime << "}\n";
-    const int full = describe<true>(gpu), last = describe<false>(gpu);
+    require(kernel_address<true>() != kernel_address<false>(), "duplicate kernel entry");
+    const int primary = describe<true>(gpu), secondary = describe<false>(gpu);
     constexpr Shape largest{3072, 6016};
     Buffer<std::int8_t> a(pa.size()), bt(pb.size());
     Buffer<std::uint32_t> out(tiles(largest) * milestones);
@@ -341,22 +368,36 @@ void measure(const Options& o, const Bytes& dense, const Bytes& pa, const Bytes&
             const auto s = panel.spec.shape;
             std::cout << R"({"type":"verified","m":)" << s.rows << R"(,"n":)" << s.cols
                       << R"(,"transcript_words":)" << panel.reference.size()
-                      << R"(,"final_xor_words":)" << tiles(s)
+                      << (paired_ptxas ? R"(,"second_transcript_words":)" : R"(,"final_xor_words":)")
+                      << (paired_ptxas ? panel.reference.size() : std::size_t(tiles(s)))
                       << R"(,"sampled_cells":384})" << std::endl;
         }
     }
 
     Event begin, end;
     const int count = static_cast<int>(panels.size());
+    // The earlier short run drifted before the NVML clock sample changed.
+    // Warm both candidates on identical resident data before starting the timer.
+    if constexpr (paired_ptxas) {
+        for (int round = 0; round < 8; ++round) {
+            for (const auto& panel : panels) {
+                for (int i = 0; i < 16; ++i) {
+                    launch<true>(inputs, panel.spec.shape);
+                    launch<false>(inputs, panel.spec.shape);
+                }
+                check(cudaDeviceSynchronize());
+            }
+        }
+    }
     for (int pair = 0; pair < o.pairs; ++pair) {
         // Rotate the first shape, alternate ABBA/BAAB, mirror every visit.
         for (int pos = 0; pos < 4 * count; ++pos) {
             const int v = std::min(pos, 4 * count - 1 - pos);
             const auto& panel = panels[(pair + v / 2) % count];
             if ((v + pair) % 2)
-                visit<true>(panel, inputs, o, pair, pos, full, begin, end);
+                visit<true>(panel, inputs, o, pair, pos, primary, begin, end);
             else
-                visit<false>(panel, inputs, o, pair, pos, last, begin, end);
+                visit<false>(panel, inputs, o, pair, pos, secondary, begin, end);
         }
         std::cout.flush();
     }
