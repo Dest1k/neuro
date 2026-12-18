@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "neuro/mining_job.hpp"
+#include "proof_worker.hpp"
 #include "neuro/compute_suspend.hpp"
 #include "neuro/selected_tile.hpp"
 
@@ -188,6 +189,13 @@ bool Coordinator::claim_locked(const Ticket& ticket, const Seed& seed, std::uint
 Result Coordinator::run_attempt(const Ticket& job_ticket, const Seed& seed, std::uint32_t index,
                                 const Compute& compute, const Checkpoint& checkpoint,
                                 bool defer_a_noise, const std::function<bool()>& allow_launch) {
+    return run_with_worker(job_ticket, seed, index, compute, checkpoint, defer_a_noise, allow_launch, nullptr);
+}
+
+Result Coordinator::run_with_worker(const Ticket& job_ticket, const Seed& seed, std::uint32_t index,
+                                    const Compute& compute, const Checkpoint& checkpoint,
+                                    bool defer_a_noise, const std::function<bool()>& allow_launch,
+                                    ProofWorker* worker) {
     if (!allow_launch) await_compute_slot();
     Ticket ticket = job_ticket;
     bool claimed = false;
@@ -213,7 +221,7 @@ Result Coordinator::run_attempt(const Ticket& job_ticket, const Seed& seed, std:
         return result;
     }
     ticket.attempt = std::make_shared<const AttemptIdentity>(AttemptIdentity{seed, index});
-    return evaluate_claimed(ticket, compute, checkpoint, defer_a_noise, allow_launch);
+    return evaluate_claimed(ticket, compute, checkpoint, defer_a_noise, allow_launch, worker);
 }
 
 namespace {
@@ -349,7 +357,8 @@ std::vector<Result> Coordinator::run_batch(const Ticket& ticket, const Seed& see
 }
 
 Result Coordinator::evaluate_claimed(const Ticket& ticket, const Compute& compute, const Checkpoint& checkpoint,
-                                     bool defer_a_noise, const std::function<bool()>& allow_launch) {
+                                     bool defer_a_noise, const std::function<bool()>& allow_launch,
+                                     ProofWorker* worker) {
     Result result;
     result.ticket = ticket;
     bool checking_hit = false;
@@ -469,11 +478,19 @@ Result Coordinator::evaluate_claimed(const Ticket& ticket, const Compute& comput
         if (!step(Stage::before_proof)) return result;
         check_selected_tile(panel, request.shape, arithmetic, tile);
         if (stale()) return result;
-        auto raw_proof = defer_a_noise ? proof::build_deferred_plain(request, prepared, tile)
-                                      : proof::build_plain(request, prepared, tile);
+        // The narrow input has already been materialized and independently
+        // checked. No worker reads the process cache or touches the gate.
+        const auto build = [&request, &input = std::as_const(prepared), tile, defer_a_noise] {
+            return defer_a_noise ? proof::build_deferred_plain(request, input, tile)
+                                 : proof::build_plain(request, input, tile);
+        };
+        auto raw_proof = worker ? worker->call(build) : build();
         if (!step(Stage::after_proof)) return result;
-        const auto verification = proof::verify_plain(request.header, raw_proof,
-                                                      ticket.job->target, request.cert_version);
+        const auto verify = [&header = request.header, &bytes = std::as_const(raw_proof),
+                             job = ticket.job, version = request.cert_version] {
+            return proof::verify_plain(header, bytes, job->target, version);
+        };
+        const auto verification = worker ? worker->call(verify) : verify();
         const bool still_current = step(Stage::after_verify);
         if (!verification.valid)
             throw std::runtime_error("real proof verification failed: " + verification.error);

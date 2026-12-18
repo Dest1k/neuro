@@ -84,6 +84,8 @@ private:
 
 using Sink = std::function<bool(const Share&)>;
 
+class ProofWorker;
+
 class Coordinator {
 public:
     // Exact duplicates retain their ticket. All Job fields participate in
@@ -134,6 +136,11 @@ public:
                        bool defer_a_noise = false,
                        const std::function<bool()>& allow_launch = {});
 
+    // Same coordinator, lifetime and single-use claim. Only the private
+    // proof stages move. Checkpoints and admission remain on the issuer.
+    Result run_with_worker(const Ticket&, const Seed&, std::uint32_t, const Compute&,
+                           const Checkpoint&, bool, const std::function<bool()>&, ProofWorker*);
+
     // A single, pre-reserved prefix of a series. Misses require no further
     // work. Rebuild and independently check every reported hit before commit.
     // If supplied, ready receives a completed prefix in order, outside
@@ -155,7 +162,8 @@ private:
     bool claim_locked(const Ticket& ticket, const Seed& seed, std::uint32_t index,
                       std::uint32_t count);
     Result evaluate_claimed(const Ticket& ticket, const Compute& compute, const Checkpoint& checkpoint,
-                            bool defer_a_noise, const std::function<bool()>& allow_launch);
+                            bool defer_a_noise, const std::function<bool()>& allow_launch,
+                            ProofWorker* worker = nullptr);
     bool current_locked(const Ticket& ticket) const;
     void advance_locked();
     mutable std::mutex mutex_;

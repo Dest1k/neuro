@@ -17,7 +17,7 @@
 #else
 #include <cerrno>
 #include <fcntl.h>
-#if defined(__linux__) && defined(NEURO_PIPE_WAKE)
+#if defined(__linux__)
 #include <poll.h>
 #endif
 #include <sys/stat.h>
@@ -135,6 +135,17 @@ public:
 
     bool failed() const noexcept { return broken; }
     void discard() { last.clear(); }
+
+    // Do not dequeue a suffix while a proof-stage HOLD is pending.
+    bool still_open() {
+        if (broken) return false;
+#if defined(__linux__)
+        pollfd watch{fd, 0, 0};
+        const int rc = ::poll(&watch, 1, 0);
+        if (rc != 0) { lost(); return false; } // HUP, invalid fd or uncertain state
+#endif
+        return true;
+    }
 
 #if defined(__linux__) && defined(NEURO_PIPE_WAKE)
     // Readiness only. The single issuer still consumes and validates every frame.
@@ -285,15 +296,76 @@ void DutyTimer::update(Clock::time_point now, int permille) {
     rate = permille;
 }
 
+void InferenceGate::enable_proof_service() {
+#ifndef __linux__
+    throw std::logic_error("proof service requires Linux");
+#else
+    if (!events || !pipe) throw std::invalid_argument("proof service requires a drain pipe");
+    proof_mode = true;
+#endif
+}
+
+void InferenceGate::report_closure() {
+    if (pipe && pipe->failed() && events && !closure_reported) {
+        closure_reported = true;
+        if (!write_progress_line(*events, "NPIPE1 CLOSED " + std::to_string(ns(Clock::now()))))
+            throw std::runtime_error("pipe closure event write failed");
+    }
+}
+
+void InferenceGate::abort_proof() {
+    if (!proof_mode) throw std::logic_error("proof service disabled");
+    // No NRESUME or successful drain on an invalid proof or failed control.
+    lost_pending = true;
+    status.store(-1);
+    pipe->still_open();
+    report_closure();
+}
+
+void InferenceGate::service_proof() {
+    if (!proof_mode || !current.submit || !current.done)
+        throw std::logic_error("proof service outside completed compute");
+    // Only the issuer samples the heartbeat. Save the first HOLD, including
+    // its original expiry. Keep the public duty and pending resume untouched.
+    auto frame = held_seen ? held_frame : pipe->read_latest();
+    if (!frame.empty() && !pipe->still_open()) frame.clear();
+    const auto now = Clock::now();
+    const auto sample = heartbeat.accept(frame,
+        duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count(),
+        duration_cast<milliseconds>(now.time_since_epoch()).count());
+    if (sample.permille > 0) return;
+    if (sample.permille < 0) {
+        // Keep admission closed, but allow a later fresh HOLD or EOF to
+        // be observed instead of repeatedly sampling an expired frame.
+        lost_pending = true;
+        held_seen = 0;
+        held_frame.clear();
+        pipe->discard();
+    } else if (!held_seen) {
+        held_seen = ns(Clock::now());
+        held_frame = std::move(frame);
+    }
+    // Compute is synchronized, the lease is gone and the proof sees only
+    // immutable host data. A warm HOLD deliberately leaves buffers resident.
+    if (sample.release && reclaim && !released) {
+        reclaim();
+        released = true;
+    }
+}
+
 void InferenceGate::refresh(Clock::time_point now, std::int64_t* read_ns) {
     if (now < poll) return;
     if (events && current.submit)
         throw std::logic_error("cannot acknowledge an unfinished compute");
     const auto previous = heartbeat.sequence();
-    const bool paused = grant.permille <= 0;
+    // A grant can lapse during proof while the displayed duty is still
+    // positive. Preserve that transition for the next actual completion.
+    const bool paused = grant.permille <= 0 || lost_pending;
     const auto before_read = read_ns ? Clock::now() : Clock::time_point{};
-    const bool pipe_was_open = pipe && !pipe->failed();
-    const auto frame = pipe ? pipe->read_latest() : read_frame(path);
+    lost_pending = false;
+    const auto captured = std::exchange(held_seen, 0);
+    auto frame = captured ? std::move(held_frame) : pipe ? pipe->read_latest() : read_frame(path);
+    if (captured && !pipe->still_open()) frame.clear();
     now = Clock::now();
     if (read_ns) *read_ns = duration_cast<nanoseconds>(now - before_read).count();
     const auto sample = [&](Clock::time_point stamp) {
@@ -302,11 +374,9 @@ void InferenceGate::refresh(Clock::time_point now, std::int64_t* read_ns) {
     };
     grant = sample(now);
     if (pipe && grant.permille < 0) pipe->discard();
-    if (pipe_was_open && pipe->failed() && events &&
-        !write_progress_line(*events, "NPIPE1 CLOSED " + std::to_string(ns(now))))
-        throw std::runtime_error("pipe closure event write failed");
-    const bool new_hold = events && grant.permille == 0 && heartbeat.sequence() != previous;
-    const auto seen = new_hold ? ns(Clock::now()) : 0;
+    report_closure();
+    const bool new_hold = events && grant.permille == 0 && (captured || heartbeat.sequence() != previous);
+    const auto seen = captured ? captured : new_hold ? ns(Clock::now()) : 0;
     pacing.update(now, grant.permille);
     poll = now + interval;
     if (grant.permille > 0)
@@ -332,6 +402,14 @@ void InferenceGate::refresh(Clock::time_point now, std::int64_t* read_ns) {
             // Reclaim or contention on the output lock may outlast this HOLD.
             // Recheck the same frame at the ACK stamp, preserving its original
             // monotonic expiry and any later commands already in the pipe.
+            if (proof_mode && !pipe->still_open()) {
+                grant = {};
+                status.store(-1);
+                lock.unlock();
+                reclaim_if_due();
+                report_closure();
+                return;
+            }
             const auto stamp = Clock::now();
             grant = sample(stamp);
             if (grant.permille != 0) {
@@ -376,11 +454,13 @@ void InferenceGate::service_control() {
 }
 
 bool InferenceGate::permitted() {
+    if (proof_mode && (current.submit || lost_pending)) return false;
     service_control();
     return grant.permille > 0;
 }
 
 bool InferenceGate::admit_prepared(std::int64_t* read_ns) {
+    if (proof_mode && (current.submit || lost_pending)) return false;
     // Polling may be cached while waiting. The final check must observe
     // revocation during preparation even when drain reporting is disabled.
     poll = {};
@@ -397,6 +477,7 @@ steady_clock::time_point InferenceGate::begin_compute() {
 }
 
 bool InferenceGate::wait(const std::atomic<bool>& stop) {
+    if (proof_mode && (current.submit || lost_pending)) return false;
     while (!stop.load()) {
         const auto now = Clock::now();
         refresh(now);
@@ -438,7 +519,7 @@ void InferenceGate::confirm_attempt(bool check_hold) {
     }
     last = current;
     current = {};
-    if (check_hold) {
+    if (check_hold || held_seen || lost_pending) {
         // A verified hit may block on durable storage or a full submit queue.
         // Check for a queued hold now, without admitting another callback.
         poll = {};

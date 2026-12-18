@@ -42,6 +42,7 @@ struct EngineOptions {
     std::function<std::vector<int>(std::uint32_t, const NextPanel&,
                                    const std::function<void()>&)> scan_batch;
     AttemptProfile* timing = nullptr;
+    bool proof_worker = false; // opt-in, private control pipe and drain reporting only
 };
 
 struct EngineStats {

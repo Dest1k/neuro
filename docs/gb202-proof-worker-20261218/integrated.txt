@@ -1,0 +1,32 @@
+pending hold blocks admission, queued grant preserved
+EOF during reclaim suppresses ACK
+HOLD and EOF after final tick suppress ACK
+single slot, reentry denied, combined errors and join ok
+slow_verify 0 2 1 1 1 61440 1 1 0 0 0 1 0 0 1 | NDRAIN2 1, NRESUME1 2, NDRAIN2 3, NDRAIN2 4
+slow_verify 0 1 1 1 1 61440 1 1 0 0 0 1 0 0 1 | NDRAIN2 1, NRESUME1 2, NDRAIN2 3, NDRAIN2 4
+build_stall 0 1 1 1 1 128 1 1 0 0 0 1 0 0 1 | NDRAIN2 1, NRESUME1 2, NDRAIN2 3, NDRAIN2 4
+stale_build 0 1 1 0 0 0 0 0 1 0 0 2 0 0 1 | NDRAIN2 1, NRESUME1 2, NDRAIN2 3, NDRAIN2 4
+stale_build 1 1 2 1 1 128 1 1 1 0 0 2 0 0 2 | NDRAIN2 1, NRESUME1 2, NDRAIN2 3, NDRAIN2 4
+stale_verified 0 1 1 0 0 0 0 0 1 0 0 2 0 0 1 | NDRAIN2 1, NRESUME1 2, NDRAIN2 3, NDRAIN2 4
+stale_verified 1 1 2 1 1 128 1 1 1 0 0 2 0 0 2 | NDRAIN2 1, NRESUME1 2, NDRAIN2 3, NDRAIN2 4
+build_exception 0 1 1 0 0 0 0 0 0 1 1 2 -1 0 1 | NDRAIN2 1
+build_exception 1 1 2 1 1 128 1 1 0 1 1 2 -1 0 2 | NDRAIN2 1, NRESUME1 2
+reject 0 1 1 0 0 0 0 0 0 1 1 1 -1 0 1 | NDRAIN2 1
+reject 1 1 2 1 1 128 1 1 0 1 1 1 -1 0 2 | NDRAIN2 1, NRESUME1 2
+reject_swap 0 1 1 0 0 0 0 0 0 1 1 2 -1 0 1 | NDRAIN2 1
+reject_swap 1 1 2 1 1 128 1 1 0 1 1 2 -1 0 2 | NDRAIN2 1, NRESUME1 2
+reject_eof 0 1 1 0 0 0 0 0 0 1 1 1 -1 0 1 | NDRAIN2 1, NPIPE1 CLOSED
+reject_drop 0 1 1 0 0 0 0 0 0 1 1 1 -1 0 1 | NDRAIN2 1
+drop_exception 0 1 1 1 1 128 1 1 0 1 1 1 -1 0 1 | NDRAIN2 1
+drop_build 0 1 1 1 1 128 1 1 0 1 1 1 -1 0 1 | NDRAIN2 1
+drop_pending 1 1 2 2 2 256 2 2 0 1 1 1 -1 0 2 | NDRAIN2 1, NRESUME1 2
+eof 0 1 1 1 1 128 1 1 0 0 0 1 -1 0 1 | NDRAIN2 1, NRESUME1 2, NPIPE1 CLOSED
+held_eof 0 1 1 1 1 128 1 1 0 0 0 1 -1 0 1 | NDRAIN2 1, NRESUME1 2, NPIPE1 CLOSED
+warm 0 1 1 1 1 128 1 1 0 0 0 1 0 0 1 | NDRAIN2 1, NRESUME1 2, NDRAIN2 3, NDRAIN2 4
+ttl 0 1 1 1 1 128 1 1 0 0 0 1 0 0 1 | NDRAIN2 1, NRESUME1 2, NDRAIN2 4
+queued 0 1 1 1 1 128 1 1 0 0 0 1 0 0 1 | NDRAIN2 1, NRESUME1 2, NDRAIN2 3, NDRAIN2 4
+stop 0 1 1 1 1 128 1 1 0 0 0 1 0 0 1 | NDRAIN2 1, NRESUME1 2, NDRAIN2 3
+resume 0 1 2 2 2 256 2 2 0 0 0 1 0 0 2 | NDRAIN2 1, NRESUME1 2, NDRAIN2 3, NRESUME1 4, NDRAIN2 5
+unprofiled 0 1 1 1 1 61440 1 1 0 0 0 1 0 0 1 | NDRAIN2 1, NRESUME1 2, NDRAIN2 3, NDRAIN2 4
+continuous resume3 0 attempts 2 accepted 2 next 2 uncertain 0
+lapse resume3 1 attempts 2 accepted 2 next 2 uncertain 0

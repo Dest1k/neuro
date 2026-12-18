@@ -67,6 +67,11 @@ public:
     // Keep heartbeat expiry, displayed duty and opt-in reclamation live
     // while no launch is being considered, including during a manual pause.
     void service_control();
+    void enable_proof_service();
+    void abort_proof();
+    // Called by the issuer after the compute lease ended, while a proof
+    // stage is outstanding. No acceptance, drain event or new launch here.
+    void service_proof();
     // A pipe write cannot wake the job/queue condition variable. Keep its
     // existing timeout in modes without drain reporting.
     Clock::time_point control_deadline(Clock::time_point fallback) const noexcept {
@@ -92,6 +97,10 @@ private:
         std::int64_t admitted = 0, submit = 0, done = 0;
     } current, last;
     Heartbeat heartbeat;
+    std::string held_frame;
+    std::int64_t held_seen = 0;
+    bool closure_reported = false, proof_mode = false, lost_pending = false;
+    void report_closure();
     Grant grant;
     bool released = false;
     Clock::time_point poll{};

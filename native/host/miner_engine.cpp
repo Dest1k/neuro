@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "neuro/miner_engine.hpp"
+#include "proof_worker.hpp"
 #include "neuro/attempt_profile.hpp"
 #include "neuro/pool_wire.hpp"
 #include "neuro/inference_gate.hpp"
@@ -167,6 +168,11 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
                const Compute& compute, const EngineOptions& options, std::atomic<bool>& stop,
                EngineStats& stats) {
     if (options.result_queue_cap < 1) throw std::invalid_argument("result queue cap");
+    if (options.proof_worker) {
+        if (!options.gate || !compute || options.scan_batch)
+            throw std::invalid_argument("proof worker requires controlled synchronous compute");
+        options.gate->enable_proof_service();
+    }
     if (options.timing && (!options.gate || !compute || options.scan_batch))
         throw std::invalid_argument("attempt timing requires a controlled callback");
     if (options.scan_batch && (!options.defer_a_noise || !options.reserve_group || options.gate))
@@ -209,6 +215,9 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
                    (!options.gate || options.gate->admit_prepared(profile ? &profile->read_ns : nullptr));
         };
         try {
+            std::unique_ptr<ProofWorker> proofs;
+            if (options.proof_worker)
+                proofs = std::make_unique<ProofWorker>([gate = options.gate]{ gate->service_proof(); });
             Checkpoint proof_timing;
             if (profile) {
                 profile->hits.reserve(AttemptProfile::hit_limit);
@@ -344,12 +353,30 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
                     ledger.reserve_attempt(plan.series, plan.index + i, options.reserve_group);
                 if (!options.scan_batch) {
                     if (profile) profile->begin(plan.index == 0);
-                    const auto result = coordinator.run_attempt(ticket, plan.seed, plan.index, arithmetic, proof_timing,
-                                                                options.defer_a_noise, allow_launch);
+                    const auto result = proofs
+                        ? coordinator.run_with_worker(ticket, plan.seed, plan.index, arithmetic, proof_timing,
+                                                      options.defer_a_noise, allow_launch, proofs.get())
+                        : coordinator.run_attempt(ticket, plan.seed, plan.index, arithmetic, proof_timing,
+                                                  options.defer_a_noise, allow_launch);
                     if (profile) profile->mark(AttemptProfile::verified);
                     const bool early_drain = result.status == Status::found && options.gate &&
                                              compute && options.gate->reports_drains();
-                    if (options.gate && result.status != Status::error) {
+                    const auto control_error = proofs ? proofs->control_error() : nullptr;
+                    if (proofs && (result.status == Status::error || control_error)) {
+                        // Never acknowledge a failed reclaim. Complete verification and
+                        // the normal single settlement, including any pending replies.
+                        try { options.gate->abort_proof(); } catch (...) {}
+                        if (result.status != Status::error) {
+                            try {
+                                std::rethrow_exception(control_error);
+                            } catch (const std::exception& error) {
+                                deferred_error = std::string("proof control failed: ") + error.what();
+                            } catch (...) {
+                                deferred_error = "proof control failed";
+                            }
+                            stop.store(true);
+                        }
+                    } else if (options.gate && result.status != Status::error) {
                         if (early_drain) {
                             // Publish verified work before ACK. Keep the attempt cap
                             // and submit behind ledger.finish.
@@ -366,7 +393,7 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
                         // Stop new work, settle this attempt once and drain pending replies.
                         if (!deferred_error.empty()) stop.store(true);
                     }
-                    finish(plan.index, result, early_drain);
+                    finish(plan.index, result, early_drain && !control_error);
                     if (profile && (result.status == Status::miss || result.status == Status::found))
                         profile->record(result.status == Status::found);
                     if (result.status == Status::error)
