@@ -168,3 +168,32 @@ def record_reap(rc, write_end, reaped, *, start_ns, command_end_ns=None):
     reaped(rc)
     if time.monotonic_ns() >= deadline_ns:
         raise RuntimeError("late reap notification")
+
+
+def require_observer_delivery(ack_read, recorded, expected_peer):
+    """Join two already verified inputs for the same worker exit.
+
+    The saved receipt carries PID, UID and GID. The independent launch
+    observation additionally carries process birth, checked separately
+    against both launch records. Never infer receipt from a local write,
+    a successful exit, or a legacy record with no delivery information.
+    """
+    if ack_read is not True:
+        raise ValueError("observer read unconfirmed")
+    if (
+        type(recorded) is not list
+        or len(recorded) != 3
+        or type(expected_peer) not in (tuple, list)
+        or len(expected_peer) != 4
+        or any(type(value) is not int for value in (*recorded, *expected_peer))
+    ):
+        raise ValueError("invalid observer identity")
+    pid, birth, uid, gid = expected_peer
+    if not (
+        0 < pid < 2**31
+        and birth > 0
+        and 0 <= uid < 2**32 - 1
+        and 0 <= gid < 2**32 - 1
+        and recorded == [pid, uid, gid]
+    ):
+        raise ValueError("inconsistent observer identity")

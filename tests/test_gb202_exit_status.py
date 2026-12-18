@@ -289,6 +289,47 @@ class ExitStatus(unittest.TestCase):
             self.assertEqual(p.returncode, -signal.SIGKILL)
 
 
+class ObserverDelivery(unittest.TestCase):
+    def test_receipt_requires_an_explicit_read(self):
+        for ack in (None, False, 0, 1, "true"):
+            with (
+                self.subTest(ack=ack),
+                self.assertRaisesRegex(ValueError, "unconfirmed"),
+            ):
+                exit_status.require_observer_delivery(ack, [31, 0, 0], (31, 700, 0, 0))
+
+    def test_bind_saved_observer_to_launch(self):
+        expected = (31, 700, 17, 18)
+        exit_status.require_observer_delivery(True, [31, 17, 18], expected)
+        for saved in ([32, 17, 18], [31, 18, 18], [31, 17, 19], [31, 18, 17]):
+            with (
+                self.subTest(saved=saved),
+                self.assertRaisesRegex(ValueError, "inconsistent"),
+            ):
+                exit_status.require_observer_delivery(True, saved, expected)
+
+    def test_reject_incomplete_or_ambiguous_identity(self):
+        ok = [31, 0, 1]
+        peer = (31, 700, 0, 1)
+        for saved, expected in (
+            (None, peer),
+            (ok[:-1], peer),
+            ([31, False, 1], peer),
+            (ok, (31, 700, 0, True)),
+            (ok, (31, 700, 0, 1.0)),
+            (ok, (31, 0, 0, 1)),
+            (ok, ok),
+            ([0, 0, 1], (0, 700, 0, 1)),
+            ([31, -1, 1], (31, 700, -1, 1)),
+            ([31, 0, 2**32 - 1], (31, 700, 0, 2**32 - 1)),
+        ):
+            with (
+                self.subTest(saved=saved, expected=expected),
+                self.assertRaises(ValueError),
+            ):
+                exit_status.require_observer_delivery(True, saved, expected)
+
+
 class CompletionDeadline(unittest.TestCase):
     def test_strict_record_and_notification_boundary(self):
         for stage in ("hash", "write", "notify"):
