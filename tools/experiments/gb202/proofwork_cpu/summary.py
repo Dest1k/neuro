@@ -85,6 +85,20 @@ def summarize(rows, scenarios):
             fresh.append((a, b))
     require(len(pairs) == 14 and len(fresh) == 10, "eligibility")
     report = {"original": totals, "pairs": len(pairs), "eligible": len(fresh)}
+    # All selected worker samples reclaim while the proof is outstanding.
+    # This decomposition is meaningful only on that subset.
+    workers = [b for _, b in fresh]
+    spans = [b["ack"] - b["reclaim_end"] for b in workers]
+    waits = [b["verify_end"] - b["reclaim_end"] for b in workers]
+    require(all(0 <= wait <= span for wait, span in zip(waits, spans)) and sum(spans) > 0,
+            "proof overlap")
+    report["after_reclaim"] = {
+        "wait_for_verdict_ns": median(waits),
+        "verdict_to_ack_ns": median(b["ack"] - b["verify_end"] for b in workers),
+        "ack_to_flush_ns": median(b["flush"] - b["ack"] for b in workers),
+        "first_verdict_ns": min(b["verify_end"] for b in workers),
+        "wait_share": sum(waits) / sum(spans),
+    }
     for k in METRICS:
         base = [a[k] for a, b in fresh]
         worker = [b[k] for a, b in fresh]

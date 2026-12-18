@@ -26,6 +26,12 @@ class ProofWorkerTest(unittest.TestCase):
         self.assertEqual(result["ack"]["faster"], 5)
         self.assertEqual(result["ack"]["delta_ns"], -728850.5)
         self.assertGreater(result["ack"]["minimum_ns"], 5000000)
+        tail = result["after_reclaim"]
+        self.assertEqual(tail["wait_for_verdict_ns"], 10262762)
+        self.assertEqual(tail["verdict_to_ack_ns"], 162200)
+        self.assertEqual(tail["ack_to_flush_ns"], 19200)
+        self.assertEqual(tail["first_verdict_ns"], 7021208)
+        self.assertAlmostEqual(tail["wait_share"], 0.98655925)
 
     def test_no_early_ack_or_unpaired_proof(self):
         for key, value in [

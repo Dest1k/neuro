@@ -154,6 +154,16 @@ public:
     bool failed() const noexcept { return broken; }
     void discard() { last.clear(); }
 
+    // A scheduling hint only. Leave validation, deadlines and consumption
+    // to read_latest on the next visit by the sole issuer.
+    bool buffered_hold() const {
+        const auto end = queued.find('\n');
+        Record record;
+        return end != std::string::npos &&
+               parse_record(std::string_view(queued).substr(0, end + 1), record) &&
+               record.duty == 0;
+    }
+
     // Do not dequeue a suffix while a proof-stage HOLD is pending.
     bool still_open() {
         if (broken) return false;
@@ -493,6 +503,9 @@ void InferenceGate::refresh(Clock::time_point now, std::int64_t* read_ns) {
             if (drain_tiles) line += " " + std::to_string(completed) + " " + worker_generation;
             if (!write_locked(*events, line))
                 throw std::runtime_error("drain event write failed");
+            // The next HOLD may already have been read during proof.
+            // Avoid a full polling interval between ordered acknowledgements.
+            if (proof_mode && pipe->buffered_hold()) poll = {};
             status.store(0);
             return;
         }

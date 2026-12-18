@@ -237,7 +237,7 @@ def main():
             passed = [
                 line for line in run("trim").splitlines() if line.startswith("PASS ")
             ]
-            assert len(passed) == 45
+            assert len(passed) == 50
             print(*passed, sep="\n")
             for seq, case in enumerate(TRIM_CASES, 101):
                 ledger = root / str(seq)

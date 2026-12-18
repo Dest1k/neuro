@@ -143,6 +143,38 @@ void exercise(const std::string& mode,int variant=0){
         need(drops==!passive,"trim duplication");
         auto s=stream.str();need(s.find("NRESUME1 6 1401000000 1400000000 1003000000")!=s.npos,"clock model");
         std::cout<<"BEGIN "<<mode<<"\n"<<s<<"END\n";
+    }else if(mode=="buffered"){
+        // No time passes between confirm and service_control. A fresh HOLD
+        // is already local, but neither a queued GRANT nor another read
+        // should be pulled forward by this fast path.
+        const bool multiple=variant==1;
+        send(line(3)+(multiple?line(4):"")+line(multiple?5:4,0,1)+line(multiple?6:5,800));
+        tick();need(drops==1,"missing urgent reclaim");
+        confirm();need(has(3) && !has(4) && state==0,"unordered primary");
+        if(variant==4){
+            stop=true;
+            const auto stable=stream.str();
+            need(!gate.wait(stop) && stream.str()==stable && state==0,"stop consumed queued HOLD");
+            stop=false;
+        }
+        if(variant==2)hangup();
+        if(variant==3)expire_at_ack=true;
+        gate.service_control();
+        if(variant==2){
+            need(!has(4) && state<0,"ack after close");closed();
+        }else if(variant==3){
+            need(!expire_at_ack && !has(4) && state<0,"expired buffered ACK");
+        }else{
+            need(has(4) && !has(5) && state==0,"cached wait delayed second HOLD");
+            if(multiple){
+                gate.service_control();
+                need(has(5) && state==0,"cached wait delayed third HOLD");
+            }
+            const auto stable=stream.str();
+            gate.service_control();
+            need(state==0 && stream.str()==stable && drops==1 && tiles==128,"grant or duplicate");
+            finish_grant(multiple?6:5,800);
+        }
     }else if(mode=="warm_renew"){
         send(line(3)+line(4)+line(5,333));for(int i=0;i<50;++i)tick();
         confirm();need(has(3) && !gate.admit_prepared() && has(4) && !drops,"warm renewal");
@@ -294,6 +326,7 @@ int main(int argc,char** argv){
         "late_eof","drop_eof","before_eof","mid_eof"})exercise(x);
     for(int i=0;i<9;++i)exercise("bad",i);
     for(int i=0;i<4;++i)exercise("depth",i);
+    for(int i=0;i<5;++i)exercise("buffered",i);
     exercise("mixed_expiry");exercise("burst");
     for(int i=0;i<4;++i)exercise("tail",i);
     exercise("tail_fresh");exercise("tail_limit");exercise("tail_future");

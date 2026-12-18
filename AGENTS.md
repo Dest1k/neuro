@@ -130,7 +130,23 @@ record what failed and choose a different concrete approach. Do not build anothe
 agent framework, generalized installer, permissions system, or dashboard as a
 substitute for miner progress.
 
+## Engineering team, owner directive of 2026-12-18
+
+Astra leads integration. Kimi and Sol are full co-architects and independent
+developers with equal responsibility for substantive engineering packages.
+Sol alone operates the server. The former request to conserve Kimi's monthly
+allowance was withdrawn. Use available capacity for useful work, respecting
+actual provider limits, context management and existing billing safeguards.
+Assign one writer per resource in separate worktrees. Verify starts and results
+through the existing event channels. After an interrupted turn, reconcile
+completed effects and report any required owner action. Never automatically
+replay a platform refusal. Continue independent work without a persistent GOAL.
+These roles survive context compaction and rotation.
+
 ## Costs and operation
+
+The following iteration-6 provider settings apply to the historical DSH trial.
+They do not assign roles or limit the current engineering team.
 
 The owner selected `minimax/minimax-m3` for a second trial in iteration 6.
 Budget without a cache discount. Sol is a disabled fallback with explicit
