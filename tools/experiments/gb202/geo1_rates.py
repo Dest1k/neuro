@@ -174,6 +174,31 @@ def validate_report(report, mode, shape, experimental, expected_sha):
             "mode or experiment flag",
         )
     require(bct.integer(report["rows"], "rows") == shape[0], "top-level row count")
+    # The original RATE1 schema has no worker record. Do not silently drop
+    # a failed check, an orphan flag or a record from a different B/C/T run.
+    requested = report.get("shape_report", False)
+    require(type(requested) is bool, "invalid shape_report flag")
+    if requested:
+        expected = {
+            "rows": shape[0],
+            "cols": shape[1],
+            "batch": batch,
+            "controlled": not batch,
+            "pipe": not batch,
+            "timing": mode == "T",
+        }
+        require(
+            experimental
+            and sample.get("worker_shape_record_verified") is True
+            and canonical(sample.get("worker_shape_record")) == canonical(expected),
+            "missing or inconsistent NSHAPE1 evidence",
+        )
+    else:
+        require(
+            "worker_shape_record" not in sample
+            and "worker_shape_record_verified" not in sample,
+            "unexpected NSHAPE1 evidence",
+        )
     result = validate_sample(sample, mode, shape, experimental)
     median = report["median_wall_th_s"]
     key = str(shape[1])
@@ -195,6 +220,12 @@ def load_side(paths, shape, experimental, expected_sha):
             key = mode, canonical(item)
             require(key not in seen, "duplicate measurement")
             seen.add(key)
+            # Recording configuration must not give an old run a new identity.
+            if report.get("shape_report"):
+                item["worker_shape_record_verified"] = True
+                item["worker_shape_record"] = report["samples"][0][
+                    "worker_shape_record"
+                ]
             reports.append(
                 dict(
                     position=pos,

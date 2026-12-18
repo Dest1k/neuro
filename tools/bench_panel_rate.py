@@ -146,8 +146,30 @@ def steady_work(output, seconds, warmup, rows, cols, final_tiles, *, controlled=
                 checked_tiles=final - initial, th_s=(final - initial) * 128 * 4096 / 1e12 / duration)
 
 
+def shape_record(output, rows, cols, batch, controlled, pipe, timing):
+    # Compare the actual wire representation. int() also accepts +1, -0 and 1_536.
+    lines = output.splitlines()
+    records = [(i, line) for i, line in enumerate(lines) if line.lstrip().startswith(b"NSHAPE")]
+    if len(records) != 1:
+        raise ValueError("missing or duplicate NSHAPE1 record")
+    index, record = records[0]
+    flags = (batch, controlled, pipe, timing)
+    if any(type(value) is not bool for value in flags):
+        raise ValueError("invalid NSHAPE1 mode flags")
+    expected = f"NSHAPE1 {rows} {cols} " + " ".join(str(int(v)) for v in flags)
+    if record != expected.encode("ascii"):
+        raise ValueError("invalid or inconsistent NSHAPE1 geometry or mode")
+    if any(line.startswith((b"NPROG", b"NDRAIN", b"NRESUME", b"NPIPE", b"NSTEP"))
+           for line in lines[:index]):
+        raise ValueError("late NSHAPE1 record")
+    return {"rows": rows, "cols": cols, "batch": batch, "controlled": controlled,
+            "pipe": pipe, "timing": timing}
+
+
 def measure(exe, seconds, device, cols, wide=False, rows=1024, batch=False, compact=False, warmup=None,
-            controlled=False, timing=False, pipe=False, experimental_gb202geo1=False):
+            controlled=False, timing=False, pipe=False, experimental_gb202geo1=False, shape_report=False):
+    if shape_report and not experimental_gb202geo1:
+        raise ValueError("shape-report requires experimental GB202GEO1")
     if pipe and not controlled:
         raise ValueError("pipe requires controlled mode")
     if timing and not controlled:
@@ -184,6 +206,8 @@ def measure(exe, seconds, device, cols, wide=False, rows=1024, batch=False, comp
             cmd.append("--drain-events")
         if timing:
             cmd.append("--attempt-timing")
+        if shape_report:
+            cmd.append("--shape-report")
         env = dict(os.environ, NEURO_MAX_ATTEMPTS="", NEURO_MAX_SECONDS=str(seconds))
         start = time.perf_counter()
         if pipe:
@@ -231,6 +255,11 @@ def measure(exe, seconds, device, cols, wide=False, rows=1024, batch=False, comp
                       expected_tiles_per_attempt=rows * cols // 128,
                       shape_evidence=launch_path + "_and_exact_tile_counters",
                       independent_shape_proof=False)
+        if shape_report:
+            sample["worker_shape_record"] = shape_record(output, rows, cols, batch, controlled, pipe, timing)
+            sample["worker_shape_record_verified"] = True
+        elif any(line.lstrip().startswith(b"NSHAPE") for line in lines):
+            raise ValueError("unexpected NSHAPE1 record")
         if pipe:
             sample.update(status, pipe_sequence=writer.sequence)
         if timing:
@@ -263,6 +292,8 @@ def main():
     parser.add_argument("--batch", action="store_true", help="batch standalone CUDA attempts on a supported panel")
     parser.add_argument("--experimental-gb202geo1", action="store_true",
                         help="use the separately compiled 1536x6016 direct profile")
+    parser.add_argument("--shape-report", action="store_true",
+                        help="require one NSHAPE1 record from the experimental worker")
     parser.add_argument("--warmup", type=int, help="exclude this many initial seconds from a separate steady rate")
     args = parser.parse_args()
     if args.pipe and not args.controlled:
@@ -271,6 +302,8 @@ def main():
         parser.error("--attempt-timing requires --controlled")
     if args.controlled and args.warmup is None:
         parser.error("--controlled requires --warmup")
+    if args.shape_report and not args.experimental_gb202geo1:
+        parser.error("--shape-report requires --experimental-gb202geo1")
     if args.warmup is not None and not 0 <= args.warmup <= args.seconds - 2:
         parser.error("--warmup must leave at least two measured seconds")
     if args.cols is None and not args.compact and not args.experimental_gb202geo1:
@@ -294,16 +327,19 @@ def main():
         results.append(measure(exe, args.seconds, args.device, cols, args.wide and cols == 8192,
                                rows=args.rows, batch=args.batch, compact=args.compact, warmup=args.warmup,
                                controlled=args.controlled, timing=args.attempt_timing, pipe=args.pipe,
-                               experimental_gb202geo1=args.experimental_gb202geo1))
+                               experimental_gb202geo1=args.experimental_gb202geo1,
+                               shape_report=args.shape_report))
         if hashlib.sha256(exe.read_bytes()).hexdigest() != digest:
             raise RuntimeError("miner changed during measurement")
     medians = {w: statistics.median(r["th_s"] for r in results if r["cols"] == w)
                for w in sorted(set(args.cols))}
-    print(json.dumps(dict(samples=results, median_wall_th_s=medians, device=args.device, rows=args.rows,
-                          batch=args.batch, controlled=args.controlled, pipe=args.pipe,
-                          experimental_gb202geo1=args.experimental_gb202geo1,
-                          executable_sha256=digest,
-                          pool_acceptance_checked=False), allow_nan=False))
+    report = {"samples": results, "median_wall_th_s": medians, "device": args.device,
+              "rows": args.rows, "batch": args.batch, "controlled": args.controlled,
+              "pipe": args.pipe, "experimental_gb202geo1": args.experimental_gb202geo1,
+              "executable_sha256": digest, "pool_acceptance_checked": False}
+    if args.shape_report:
+        report["shape_report"] = True
+    print(json.dumps(report, allow_nan=False))
 
 
 if __name__ == "__main__":

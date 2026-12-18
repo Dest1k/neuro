@@ -254,6 +254,9 @@ void print_usage() {
         << "--compact                CUDA 1536×5120 для профиля 1024×1024, отдельный журнал.\n"
         << "                         С --inference-state одна попытка за раз, без него нужен --batch.\n"
         << "--progress               Счётчики NPROG1 для локальных замеров каждые 50 мс.\n"
+#if defined(NEURO_GB202GEO1)
+        << "--shape-report           Одна запись NSHAPE1 об окончательной форме и режиме исполнения.\n"
+#endif
         << "--attempt-timing         Замеры этапов попытки с --drain-events.\n"
         << "--drain-events           NDRAIN1 и NRESUME1 для CUDA с --progress и контроллером.\n"
         << "--drain-tiles ID         NDRAIN2 со счётчиком на уступке для --inference-pipe. ID — 32 знака 0–9, a–f.\n"
@@ -278,6 +281,9 @@ int run(int argc, char** argv) {
     std::string config_path, inference_path, stop_path;
     bool per_device = false, release_context = false, progress = false, wide = false;
     bool compact = false, batch = false, drain_events = false, timing = false, pipe = false;
+#if defined(NEURO_GB202GEO1)
+    bool shape_report = false;
+#endif
     std::string drain_generation;
     int device_override = -1;
     bool force_cpu = false;
@@ -302,6 +308,9 @@ int run(int argc, char** argv) {
         else if (arg == "--progress") progress = true;
         else if (arg == "--inference-pipe") pipe = true;
         else if (arg == "--attempt-timing") timing = true;
+#if defined(NEURO_GB202GEO1)
+        else if (arg == "--shape-report") shape_report = true;
+#endif
         else if (arg == "--drain-events") drain_events = true;
         else if (arg == "--drain-tiles") {
             if (!drain_generation.empty()) fail("Повтор --drain-tiles.");
@@ -454,6 +463,13 @@ int run(int argc, char** argv) {
     session.host = config.pool_host;
     session.port = config.pool_port;
     session.tls = config.tls;
+
+#if defined(NEURO_GB202GEO1)
+    if (shape_report)
+        std::cout << "NSHAPE1 " << options.shape.rows << ' ' << options.shape.cols << ' '
+                  << batch << ' '
+                  << controlled << ' ' << pipe << ' ' << timing << '\n' << std::flush;
+#endif
 
     std::signal(SIGINT, on_signal);
     std::signal(SIGTERM, on_signal);
