@@ -73,17 +73,18 @@ std::int64_t ns(Clock::time_point t) {
     return duration_cast<nanoseconds>(t.time_since_epoch()).count();
 }
 
-enum class Outcome { verified, replaced, checkpoint_error, rejected };
+enum class Outcome { verified, replaced, checkpoint_error, rejected, rejected_with_pending };
 
 void trial(const fs::path& path, const char* name, Stage boundary, unsigned index,
            Outcome outcome = Outcome::verified, int hold_ms = 12, bool replace_on_error = false) {
     const bool replaced = outcome == Outcome::replaced;
-    const bool invalid = outcome == Outcome::rejected;
+    const bool pending = outcome == Outcome::rejected_with_pending;
+    const bool invalid = outcome == Outcome::rejected || pending;
     const bool error = outcome == Outcome::checkpoint_error || invalid;
     bool rejection_observed = false;  // Read only after joining the worker.
     const auto expected = index + unsigned(outcome == Outcome::verified);
     ScriptPool pool;
-    pool.acknowledge_submits(SubmitBurst::normal);
+    if (!pending) pool.acknowledge_submits(SubmitBurst::normal);
     Coordinator coordinator;
     MinerLedger ledger(path, "proof-drain");
     EngineStats stats;
@@ -107,8 +108,8 @@ void trial(const fs::path& path, const char* name, Stage boundary, unsigned inde
     observe = [&](Stage stage, const Ticket& ticket) {
         if (!ticket.attempt || ticket.attempt->index != index) return;
         if (index && stage == Stage::before_prepare &&
-            !wait_until([&] { return stats.accepted == 1 || stop.load(); }, 2000))
-            throw std::runtime_error("first scripted acceptance missing");
+            !wait_until([&] { return (pending ? stats.submits : stats.accepted) == 1 || stop.load(); }, 2000))
+            throw std::runtime_error("first scripted submission or acceptance missing");
         if (invalid && stage == Stage::after_proof) reject_once = &rejection_observed;
         if (stage != boundary) return;
         ++stops;
@@ -133,7 +134,7 @@ void trial(const fs::path& path, const char* name, Stage boundary, unsigned inde
     const auto frozen = [&] {
         return records.count == int(1 + index) && stats.inference_duty == 1000 &&
                calls == index + 1 && stats.tiles == index * grid && stats.attempts == index &&
-               stats.found == index && stats.submits == index && stats.accepted == index &&
+               stats.found == index && stats.submits == index && stats.accepted == (pending ? 0u : index) &&
                pool.count_method("mining.submit") == int(index) && !stats.fatal;
     };
     require(frozen(), "unexpected prior work or premature credit");
@@ -156,6 +157,10 @@ void trial(const fs::path& path, const char* name, Stage boundary, unsigned inde
         return stats.fatal || (records.count == 3 && stats.inference_duty == 0 &&
                                stats.accepted == expected && stats.cancelled == unsigned(replaced));
     }, 5000), "neither final HOLD nor fatal error observed");
+    if (pending) {
+        require(stats.fatal && stats.submits == 1 && !stats.accepted, "invalid proof must precede reply");
+        pool.push(R"({"id":2,"result":true})");
+    }
     if (!error) {
         channel.send(4, 0);
         require(wait_until([&] { return records.count == 4; }, 2000), "zero renewal missing");
@@ -254,6 +259,7 @@ int main() {
         trial(dir.root / "error", "error", Stage::after_verify, 1, Outcome::checkpoint_error);
         trial(dir.root / "initial", "initial_error", Stage::after_verify, 0, Outcome::checkpoint_error);
         trial(dir.root / "reject", "reject", Stage::after_verify, 1, Outcome::rejected);
+        trial(dir.root / "pending_reject", "pending_reject", Stage::after_proof, 1, Outcome::rejected_with_pending);
         trial(dir.root / "initial_reject", "initial_reject", Stage::after_verify, 0, Outcome::rejected);
         trial(dir.root / "late_first", "late_first", Stage::after_verify, 0, Outcome::replaced, 0);
         for (unsigned index : {0u, 1u}) {

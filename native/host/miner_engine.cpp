@@ -183,12 +183,21 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
     std::condition_variable work_cv;
     std::deque<Item> queue;
     std::atomic<bool> compute_done{false};
+    // Only an attempt failure may wait for replies. A fatal persistence or
+    // transport failure can end that wait, never reopen it or replace its cause.
+    enum class Failure { none, replies_only, abort };
+    std::atomic<Failure> failure{Failure::none};
     // Written by the compute thread and reported after the network drain.
     std::string deferred_error;
-    const auto fail = [&](const std::string& reason) {
-        note_error(stats, options, reason, true);
+    const auto fail = [&](const std::string& reason, Failure mode = Failure::abort) {
+        auto expected = Failure::none;
+        if (failure.compare_exchange_strong(expected, mode))
+            note_error(stats, options, reason, true);
+        else if (mode == Failure::abort)
+            failure.store(Failure::abort);
         stop.store(true);
         work_cv.notify_all();
+        pool.wake_receive();
     };
     const auto work_deadline = [&](Milliseconds timeout) {
         const auto fallback = Clock::now() + timeout;
@@ -362,6 +371,10 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
                     const bool early_drain = result.status == Status::found && options.gate &&
                                              compute && options.gate->reports_drains();
                     const auto control_error = proofs ? proofs->control_error() : nullptr;
+                    // Close send admission before reclaim, checkpoint I/O or joining
+                    // the verifier. A failed finish below escalates to immediate abort.
+                    if (result.status == Status::error)
+                        fail(result.error.empty() ? "attempt failed" : result.error, Failure::replies_only);
                     if (proofs && (result.status == Status::error || control_error)) {
                         // Never acknowledge a failed reclaim. Complete verification and
                         // the normal single settlement, including any pending replies.
@@ -396,8 +409,6 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
                     finish(plan.index, result, early_drain && !control_error);
                     if (profile && (result.status == Status::miss || result.status == Status::found))
                         profile->record(result.status == Status::found);
-                    if (result.status == Status::error)
-                        throw std::runtime_error(result.error.empty() ? "attempt failed" : result.error);
                     continue;
                 }
                 // All slots are reserved. Publish each verified find before
@@ -550,12 +561,19 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
             const auto remain = std::chrono::ceil<Milliseconds>(deadline - Clock::now()).count();
             return static_cast<int>(std::clamp<Milliseconds::rep>(remain, 1, std::max(1, options.recv_timeout_ms)));
         };
+        const auto check_ack_deadline = [&] {
+            if (!pending.empty() && Clock::now() >= pending.front().deadline)
+                throw std::runtime_error("share ACK timed out");
+        };
         const auto receive = [&](const std::string& line) {
+            // A read started on time can finish late, even for a zero-time poll.
+            check_ack_deadline();
+            if (failure.load() == Failure::abort) return;
             auto message = wire::parse_message(line, confirmed);
             if (message.kind == wire::MessageKind::difficulty) {
                 if (message.difficulty > 0) confirmed = message.difficulty;
             } else if (message.kind == wire::MessageKind::notify) {
-                publish_job(message);
+                if (failure.load() == Failure::none) publish_job(message);
             } else if (message.kind == wire::MessageKind::response) {
                 const auto found = std::find_if(pending.begin(), pending.end(), [&](const Pending& entry) {
                     return entry.request == message.response.id;
@@ -575,8 +593,12 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
         try {
             pending.reserve(max_pending);
             auto drain_until = Clock::time_point::max();
-            while (!stats.fatal.load()) {
-                if (compute_done.load(std::memory_order_acquire)) {
+            for (;;) {
+                const auto mode = failure.load();
+                if (mode == Failure::abort) break;
+                if (mode == Failure::replies_only) {
+                    if (!connected || pending.empty()) break;
+                } else if (compute_done.load(std::memory_order_acquire)) {
                     std::lock_guard<std::mutex> lock(work_mu);
                     if (stop.load() && (!connected || (queue.empty() && pending.empty()))) break;
                     // A capped worker can finish without a console setting stop.
@@ -626,8 +648,7 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
                     }
                     if (!have_job && Clock::now() >= first_job_deadline)
                         throw std::runtime_error("first job timed out");
-                    if (!pending.empty() && Clock::now() >= pending.front().deadline)
-                        throw std::runtime_error("share ACK timed out");
+                    check_ack_deadline();
 
                     // Keep the front item visible to the series barrier until
                     // commit has completed. No socket I/O under either mutex.
@@ -635,7 +656,7 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
                     Item item;
                     {
                         std::lock_guard<std::mutex> lock(work_mu);
-                        if (!queue.empty() && pending.size() < max_pending) {
+                        if (failure.load() == Failure::none && !queue.empty() && pending.size() < max_pending) {
                             item = queue.front();
                             can_submit = true;
                         }
@@ -660,6 +681,8 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
                         }
                     }
                     ready_reads = 0;
+                    if (failure.load() != Failure::none) continue;
+                    check_ack_deadline();
                     if (next_request == std::numeric_limits<int>::max())
                         throw std::runtime_error("new connection required for request id rollover");
                     const int request = next_request++;
@@ -667,6 +690,7 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
                     const bool committed = coordinator.commit(item.result, [&](const Share& share) {
                         if (!share.ticket.job || share.ticket.job->connection != epoch) return false;
                         payload = submit_line(request, share, gzip, measured_hs());
+                        if (failure.load() != Failure::none) return false;
                         persist([&] { ledger.intent(item.series, item.index, epoch, request); });
                         return true;
                     });
@@ -676,6 +700,13 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
                     }
                     work_cv.notify_all();
                     if (committed) {
+                        // Final send admission is ordered against fail() after
+                        // the durable write. Never replay a stranded intent.
+                        if (failure.load() != Failure::none) {
+                            ++stats.unknown;
+                            persist([&] { ledger.uncertain(item.series, item.index); });
+                            continue;
+                        }
                         // Even a throwing send can have delivered part or all
                         // of the frame. Disconnect accounts for it exactly once.
                         pending.push_back({request, item.series, item.index,

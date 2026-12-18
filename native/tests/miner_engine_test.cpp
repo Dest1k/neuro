@@ -1388,6 +1388,144 @@ void uncertain_submit(const fs::path& path, bool fail_send) {
             "one lost intent must count exactly once in memory and on disk");
 }
 
+enum class FatalReply { accept, reject, loss, silent, storage, noise, queued, late };
+
+struct FatalPool final : PoolTransport {
+    using Clock = std::chrono::steady_clock;
+    ScriptPool& pool;
+    const FatalReply mode;
+    const EngineStats& stats;
+    const std::chrono::milliseconds timeout;
+    Gate reading;
+    Clock::time_point sent{}, closed{};
+    bool crossed = false, lost = false;
+
+    FatalPool(ScriptPool& inner, FatalReply reply, const EngineStats& counters, int ms)
+        : pool(inner), mode(reply), stats(counters), timeout(ms) {}
+
+    void connect() override { pool.connect(); }
+    void wake_receive() noexcept override { pool.wake_receive(); }
+    void send_line(std::string_view line) override {
+        if (sent == Clock::time_point{} && line.find("mining.submit") != line.npos)
+            sent = Clock::now();
+        pool.send_line(line);
+    }
+    void close() noexcept override {
+        if (closed == Clock::time_point{}) closed = Clock::now();
+        pool.close();
+    }
+    std::optional<std::string> recv_line(int ms) override {
+        if (stats.submits == 1 && !crossed &&
+            ((mode == FatalReply::queued && ms == 0) || (mode == FatalReply::late && ms > 0))) {
+            // Hold the empty pre-submit poll or the first blocking ACK read across failure.
+            reading.mark();
+            if (!wait_until([&] { return stats.fatal.load(); }, 5000))
+                throw std::runtime_error("attempt did not fail during receive");
+            crossed = Clock::now() < sent + timeout;
+            if (mode == FatalReply::queued) {
+                pool.push(R"({"id":2,"result":true})"); // Available only on the following read.
+                return std::nullopt;
+            }
+            std::this_thread::sleep_until(sent + timeout + std::chrono::milliseconds(5));
+            return R"({"id":2,"result":true})";
+        }
+        try { return pool.recv_line(ms); }
+        catch (const std::runtime_error& error) {
+            lost = std::string_view(error.what()) == "connection lost";
+            throw;
+        }
+    }
+};
+
+void fatal_attempt_reply(const fs::path& path, FatalReply reply) {
+    ScriptPool pool;
+    pool.push(notify("fatal-reply", easy_target()));
+    Coordinator coordinator;
+    MinerLedger ledger(path, "fatal-reply");
+    auto opt = options();
+    opt.defer_a_noise = true;
+    opt.ack_timeout_ms = reply == FatalReply::silent || reply == FatalReply::late ? 750 : 5000;
+    opt.recv_timeout_ms = 8;
+    opt.max_attempts = 4;
+    std::atomic<bool> stop{false};
+    std::atomic<int> calls{0};
+    EngineStats stats;
+    FatalPool tap(pool, reply, stats, opt.ack_timeout_ms);
+    const bool queued = reply == FatalReply::queued;
+    const bool barrier = queued || reply == FatalReply::late;
+    const int attempts = queued ? 3 : 2;
+    Gate failing;
+    const Compute compute = [&](const neuro::fullk::Input& input) {
+        if (++calls < attempts) return deferred_hit(input);
+        failing.mark();
+        failing.pass();
+        throw std::runtime_error("injected attempt failure");
+    };
+    std::thread worker([&] { run_miner(coordinator, ledger, tap, compute, opt, stop, stats); });
+    StopJoin join{stop, worker, &failing};
+    require(failing.wait_finished(1, 5000), "failing attempt did not start");
+    require(wait_until([&] { return stats.submits == 1; }, 2000), "first proof was not submitted");
+    if (barrier) require(tap.reading.wait_finished(1, 5000), "expected receive did not start");
+    const auto checkpoint = [&] {
+        std::ifstream input(path, std::ios::binary);
+        std::ostringstream data;
+        data << input.rdbuf();
+        require(input && data, "read fatal attempt checkpoint");
+        return data.str();
+    };
+    const auto prior = reply == FatalReply::storage ? checkpoint() : std::string{};
+    failing.release(1);
+    require(wait_until([&] { return stats.fatal.load(); }, 5000), "attempt did not fail");
+    if (reply == FatalReply::storage) {
+        // Fatal is visible before finish(). Only its checkpoint can change
+        // while the first reply is withheld. Fail the reply write, not finish.
+        require(wait_until([&] { return checkpoint() != prior; }, 2000), "missing error checkpoint");
+        require(fs::create_directory(path.string() + ".next"), "response checkpoint fault setup");
+    }
+    if (reply == FatalReply::loss) pool.fail_once();
+    if (reply == FatalReply::noise) {
+        pool.push(notify("replacement", miss_target()));
+        pool.push(R"({"id":77,"result":true})");
+    }
+    if (reply == FatalReply::accept || reply == FatalReply::reject || reply == FatalReply::storage ||
+        reply == FatalReply::noise)
+        pool.push(std::string("{\"id\":2,\"result\":") + (reply == FatalReply::reject ? "false" : "true") + "}");
+    worker.join();
+    if (barrier) require(tap.crossed, "failure did not occur inside a live ACK window");
+    if (reply == FatalReply::loss) require(tap.lost, "scripted connection loss was never received");
+    if (reply == FatalReply::silent)
+        require(tap.closed + std::chrono::milliseconds(10) >= tap.sent + tap.timeout,
+                "silent connection closed before the original ACK deadline");
+    const bool accepted = reply == FatalReply::accept || reply == FatalReply::noise || queued;
+    const bool rejected = reply == FatalReply::reject;
+    const bool uncertain = !accepted && !rejected;
+    require(calls == attempts && stats.fatal && stats.errors == 1 && stats.connections == 1 && stats.jobs == 1 &&
+                stats.submits == 1 && pool.count_method("mining.submit") == 1 &&
+                stats.accepted == accepted && stats.rejected == rejected && stats.unknown == uncertain &&
+                stats.unmatched_responses == static_cast<int>(reply == FatalReply::noise) &&
+                ledger.healthy() == (reply != FatalReply::storage),
+            "fatal attempt did not settle only the existing submission");
+    require(stats.last_error.find("injected attempt failure") != std::string::npos,
+            "response handling replaced the original attempt error");
+    const auto report = ledger.report_json();
+    const int next = report_field(report, "fatal-reply", "next");
+    const int saved_uncertain = report_field(report, "fatal-reply", "uncertain");
+    require(next == attempts && (reply == FatalReply::storage || saved_uncertain == static_cast<int>(uncertain)),
+            "fatal attempt journal does not match the delivered response: next=" + std::to_string(next) +
+                " uncertain=" + std::to_string(saved_uncertain) + " expected=" + std::to_string(uncertain) +
+                " report=" + report);
+    const fs::path recovered_path = path.string() + ".recovered";
+    require(fs::copy_file(path, recovered_path), "cannot copy the closed fatal journal");
+    MinerLedger reopened(recovered_path, "fatal-reply");
+    auto job = parse_message(notify("fatal-reply", easy_target())).job;
+    job.shape = {128, 128};
+    job.connection = 1;
+    const auto plan = reopened.claim(job);
+    require(reopened.healthy() && plan.series == 1 && plan.index == static_cast<unsigned>(attempts) &&
+                report_field(reopened.report_json(), "fatal-reply", "uncertain") == uncertain,
+            "reopened fatal journal changed the consumed prefix or certainty");
+}
+
 void fatal_compute(const fs::path& path) {
     ScriptPool pool;
     pool.push(notify("broken", miss_target()));
@@ -1676,6 +1814,14 @@ int main() {
         uncertain_submit(dir.root / "timeout.ledger", false);
         uncertain_submit(dir.root / "send.ledger", true);
         fatal_compute(dir.root / "compute.ledger");
+        fatal_attempt_reply(dir.root / "fatal-accept.ledger", FatalReply::accept);
+        fatal_attempt_reply(dir.root / "fatal-reject.ledger", FatalReply::reject);
+        fatal_attempt_reply(dir.root / "fatal-loss.ledger", FatalReply::loss);
+        fatal_attempt_reply(dir.root / "fatal-silent.ledger", FatalReply::silent);
+        fatal_attempt_reply(dir.root / "fatal-storage.ledger", FatalReply::storage);
+        fatal_attempt_reply(dir.root / "fatal-noise.ledger", FatalReply::noise);
+        fatal_attempt_reply(dir.root / "fatal-queued.ledger", FatalReply::queued);
+        fatal_attempt_reply(dir.root / "fatal-late.ledger", FatalReply::late);
         fatal_ledger(dir.root / "disk.ledger");
         tcp_framing(dir.root / "tcp.ledger");
         tls_capability();
