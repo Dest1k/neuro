@@ -96,6 +96,10 @@ class Phase:
 class RecoveryPhase(ReplayCase):
     """One fresh native process; its listener and journal outlive this object."""
 
+    # Standard attempt fixtures are fixed at 128x128. A specialized peer
+    # must supply its own proof checks before using a different panel.
+    panel_shape = (128, 128)
+
     def __init__(self, phase: Phase, *, journal: Path, **kwargs):
         super().__init__(Scenario(phase.name, attempts=phase.limit, gzip=phase.gzip), **kwargs)
         self.phase, self.journal = phase, journal
@@ -273,7 +277,8 @@ class RecoveryPhase(ReplayCase):
         self.argv = [str(self.native), "--port", str(listener.getsockname()[1]),
                      "--report", str(requested_report), "--deadline-ms", str(self.deadline_ms),
                      "--max-connections", "1", "--max-submissions", str(max(1, len(self.phase.wire_attempts))),
-                     "--max-attempts", str(self.phase.limit), "--rows", "128", "--cols", "128",
+                     "--max-attempts", str(self.phase.limit),
+                     "--rows", str(self.panel_shape[0]), "--cols", str(self.panel_shape[1]),
                      "--seed-hex", self.fixture["seed_hex"], "--journal", str(self.journal),
                      *self.backend_argv]
         if self.phase.stop_on_limit:
