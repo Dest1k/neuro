@@ -1,10 +1,12 @@
 """Synthetic bench_panel_rate JSON and NSTEP2 records. No GPU or network."""
-from collections import Counter
+import base64
+import hashlib
 import json
-from pathlib import Path
 import sys
 import tempfile
 import unittest
+from collections import Counter
+from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from attempt_profile import timings
@@ -46,6 +48,49 @@ def report(mode, index):
                 samples=[row], median_wall_th_s={"5120": row["th_s"]})
 
 
+def attachment(data):
+    return {"data": base64.b64encode(data).decode(), "sha": hashlib.sha256(data).hexdigest()}
+
+
+def lines(rows):
+    return attachment(b"".join(json.dumps(row).encode() + b"\n" for row in rows))
+
+
+def archive(paths):
+    # Operator timestamps are pairs [wall seconds, monotonic nanoseconds].
+    def stamp(s):
+        return [s + 1700000000, round(s * 1e9)]
+
+    tags = {name: {"t": stamp(t), "inv": "a" * 32} for t, name in enumerate(
+        ("enter", "hold", "ready", "go", "granted"), 1)}
+    tags["enter"]["op"] = "live"
+    tags["ready"].update(devices=[0], guarded=[0, 1, 2, 3], foreign=0, end=stamp(120)[0])
+    order = ["b1", "c1", "t1", "t2", "c2", "b2"]
+    tags.update(mapping={"t": stamp(6), "ordinal": 0, "uuid_sha": "b" * 64},
+                series={"t": stamp(7), "order": order}, clear=stamp(56),
+                complete={"t": stamp(57), "incoming": 0, "unknown": 0},
+                post={"t": stamp(58), "inv": "a" * 32}, release={"t": stamp(59), "inv": "a" * 32})
+    files, nv, freq, ctx = {}, [], [], []
+    for i, stage in enumerate(order):
+        key, start, pid = "-" + stage, 8 + i * 8, 100 + i * 2
+        out = files[key + ".stdout"] = attachment(paths[i].read_bytes())
+        err = files[key + ".stderr"] = attachment(b"")
+        tags[key + ".start"] = stamp(start)
+        tags[key + ".end"] = {"start": stamp(start), "end": stamp(start + 7), "pid": pid, "rc": 0,
+                              "out": out["sha"], "err": err["sha"]}
+        tags[key + ".clear"] = {"t": stamp(start + 7.5), "ppid": pid, "pid": pid + 1,
+                                "parent_birth": pid, "birth": pid + 1, "observed": 2}
+        for delta in (1, 5):
+            t = stamp(start + delta)[1]
+            nv.append([t, t + 1, 0, [[4096, 70, 200000, 95, 0]] * 4])
+            freq.append([t + 2, t + 3, 0, 2400])
+            ctx.append([t + 4, t + 5, [[pid + 1, 512], None, None, None]])
+        end = stamp(start + 7)[1]
+        ctx.append([end + 1, end + 2, [None] * 4])
+    files.update({".ctx": lines(ctx), ".nv": lines(nv), ".freq": lines(freq)})
+    return {"tags": tags, "files": files, "rc": None}
+
+
 class RateTests(unittest.TestCase):
     def setUp(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -56,6 +101,7 @@ class RateTests(unittest.TestCase):
 
     def test_reversed_pairs_and_distinct_clocks(self):
         result = rates.compare(self.paths)
+        self.assertNotIn("operator_series", result)
         self.assertEqual(result["mac_per_attempt"], 32212254720)
         forward, reverse = result["paired_ratios"]
         self.assertEqual((forward["order"], reverse["order"]), ("BCT", "TCB"))
@@ -70,6 +116,65 @@ class RateTests(unittest.TestCase):
         count = profile["event_samples"]
         self.assertAlmostEqual(profile["mean_stream_us"]["fullk"], 64 + len(range(0, count, 64)) / count)
         self.assertAlmostEqual(profile["mean_issue_us"]["read_frame"], .2)
+
+    def bound(self, doc, paths=None, digest=None):
+        path = self.paths[0].parent / "operator.json"
+        data = json.dumps(doc).encode()
+        path.write_bytes(data)
+        return rates.compare(paths or self.paths, archive=path,
+                             archive_sha256=digest or hashlib.sha256(data).hexdigest())
+
+    def test_operator_binding_and_same_mode_permutations(self):
+        doc = archive(self.paths)
+        result = self.bound(doc)
+        self.assertEqual(result["operator_series"]["completed_runs"], 6)
+        self.assertEqual(result["operator_series"]["gpu0_observations"], 12)
+        self.assertNotIn("uuid_sha", json.dumps(result))
+        with self.assertRaises(ValueError):
+            self.bound(doc, digest="0" * 64)
+        for i in range(3):
+            swapped = self.paths.copy()
+            swapped[i], swapped[5 - i] = swapped[5 - i], swapped[i]
+            with self.subTest(first=i), self.assertRaises(ValueError):
+                self.bound(doc, swapped)
+
+    def test_operator_missing_interrupted_or_mismatched(self):
+        for name, field, value in (
+            ("-b1.end", "out", "0" * 64), ("-t1.end", "rc", 1), ("-t1.end", "rc", False),
+            ("-t1.clear", "ppid", 100), ("-t1.clear", "pid", 999), ("-t1.clear", "observed", 1),
+            ("-t1.clear", "t", [1700000033, 33000000000]), ("-c2.end", "start", [5, 6]),
+            ("series", "order", ["b1", "c1", "t2", "t1", "c2", "b2"]),
+            ("complete", "incoming", 1), ("mapping", "ordinal", 1), ("go", "inv", "0" * 32),
+            ("ready", "end", 1700000057),
+        ):
+            doc = archive(self.paths)
+            doc["tags"][name][field] = value
+            with self.subTest(name=name, field=field), self.assertRaises(ValueError):
+                self.bound(doc)
+        for key in ("complete", "clear", "-b1.end", "-b1.clear"):
+            doc = archive(self.paths)
+            del doc["tags"][key]
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                self.bound(doc)
+        for field in ("-t1.stdout", "-c1.stderr", ".ctx", ".freq", ".nv"):
+            doc = archive(self.paths)
+            doc["files"][field]["sha"] = "0" * 64
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                self.bound(doc)
+
+    def test_abort_or_inconsistent_contexts_with_valid_checksums(self):
+        for field, change in (
+            (".nv", lambda rows: rows.append({"abort": "revoked"})),
+            (".ctx", lambda rows: rows.pop(2)),  # no post-exit scan
+            (".ctx", lambda rows: rows[0][2].__setitem__(1, [1, 1])),
+            (".ctx", lambda rows: rows[1][2].__setitem__(0, [999, 512])),
+        ):
+            doc = archive(self.paths)
+            rows = list(map(json.loads, base64.b64decode(doc["files"][field]["data"]).splitlines()))
+            change(rows)
+            doc["files"][field] = lines(rows)
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                self.bound(doc)
 
     def test_last_gap_at_stride_and_series_edges(self):
         for measured in (1, 2, 61, 62, 64, 65, 3904, 3905):

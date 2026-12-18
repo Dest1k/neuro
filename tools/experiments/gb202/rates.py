@@ -4,19 +4,26 @@
 B = batch, C = controlled pipe, T = C with attempt timing. One GPU index,
 six seconds per launch, two seconds of warmup. No miner or CUDA invocation.
 The summaries do not establish physical UUID, chronology or grant continuity.
+For one uninterrupted operator series supply --archive and --archive-sha256
+from an independent source. Reports must be the exact six stdout files. This
+binds recorded timestamps, observations and exits, not continuous hardware
+coverage, the actual UUID behind a mapping, or permission to run.
 """
 import argparse
+import base64
 import hashlib
 import json
 import math
-from pathlib import Path
+import re
 import sys
+from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from attempt_profile import CPU, GPU, ISSUE, STRIDE, WARMUP
 
 KIT = "ef5c7ddaecd6c14ce4a010169d761cd7eb58680ed315bad6463efc31e1f95a95"
-ORDER = "BCTTCB"
+STAGES = ("b1", "c1", "t1", "t2", "c2", "b2")
+ORDER = "".join(name[0].upper() for name in STAGES)
 TILES = 1536 * 5120 // 128
 MAC = TILES * 128 * 4096
 
@@ -158,7 +165,101 @@ def unique_keys(items):
     return result
 
 
-def compare(paths):
+def _mono(stamp):
+    check(type(stamp) is list and len(stamp) == 2, "operator timestamp")
+    number(stamp[0], "wall clock")
+    return integer(stamp[1], "monotonic ns", 1)
+
+
+def _bind_series(runs, raw, expected):
+    """Check the operator's BCT tags and attachments. Never expose private rows."""
+    from experiments.gb202.thermal import check_scans
+
+    check(hashlib.sha256(raw).hexdigest() == expected, "archive checksum")
+    doc = json.loads(raw, object_pairs_hook=unique_keys)
+    tags, files = doc["tags"], doc["files"]
+    # Outer rc can be null. The six command exits are in their own .end tags.
+    check(doc["rc"] is None or integer(doc["rc"], "archive rc") == 0, "archive exit")
+    check(not {"failure", "-post.failure", "abort", "revoked"}.intersection(tags)
+          and tags["series"]["order"] == list(STAGES), "interrupted or unexpected series")
+    check({key for key in tags if key.startswith("-")} ==
+          {f"-{s}.{k}" for s in STAGES for k in ("start", "end", "clear")}, "command tags")
+    check({key for key in files if key.startswith("-")} ==
+          {f"-{s}.{k}" for s in STAGES for k in ("stdout", "stderr")}, "command output")
+    scope = ("enter", "hold", "ready", "go", "granted", "post", "release")
+    inv = tags["enter"]["inv"]
+    check(re.fullmatch("[0-9a-f]{32}", inv) and all(tags[k]["inv"] == inv for k in scope)
+          and tags["enter"]["op"] == "live", "operator invocation")
+    ready, mapping, complete = tags["ready"], tags["mapping"], tags["complete"]
+    check(ready["devices"] == [0] and ready["guarded"] == list(range(4))
+          and all(type(v) is int for v in ready["devices"] + ready["guarded"])
+          and integer(mapping["ordinal"], "ordinal") == 0
+          and re.fullmatch("[0-9a-f]{64}", mapping["uuid_sha"]), "device mapping")
+    for obj, field in ((ready, "foreign"), (complete, "incoming"), (complete, "unknown")):
+        check(integer(obj[field], field) == 0, "unexpected demand")
+    timeline = [_mono(tags[k]["t"]) for k in (*scope[:5], "mapping", "series")]
+    series = previous = timeline[-1]
+    clear = _mono(tags["clear"])
+    timeline += [clear, _mono(complete["t"]), _mono(tags["post"]["t"]), _mono(tags["release"]["t"])]
+    check(timeline == sorted(timeline) and clear - series < 74_000_000_000
+          and complete["t"][0] < number(ready["end"], "operator deadline"), "series time")
+
+    def attachment(name):
+        entry = files[name]
+        data = base64.b64decode(entry["data"], validate=True)
+        check(hashlib.sha256(data).hexdigest() == entry["sha"], "attachment checksum")
+        return data
+
+    def scans(name):
+        data = attachment(name)
+        check(data.endswith(b"\n"), "truncated scan")
+        return [json.loads(line, object_pairs_hook=unique_keys) for line in data.splitlines()]
+
+    nv, freq, contexts = map(scans, (".nv", ".freq", ".ctx"))
+    check_scans(nv, 3)  # Also rejects the operator's abort record.
+    check_scans(contexts, 2)
+    for row, clock in zip(nv, freq, strict=True):
+        check(len(clock) == 4 and row[1] <= integer(clock[0], "clock") <= integer(clock[1], "clock"),
+              "clock scan")
+    occupied = sum(cards[0] is not None for _, _, cards in contexts)
+    check(all(cards[1:] == [None] * 3 for _, _, cards in contexts), "other GPU")
+    count, identities = 0, set()
+    for stage, run in zip(STAGES, runs, strict=True):
+        key = "-" + stage
+        start, end, done = (tags[key + suffix] for suffix in (".start", ".end", ".clear"))
+        begin, exit_ns, finished = _mono(start), _mono(end["end"]), _mono(done["t"])
+        check(start == end["start"] and previous < begin < exit_ns <= finished <= clear
+              and run["wall"]["seconds"] * 1e9 <= exit_ns - begin
+              and finished - begin < 11_000_000_000, "command time")
+        check(any(begin <= row[0] <= row[1] <= exit_ns for row in nv), "board scans")
+        check(integer(end["rc"], "exit") == 0 and not attachment(key + ".stderr")
+              and end["err"] == files[key + ".stderr"]["sha"]
+              and 1 <= len(attachment(key + ".stdout")) <= 500000
+              and end["out"] == files[key + ".stdout"]["sha"] == run["sha256"], "command report")
+        # .clear is saved only after Trial.finish. Cross-check the sampled child
+        # against it and the final unconditional empty scan after parent exit.
+        pid = integer(done["pid"], "child", 1)
+        check(integer(end["pid"], "parent", 1) == integer(done["ppid"], "ppid", 1) != pid
+              and integer(done["parent_birth"], "parent birth", 1) <= integer(done["birth"], "birth", 1),
+              "observed process")
+        for identity in ((pid, done["birth"]), (done["ppid"], done["parent_birth"])):
+            check(identity not in identities, "reused process")
+            identities.add(identity)
+        block = [(lo, hi, cards[0]) for lo, hi, cards in contexts if begin <= lo <= hi <= finished]
+        active = [i for i, (_, _, card) in enumerate(block) if card is not None]
+        n = integer(done["observed"], "observations", 2)
+        check(len(active) == n and active[-1] - active[0] + 1 == n
+              and all(block[i][0] < exit_ns and len(block[i][2]) == 2
+                      and integer(block[i][2][0], "context pid") == pid
+                      for i in active)
+              and block[-1][0] >= exit_ns and block[-1][2] is None, "context lifetime")
+        count += n
+        previous = finished
+    check(count == occupied, "context outside command")
+    return {"archive_sha256": expected, "completed_runs": len(runs), "gpu0_observations": count}
+
+
+def compare(paths, *, archive=None, archive_sha256=None):
     check(len(paths) == len(ORDER), "expected six reports")
     runs, seen = [], set()
     for i, (path, mode) in enumerate(zip(paths, ORDER), 1):
@@ -181,15 +282,24 @@ def compare(paths):
             rates = {mode: run[window]["th_s"] for mode, run in by_mode.items()}
             pair[window] = {f"{a}/{b}": rates[a] / rates[b] for a, b in ("CB", "TC", "TB")}
         pairs.append(pair)
-    return dict(order=ORDER, device=0, executable_sha256=KIT, mac_per_attempt=MAC,
-                pool_acceptance_checked=False, runs=runs, paired_ratios=pairs)
+    result = {"order": ORDER, "device": 0, "executable_sha256": KIT, "mac_per_attempt": MAC,
+              "pool_acceptance_checked": False, "runs": runs, "paired_ratios": pairs}
+    if archive is not None or archive_sha256 is not None:
+        try:
+            result["operator_series"] = _bind_series(runs, Path(archive).read_bytes(), archive_sha256)
+        except (KeyError, TypeError, IndexError, OverflowError, ValueError, OSError, RecursionError) as exc:
+            raise ValueError("invalid or incomplete operator archive") from exc
+    return result
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reports", type=Path, nargs=6)
+    parser.add_argument("--archive", type=Path)
+    parser.add_argument("--archive-sha256")
     args = parser.parse_args()
     try:
-        print(json.dumps(compare(args.reports), allow_nan=False, indent=2))
+        result = compare(args.reports, archive=args.archive, archive_sha256=args.archive_sha256)
+        print(json.dumps(result, allow_nan=False, indent=2))
     except ValueError as exc:
         parser.error(str(exc))
