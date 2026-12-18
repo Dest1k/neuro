@@ -54,11 +54,11 @@ def images(request):
     return [pixels(p["image_url"]["url"]) for p in request["messages"][0]["content"][:-1]]
 
 
-def block(n, strategy):
+def block(n, strategy, *, caches=(False, False), phase="first"):
     def exchange(payload, *, caches, phase):
         answer = strategy([color(raw) for raw in images(payload)])
         return reply(answer), caches, 0, 0
-    return [v.probe(c, "fixture", exchange, stack="C", caches=(False, False), phase="first")
+    return [v.probe(c, "fixture", exchange, stack="C", caches=caches, phase=phase)
             for c in v.matrix(n) if c.question == "edges"]
 
 
@@ -153,6 +153,56 @@ class VisionPositions(unittest.TestCase):
             with self.assertRaises(ValueError):
                 v.probe(v.Case(4), "fixture", lambda *a, **k: (reply("RED,YELLOW"), obs, hits, 0),
                         stack="A", caches=(False, False), phase="first")
+
+    def test_same_input_separates_prefix_and_image_counts(self):
+        counts = {(True, False): (128, None), (False, True): (None, 4),
+                  (True, True): (128, 0), (False, False): (0, None)}
+
+        def exchange(req, *, caches, phase):
+            return reply("RED,YELLOW"), caches, *counts[caches]
+
+        rows = [v.probe(v.Case(4), "fixture", exchange, stack="A", caches=mode, phase="first")
+                for mode in counts]
+        self.assertEqual(len({r["input_sha256"] for r in rows}), 1)
+        self.assertEqual({r["caches"]: (r["cached_tokens"], r["cached_images"])
+                          for r in rows}, counts)
+
+    def test_same_input_can_change_semantic_without_raw_text(self):
+        # Synthetic responses. The missing historical reply cannot be reconstructed.
+        def exchange(req, *, caches, phase):
+            if phase == "first":
+                return reply(" red, blue "), caches, 0, None
+            return reply("RED,YELLOW"), caches, 18432, None
+
+        case = v.Case(100)
+        first, repeat = [v.probe(case, "fixture", exchange, stack="A", caches=(True, True),
+                                 phase=phase) for phase in ("first", "repeat")]
+        self.assertEqual(first["input_sha256"], repeat["input_sha256"])
+        self.assertEqual((first["parsed"], first["exact"], first["semantic"]),
+                         ("RED,BLUE", False, False))
+        self.assertEqual((repeat["parsed"], repeat["exact"], repeat["semantic"]),
+                         ("RED,YELLOW", True, True))
+        self.assertNotIn(" red, blue ", json.dumps(first))
+        self.assertEqual((first["cached_tokens"], repeat["cached_tokens"]), (0, 18432))
+        self.assertIsNone(first["cached_images"])
+        self.assertIsNone(repeat["cached_images"])
+
+    def test_signatures_isolate_phases_and_cache_modes(self):
+        def edges(colors):
+            return colors[0] + "," + colors[-1]
+
+        first = block(4, lambda c: c[0] + "," + c[1], caches=(True, False))
+        repeat = block(4, edges, caches=(True, False), phase="repeat")
+        self.assertEqual([r["input_sha256"] for r in first],
+                         [r["input_sha256"] for r in repeat])
+        self.assertEqual(v.signatures(4, first), ["first_two"])
+        self.assertEqual(v.signatures(4, repeat), ["edges"])
+        # Keep each change exactly once. Change only phase or only the MM cache.
+        for other in (block(4, edges, caches=(True, False)),
+                      block(4, edges, caches=(True, True), phase="repeat")):
+            self.assertEqual(v.signatures(4, other), ["edges"])
+            with self.assertRaises(ValueError):
+                v.signatures(4, repeat[:-1] + other[-1:])
 
     def test_no_retry_or_network_fallback(self):
         calls = []
