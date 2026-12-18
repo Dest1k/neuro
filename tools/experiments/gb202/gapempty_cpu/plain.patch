@@ -1,0 +1,15 @@
+--- series.cpp
++++ plain.cpp
+@@ -95 +95 @@
+-            check(entries==length && x.attempts==length && x.profile_attempts==length &&
++            check(entries==length && x.attempts==length && x.profile_attempts==0 &&
+@@ -128 +128 @@
+-    opt.timing=&profile;
++    opt.timing=nullptr;
+@@ -137,3 +136,0 @@
+-        call.prior=ns(profile.pending.done);
+-        call.read_ns=profile.read_ns;
+-        call.stamps=profile.stamps;
+@@ -157 +154 @@
+-        && profile.attempts==length && stats.tiles==length*61440 && stats.cancelled<=1,"unexpected work");
++        && profile.attempts==0 && stats.tiles==length*61440 && stats.cancelled<=1,"unexpected work");

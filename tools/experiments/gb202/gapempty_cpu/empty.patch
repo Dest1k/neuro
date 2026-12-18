@@ -1,0 +1,41 @@
+--- inference_gate.cpp
++++ empty.cpp
+@@ -20 +20 @@
+-#if defined(__linux__) && defined(NEURO_PIPE_WAKE)
++#if defined(__linux__)
+@@ -156,0 +157,14 @@
++#if defined(__linux__)
++    // Save exactly the old deadline. Only the next wait may restore it.
++    steady_clock::time_point deferred{};
++    steady_clock::time_point empty_deadline() {
++        const auto limit = std::exchange(deferred, steady_clock::time_point{});
++        if (limit == steady_clock::time_point{} || broken || !queued.empty() || last.empty())
++            return {};
++        pollfd watch{fd, POLLIN, 0};
++        if (::poll(&watch, 1, 0) != 0) return {}; // including HUP, errors and EINTR
++        const auto wall = duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count();
++        return wall >= timestamp && wall - timestamp < ttl_ms ? limit : steady_clock::time_point{};
++    }
++#endif
++
+@@ -157,0 +172,3 @@
++#if defined(__linux__)
++        deferred = {}; // explicit admission or service_control always wins
++#endif
+@@ -400,0 +418,6 @@
++#if defined(__linux__)
++        // The clock sample below follows poll(0). An expired cache or monotonic
++        // TTL therefore goes through the ordinary read, even after preemption.
++        if (pipe && grant.permille == 1000 && poll == Clock::time_point{})
++            poll = pipe->empty_deadline();
++#endif
+@@ -446 +468,0 @@
+-#if defined(__linux__) && defined(NEURO_PIPE_RECHECK)
+@@ -449 +471,4 @@
+-        // Let the next wait read it after miss accounting and before claim.
++        // Probe only after miss accounting, before the next claim.
++#if defined(__linux__)
++        if (grant.permille == 1000) pipe->deferred = poll;
++#endif
+@@ -451 +475,0 @@
+-#endif

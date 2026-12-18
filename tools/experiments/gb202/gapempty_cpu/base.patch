@@ -1,0 +1,9 @@
+--- inference_gate.cpp
++++ base.cpp
+@@ -446,6 +445,0 @@
+-#if defined(__linux__) && defined(NEURO_PIPE_RECHECK)
+-    } else if (pipe) {
+-        // A short callback can queue HOLD inside the cached grant period.
+-        // Let the next wait read it after miss accounting and before claim.
+-        poll = {};
+-#endif

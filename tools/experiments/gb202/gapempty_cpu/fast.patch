@@ -1,0 +1,6 @@
+--- inference_gate.cpp
++++ fast.cpp
+@@ -446 +445,0 @@
+-#if defined(__linux__) && defined(NEURO_PIPE_RECHECK)
+@@ -451 +449,0 @@
+-#endif
