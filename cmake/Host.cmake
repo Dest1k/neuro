@@ -115,6 +115,29 @@ if(NEURO_BUILD_CPU_CHECKS)
   add_test(NAME neuro_miner_engine COMMAND neuro_miner_engine_test)
   set_tests_properties(neuro_miner_engine PROPERTIES TIMEOUT 180)
 
+  option(NEURO_TEST_PROOF_DRAIN "Check HOLD during real CPU proof processing on Linux x86-64" OFF)
+  if(NEURO_TEST_PROOF_DRAIN)
+    if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64"
+       OR NOT CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang)$" OR NEURO_ENABLE_CUDA
+       OR CMAKE_INTERPROCEDURAL_OPTIMIZATION)
+      message(FATAL_ERROR "proof drain requires Linux x86-64, GNU-compatible --wrap, CPU and no LTO")
+    endif()
+    set(drain_symbols "${CMAKE_CURRENT_BINARY_DIR}/proof_drain_symbols.hpp")
+    set(drain_flags "${CMAKE_CURRENT_BINARY_DIR}/proof_drain_link.rsp")
+    add_custom_command(OUTPUT "${drain_symbols}" "${drain_flags}"
+      COMMAND "${CMAKE_COMMAND}" "-DNM=${CMAKE_NM}" "-DENGINE=$<TARGET_FILE:neuro_miner_engine>"
+              "-DJOB=$<TARGET_FILE:neuro_mining_job>" -P "${CMAKE_SOURCE_DIR}/native/tests/proof_drain.cmake"
+      DEPENDS neuro_miner_engine neuro_mining_job native/tests/proof_drain.cmake
+      VERBATIM)
+    add_executable(neuro_proof_drain_test native/tests/miner_engine_test.cpp "${drain_symbols}" "${drain_flags}")
+    target_compile_definitions(neuro_proof_drain_test PRIVATE NEURO_TEST_PROOF_DRAIN=1)
+    target_include_directories(neuro_proof_drain_test PRIVATE native "${CMAKE_CURRENT_BINARY_DIR}")
+    target_link_options(neuro_proof_drain_test PRIVATE "LINKER:@${drain_flags}")
+    target_link_libraries(neuro_proof_drain_test PRIVATE neuro_miner_engine)
+    add_test(NAME neuro_proof_drain COMMAND neuro_proof_drain_test)
+    set_tests_properties(neuro_proof_drain PROPERTIES TIMEOUT 30 ENVIRONMENT "RAYON_NUM_THREADS=2")
+  endif()
+
   if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_executable(neuro_gb202_control_test native/tests/gb202_control_test.cpp)
     target_link_libraries(neuro_gb202_control_test PRIVATE neuro_miner_engine)

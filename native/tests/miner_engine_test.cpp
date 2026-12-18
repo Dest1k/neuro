@@ -1620,6 +1620,10 @@ void tls_capability() {
 
 } // namespace
 
+#ifdef NEURO_TEST_PROOF_DRAIN
+#include "proof_drain_symbols.hpp"
+#include "proof_drain.inc"
+#else
 int main() {
     try {
         TemporaryDirectory dir;
@@ -1682,3 +1686,4 @@ int main() {
     std::cout << "miner engine checks: " << checks << '\n';
     return 0;
 }
+#endif
