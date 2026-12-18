@@ -13,6 +13,10 @@ must invalidate a full-grant trial and any fleet run still measuring.
 In the Linux harness use `run_window(..., pipe=True, drain_events=True)`.
 Keep decode disabled until a separately authorized idle-only run passes.
 
+The [DRAIN4 replay](gb202-drain4-20261218.md) checks each observed HOLD
+against its own worker's write interval. A fresh renewal cannot replace
+the required first ACK of a phase. A fresh stamp cannot prove delivery.
+
 ## Ordering on a verified hit
 
 With drain reporting and a synchronous backend, the worker checks the

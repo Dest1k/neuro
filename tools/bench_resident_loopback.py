@@ -42,9 +42,26 @@ else:
     from verify_fleet_window import _progress, _totals_match
 
 
+_NIF1_TTL_NS = 350_000_000
+
+
 def _idle():
     return SimpleNamespace(running=0, waiting=0, ttft_ms=None, itl_ms=None,
                            prefill=False, decoding=False, kv_fraction=None)
+
+
+def _check_hold_ack(frame, key, seen, ack):
+    writes = frame.get("writes")
+    bounds = writes.get(key) if isinstance(writes, dict) else None
+    require(isinstance(bounds, (list, tuple)) and len(bounds) == 2
+            and all(type(t) is int for t in bounds), "missing HOLD write bounds")
+    before, after = bounds
+    require(frame["start_ns"] <= before <= after <= frame["end_ns"]
+            and before <= seen <= ack, "wrong HOLD write interval")
+    # The command existed by both the end of this worker's write and its
+    # observation. The writer may have been descheduled before recording
+    # 'after'. Only reject a provably expired stamp, not a slow group send.
+    require(ack - min(after, seen) < _NIF1_TTL_NS, "expired drain ACK")
 
 
 def _audit(root, report, *, through_ns=None):
@@ -69,6 +86,12 @@ def _audit(root, report, *, through_ns=None):
         output = _read_output(path)
         events, snapshots = _record_bytes(output, commands, shutdown_ns=report.get("pipe_shutdown_ns"),
                                           generation=generations.get(key))
+        for frame in frames:
+            seq = frame["sequences"][key]
+            if not commands[seq][2] and seq in events:
+                # Check observed renewals too. A missing phase-opening ACK
+                # is still handled by the exact sequence check below.
+                _check_hold_ack(frame, key, events[seq][0], events[seq][-1])
         samples = _progress(output, {})
         first_grant = next((start for start, _, duty in commands.values() if duty), None)
         startup = [(t, n, duty) for t, n, duty in samples if first_grant is None or t < first_grant]
@@ -221,7 +244,7 @@ def run(root, miner, devices, *, cycles=None, panel="square", available=None,
         def recheck_grant():
             check()
             now = clock()
-            require(now - begin < 200_000_000 and now - report["frames"][-1]["start_ns"] < 350_000_000,
+            require(now - begin < 200_000_000 and now - report["frames"][-1]["start_ns"] < _NIF1_TTL_NS,
                     "stale decision or expired heartbeat")
 
         start = clock()

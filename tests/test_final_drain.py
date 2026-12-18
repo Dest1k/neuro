@@ -1,5 +1,7 @@
 """Replay synthetic per-worker stdout. No worker, network, GPU or proof verdict."""
 
+import hashlib
+import json
 import sys
 import tempfile
 import unittest
@@ -124,6 +126,107 @@ class FinalDrainTests(unittest.TestCase):
             fleet_drain._commands(report["frames"], DEVICES.index(2), "2"),
             shutdown_ns=report.get("pipe_shutdown_ns"),
         )
+
+    def test_drain4_archived_holds(self):
+        data = (
+            Path(__file__).resolve().parents[1] / "docs" / "gb202-drain4-20261218.jsonl"
+        )
+        raw = data.read_bytes()
+        self.assertEqual(
+            hashlib.sha256(raw).hexdigest(),
+            "85d440848661e167499f227ac8cbaba0404b55b7bf55c51e5584479b107ff817",
+        )
+        for line in raw.splitlines():
+            case = json.loads(line)
+            with self.subTest(version=case["version"], case=case["case"]):
+                root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+                (root / "0").mkdir()
+                (root / "0/output").write_bytes(
+                    ("\n".join(case["lines"]) + "\n").encode()
+                )
+                report = dict(
+                    asdict(GEOMETRY),
+                    devices=[0],
+                    drain_generations={"0": case["generation"]},
+                    frames=case["frames"],
+                    phases=case["phases"],
+                )
+                # The two delayed cases cannot be distinguished by receipt time alone.
+                commands = fleet_drain._commands(report["frames"], 0, "0")
+                records, snapshots = fleet_drain._record_bytes(
+                    (root / "0/output").read_bytes(),
+                    commands,
+                    generation=case["generation"],
+                )
+                self.assertEqual(snapshots[5], 2 * GRID)
+                if 4 in records:
+                    end = report["frames"][2]["writes"]["0"][1]
+                    stamp = records[4][-1]
+                    sync, lo, hi, received = case["deliveries"]["4"]
+                    self.assertTrue(stamp <= sync <= lo <= hi <= received)
+                    self.assertEqual(stamp - end >= 350 * MS, case["case"] == "reclaim")
+                    self.assertEqual(
+                        received - end >= 350 * MS, case["case"] != "normal"
+                    )
+                if case["case"] == "normal":
+                    probe._audit(root, report)
+                    worker = report["phases"][-1]["workers"]["0"]
+                    self.assertEqual(
+                        (worker["sequence"], worker["ack_tiles"]), (4, 2 * GRID)
+                    )
+                elif case["case"] == "sink":
+                    # The ACK stamp was fresh, but delivery and progress were delayed.
+                    with self.assertRaisesRegex(
+                        RuntimeError, "insufficient progress coverage"
+                    ):
+                        probe._audit(root, report)
+                else:
+                    why = (
+                        "expired drain ACK"
+                        if case["version"] == "base"
+                        else "missing exact drain ACK"
+                    )
+                    with self.assertRaisesRegex(RuntimeError, why):
+                        probe._audit(root, report)
+
+    def test_ack_age_uses_the_worker_write_and_observation(self):
+        frame = {
+            "start_ns": 0,
+            "end_ns": 800 * MS,
+            "writes": {"0": [10 * MS, 20 * MS], "1": [410 * MS, 420 * MS]},
+        }
+        # A long broadcast to other workers does not age the last worker's HOLD.
+        probe._check_hold_ack(frame, "1", 425 * MS, 770 * MS - 1)
+        with self.assertRaisesRegex(RuntimeError, "expired drain ACK"):
+            probe._check_hold_ack(frame, "1", 425 * MS, 770 * MS)
+        # The reader saw the frame before the writer logged its return.
+        probe._check_hold_ack(frame, "0", 11 * MS, 361 * MS - 1)
+        with self.assertRaisesRegex(RuntimeError, "expired drain ACK"):
+            probe._check_hold_ack(frame, "0", 11 * MS, 361 * MS)
+        with self.assertRaisesRegex(RuntimeError, "wrong HOLD write interval"):
+            probe._check_hold_ack(frame, "1", 400 * MS, 430 * MS)
+        with self.assertRaisesRegex(RuntimeError, "missing HOLD write bounds"):
+            probe._check_hold_ack(frame, "2", 425 * MS, 430 * MS)
+
+    def test_ack_age_covers_observed_renewals(self):
+        root, report = self.fixture(
+            renewal=195,
+            shutdown=None,
+            common={"extra": [progress(t, 3) for t in (400, 560, 610)]},
+        )
+        report["phases"][-1]["last_ns"] = 630 * MS
+        probe._audit(root, report)
+        log = root / "2/output"
+        lines = log.read_text().splitlines()
+        line = next(s for s in lines if s.startswith("NDRAIN1 5 "))
+        lines.remove(line)
+        stamp = report["frames"][-1]["writes"]["2"][1] + 350 * MS
+        lines.insert(
+            lines.index(progress(610, 3)), line.rsplit(" ", 1)[0] + f" {stamp}"
+        )
+        log.write_text("\n".join(lines) + "\n")
+        with self.assertRaisesRegex(RuntimeError, "expired drain ACK"):
+            probe._audit(root, report)
 
     def test_last_hold_and_final_without_resume(self):
         for phase in ("warm_hold", "final"):
