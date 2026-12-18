@@ -1,0 +1,273 @@
+{
+  "schema": "neuro.geo1_readyengine.v2",
+  "status": "pass",
+  "checks": 16340,
+  "cases": 6,
+  "finish_entries": 20,
+  "finish_returns": 18,
+  "attempts": 16,
+  "tiles": 1069056,
+  "lose_calls": 8,
+  "panels": 24,
+  "run_returns": 6,
+  "reopens": 6,
+  "duplicate_rejections": 30,
+  "injected_before": 2,
+  "injected_after": 2,
+  "observations": [
+    {
+      "case": "5120-control",
+      "finish_entries": 4,
+      "finish_returns": 4,
+      "attempts": 4,
+      "misses": 4,
+      "tiles": 245760,
+      "fatal": false,
+      "last_error": "",
+      "lose_calls": 2,
+      "run_returned": true,
+      "next_series": 1,
+      "next_index": 4,
+      "engine_stop": false,
+      "errors": 0,
+      "unknown": 0,
+      "final_cleanup": true,
+      "entered_indices": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "returned_indices": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "closed_miss": 4,
+      "closed_running": 0,
+      "reopened_miss": 4,
+      "interrupted": 0,
+      "refused": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "following_index": 5,
+      "submits": 0,
+      "cancelled": 0
+    },
+    {
+      "case": "5120-before",
+      "finish_entries": 3,
+      "finish_returns": 2,
+      "attempts": 2,
+      "misses": 2,
+      "tiles": 122880,
+      "fatal": true,
+      "last_error": "readyengine: injected before finish",
+      "lose_calls": 1,
+      "run_returned": true,
+      "next_series": 1,
+      "next_index": 4,
+      "engine_stop": true,
+      "errors": 1,
+      "unknown": 0,
+      "final_cleanup": false,
+      "entered_indices": [
+        0,
+        1,
+        2
+      ],
+      "returned_indices": [
+        0,
+        1
+      ],
+      "closed_miss": 2,
+      "closed_running": 2,
+      "reopened_miss": 2,
+      "interrupted": 2,
+      "refused": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "following_index": 5,
+      "submits": 0,
+      "cancelled": 0
+    },
+    {
+      "case": "5120-after",
+      "finish_entries": 3,
+      "finish_returns": 3,
+      "attempts": 2,
+      "misses": 2,
+      "tiles": 122880,
+      "fatal": true,
+      "last_error": "readyengine: injected after finish",
+      "lose_calls": 1,
+      "run_returned": true,
+      "next_series": 1,
+      "next_index": 4,
+      "engine_stop": true,
+      "errors": 1,
+      "unknown": 0,
+      "final_cleanup": false,
+      "entered_indices": [
+        0,
+        1,
+        2
+      ],
+      "returned_indices": [
+        0,
+        1,
+        2
+      ],
+      "closed_miss": 3,
+      "closed_running": 1,
+      "reopened_miss": 3,
+      "interrupted": 1,
+      "refused": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "following_index": 5,
+      "submits": 0,
+      "cancelled": 0
+    },
+    {
+      "case": "6016-control",
+      "finish_entries": 4,
+      "finish_returns": 4,
+      "attempts": 4,
+      "misses": 4,
+      "tiles": 288768,
+      "fatal": false,
+      "last_error": "",
+      "lose_calls": 2,
+      "run_returned": true,
+      "next_series": 1,
+      "next_index": 4,
+      "engine_stop": false,
+      "errors": 0,
+      "unknown": 0,
+      "final_cleanup": true,
+      "entered_indices": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "returned_indices": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "closed_miss": 4,
+      "closed_running": 0,
+      "reopened_miss": 4,
+      "interrupted": 0,
+      "refused": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "following_index": 5,
+      "submits": 0,
+      "cancelled": 0
+    },
+    {
+      "case": "6016-before",
+      "finish_entries": 3,
+      "finish_returns": 2,
+      "attempts": 2,
+      "misses": 2,
+      "tiles": 144384,
+      "fatal": true,
+      "last_error": "readyengine: injected before finish",
+      "lose_calls": 1,
+      "run_returned": true,
+      "next_series": 1,
+      "next_index": 4,
+      "engine_stop": true,
+      "errors": 1,
+      "unknown": 0,
+      "final_cleanup": false,
+      "entered_indices": [
+        0,
+        1,
+        2
+      ],
+      "returned_indices": [
+        0,
+        1
+      ],
+      "closed_miss": 2,
+      "closed_running": 2,
+      "reopened_miss": 2,
+      "interrupted": 2,
+      "refused": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "following_index": 5,
+      "submits": 0,
+      "cancelled": 0
+    },
+    {
+      "case": "6016-after",
+      "finish_entries": 3,
+      "finish_returns": 3,
+      "attempts": 2,
+      "misses": 2,
+      "tiles": 144384,
+      "fatal": true,
+      "last_error": "readyengine: injected after finish",
+      "lose_calls": 1,
+      "run_returned": true,
+      "next_series": 1,
+      "next_index": 4,
+      "engine_stop": true,
+      "errors": 1,
+      "unknown": 0,
+      "final_cleanup": false,
+      "entered_indices": [
+        0,
+        1,
+        2
+      ],
+      "returned_indices": [
+        0,
+        1,
+        2
+      ],
+      "closed_miss": 3,
+      "closed_running": 1,
+      "reopened_miss": 3,
+      "interrupted": 1,
+      "refused": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "following_index": 5,
+      "submits": 0,
+      "cancelled": 0
+    }
+  ]
+}

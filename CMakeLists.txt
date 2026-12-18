@@ -318,6 +318,16 @@ if(NEURO_GB202GEO1 AND NEURO_BUILD_CPU_CHECKS)
     endforeach()
     unset(geo1_probe)
 
+    # Linker probes are private to the Linux/GCC CPU experiment.
+    add_executable(neuro_gb202geo1_readyengine_test tools/experiments/gb202/geo1_readyengine.cpp)
+    target_compile_options(neuro_gb202geo1_readyengine_test PRIVATE -Wall -Wextra -Werror)
+    target_link_libraries(neuro_gb202geo1_readyengine_test PRIVATE neuro_miner_engine)
+    target_link_options(neuro_gb202geo1_readyengine_test PRIVATE
+      "LINKER:--wrap=_ZN5neuro4host11MinerLedger6finishEmjNS0_14AttemptOutcomeE"
+      "LINKER:--wrap=_ZN5neuro4host11MinerLedger15lose_connectionEm")
+    add_test(NAME neuro_gb202geo1_readyengine COMMAND neuro_gb202geo1_readyengine_test)
+    set_tests_properties(neuro_gb202geo1_readyengine PROPERTIES TIMEOUT 60)
+
     # Separate CPU-only loopback experiment. Keep the existing replay gate intact.
     add_executable(neuro_gb202_dual_replay EXCLUDE_FROM_ALL native/host/pool_replay_client.cpp)
     target_compile_definitions(neuro_gb202_dual_replay PRIVATE NEURO_GB202_DUAL_REPLAY=1)
