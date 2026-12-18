@@ -24,6 +24,7 @@ from attempt_profile import CPU, GPU, ISSUE, STRIDE, WARMUP
 KIT = "ef5c7ddaecd6c14ce4a010169d761cd7eb58680ed315bad6463efc31e1f95a95"
 STAGES = ("b1", "c1", "t1", "t2", "c2", "b2")
 ORDER = "".join(name[0].upper() for name in STAGES)
+GROUP_ORDER = ((False, False), (False, True), (True, False), (True, True))
 TILES = 1536 * 5120 // 128
 MAC = TILES * 128 * 4096
 
@@ -72,8 +73,7 @@ def profile(data, attempts, elapsed):
         check(integer(data[key], key) == value, key)
     groups = data["groups"]
     check(type(groups) is list and len(groups) == len(expected), "NSTEP groups")
-    gap_us = 0.
-    host, issue, stream = (dict.fromkeys(keys, 0.) for keys in (CPU, ISSUE, GPU))
+    parsed = {}
     for group in groups:
         key = (group["events"], group["rollover"])
         check(all(type(flag) is bool for flag in key) and group["hit"] is False, "NSTEP flags")
@@ -82,30 +82,58 @@ def profile(data, attempts, elapsed):
         gaps = integer(group["gap_count"], "gap count")
         check(gaps == count - int(key == last), "NSTEP last gap")
         if gaps:
-            gap_us += gaps * number(group["mean_gap_us"], "gap duration")
+            number(group["mean_gap_us"], "gap duration")
         else:
             check(group["mean_gap_us"] is None, "missing gap should be null")
         cpu = spans(group, "mean_host_us", CPU)
         calls = spans(group, "mean_issue_us", ISSUE)  # This KIT emits NSTEP2.
         check(calls["read_frame"] <= cpu["admission"] and cpu["callback"] > 0 and
               0 < math.fsum(calls[k] for k in ISSUE[1:]) <= cpu["callback"] + 1e-9, "issue spans")
-        for totals, values in ((host, cpu), (issue, calls)):
-            for name in totals:
-                totals[name] += count * values[name]
+        gpu = None
         if key[0]:
             gpu = spans(group, "mean_stream_us", GPU)
             check(gpu["fullk"] > 0 and gpu["winner"] == 0, "CUDA event samples")
-            for name in stream:
-                stream[name] += count * gpu[name]
         else:
             check(group["mean_stream_us"] is None, "unsampled CUDA stage")
+        parsed[key] = dict(
+            events=key[0], rollover=key[1], count=count, gap_count=gaps,
+            mean_gap_us=group["mean_gap_us"],
+            mean_host_us={name: cpu[name] for name in CPU},
+            mean_issue_us={name: calls[name] for name in ISSUE},
+            mean_stream_us={name: gpu[name] for name in GPU} if gpu is not None else None)
+    check(not expected, "NSTEP groups")
+    gap_us = 0.
+    host, issue, stream = (dict.fromkeys(keys, 0.) for keys in (CPU, ISSUE, GPU))
+    breakdown = []
+    # Canonical events x rollover order makes the breakdown independent of
+    # the input record order. Kept dictionaries are separate: nested host
+    # stages and issue spans must not be added together into one total.
+    for key in GROUP_ORDER:
+        item = parsed.get(key)
+        if item is None:
+            breakdown.append(dict(events=key[0], rollover=key[1], count=0, gap_count=0,
+                                  mean_host_us=None, mean_issue_us=None,
+                                  mean_stream_us=None, mean_gap_us=None))
+            continue
+        breakdown.append(item)
+        count, gaps = item["count"], item["gap_count"]
+        if gaps:
+            gap_us += gaps * item["mean_gap_us"]
+        for totals, values in ((host, item["mean_host_us"]),
+                               (issue, item["mean_issue_us"])):
+            for name in totals:
+                totals[name] += count * values[name]
+        if key[0]:
+            gpu = item["mean_stream_us"]
+            for name in stream:
+                stream[name] += count * gpu[name]
     check(max(sum(host.values()), host["callback"] + gap_us) <= elapsed * 1e6 + 1e-6,
           "NSTEP host time exceeds whole process")
     return dict(warmup_attempts=WARMUP, measured=n, event_samples=events, stride=STRIDE,
                 mean_host_us={k: v / n for k, v in host.items()},
                 mean_issue_us={k: v / n for k, v in issue.items()},
                 mean_stream_us={k: v / events for k, v in stream.items()},
-                mean_gap_us=gap_us / (n - 1) if n > 1 else None)
+                mean_gap_us=gap_us / (n - 1) if n > 1 else None, groups=breakdown)
 
 
 def rate(row, seconds):

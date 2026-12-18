@@ -1,11 +1,14 @@
 """Synthetic bench_panel_rate JSON and NSTEP2 records. No GPU or network."""
 import base64
+import copy
 import hashlib
 import json
+import math
 import sys
 import tempfile
 import unittest
 from collections import Counter
+from itertools import permutations
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
@@ -110,6 +113,11 @@ class RateTests(unittest.TestCase):
         self.assertAlmostEqual(reverse["steady"]["T/C"], 29500 / 29000)
         self.assertAlmostEqual(reverse["steady"]["T/B"], 29500 / 28500)
         self.assertTrue(result["runs"][3]["pipe_closed_at_exit"])
+        for run in result["runs"]:
+            if run["mode"] == "T":
+                self.assertEqual(len(run["nstep_after_attempt_warmup"]["groups"]), 4)
+            else:
+                self.assertNotIn("nstep_after_attempt_warmup", run)
         profile = result["runs"][2]["nstep_after_attempt_warmup"]
         self.assertEqual(profile["measured"], 50000 - 256)
         self.assertAlmostEqual(profile["mean_gap_us"], 1.3)
@@ -204,15 +212,73 @@ class RateTests(unittest.TestCase):
             self.bound(doc)
 
     def test_last_gap_at_stride_and_series_edges(self):
-        for measured in (1, 2, 61, 62, 64, 65, 3904, 3905):
+        for measured in (1, 2, 61, 62, 64, 65, 3904, 3905, 3906, 7810, 48744, 49744):
             with self.subTest(measured=measured):
                 total = measured + 256
-                parsed = rates.profile(timing(total), total, 6)
+                source = timing(total)
+                parsed = rates.profile(source, total, 6)
+                for order in permutations(source["groups"]):
+                    self.assertEqual(rates.profile(dict(source, groups=list(order)), total, 6), parsed)
                 self.assertEqual(parsed["event_samples"], len(range(0, measured, 61)))
                 if measured == 1:
                     self.assertIsNone(parsed["mean_gap_us"])
                 else:
                     self.assertAlmostEqual(parsed["mean_gap_us"], 1.3)
+
+    def test_group_breakdown_distinct_weighted_and_ordered(self):
+        expected_keys = [(False, False), (False, True), (True, False), (True, True)]
+        total = 256 + 3905  # first repeat of the joint 61 x 64 boundary
+        data = timing(total)
+        for i, group in enumerate(data["groups"]):
+            # The fixture already varies callback and fullk by key.
+            group["mean_issue_us"]["read_frame"] = 0.1 + i * 0.05
+            group["mean_gap_us"] = 2.0 + i * 0.5
+        original = copy.deepcopy(data["groups"])
+        parsed = rates.profile(data, total, 6)
+        rows = parsed["groups"]
+        self.assertEqual([(r["events"], r["rollover"]) for r in rows], expected_keys)
+        self.assertEqual([r["count"] for r in rows], [3780, 60, 63, 2])
+        self.assertEqual([r["gap_count"] for r in rows], [3780, 60, 63, 1])
+        for row, source in zip(rows, original, strict=True):
+            self.assertEqual(row, {k: v for k, v in source.items() if k != "hit"})
+
+        event_rows = [r for r in original if r["events"]]
+        # Weighted checks use each interval family independently, not a sum of
+        # the nested host/issue spans.
+        n = parsed["measured"]
+        for field in ("mean_host_us", "mean_issue_us"):
+            for name in parsed[field]:
+                weighted = math.fsum(r["count"] * r[field][name] for r in original) / n
+                self.assertAlmostEqual(parsed[field][name], weighted, places=7)
+        for name in parsed["mean_stream_us"]:
+            weighted = math.fsum(
+                r["count"] * r["mean_stream_us"][name] for r in event_rows
+            ) / parsed["event_samples"]
+            self.assertAlmostEqual(parsed["mean_stream_us"][name], weighted, places=7)
+        weighted_gap = math.fsum(
+            r["gap_count"] * r["mean_gap_us"] for r in original if r["gap_count"]
+        ) / (n - 1)
+        self.assertAlmostEqual(parsed["mean_gap_us"], weighted_gap, places=7)
+        data["groups"].reverse()
+        self.assertEqual(parsed, rates.profile(data, total, 6))
+
+    def test_absent_groups_and_single_attempt(self):
+        expected_keys = [(False, False), (False, True), (True, False), (True, True)]
+        small_total = 256 + 1
+        small = rates.profile(timing(small_total), small_total, 6)
+        small_rows = small["groups"]
+        self.assertEqual([(r["events"], r["rollover"]) for r in small_rows], expected_keys)
+        absent = [r for r in small_rows if not r["count"]]
+        self.assertEqual(len(absent), 3)
+        for row in absent:
+            self.assertEqual(row["gap_count"], 0)
+            for field in ("mean_host_us", "mean_issue_us", "mean_stream_us", "mean_gap_us"):
+                self.assertIsNone(row[field])
+        self.assertEqual(small_rows[-1]["count"], 1)
+        self.assertEqual(small_rows[-1]["gap_count"], 0)
+        self.assertIsNone(small_rows[-1]["mean_gap_us"])
+        self.assertIsNotNone(small_rows[-1]["mean_stream_us"])
+        self.assertIsNone(small["mean_gap_us"])
 
     def test_missing_reordered_or_reused_reports(self):
         paths = self.paths
