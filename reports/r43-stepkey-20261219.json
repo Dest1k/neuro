@@ -1,0 +1,2466 @@
+{
+  "direct_list_controls_match": true,
+  "disabled": {
+    "calls": [
+      {
+        "at_entry": {
+          "mapping": {
+            "other": [
+              "other"
+            ]
+          },
+          "slots": {
+            "A": "STREAM_FINISHED",
+            "B": null,
+            "N": null
+          },
+          "states": [
+            "other"
+          ]
+        },
+        "error": false,
+        "ids": []
+      },
+      {
+        "at_entry": {
+          "mapping": {
+            "other": [
+              "other"
+            ]
+          },
+          "slots": {
+            "A": "STREAM_FINISHED",
+            "B": null,
+            "N": null
+          },
+          "states": [
+            "other"
+          ]
+        },
+        "error": false,
+        "ids": []
+      }
+    ],
+    "final": {
+      "mapping": {},
+      "slots": {
+        "A": "STREAM_FINISHED",
+        "B": null,
+        "N": [
+          "other",
+          "stop",
+          [
+            33
+          ],
+          [
+            103
+          ]
+        ]
+      },
+      "states": []
+    },
+    "keys": {
+      "A": "same",
+      "B": "same",
+      "N": "other"
+    },
+    "registration": [
+      {
+        "mapping": {
+          "same": [
+            "same"
+          ]
+        },
+        "slots": {
+          "A": null
+        },
+        "states": [
+          "same"
+        ]
+      },
+      {
+        "mapping": {
+          "other": [
+            "other"
+          ],
+          "same": [
+            "same"
+          ]
+        },
+        "slots": {
+          "A": null,
+          "N": null
+        },
+        "states": [
+          "same",
+          "other"
+        ]
+      },
+      {
+        "mapping": {
+          "other": [
+            "other"
+          ]
+        },
+        "slots": {
+          "A": "STREAM_FINISHED",
+          "B": null,
+          "N": null
+        },
+        "states": [
+          "other"
+        ]
+      }
+    ]
+  },
+  "distinct": {
+    "after_A_external": {
+      "argument": "same",
+      "before": {
+        "mapping": {
+          "other": [
+            "other-cccccccc"
+          ],
+          "same": [
+            "same-aaaaaaaa"
+          ]
+        },
+        "slots": {
+          "A": [
+            "same",
+            "stop",
+            [
+              11
+            ],
+            [
+              101
+            ]
+          ],
+          "B": null,
+          "N": null
+        },
+        "states": [
+          "other-cccccccc",
+          "same-aaaaaaaa"
+        ]
+      },
+      "calls": [
+        {
+          "at_entry": {
+            "mapping": {
+              "other": [
+                "other-cccccccc"
+              ]
+            },
+            "slots": {
+              "A": [
+                "same",
+                "stop",
+                [
+                  11
+                ],
+                [
+                  101
+                ]
+              ],
+              "B": [
+                "same",
+                "abort",
+                [],
+                [
+                  102
+                ]
+              ],
+              "N": null
+            },
+            "states": [
+              "other-cccccccc"
+            ]
+          },
+          "error": false,
+          "ids": [
+            "same-aaaaaaaa"
+          ]
+        },
+        {
+          "at_entry": {
+            "mapping": {
+              "other": [
+                "other-cccccccc"
+              ]
+            },
+            "slots": {
+              "A": [
+                "same",
+                "stop",
+                [
+                  11
+                ],
+                [
+                  101
+                ]
+              ],
+              "B": [
+                "same",
+                "abort",
+                [],
+                [
+                  102
+                ]
+              ],
+              "N": null
+            },
+            "states": [
+              "other-cccccccc"
+            ]
+          },
+          "error": false,
+          "ids": []
+        }
+      ],
+      "final": {
+        "mapping": {},
+        "slots": {
+          "A": [
+            "same",
+            "stop",
+            [
+              11
+            ],
+            [
+              101
+            ]
+          ],
+          "B": [
+            "same",
+            "abort",
+            [],
+            [
+              102
+            ]
+          ],
+          "N": [
+            "other",
+            "stop",
+            [
+              33
+            ],
+            [
+              103
+            ]
+          ]
+        },
+        "states": []
+      },
+      "first_stopped": true,
+      "internal": false
+    },
+    "after_A_external_fault": {
+      "argument": "same",
+      "before": {
+        "mapping": {
+          "other": [
+            "other-cccccccc"
+          ],
+          "same": [
+            "same-aaaaaaaa"
+          ]
+        },
+        "slots": {
+          "A": [
+            "same",
+            "stop",
+            [
+              11
+            ],
+            [
+              101
+            ]
+          ],
+          "B": null,
+          "N": null
+        },
+        "states": [
+          "other-cccccccc",
+          "same-aaaaaaaa"
+        ]
+      },
+      "calls": [
+        {
+          "at_entry": {
+            "mapping": {
+              "other": [
+                "other-cccccccc"
+              ]
+            },
+            "slots": {
+              "A": [
+                "same",
+                "stop",
+                [
+                  11
+                ],
+                [
+                  101
+                ]
+              ],
+              "B": [
+                "same",
+                "abort",
+                [],
+                [
+                  102
+                ]
+              ],
+              "N": null
+            },
+            "states": [
+              "other-cccccccc"
+            ]
+          },
+          "error": true,
+          "ids": [
+            "same-aaaaaaaa"
+          ]
+        },
+        {
+          "at_entry": {
+            "mapping": {
+              "other": [
+                "other-cccccccc"
+              ]
+            },
+            "slots": {
+              "A": [
+                "same",
+                "stop",
+                [
+                  11
+                ],
+                [
+                  101
+                ]
+              ],
+              "B": [
+                "same",
+                "abort",
+                [],
+                [
+                  102
+                ]
+              ],
+              "N": null
+            },
+            "states": [
+              "other-cccccccc"
+            ]
+          },
+          "error": false,
+          "ids": []
+        }
+      ],
+      "final": {
+        "mapping": {},
+        "slots": {
+          "A": [
+            "same",
+            "stop",
+            [
+              11
+            ],
+            [
+              101
+            ]
+          ],
+          "B": [
+            "same",
+            "abort",
+            [],
+            [
+              102
+            ]
+          ],
+          "N": [
+            "other",
+            "stop",
+            [
+              33
+            ],
+            [
+              103
+            ]
+          ]
+        },
+        "states": []
+      },
+      "first_stopped": true,
+      "internal": false
+    },
+    "after_A_internal_A": {
+      "argument": "same-bbbbbbbb",
+      "before": {
+        "mapping": {
+          "other": [
+            "other-cccccccc"
+          ],
+          "same": [
+            "same-aaaaaaaa"
+          ]
+        },
+        "slots": {
+          "A": [
+            "same",
+            "stop",
+            [
+              11
+            ],
+            [
+              101
+            ]
+          ],
+          "B": null,
+          "N": null
+        },
+        "states": [
+          "other-cccccccc",
+          "same-aaaaaaaa"
+        ]
+      },
+      "calls": [
+        {
+          "at_entry": {
+            "mapping": {
+              "other": [
+                "other-cccccccc"
+              ],
+              "same": [
+                "same-aaaaaaaa"
+              ]
+            },
+            "slots": {
+              "A": [
+                "same",
+                "stop",
+                [
+                  11
+                ],
+                [
+                  101
+                ]
+              ],
+              "B": null,
+              "N": null
+            },
+            "states": [
+              "other-cccccccc",
+              "same-aaaaaaaa"
+            ]
+          },
+          "error": false,
+          "ids": []
+        },
+        {
+          "at_entry": {
+            "mapping": {
+              "other": [
+                "other-cccccccc"
+              ],
+              "same": [
+                "same-aaaaaaaa"
+              ]
+            },
+            "slots": {
+              "A": [
+                "same",
+                "stop",
+                [
+                  11
+                ],
+                [
+                  101
+                ]
+              ],
+              "B": null,
+              "N": null
+            },
+            "states": [
+              "other-cccccccc",
+              "same-aaaaaaaa"
+            ]
+          },
+          "error": false,
+          "ids": []
+        }
+      ],
+      "final": {
+        "mapping": {},
+        "slots": {
+          "A": [
+            "same",
+            "stop",
+            [
+              11
+            ],
+            [
+              101
+            ]
+          ],
+          "B": [
+            "same",
+            "stop",
+            [
+              22
+            ],
+            [
+              102
+            ]
+          ],
+          "N": [
+            "other",
+            "stop",
+            [
+              33
+            ],
+            [
+              103
+            ]
+          ]
+        },
+        "states": []
+      },
+      "first_stopped": true,
+      "internal": true
+    },
+    "after_A_internal_B": {
+      "argument": "same-aaaaaaaa",
+      "before": {
+        "mapping": {
+          "other": [
+            "other-cccccccc"
+          ],
+          "same": [
+            "same-aaaaaaaa"
+          ]
+        },
+        "slots": {
+          "A": [
+            "same",
+            "stop",
+            [
+              11
+            ],
+            [
+              101
+            ]
+          ],
+          "B": null,
+          "N": null
+        },
+        "states": [
+          "other-cccccccc",
+          "same-aaaaaaaa"
+        ]
+      },
+      "calls": [
+        {
+          "at_entry": {
+            "mapping": {
+              "other": [
+                "other-cccccccc"
+              ]
+            },
+            "slots": {
+              "A": [
+                "same",
+                "stop",
+                [
+                  11
+                ],
+                [
+                  101
+                ]
+              ],
+              "B": [
+                "same",
+                "abort",
+                [],
+                [
+                  102
+                ]
+              ],
+              "N": null
+            },
+            "states": [
+              "other-cccccccc"
+            ]
+          },
+          "error": false,
+          "ids": [
+            "same-aaaaaaaa"
+          ]
+        },
+        {
+          "at_entry": {
+            "mapping": {
+              "other": [
+                "other-cccccccc"
+              ]
+            },
+            "slots": {
+              "A": [
+                "same",
+                "stop",
+                [
+                  11
+                ],
+                [
+                  101
+                ]
+              ],
+              "B": [
+                "same",
+                "abort",
+                [],
+                [
+                  102
+                ]
+              ],
+              "N": null
+            },
+            "states": [
+              "other-cccccccc"
+            ]
+          },
+          "error": false,
+          "ids": []
+        }
+      ],
+      "final": {
+        "mapping": {},
+        "slots": {
+          "A": [
+            "same",
+            "stop",
+            [
+              11
+            ],
+            [
+              101
+            ]
+          ],
+          "B": [
+            "same",
+            "abort",
+            [],
+            [
+              102
+            ]
+          ],
+          "N": [
+            "other",
+            "stop",
+            [
+              33
+            ],
+            [
+              103
+            ]
+          ]
+        },
+        "states": []
+      },
+      "first_stopped": true,
+      "internal": true
+    },
+    "after_A_internal_B_fault": {
+      "argument": "same-aaaaaaaa",
+      "before": {
+        "mapping": {
+          "other": [
+            "other-cccccccc"
+          ],
+          "same": [
+            "same-aaaaaaaa"
+          ]
+        },
+        "slots": {
+          "A": [
+            "same",
+            "stop",
+            [
+              11
+            ],
+            [
+              101
+            ]
+          ],
+          "B": null,
+          "N": null
+        },
+        "states": [
+          "other-cccccccc",
+          "same-aaaaaaaa"
+        ]
+      },
+      "calls": [
+        {
+          "at_entry": {
+            "mapping": {
+              "other": [
+                "other-cccccccc"
+              ]
+            },
+            "slots": {
+              "A": [
+                "same",
+                "stop",
+                [
+                  11
+                ],
+                [
+                  101
+                ]
+              ],
+              "B": [
+                "same",
+                "abort",
+                [],
+                [
+                  102
+                ]
+              ],
+              "N": null
+            },
+            "states": [
+              "other-cccccccc"
+            ]
+          },
+          "error": true,
+          "ids": [
+            "same-aaaaaaaa"
+          ]
+        },
+        {
+          "at_entry": {
+            "mapping": {
+              "other": [
+                "other-cccccccc"
+              ]
+            },
+            "slots": {
+              "A": [
+                "same",
+                "stop",
+                [
+                  11
+                ],
+                [
+                  101
+                ]
+              ],
+              "B": [
+                "same",
+                "abort",
+                [],
+                [
+                  102
+                ]
+              ],
+              "N": null
+            },
+            "states": [
+              "other-cccccccc"
+            ]
+          },
+          "error": false,
+          "ids": []
+        }
+      ],
+      "final": {
+        "mapping": {},
+        "slots": {
+          "A": [
+            "same",
+            "stop",
+            [
+              11
+            ],
+            [
+              101
+            ]
+          ],
+          "B": [
+            "same",
+            "abort",
+            [],
+            [
+              102
+            ]
+          ],
+          "N": [
+            "other",
+            "stop",
+            [
+              33
+            ],
+            [
+              103
+            ]
+          ]
+        },
+        "states": []
+      },
+      "first_stopped": true,
+      "internal": true
+    },
+    "duplicate_external_list": {
+      "argument": [
+        "same",
+        "same"
+      ],
+      "before": {
+        "mapping": {
+          "other": [
+            "other-cccccccc"
+          ],
+          "same": [
+            "same-bbbbbbbb",
+            "same-aaaaaaaa"
+          ]
+        },
+        "slots": {
+          "A": null,
+          "B": null,
+          "N": null
+        },
+        "states": [
+          "same-bbbbbbbb",
+          "other-cccccccc",
+          "same-aaaaaaaa"
+        ]
+      },
+      "calls": [
+        {
+          "at_entry": {
+            "mapping": {
+              "other": [
+                "other-cccccccc"
+              ]
+            },
+            "slots": {
+              "A": [
+                "same",
+                "abort",
+                [],
+                [
+                  101
+                ]
+              ],
+              "B": [
+                "same",
+                "abort",
+                [],
+                [
+                  102
+                ]
+              ],
+              "N": null
+            },
+            "states": [
+              "other-cccccccc"
+            ]
+          },
+          "error": false,
+          "ids": [
+            "same-bbbbbbbb",
+            "same-aaaaaaaa"
+          ]
+        },
+        {
+          "at_entry": {
+            "mapping": {
+              "other": [
+                "other-cccccccc"
+              ]
+            },
+            "slots": {
+              "A": [
+                "same",
+                "abort",
+                [],
+                [
+                  101
+                ]
+              ],
+              "B": [
+                "same",
+                "abort",
+                [],
+                [
+                  102
+                ]
+              ],
+              "N": null
+            },
+            "states": [
+              "other-cccccccc"
+            ]
+          },
+          "error": false,
+          "ids": []
+        }
+      ],
+      "final": {
+        "mapping": {},
+        "slots": {
+          "A": [
+            "same",
+            "abort",
+            [],
+            [
+              101
+            ]
+          ],
+          "B": [
+            "same",
+            "abort",
+            [],
+            [
+              102
+            ]
+          ],
+          "N": [
+            "other",
+            "stop",
+            [
+              33
+            ],
+            [
+              103
+            ]
+          ]
+        },
+        "states": []
+      },
+      "first_stopped": false,
+      "internal": false
+    },
+    "external": {
+      "argument": "same",
+      "before": {
+        "mapping": {
+          "other": [
+            "other-cccccccc"
+          ],
+          "same": [
+            "same-bbbbbbbb",
+            "same-aaaaaaaa"
+          ]
+        },
+        "slots": {
+          "A": null,
+          "B": null,
+          "N": null
+        },
+        "states": [
+          "same-bbbbbbbb",
+          "other-cccccccc",
+          "same-aaaaaaaa"
+        ]
+      },
+      "calls": [
+        {
+          "at_entry": {
+            "mapping": {
+              "other": [
+                "other-cccccccc"
+              ]
+            },
+            "slots": {
+              "A": [
+                "same",
+                "abort",
+                [],
+                [
+                  101
+                ]
+              ],
+              "B": [
+                "same",
+                "abort",
+                [],
+                [
+                  102
+                ]
+              ],
+              "N": null
+            },
+            "states": [
+              "other-cccccccc"
+            ]
+          },
+          "error": false,
+          "ids": [
+            "same-bbbbbbbb",
+            "same-aaaaaaaa"
+          ]
+        },
+        {
+          "at_entry": {
+            "mapping": {
+              "other": [
+                "other-cccccccc"
+              ]
+            },
+            "slots": {
+              "A": [
+                "same",
+                "abort",
+                [],
+                [
+                  101
+                ]
+              ],
+              "B": [
+                "same",
+                "abort",
+                [],
+                [
+                  102
+                ]
+              ],
+              "N": null
+            },
+            "states": [
+              "other-cccccccc"
+            ]
+          },
+          "error": false,
+          "ids": []
+        }
+      ],
+      "final": {
+        "mapping": {},
+        "slots": {
+          "A": [
+            "same",
+            "abort",
+            [],
+            [
+              101
+            ]
+          ],
+          "B": [
+            "same",
+            "abort",
+            [],
+            [
+              102
+            ]
+          ],
+          "N": [
+            "other",
+            "stop",
+            [
+              33
+            ],
+            [
+              103
+            ]
+          ]
+        },
+        "states": []
+      },
+      "first_stopped": false,
+      "internal": false
+    },
+    "external_as_internal": {
+      "argument": "same",
+      "before": {
+        "mapping": {
+          "other": [
+            "other-cccccccc"
+          ],
+          "same": [
+            "same-bbbbbbbb",
+            "same-aaaaaaaa"
+          ]
+        },
+        "slots": {
+          "A": null,
+          "B": null,
+          "N": null
+        },
+        "states": [
+          "same-bbbbbbbb",
+          "other-cccccccc",
+          "same-aaaaaaaa"
+        ]
+      },
+      "calls": [
+        {
+          "at_entry": {
+            "mapping": {
+              "other": [
+                "other-cccccccc"
+              ],
+              "same": [
+                "same-bbbbbbbb",
+                "same-aaaaaaaa"
+              ]
+            },
+            "slots": {
+              "A": null,
+              "B": null,
+              "N": null
+            },
+            "states": [
+              "same-bbbbbbbb",
+              "other-cccccccc",
+              "same-aaaaaaaa"
+            ]
+          },
+          "error": false,
+          "ids": []
+        },
+        {
+          "at_entry": {
+            "mapping": {
+              "other": [
+                "other-cccccccc"
+              ],
+              "same": [
+                "same-bbbbbbbb",
+                "same-aaaaaaaa"
+              ]
+            },
+            "slots": {
+              "A": null,
+              "B": null,
+              "N": null
+            },
+            "states": [
+              "same-bbbbbbbb",
+              "other-cccccccc",
+              "same-aaaaaaaa"
+            ]
+          },
+          "error": false,
+          "ids": []
+        }
+      ],
+      "final": {
+        "mapping": {},
+        "slots": {
+          "A": [
+            "same",
+            "stop",
+            [
+              11
+            ],
+            [
+              101
+            ]
+          ],
+          "B": [
+            "same",
+            "stop",
+            [
+              22
+            ],
+            [
+              102
+            ]
+          ],
+          "N": [
+            "other",
+            "stop",
+            [
+              33
+            ],
+            [
+              103
+            ]
+          ]
+        },
+        "states": []
+      },
+      "first_stopped": false,
+      "internal": true
+    },
+    "external_fault": {
+      "argument": "same",
+      "before": {
+        "mapping": {
+          "other": [
+            "other-cccccccc"
+          ],
+          "same": [
+            "same-bbbbbbbb",
+            "same-aaaaaaaa"
+          ]
+        },
+        "slots": {
+          "A": null,
+          "B": null,
+          "N": null
+        },
+        "states": [
+          "same-bbbbbbbb",
+          "other-cccccccc",
+          "same-aaaaaaaa"
+        ]
+      },
+      "calls": [
+        {
+          "at_entry": {
+            "mapping": {
+              "other": [
+                "other-cccccccc"
+              ]
+            },
+            "slots": {
+              "A": [
+                "same",
+                "abort",
+                [],
+                [
+                  101
+                ]
+              ],
+              "B": [
+                "same",
+                "abort",
+                [],
+                [
+                  102
+                ]
+              ],
+              "N": null
+            },
+            "states": [
+              "other-cccccccc"
+            ]
+          },
+          "error": true,
+          "ids": [
+            "same-bbbbbbbb",
+            "same-aaaaaaaa"
+          ]
+        },
+        {
+          "at_entry": {
+            "mapping": {
+              "other": [
+                "other-cccccccc"
+              ]
+            },
+            "slots": {
+              "A": [
+                "same",
+                "abort",
+                [],
+                [
+                  101
+                ]
+              ],
+              "B": [
+                "same",
+                "abort",
+                [],
+                [
+                  102
+                ]
+              ],
+              "N": null
+            },
+            "states": [
+              "other-cccccccc"
+            ]
+          },
+          "error": false,
+          "ids": []
+        }
+      ],
+      "final": {
+        "mapping": {},
+        "slots": {
+          "A": [
+            "same",
+            "abort",
+            [],
+            [
+              101
+            ]
+          ],
+          "B": [
+            "same",
+            "abort",
+            [],
+            [
+              102
+            ]
+          ],
+          "N": [
+            "other",
+            "stop",
+            [
+              33
+            ],
+            [
+              103
+            ]
+          ]
+        },
+        "states": []
+      },
+      "first_stopped": false,
+      "internal": false
+    },
+    "internal_A": {
+      "argument": "same-bbbbbbbb",
+      "before": {
+        "mapping": {
+          "other": [
+            "other-cccccccc"
+          ],
+          "same": [
+            "same-bbbbbbbb",
+            "same-aaaaaaaa"
+          ]
+        },
+        "slots": {
+          "A": null,
+          "B": null,
+          "N": null
+        },
+        "states": [
+          "same-bbbbbbbb",
+          "other-cccccccc",
+          "same-aaaaaaaa"
+        ]
+      },
+      "calls": [
+        {
+          "at_entry": {
+            "mapping": {
+              "other": [
+                "other-cccccccc"
+              ],
+              "same": [
+                "same-aaaaaaaa"
+              ]
+            },
+            "slots": {
+              "A": [
+                "same",
+                "abort",
+                [],
+                [
+                  101
+                ]
+              ],
+              "B": null,
+              "N": null
+            },
+            "states": [
+              "other-cccccccc",
+              "same-aaaaaaaa"
+            ]
+          },
+          "error": false,
+          "ids": [
+            "same-bbbbbbbb"
+          ]
+        },
+        {
+          "at_entry": {
+            "mapping": {
+              "other": [
+                "other-cccccccc"
+              ],
+              "same": [
+                "same-aaaaaaaa"
+              ]
+            },
+            "slots": {
+              "A": [
+                "same",
+                "abort",
+                [],
+                [
+                  101
+                ]
+              ],
+              "B": null,
+              "N": null
+            },
+            "states": [
+              "other-cccccccc",
+              "same-aaaaaaaa"
+            ]
+          },
+          "error": false,
+          "ids": []
+        }
+      ],
+      "final": {
+        "mapping": {},
+        "slots": {
+          "A": [
+            "same",
+            "abort",
+            [],
+            [
+              101
+            ]
+          ],
+          "B": [
+            "same",
+            "stop",
+            [
+              22
+            ],
+            [
+              102
+            ]
+          ],
+          "N": [
+            "other",
+            "stop",
+            [
+              33
+            ],
+            [
+              103
+            ]
+          ]
+        },
+        "states": []
+      },
+      "first_stopped": false,
+      "internal": true
+    },
+    "internal_A_fault": {
+      "argument": "same-bbbbbbbb",
+      "before": {
+        "mapping": {
+          "other": [
+            "other-cccccccc"
+          ],
+          "same": [
+            "same-bbbbbbbb",
+            "same-aaaaaaaa"
+          ]
+        },
+        "slots": {
+          "A": null,
+          "B": null,
+          "N": null
+        },
+        "states": [
+          "same-bbbbbbbb",
+          "other-cccccccc",
+          "same-aaaaaaaa"
+        ]
+      },
+      "calls": [
+        {
+          "at_entry": {
+            "mapping": {
+              "other": [
+                "other-cccccccc"
+              ],
+              "same": [
+                "same-aaaaaaaa"
+              ]
+            },
+            "slots": {
+              "A": [
+                "same",
+                "abort",
+                [],
+                [
+                  101
+                ]
+              ],
+              "B": null,
+              "N": null
+            },
+            "states": [
+              "other-cccccccc",
+              "same-aaaaaaaa"
+            ]
+          },
+          "error": true,
+          "ids": [
+            "same-bbbbbbbb"
+          ]
+        },
+        {
+          "at_entry": {
+            "mapping": {
+              "other": [
+                "other-cccccccc"
+              ],
+              "same": [
+                "same-aaaaaaaa"
+              ]
+            },
+            "slots": {
+              "A": [
+                "same",
+                "abort",
+                [],
+                [
+                  101
+                ]
+              ],
+              "B": null,
+              "N": null
+            },
+            "states": [
+              "other-cccccccc",
+              "same-aaaaaaaa"
+            ]
+          },
+          "error": false,
+          "ids": []
+        }
+      ],
+      "final": {
+        "mapping": {},
+        "slots": {
+          "A": [
+            "same",
+            "abort",
+            [],
+            [
+              101
+            ]
+          ],
+          "B": [
+            "same",
+            "stop",
+            [
+              22
+            ],
+            [
+              102
+            ]
+          ],
+          "N": [
+            "other",
+            "stop",
+            [
+              33
+            ],
+            [
+              103
+            ]
+          ]
+        },
+        "states": []
+      },
+      "first_stopped": false,
+      "internal": true
+    },
+    "internal_B": {
+      "argument": "same-aaaaaaaa",
+      "before": {
+        "mapping": {
+          "other": [
+            "other-cccccccc"
+          ],
+          "same": [
+            "same-bbbbbbbb",
+            "same-aaaaaaaa"
+          ]
+        },
+        "slots": {
+          "A": null,
+          "B": null,
+          "N": null
+        },
+        "states": [
+          "same-bbbbbbbb",
+          "other-cccccccc",
+          "same-aaaaaaaa"
+        ]
+      },
+      "calls": [
+        {
+          "at_entry": {
+            "mapping": {
+              "other": [
+                "other-cccccccc"
+              ],
+              "same": [
+                "same-bbbbbbbb"
+              ]
+            },
+            "slots": {
+              "A": null,
+              "B": [
+                "same",
+                "abort",
+                [],
+                [
+                  102
+                ]
+              ],
+              "N": null
+            },
+            "states": [
+              "same-bbbbbbbb",
+              "other-cccccccc"
+            ]
+          },
+          "error": false,
+          "ids": [
+            "same-aaaaaaaa"
+          ]
+        },
+        {
+          "at_entry": {
+            "mapping": {
+              "other": [
+                "other-cccccccc"
+              ],
+              "same": [
+                "same-bbbbbbbb"
+              ]
+            },
+            "slots": {
+              "A": null,
+              "B": [
+                "same",
+                "abort",
+                [],
+                [
+                  102
+                ]
+              ],
+              "N": null
+            },
+            "states": [
+              "same-bbbbbbbb",
+              "other-cccccccc"
+            ]
+          },
+          "error": false,
+          "ids": []
+        }
+      ],
+      "final": {
+        "mapping": {},
+        "slots": {
+          "A": [
+            "same",
+            "stop",
+            [
+              11
+            ],
+            [
+              101
+            ]
+          ],
+          "B": [
+            "same",
+            "abort",
+            [],
+            [
+              102
+            ]
+          ],
+          "N": [
+            "other",
+            "stop",
+            [
+              33
+            ],
+            [
+              103
+            ]
+          ]
+        },
+        "states": []
+      },
+      "first_stopped": false,
+      "internal": true
+    },
+    "internal_B_fault": {
+      "argument": "same-aaaaaaaa",
+      "before": {
+        "mapping": {
+          "other": [
+            "other-cccccccc"
+          ],
+          "same": [
+            "same-bbbbbbbb",
+            "same-aaaaaaaa"
+          ]
+        },
+        "slots": {
+          "A": null,
+          "B": null,
+          "N": null
+        },
+        "states": [
+          "same-bbbbbbbb",
+          "other-cccccccc",
+          "same-aaaaaaaa"
+        ]
+      },
+      "calls": [
+        {
+          "at_entry": {
+            "mapping": {
+              "other": [
+                "other-cccccccc"
+              ],
+              "same": [
+                "same-bbbbbbbb"
+              ]
+            },
+            "slots": {
+              "A": null,
+              "B": [
+                "same",
+                "abort",
+                [],
+                [
+                  102
+                ]
+              ],
+              "N": null
+            },
+            "states": [
+              "same-bbbbbbbb",
+              "other-cccccccc"
+            ]
+          },
+          "error": true,
+          "ids": [
+            "same-aaaaaaaa"
+          ]
+        },
+        {
+          "at_entry": {
+            "mapping": {
+              "other": [
+                "other-cccccccc"
+              ],
+              "same": [
+                "same-bbbbbbbb"
+              ]
+            },
+            "slots": {
+              "A": null,
+              "B": [
+                "same",
+                "abort",
+                [],
+                [
+                  102
+                ]
+              ],
+              "N": null
+            },
+            "states": [
+              "same-bbbbbbbb",
+              "other-cccccccc"
+            ]
+          },
+          "error": false,
+          "ids": []
+        }
+      ],
+      "final": {
+        "mapping": {},
+        "slots": {
+          "A": [
+            "same",
+            "stop",
+            [
+              11
+            ],
+            [
+              101
+            ]
+          ],
+          "B": [
+            "same",
+            "abort",
+            [],
+            [
+              102
+            ]
+          ],
+          "N": [
+            "other",
+            "stop",
+            [
+              33
+            ],
+            [
+              103
+            ]
+          ]
+        },
+        "states": []
+      },
+      "first_stopped": false,
+      "internal": true
+    },
+    "internal_as_external": {
+      "argument": "same-bbbbbbbb",
+      "before": {
+        "mapping": {
+          "other": [
+            "other-cccccccc"
+          ],
+          "same": [
+            "same-bbbbbbbb",
+            "same-aaaaaaaa"
+          ]
+        },
+        "slots": {
+          "A": null,
+          "B": null,
+          "N": null
+        },
+        "states": [
+          "same-bbbbbbbb",
+          "other-cccccccc",
+          "same-aaaaaaaa"
+        ]
+      },
+      "calls": [
+        {
+          "at_entry": {
+            "mapping": {
+              "other": [
+                "other-cccccccc"
+              ],
+              "same": [
+                "same-bbbbbbbb",
+                "same-aaaaaaaa"
+              ]
+            },
+            "slots": {
+              "A": null,
+              "B": null,
+              "N": null
+            },
+            "states": [
+              "same-bbbbbbbb",
+              "other-cccccccc",
+              "same-aaaaaaaa"
+            ]
+          },
+          "error": false,
+          "ids": []
+        },
+        {
+          "at_entry": {
+            "mapping": {
+              "other": [
+                "other-cccccccc"
+              ],
+              "same": [
+                "same-bbbbbbbb",
+                "same-aaaaaaaa"
+              ]
+            },
+            "slots": {
+              "A": null,
+              "B": null,
+              "N": null
+            },
+            "states": [
+              "same-bbbbbbbb",
+              "other-cccccccc",
+              "same-aaaaaaaa"
+            ]
+          },
+          "error": false,
+          "ids": []
+        }
+      ],
+      "final": {
+        "mapping": {},
+        "slots": {
+          "A": [
+            "same",
+            "stop",
+            [
+              11
+            ],
+            [
+              101
+            ]
+          ],
+          "B": [
+            "same",
+            "stop",
+            [
+              22
+            ],
+            [
+              102
+            ]
+          ],
+          "N": [
+            "other",
+            "stop",
+            [
+              33
+            ],
+            [
+              103
+            ]
+          ]
+        },
+        "states": []
+      },
+      "first_stopped": false,
+      "internal": false
+    }
+  },
+  "late_stop": [
+    {
+      "handler_error": null,
+      "mapping": {},
+      "next_input": true,
+      "order": "AN",
+      "partial": false,
+      "reads": {
+        "A": [
+          "same",
+          "stop",
+          [
+            11
+          ],
+          [
+            101
+          ]
+        ],
+        "B": [
+          "same",
+          "abort",
+          [],
+          [
+            102
+          ]
+        ],
+        "N": [
+          "other",
+          "stop",
+          [
+            33
+          ],
+          [
+            103
+          ]
+        ]
+      },
+      "states": [],
+      "width": 1
+    },
+    {
+      "handler_error": "ValueError",
+      "mapping": {
+        "other": [
+          "other-cccccccc"
+        ],
+        "same": []
+      },
+      "next_input": false,
+      "order": "AN",
+      "partial": true,
+      "reads": {
+        "A": [
+          "same",
+          "stop",
+          [
+            11
+          ],
+          [
+            101
+          ]
+        ],
+        "B": [
+          "same",
+          "abort",
+          [],
+          [
+            102
+          ]
+        ],
+        "N": "ValueError"
+      },
+      "states": [
+        "other-cccccccc"
+      ],
+      "width": 1
+    },
+    {
+      "handler_error": null,
+      "mapping": {},
+      "next_input": true,
+      "order": "NA",
+      "partial": false,
+      "reads": {
+        "A": [
+          "same",
+          "stop",
+          [
+            11
+          ],
+          [
+            101
+          ]
+        ],
+        "B": [
+          "same",
+          "abort",
+          [],
+          [
+            102
+          ]
+        ],
+        "N": [
+          "other",
+          "stop",
+          [
+            33
+          ],
+          [
+            103
+          ]
+        ]
+      },
+      "states": [],
+      "width": 1
+    },
+    {
+      "handler_error": "ValueError",
+      "mapping": {
+        "same": []
+      },
+      "next_input": false,
+      "order": "NA",
+      "partial": true,
+      "reads": {
+        "A": [
+          "same",
+          "stop",
+          [
+            11
+          ],
+          [
+            101
+          ]
+        ],
+        "B": [
+          "same",
+          "abort",
+          [],
+          [
+            102
+          ]
+        ],
+        "N": [
+          "other",
+          "stop",
+          [
+            33
+          ],
+          [
+            103
+          ]
+        ]
+      },
+      "states": [],
+      "width": 1
+    },
+    {
+      "handler_error": null,
+      "mapping": {},
+      "next_input": true,
+      "order": "AN",
+      "partial": false,
+      "reads": {
+        "A": [
+          "same",
+          "stop",
+          [
+            11
+          ],
+          [
+            101
+          ]
+        ],
+        "B": [
+          "same",
+          "abort",
+          [],
+          [
+            102
+          ]
+        ],
+        "N": [
+          "other",
+          "stop",
+          [
+            33
+          ],
+          [
+            103
+          ]
+        ]
+      },
+      "states": [],
+      "width": 2
+    },
+    {
+      "handler_error": "ValueError",
+      "mapping": {
+        "other": [
+          "other-cccccccc"
+        ],
+        "same": []
+      },
+      "next_input": false,
+      "order": "AN",
+      "partial": true,
+      "reads": {
+        "A": [
+          "same",
+          "stop",
+          [
+            11
+          ],
+          [
+            101
+          ]
+        ],
+        "B": [
+          "same",
+          "abort",
+          [],
+          [
+            102
+          ]
+        ],
+        "N": "ValueError"
+      },
+      "states": [
+        "other-cccccccc"
+      ],
+      "width": 2
+    },
+    {
+      "handler_error": null,
+      "mapping": {},
+      "next_input": true,
+      "order": "NA",
+      "partial": false,
+      "reads": {
+        "A": [
+          "same",
+          "stop",
+          [
+            11
+          ],
+          [
+            101
+          ]
+        ],
+        "B": [
+          "same",
+          "abort",
+          [],
+          [
+            102
+          ]
+        ],
+        "N": [
+          "other",
+          "stop",
+          [
+            33
+          ],
+          [
+            103
+          ]
+        ]
+      },
+      "states": [],
+      "width": 2
+    },
+    {
+      "handler_error": "ValueError",
+      "mapping": {
+        "same": []
+      },
+      "next_input": false,
+      "order": "NA",
+      "partial": true,
+      "reads": {
+        "A": [
+          "same",
+          "stop",
+          [
+            11
+          ],
+          [
+            101
+          ]
+        ],
+        "B": [
+          "same",
+          "abort",
+          [],
+          [
+            102
+          ]
+        ],
+        "N": [
+          "other",
+          "stop",
+          [
+            33
+          ],
+          [
+            103
+          ]
+        ]
+      },
+      "states": [],
+      "width": 2
+    }
+  ],
+  "registration": [
+    {
+      "mapping": {
+        "same": [
+          "same-bbbbbbbb"
+        ]
+      },
+      "slots": {
+        "A": null
+      },
+      "states": [
+        "same-bbbbbbbb"
+      ]
+    },
+    {
+      "mapping": {
+        "other": [
+          "other-cccccccc"
+        ],
+        "same": [
+          "same-bbbbbbbb"
+        ]
+      },
+      "slots": {
+        "A": null,
+        "N": null
+      },
+      "states": [
+        "same-bbbbbbbb",
+        "other-cccccccc"
+      ]
+    },
+    {
+      "mapping": {
+        "other": [
+          "other-cccccccc"
+        ],
+        "same": [
+          "same-bbbbbbbb",
+          "same-aaaaaaaa"
+        ]
+      },
+      "slots": {
+        "A": null,
+        "B": null,
+        "N": null
+      },
+      "states": [
+        "same-bbbbbbbb",
+        "other-cccccccc",
+        "same-aaaaaaaa"
+      ]
+    }
+  ],
+  "repeated_internal_list": {
+    "calls_before_followup": 0,
+    "error": "ValueError",
+    "following_external": {
+      "at_entry": {
+        "mapping": {
+          "other": [
+            "other-cccccccc"
+          ]
+        },
+        "slots": {
+          "A": null,
+          "B": [
+            "same",
+            "abort",
+            [],
+            [
+              102
+            ]
+          ],
+          "N": null
+        },
+        "states": [
+          "same-bbbbbbbb",
+          "other-cccccccc"
+        ]
+      },
+      "error": false,
+      "ids": [
+        "same-aaaaaaaa"
+      ]
+    },
+    "line": 624,
+    "partial": {
+      "mapping": {
+        "other": [
+          "other-cccccccc"
+        ],
+        "same": [
+          "same-aaaaaaaa"
+        ]
+      },
+      "slots": {
+        "A": null,
+        "B": null,
+        "N": null
+      },
+      "states": [
+        "same-bbbbbbbb",
+        "other-cccccccc",
+        "same-aaaaaaaa"
+      ]
+    }
+  },
+  "same_prefix": {
+    "calls": [
+      {
+        "at_entry": {
+          "mapping": {
+            "other": [
+              "other-cccccccc"
+            ]
+          },
+          "slots": {
+            "A": "STREAM_FINISHED",
+            "B": null,
+            "N": null
+          },
+          "states": [
+            "other-cccccccc"
+          ]
+        },
+        "error": false,
+        "ids": []
+      },
+      {
+        "at_entry": {
+          "mapping": {
+            "other": [
+              "other-cccccccc"
+            ]
+          },
+          "slots": {
+            "A": "STREAM_FINISHED",
+            "B": null,
+            "N": null
+          },
+          "states": [
+            "other-cccccccc"
+          ]
+        },
+        "error": false,
+        "ids": []
+      }
+    ],
+    "final": {
+      "mapping": {},
+      "slots": {
+        "A": "STREAM_FINISHED",
+        "B": null,
+        "N": [
+          "other",
+          "stop",
+          [
+            33
+          ],
+          [
+            103
+          ]
+        ]
+      },
+      "states": []
+    },
+    "keys": {
+      "A": "same-bbbbbbbb",
+      "B": "same-bbbbbbbb",
+      "N": "other-cccccccc"
+    },
+    "registration": [
+      {
+        "mapping": {
+          "same": [
+            "same-bbbbbbbb"
+          ]
+        },
+        "slots": {
+          "A": null
+        },
+        "states": [
+          "same-bbbbbbbb"
+        ]
+      },
+      {
+        "mapping": {
+          "other": [
+            "other-cccccccc"
+          ],
+          "same": [
+            "same-bbbbbbbb"
+          ]
+        },
+        "slots": {
+          "A": null,
+          "N": null
+        },
+        "states": [
+          "same-bbbbbbbb",
+          "other-cccccccc"
+        ]
+      },
+      {
+        "mapping": {
+          "other": [
+            "other-cccccccc"
+          ]
+        },
+        "slots": {
+          "A": "STREAM_FINISHED",
+          "B": null,
+          "N": null
+        },
+        "states": [
+          "other-cccccccc"
+        ]
+      }
+    ]
+  }
+}
