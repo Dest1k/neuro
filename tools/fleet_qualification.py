@@ -138,12 +138,8 @@ def _check_timeline(calls):
         previous_end = max(ends)
 
 
-def client_intervals(data):
-    """Split entry-to-first time into integer ns for measured groups 1–6.
-
-    Validate all eight groups. Reject incomplete timing data with ValueError.
-    This diagnostic neither waits for worker ACKs nor qualifies a window.
-    """
+def _check_client_order(data):
+    """Check all groups before subtracting timestamps. Does not attest clock identity."""
     try:
         _arms(data)
         calls = data["calls"]
@@ -152,7 +148,6 @@ def client_intervals(data):
         raise ValueError("invalid fleet evidence") from exc
     drains = data.get("drains")
     _check(isinstance(drains, list) and len(drains) == 3)
-    groups = []
     previous_epoch = 0
     for i, call in enumerate(calls):
         rows = call["batch"]
@@ -172,12 +167,29 @@ def client_intervals(data):
             if "publish_start_ns" in event:
                 begin = event["publish_start_ns"]
                 _check(_integer(begin) and entry <= begin <= published)
-        streams = []
         for row in rows:
             start, post_begin, post_return, first = (row.get(k) for k in (
                 "start_ns", "post_begin_ns", "post_return_ns", "first_ns"))
             _check(all(_integer(t) for t in (start, post_begin, post_return, first))
                    and callback <= start <= post_begin <= post_return <= first)
+
+
+def client_intervals(data):
+    """Split entry-to-first time into integer ns for measured groups 1–6.
+
+    Validate all eight groups. Reject incomplete timing data with ValueError.
+    This diagnostic neither waits for worker ACKs nor qualifies a window.
+    """
+    _check_client_order(data)
+    groups = []
+    for i, call in enumerate(data["calls"]):
+        rows = call["batch"]
+        entry = rows[0]["request_in_ns"]
+        dispatch, callback = call["dispatch_ns"], call["callback_ns"]
+        streams = []
+        for row in rows:
+            start, post_begin, post_return, first = (row[k] for k in (
+                "start_ns", "post_begin_ns", "post_return_ns", "first_ns"))
             streams.append(dict(
                 callback_to_start_ns=start - callback,
                 start_to_post_ns=post_begin - start,

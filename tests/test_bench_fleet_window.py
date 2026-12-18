@@ -65,6 +65,8 @@ class WindowTests(unittest.TestCase):
                  for ms in starts]
         for row in batch:
             row.update(completion_tokens=4, chunks=2, chunk_ns=[row["first_ns"], row["last_ns"]])
+            if self.fault.startswith("dispatch-") and i == 6:
+                row["entry_ttft_ms"] = 999  # unverified value from the callback
         if self.fault.startswith("ids-"):
             for slot, row in enumerate(batch):
                 row.update(request_id=f"{2*i+slot+1:032x}", request_id_confirmed=True,
@@ -575,7 +577,10 @@ class WindowTests(unittest.TestCase):
                     for row in call["batch"]:
                         self.assertEqual(call["dispatch_ns"] - row["request_in_ns"], ms)
                         self.assertEqual(row["start_ns"] - call["callback_ns"], 3 * ms)
-                        self.assertEqual(row["entry_ttft_ms"], row["ttft_ms"] + 6)
+                        self.assertNotIn("entry_ttft_ms", row)
+                        # The mock runs all stages on our one simulated clock.
+                        self.assertEqual(row["first_ns"] - row["request_in_ns"],
+                                         (row["ttft_ms"] + 6) * ms)
                     if call["controlled"]:
                         hold = report["drains"][call["index"] - 4]
                         self.assertLessEqual(hold["inhibit_published_ns"], call["dispatch_ns"])

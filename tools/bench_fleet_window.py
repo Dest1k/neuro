@@ -370,8 +370,10 @@ def run_window(root, exe, devices, request, available, metrics, *, panel_mode=No
             result["request_in_ns"] = entered
             if gate:
                 result["epoch"] = group[0].epoch
-            if type(result.get("first_ns")) is int:
-                result["entry_ttft_ms"] = (result["first_ns"] - entered) / 1e6
+            # A request callback can delegate to another process or host. Save
+            # raw boundaries and client-local TTFT. Only a pinned final capture
+            # can support the cross-producer interval in fleet_timebase.
+            result.pop("entry_ttft_ms", None)
         report["calls"].append(dict(index=index, dispatch_ns=dispatch_ns,
                                     callback_ns=callback_ns, controlled=bool(gate), batch=batch))
         save_begin_ns = time.perf_counter_ns()
