@@ -86,7 +86,7 @@ def archive(paths):
             freq.append([t + 2, t + 3, 0, 2400])
             ctx.append([t + 4, t + 5, [[pid + 1, 512], None, None, None]])
         end = stamp(start + 7)[1]
-        ctx.append([end + 1, end + 2, [None] * 4])
+        ctx.append([end + 2, end + 3, [None] * 4])
     files.update({".ctx": lines(ctx), ".nv": lines(nv), ".freq": lines(freq)})
     return {"tags": tags, "files": files, "rc": None}
 
@@ -141,6 +141,9 @@ class RateTests(unittest.TestCase):
     def test_operator_missing_interrupted_or_mismatched(self):
         for name, field, value in (
             ("-b1.end", "out", "0" * 64), ("-t1.end", "rc", 1), ("-t1.end", "rc", False),
+            ("-c1.clear", "parent_birth", 23),
+            ("-c1.clear", "t", [1700000026, 23500000000]),
+            ("complete", "t", [1700000020, 57000000000]),
             ("-t1.clear", "ppid", 100), ("-t1.clear", "pid", 999), ("-t1.clear", "observed", 1),
             ("-t1.clear", "t", [1700000033, 33000000000]), ("-c2.end", "start", [5, 6]),
             ("series", "order", ["b1", "c1", "t2", "t1", "c2", "b2"]),
@@ -165,6 +168,13 @@ class RateTests(unittest.TestCase):
     def test_abort_or_inconsistent_contexts_with_valid_checksums(self):
         for field, change in (
             (".nv", lambda rows: rows.append({"abort": "revoked"})),
+            (".nv", lambda rows: rows[0].__setitem__(2, 1)),
+            (".freq", lambda rows: rows[0].__setitem__(2, 1)),  # NVML rc
+            (".freq", lambda rows: rows[0].__setitem__(3, 0)),
+            (".freq", lambda rows: rows[0].__setitem__(3, None)),
+            (".freq", lambda rows: rows[0].__setitem__(1, rows[1][0])),
+            (".freq", lambda rows: rows[-1].__setitem__(1, 60_000_000_000)),
+            (".ctx", lambda rows: rows[1].__setitem__(1, 15_000_000_001)),
             (".ctx", lambda rows: rows.pop(2)),  # no post-exit scan
             (".ctx", lambda rows: rows[0][2].__setitem__(1, [1, 1])),
             (".ctx", lambda rows: rows[1][2].__setitem__(0, [999, 512])),
@@ -175,6 +185,23 @@ class RateTests(unittest.TestCase):
             doc["files"][field] = lines(rows)
             with self.subTest(field=field), self.assertRaises(ValueError):
                 self.bound(doc)
+
+    def test_clock_pair_must_fit_stage_and_stock_can_be_absent(self):
+        doc = archive(self.paths)
+        nv = list(map(json.loads, base64.b64decode(doc["files"][".nv"]["data"]).splitlines()))
+        nv[0][2] = None  # SRBMiner stopped during measurement
+        doc["files"][".nv"] = lines(nv)
+        self.bound(doc)
+        for key in (".nv", ".freq"):
+            rows = list(map(json.loads, base64.b64decode(doc["files"][key]["data"]).splitlines()))
+            for i in (0, 1):
+                rows[i][0] -= 2_000_000_000
+                rows[i][1] -= 2_000_000_000
+            if key == ".freq":
+                rows[1][1] = 15_000_000_001  # only in-stage sample ends after exit
+            doc["files"][key] = lines(rows)
+        with self.assertRaises(ValueError):
+            self.bound(doc)
 
     def test_last_gap_at_stride_and_series_edges(self):
         for measured in (1, 2, 61, 62, 64, 65, 3904, 3905):

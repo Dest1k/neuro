@@ -197,12 +197,23 @@ def _bind_series(runs, raw, expected):
           and re.fullmatch("[0-9a-f]{64}", mapping["uuid_sha"]), "device mapping")
     for obj, field in ((ready, "foreign"), (complete, "incoming"), (complete, "unknown")):
         check(integer(obj[field], field) == 0, "unexpected demand")
-    timeline = [_mono(tags[k]["t"]) for k in (*scope[:5], "mapping", "series")]
+    origin = _mono(ready["t"])
+    until = number(ready["end"], "operator deadline")
+
+    def within_grant(stamp):
+        mono = _mono(stamp)
+        elapsed = (mono - origin) / 1e9
+        # Same VM and tolerance as thermal.wall. Both clocks must fit the
+        # grant, even when a wall-clock adjustment crosses the deadline.
+        check(stamp[0] < until and elapsed < until - ready["t"][0]
+              and abs(stamp[0] - ready["t"][0] - elapsed) < .01, "grant clock")
+        return mono
+
+    timeline = [within_grant(tags[k]["t"]) for k in (*scope[:5], "mapping", "series")]
     series = previous = timeline[-1]
-    clear = _mono(tags["clear"])
-    timeline += [clear, _mono(complete["t"]), _mono(tags["post"]["t"]), _mono(tags["release"]["t"])]
-    check(timeline == sorted(timeline) and clear - series < 74_000_000_000
-          and complete["t"][0] < number(ready["end"], "operator deadline"), "series time")
+    clear = within_grant(tags["clear"])
+    timeline += [clear, within_grant(complete["t"]), _mono(tags["post"]["t"]), _mono(tags["release"]["t"])]
+    check(timeline == sorted(timeline) and clear - series < 74_000_000_000, "series time")
 
     def attachment(name):
         entry = files[name]
@@ -218,20 +229,28 @@ def _bind_series(runs, raw, expected):
     nv, freq, contexts = map(scans, (".nv", ".freq", ".ctx"))
     check_scans(nv, 3)  # Also rejects the operator's abort record.
     check_scans(contexts, 2)
+    last_clock = timeline[0]
     for row, clock in zip(nv, freq, strict=True):
-        check(len(clock) == 4 and row[1] <= integer(clock[0], "clock") <= integer(clock[1], "clock"),
+        # .nv[2] is stock miner frozen state (absent when stopped).
+        # .freq[2] is the GPU0 clock query return code, not an ordinal.
+        check(row[2] is None or integer(row[2], "stock state") == 0, "stock state")
+        check(type(clock) is list and len(clock) == 4 and last_clock <= row[0]
+              and row[1] <= integer(clock[0], "clock") <= integer(clock[1], "clock") <= timeline[-1]
+              and integer(clock[2], "clock rc") == 0 and integer(clock[3], "SM MHz", 1) < 2**32-1,
               "clock scan")
+        last_clock = clock[1]
     occupied = sum(cards[0] is not None for _, _, cards in contexts)
     check(all(cards[1:] == [None] * 3 for _, _, cards in contexts), "other GPU")
-    count, identities = 0, set()
+    count, identities, last_birth = 0, set(), 0
     for stage, run in zip(STAGES, runs, strict=True):
         key = "-" + stage
         start, end, done = (tags[key + suffix] for suffix in (".start", ".end", ".clear"))
-        begin, exit_ns, finished = _mono(start), _mono(end["end"]), _mono(done["t"])
+        begin, exit_ns, finished = map(within_grant, (start, end["end"], done["t"]))
         check(start == end["start"] and previous < begin < exit_ns <= finished <= clear
               and run["wall"]["seconds"] * 1e9 <= exit_ns - begin
               and finished - begin < 11_000_000_000, "command time")
-        check(any(begin <= row[0] <= row[1] <= exit_ns for row in nv), "board scans")
+        check(any(begin <= row[0] and clock[1] <= exit_ns for row, clock in zip(nv, freq)),
+              "board and clock scans")
         check(integer(end["rc"], "exit") == 0 and not attachment(key + ".stderr")
               and end["err"] == files[key + ".stderr"]["sha"]
               and 1 <= len(attachment(key + ".stdout")) <= 500000
@@ -240,8 +259,10 @@ def _bind_series(runs, raw, expected):
         # against it and the final unconditional empty scan after parent exit.
         pid = integer(done["pid"], "child", 1)
         check(integer(end["pid"], "parent", 1) == integer(done["ppid"], "ppid", 1) != pid
-              and integer(done["parent_birth"], "parent birth", 1) <= integer(done["birth"], "birth", 1),
+              and last_birth <= integer(done["parent_birth"], "parent birth", 1)
+              <= integer(done["birth"], "birth", 1),
               "observed process")
+        last_birth = done["birth"]
         for identity in ((pid, done["birth"]), (done["ppid"], done["parent_birth"])):
             check(identity not in identities, "reused process")
             identities.add(identity)
@@ -249,7 +270,7 @@ def _bind_series(runs, raw, expected):
         active = [i for i, (_, _, card) in enumerate(block) if card is not None]
         n = integer(done["observed"], "observations", 2)
         check(len(active) == n and active[-1] - active[0] + 1 == n
-              and all(block[i][0] < exit_ns and len(block[i][2]) == 2
+              and all(block[i][1] <= exit_ns and len(block[i][2]) == 2
                       and integer(block[i][2][0], "context pid") == pid
                       for i in active)
               and block[-1][0] >= exit_ns and block[-1][2] is None, "context lifetime")
