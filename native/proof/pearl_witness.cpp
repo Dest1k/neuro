@@ -10,8 +10,10 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace neuro::proof {
@@ -69,6 +71,63 @@ pearl::Digest block_subroot(const std::uint8_t* bytes, std::size_t block_index,
     return layer[0];
 }
 
+// A zero row has known bytes, but every chunk has an absolute counter.
+// Cache only the keyed zero leaves. A caller never supplies their contents.
+using Leaves = std::array<std::uint8_t, CP_WITNESS_BLOCK_CHUNKS * BLAKE3_OUT_LEN>;
+
+const std::vector<Leaves>& zero_blocks(const pearl::Digest& key, std::size_t count) {
+    struct Entry {
+        pearl::Digest key;
+        std::vector<Leaves> blocks;
+    };
+    thread_local Entry last{};
+    if (last.key != key || last.blocks.size() != count) {
+        Entry next{key, std::vector<Leaves>(count)};
+        const auto initial = key_words(key);
+        static constexpr std::array<std::uint8_t, BLAKE3_CHUNK_LEN> zeros{};
+        std::array<const std::uint8_t*, CP_WITNESS_BLOCK_CHUNKS> inputs;
+        inputs.fill(zeros.data());
+        for (std::size_t i = 0; i < count; ++i)
+            blake3_hash_many(inputs.data(), inputs.size(), BLAKE3_CHUNK_LEN / BLAKE3_BLOCK_LEN,
+                             initial.data(), i * inputs.size(), true, KEYED_HASH,
+                             CHUNK_START, CHUNK_END, next.blocks[i].data());
+        last = std::move(next);
+    }
+    return last.blocks;
+}
+
+pearl::Digest sparse_subroot(const std::uint8_t* bytes, std::size_t index,
+                            const pearl::Digest& key, Leaves layer) {
+    constexpr auto row_chunks = fullk::inner / BLAKE3_CHUNK_LEN;
+    static_assert(fullk::inner % BLAKE3_CHUNK_LEN == 0 && CP_WITNESS_BLOCK_CHUNKS % row_chunks == 0);
+    static_assert(row_chunks <= CP_WITNESS_BLOCK_CHUNKS / 2);
+    static_assert((CP_WITNESS_BLOCK_CHUNKS & (CP_WITNESS_BLOCK_CHUNKS - 1)) == 0);
+    static constexpr std::array<std::uint8_t, fullk::inner> zero{};
+    const auto initial = key_words(key);
+    std::array<const std::uint8_t*, CP_WITNESS_BLOCK_CHUNKS / 2> inputs{};
+    for (std::size_t offset = 0; offset < witness_block_bytes; offset += fullk::inner) {
+        if (std::memcmp(bytes + offset, zero.data(), zero.size()) == 0) continue;
+        const auto chunk = offset / BLAKE3_CHUNK_LEN;
+        for (std::size_t i = 0; i < row_chunks; ++i)
+            inputs[i] = bytes + offset + i * BLAKE3_CHUNK_LEN;
+        blake3_hash_many(inputs.data(), row_chunks, BLAKE3_CHUNK_LEN / BLAKE3_BLOCK_LEN,
+                         initial.data(), index * CP_WITNESS_BLOCK_CHUNKS + chunk, true,
+                         KEYED_HASH, CHUNK_START, CHUNK_END, layer.data() + chunk * BLAKE3_OUT_LEN);
+    }
+    Leaves scratch;
+    auto* src = layer.data();
+    auto* dst = scratch.data();
+    for (auto width = inputs.size(); width; width /= 2) {
+        for (std::size_t i = 0; i < width; ++i) inputs[i] = src + i * BLAKE3_BLOCK_LEN;
+        blake3_hash_many(inputs.data(), width, 1, initial.data(), 0, false,
+                         KEYED_HASH | PARENT, 0, 0, dst);
+        std::swap(src, dst);
+    }
+    pearl::Digest result;
+    std::copy_n(src, result.size(), result.data());
+    return result;
+}
+
 std::vector<std::uint32_t> selected_blocks(int rows, int anchor, bool is_bt) {
     std::array<std::uint32_t, CP_WITNESS_MAX_BLOCKS> indices{};
     const int count = cp_proof_witness_blocks(CP_TILE_LAYOUT_CONTIGUOUS, is_bt ? 1 : 0,
@@ -93,17 +152,19 @@ CpMatrixWitness ffi_witness(const MatrixWitness& witness) {
 
 } // namespace
 
-Witness make_witness(const pearl::Request& request, const pearl::PreparedInput& input, Tile tile) {
-    detail::validate_prepared(request, input);
-    detail::validate_tile(request.shape, tile);
+static Witness assemble(const pearl::Request& request, const pearl::PreparedInput& input,
+                        Tile tile, bool sparse) {
     Witness result;
     result.a.root = input.commitment_a;
     result.bt.root = input.commitment_b;
     const std::size_t count = input.signal_a.size() / witness_block_bytes;
     result.a.subroots.reserve(count);
     const auto* bytes = reinterpret_cast<const std::uint8_t*>(input.signal_a.data());
+    const auto* zeros = sparse ? &zero_blocks(input.job_key, count) : nullptr;
     for (std::size_t block = 0; block < count; ++block) {
-        result.a.subroots.push_back(block_subroot(bytes + block * witness_block_bytes, block, input.job_key));
+        const auto* ptr = bytes + block * witness_block_bytes;
+        result.a.subroots.push_back(zeros ? sparse_subroot(ptr, block, input.job_key, (*zeros)[block])
+                                          : block_subroot(ptr, block, input.job_key));
     }
     result.a.block_indices = selected_blocks(request.shape.rows, tile.row, false);
     result.a.blocks.reserve(result.a.block_indices.size() * witness_block_bytes);
@@ -114,6 +175,16 @@ Witness make_witness(const pearl::Request& request, const pearl::PreparedInput& 
     // Empty Bt blocks and subroots request the real Rust zero-matrix cache;
     // expected root is still supplied and checked by the witness builder.
     return result;
+}
+
+Witness make_witness(const pearl::Request& request, const pearl::PreparedInput& input, Tile tile) {
+    detail::validate_prepared(request, input);
+    detail::validate_tile(request.shape, tile);
+    return assemble(request, input, tile, false);
+}
+
+std::string detail::build_sparse(const pearl::Request& request, const pearl::PreparedInput& input, Tile tile) {
+    return build_witness(request, tile, assemble(request, input, tile, true));
 }
 
 std::string build_witness(const pearl::Request& request, Tile tile, const Witness& witness) {

@@ -364,6 +364,24 @@ void check_compact_deferred_proof() {
     other.attempt_index = 0;
     (void)neuro::pearl::prepare_zero_b(other);
     check_deferred_proof(request, tile, dense, false);
+
+    // Switch keys without changing dimensions, then revisit the original.
+    // Compare every byte against the independent full-matrix FFI path.
+    request.cert_version = 3;
+    Target target{};
+    target.fill(0xff);
+    target[0] = target[1] = 0;
+    target[2] = 0x1f;
+    const auto header = request.header;
+    for (unsigned i = 0; i < 5; ++i) {
+        request.header = header;
+        if (i == 2) request.header[0] ^= 1;
+        request.attempt_index = (i == 4 ? 63 : 13 * i);
+        const Tile choice = i == 4 ? tile : Tile{int(i) * 64, int(i) * 16};
+        const auto plain = neuro::proof::build_plain(request, neuro::pearl::prepare_zero_b(request), choice);
+        check_deferred_proof(request, choice, plain, false);
+        (void)verify(request, plain, target, true, "compact job rotation");
+    }
 }
 
 void check_wide_fields() {

@@ -325,6 +325,10 @@ static std::string build_checked(const pearl::Request& request, const pearl::Pre
                                  Tile tile, bool deferred) {
     detail::validate_signals(request, input, deferred);
     detail::validate_tile(request.shape, tile);
+#if defined(NEURO_COMPACT_WITNESS)
+    if (deferred && request.cert_version == 3 && fullk::compact_panel(request.shape))
+        return detail::build_sparse(request, input, tile);
+#endif
     std::vector<char> output(max_proof_b64_bytes + 1, '\0');
     std::array<char, detail::error_capacity> error{};
     const int status = cp_proof_build(request.header.data(), request.header.size(),

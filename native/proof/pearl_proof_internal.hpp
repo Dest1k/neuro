@@ -6,6 +6,7 @@
 namespace neuro::proof::detail {
 
 inline constexpr std::size_t error_capacity = 4096;
+std::string build_sparse(const pearl::Request&, const pearl::PreparedInput&, Tile);
 void validate_request(const pearl::Request& request);
 void validate_tile(fullk::Shape shape, Tile tile);
 void validate_prepared(const pearl::Request& request,

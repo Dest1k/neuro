@@ -49,7 +49,8 @@ std::string build_plain(const pearl::Request& request,
 
 // Narrow GPU path. signal_a must be complete, Bt is implicitly all zero,
 // and both full noisy matrices must be absent. The independent job-key,
-// commitment, signal-range and seed checks still precede the same FFI call.
+// commitment, signal-range and seed checks precede either FFI call. The opt-in compact
+// certificate v3 passes the selected blocks and roots to the witness builder.
 std::string build_deferred_plain(const pearl::Request& request,
                                  const pearl::PreparedInput& input, Tile tile);
 
