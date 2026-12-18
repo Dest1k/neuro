@@ -17,21 +17,21 @@ CASES = [(1536, 5120, 480, 0x21C29048), (1536, 5888, 552, 0x87D9D309),
 FULL, LAST = "transcript", "mma_final_xor"
 
 
-def synthetic(pairs=3):
+def synthetic(pairs=3, *, cases=CASES):
     rows = [dict(type="cpu", m=m, n=n, ctas=c, mac_per_panel=m*n*4096, fingerprint=f)
-            for m, n, c, f in CASES]
+            for m, n, c, f in cases]
     rows.append(dict(type="device", ordinal=7, name="synthetic-private-device", pci_bus_id="0000:be:00.0",
                      sm_count=188, cuda_driver_api=13000, cuda_runtime=13000))
     for mode, active in ((FULL, 3), (LAST, 2)):
         rows.append(dict(type="kernel", variant=mode, threads_per_cta=128, num_regs=166,
                          shared_bytes=32784, local_bytes=0, binary_version=120, ptx_version=120,
                          max_cta_per_sm=active, capacity_ctas=188*active))
-    for m, n, _, _ in CASES:
+    for m, n, _, _ in cases:
         rows.append(dict(type="verified", m=m, n=n, transcript_words=m*n//4,
                          final_xor_words=m*n//128, sampled_cells=384))
 
     start = 1_800_000_000_000_000_000
-    order = CASES.copy()
+    order = list(cases)
     for pair in range(pairs):
         modes = (FULL, LAST) if pair % 2 else (LAST, FULL)
         first = [(m, n, c, mode) for m, n, c, _ in order for mode in modes]
@@ -41,7 +41,7 @@ def synthetic(pairs=3):
             scale = (1, 3, 10)[pair % 3]
             ratio = (0.5, 2, 4)[pair % 3] if n == 6016 else 1.0
             us = 100 * scale * (c / 480) / ratio * (1.25 if mode == FULL else 1)
-            us *= 0.75 if pos < 10 else 1.25
+            us *= 0.75 if pos < len(first) else 1.25
             ms = us * 16 / 1000
             end = start + int(ms * 1e6) + 1000
             rows.append(dict(type="sample", pair=pair, position=pos, variant=mode, m=m, n=n, k=4096,
@@ -51,7 +51,7 @@ def synthetic(pairs=3):
                              nominal_tmac_s=float(format(m*n*4096 / (us*1e6), ".12g"))))
             start = end + 1000
         order.append(order.pop(0))
-    rows.append(dict(type="complete", samples=20*pairs, gpu_observed=True))
+    rows.append(dict(type="complete", samples=4*len(cases)*pairs, gpu_observed=True))
     return rows
 
 
@@ -59,8 +59,8 @@ def stream(rows):
     return io.BytesIO(b"".join(json.dumps(r).encode() + b"\n" for r in rows))
 
 
-def synthetic_ptxas():
-    rows = synthetic()
+def synthetic_ptxas(pairs=3, *, cases=CASES):
+    rows = synthetic(pairs, cases=cases)
     for row in rows:
         if row["type"] == "verified":
             del row["final_xor_words"]
@@ -79,6 +79,72 @@ def analyze(rows, pairs=3, reps=16, sms=188):
 
 
 class AnalysisTests(unittest.TestCase):
+    def test_single_shape_mirrored_times_and_absolute_rates(self):
+        for case in CASES:
+            m, n, ctas, _ = case
+            for paired in (False, True):
+                with self.subTest(shape=(m, n), paired=paired):
+                    rows = (synthetic_ptxas if paired else synthetic)(cases=[case])
+                    result = probe.analyze(stream(rows), pairs=3, reps=16, sms=188,
+                                           ptxas_pair=paired, shape=f"{m}x{n}")
+                    self.assertEqual(result["samples"], 12)
+                    panel, = result["shapes"]
+                    self.assertEqual((panel["m"], panel["n"], panel["ctas"]), (m, n, ctas))
+                    for metrics in panel["variants"].values():
+                        self.assertNotIn("rate_ratio_to_1536x5120", metrics)
+                    if paired:
+                        speed = panel["ptxas_o1_speedup_vs_o3_pct"]
+                        self.assertAlmostEqual(speed["median"], 25)
+                        self.assertAlmostEqual(speed["min"], -37.5)
+                        self.assertAlmostEqual(speed["max"], 150)
+                    else:
+                        self.assertAlmostEqual(panel["transcript_time_overhead_pct"]["median"], 25)
+                    # The first visit is 25% fast, its mirror 25% slow.
+                    variant = "ptxas_o3" if paired else FULL
+                    initial = (250 if n == 6016 else 125) * (ctas / 480)
+                    self.assertAlmostEqual(panel["mirrored_us_per_panel"][variant][0], initial)
+                    metrics = panel["variants"][variant]
+                    us = metrics["us_per_panel"]["median"]
+                    self.assertGreater(us, 0)
+                    self.assertAlmostEqual(metrics["kernel_tmac_s"]["median"], m*n*4096 / (us*1e6))
+
+    def test_single_shape_requires_exact_plan_and_complete_pair(self):
+        rows = synthetic_ptxas(cases=[CASES[2]])
+        options = dict(pairs=3, reps=16, sms=188, ptxas_pair=True)
+        with self.assertRaises(ValueError):
+            probe.analyze(stream(rows), **options)  # Default still requires all five.
+        bad_order = [dict(r) for r in rows]
+        # Reverse the variant order while preserving position and clock checks.
+        for i, j in ((5, 6), (7, 8)):
+            for key in ("position", "start_unix_ns", "end_unix_ns"):
+                bad_order[i][key], bad_order[j][key] = bad_order[j][key], bad_order[i][key]
+            bad_order[i], bad_order[j] = bad_order[j], bad_order[i]
+        for word in ("transcript_words", "second_transcript_words"):
+            short = rows.copy()
+            short[4] = dict(rows[4], **{word: rows[4][word] - 1})
+            with self.subTest(word=word), self.assertRaises(ValueError):
+                probe.analyze(stream(short), shape="1536x6016", **options)
+        for reason, broken in (("missing complete", rows[:-1]), ("missing sample", rows[:-2] + rows[-1:]),
+                               ("wrong order", bad_order), ("other shape", synthetic_ptxas(cases=[CASES[4]])),
+                               ("extra shape", synthetic_ptxas()), ("concatenation", rows + rows)):
+            with self.subTest(reason=reason), self.assertRaises(ValueError):
+                probe.analyze(stream(broken), shape="1536x6016", **options)
+
+    def test_cli_single_shape_ptxas(self):
+        rows = synthetic_ptxas(10, cases=[CASES[-1]])
+        for shape, status in (("3072x6016", 0), ("1536x6016", 1), ("all", 1)):
+            output = io.StringIO()
+            with patch.object(Path, "open", return_value=stream(rows)), redirect_stdout(output):
+                code = probe.main(["synthetic", "--pairs", "10", "--reps", "16", "--sms", "188",
+                                   "--shape", shape, "--ptxas-pair"])
+            self.assertEqual(code, status)
+            report = json.loads(output.getvalue())
+            if status:
+                self.assertEqual(set(report), {"error"})
+            else:
+                self.assertEqual(report["samples"], 40)
+                self.assertEqual(report["shapes"][0]["ctas"], 1128)
+
     def test_ptxas_paired_speedup_and_regression(self):
         data = stream(synthetic_ptxas()).getvalue()
         output = io.StringIO()

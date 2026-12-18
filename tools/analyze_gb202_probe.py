@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Check one complete five-shape gb202_probe JSONL stream, offline.
+"""Check a complete gb202_probe JSONL stream for the preselected shape(s).
+
+The default requires all five panels. A separately launched single panel
+must be selected explicitly, with its own fingerprints and mirror order.
+Do not infer a baseline from a different run, or salvage partial streams.
 
 Each pair has two mirrored visits per shape and variant. Pool their event
 times for equal work before computing ratios within that pair. The summary
@@ -25,6 +29,7 @@ CASES = (
     (1536, 6144, 0x64705143),
     (3072, 6016, 0xDB0A1A53),
 )
+SHAPES = {f"{m}x{n}": (m, n, fingerprint) for m, n, fingerprint in CASES}
 FULL, LAST = "transcript", "mma_final_xor"
 PTXAS = ("ptxas_o3", "ptxas_o1")
 K = 4096
@@ -92,13 +97,15 @@ def _spread(values):
                 min=min(values), max=max(values))
 
 
-def analyze(stream, *, pairs, reps, sms, ptxas_pair=False):
+def analyze(stream, *, pairs, reps, sms, ptxas_pair=False, shape="all"):
     """Read binary JSONL. Reject partial runs and any deviation from the planned visit order."""
     _integer(pairs, 1, 128)
     _integer(reps, 1, 32)
     _integer(sms)
+    _require(isinstance(shape, str) and (shape == "all" or shape in SHAPES), "unknown shape")
+    selected = CASES if shape == "all" else (SHAPES[shape],)
     panels = []
-    for m, n, fingerprint in CASES:
+    for m, n, fingerprint in selected:
         panel = dict(m=m, n=n, ctas=(m // 128) * (n // 128), mac_per_panel=m * n * K)
         _read(stream, dict(type="cpu", fingerprint=fingerprint, **panel))
         panels.append(panel)
@@ -156,10 +163,12 @@ def summarize(panels, elapsed, pairs, reps, sms, kernels, *, ptxas_pair=False):
         metrics = {}
         for name, durations in times.items():
             rate = [panel["mac_per_panel"] / (us * 1e6) for us in durations]
-            work_ratio = panel["mac_per_panel"] / panels[0]["mac_per_panel"]
-            ratios = [work_ratio * base / us for base, us in zip(elapsed[0][name], durations)]
-            metrics[name] = dict(us_per_panel=_spread(durations), kernel_tmac_s=_spread(rate),
-                                 rate_ratio_to_1536x5120=_spread(ratios))
+            metrics[name] = dict(us_per_panel=_spread(durations), kernel_tmac_s=_spread(rate))
+            # Only the full experiment includes a reference visit in each block.
+            if len(panels) > 1:
+                work_ratio = panel["mac_per_panel"] / panels[0]["mac_per_panel"]
+                ratios = [work_ratio * base / us for base, us in zip(elapsed[0][name], durations)]
+                metrics[name]["rate_ratio_to_1536x5120"] = _spread(ratios)
         delta = [100 * (a / b - 1) for a, b in zip(times[first], times[second])]
         results.append(dict(**panel, variants=metrics, **{metric: _spread(delta)}, mirrored_us_per_panel=times))
     return dict(scope="resident_kernel_only", pairs=pairs, reps=reps, sm_count=sms,
@@ -169,13 +178,15 @@ def summarize(panels, elapsed, pairs, reps, sms, kernels, *, ptxas_pair=False):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("path", type=Path)
+    parser.add_argument("--shape", default="all", choices=("all", *SHAPES))
     parser.add_argument("--ptxas-pair", action="store_true", help="compare full-transcript O3 and O1")
     for option in ("pairs", "reps", "sms"):
         parser.add_argument("--" + option, type=int, required=True)
     args = parser.parse_args(argv)
     try:
         with args.path.open("rb") as stream:
-            result = analyze(stream, pairs=args.pairs, reps=args.reps, sms=args.sms, ptxas_pair=args.ptxas_pair)
+            result = analyze(stream, pairs=args.pairs, reps=args.reps, sms=args.sms,
+                             ptxas_pair=args.ptxas_pair, shape=args.shape)
         output = json.dumps(result, allow_nan=False)
     except (OSError, ValueError, ArithmeticError, RecursionError):
         # Never echo filenames, input lines or private device details.
