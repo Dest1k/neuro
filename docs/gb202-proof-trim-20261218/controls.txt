@@ -1,0 +1,50 @@
+PASS ordered1 0 1
+PASS ordered2 0 1
+PASS no_hook 0 0
+PASS warm_renew 0 0
+PASS warm_depth 0 1
+PASS preview_grant 0 0
+PASS revoked_grant 0 1
+PASS coalesce 0 0
+PASS abort 0 1
+PASS duplicate_trim 0 1
+PASS exact_expiry 0 1
+PASS just_in_time 0 1
+PASS expiry_under_lock 0 1
+PASS expired_grant 0 1
+PASS head_expiry 0 1
+PASS both_expire 0 1
+PASS promote 0 1
+PASS late_grant 0 1
+PASS fresh_after_both 0 1
+PASS late_eof 0 1
+PASS drop_eof 0 1
+PASS before_eof 0 1
+PASS mid_eof 0 1
+PASS bad 0 1
+PASS bad 1 1
+PASS bad 2 1
+PASS bad 3 1
+PASS bad 4 1
+PASS bad 5 1
+PASS bad 6 1
+PASS bad 7 1
+PASS bad 8 1
+PASS depth 0 2
+PASS depth 1 2
+PASS depth 2 2
+PASS depth 3 2
+PASS mixed_expiry 0 1
+PASS burst 0 1
+PASS tail 0 1
+PASS tail 1 1
+PASS tail 2 1
+PASS tail 3 1
+PASS tail_fresh 0 2
+PASS tail_limit 0 1
+PASS tail_future 0 1
+trim_joint 1 1 1 128 1 1 0 0 0 1 0 0 1 | NDRAIN2 1, NRESUME1 2, NDRAIN2 3, NDRAIN2 4
+trim_split 1 1 1 128 1 1 0 0 0 1 0 0 1 | NDRAIN2 1, NRESUME1 2, NDRAIN2 3, NDRAIN2 4
+trim_build 1 1 1 128 1 1 0 0 0 1 0 0 1 | NDRAIN2 1, NRESUME1 2, NDRAIN2 3, NDRAIN2 4
+drop_trim 1 1 1 128 1 1 0 1 1 1 -1 0 1 | NDRAIN2 1
+reject_trim 1 0 0 0 0 0 0 1 1 1 -1 0 1 | NDRAIN2 1

@@ -2,6 +2,7 @@
 #include "neuro/inference_gate.hpp"
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <mutex>
 #include <ostream>
@@ -93,8 +94,25 @@ class PermitPipe {
     HANDLE handle;
 #endif
     std::string queued, last;
+    // The following records stay in queued. A bounded lookahead retains
+    // their original TTL without advancing the ordered ACK/seen cursor.
+    std::array<Heartbeat, 16> previews{};
+    // A read can also contain frames beyond the first trim, grant or
+    // preview limit. All unexamined bytes belong to the most recent read.
+    std::int64_t received_wall = 0, received_steady = 0;
     std::int64_t seq = 0, timestamp = 0;
     bool broken = false;
+
+    void stamp_read() {
+        received_steady = duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
+        received_wall = duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count();
+    }
+
+    bool start_timer(Heartbeat& timer, std::string_view line, const Record& record) const {
+        if (timer.sequence() != record.seq)
+            timer.accept(line, received_wall, received_steady);
+        return timer.sequence() == record.seq;
+    }
 
     std::string lost() {
         broken = true;
@@ -165,7 +183,50 @@ public:
     }
 #endif
 
-    std::string read_latest() {
+    bool valid_next(std::string_view line, Record& record, std::int64_t prior,
+                    std::int64_t stamp) const {
+        return parse_record(line, record) && record.seq - 1 == prior && record.ts >= stamp &&
+               (prior || (!record.duty && record.trim)) &&
+               record.ts <= duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count();
+    }
+
+    // Only while proof is pending behind a warm HOLD. Do not look past
+    // a GRANT, consume the suffix or let a preview authorize a callback.
+    bool following_release() {
+        auto prior = seq, stamp = timestamp;
+        std::size_t offset = 0;
+        for (std::size_t i = 0; i < previews.size(); ++i) {
+            if (offset == queued.size()) {
+                char buffer[4096];
+                const int room = static_cast<int>(sizeof buffer - offset); // offset <= 15 * 99
+                const int n = receive(buffer, room);
+                if (!n) return false;
+                if (n < 0 || n >= room || buffer[n - 1] != '\n') { lost(); return true; }
+                // Every earlier frame already has its own timer, so the
+                // receipt stamp can now cover just the newly appended bytes.
+                stamp_read();
+                queued.append(buffer, n);
+            }
+            const auto nl = queued.find('\n', offset);
+            if (nl == std::string::npos) { lost(); return true; }
+            const auto line = std::string_view(queued).substr(offset, nl - offset + 1);
+            Record record;
+            if (!valid_next(line, record, prior, stamp)) { lost(); return true; }
+            auto& timer = previews[record.seq % previews.size()];
+            if (!start_timer(timer, line, record)) { lost(); return true; }
+            const auto now = steady_clock::now();
+            const auto sample = timer.accept(line,
+                duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count(),
+                duration_cast<milliseconds>(now.time_since_epoch()).count());
+            if (sample.release || record.duty) return sample.release;
+            prior = record.seq;
+            stamp = record.ts;
+            offset = nl + 1;
+        }
+        return false;
+    }
+
+    std::string read_latest(Heartbeat* proof = nullptr) {
         if (broken) return {};
         // Returning a hold early is safe and preserves its acknowledgement.
         // Never admit a grant while a later revocation could be queued.
@@ -176,6 +237,7 @@ public:
                 const int n = receive(buffer, remaining);
                 if (n < 0 || n >= remaining) return lost();
                 if (!n) return last;
+                if (proof) stamp_read();
                 remaining -= n;
                 queued.assign(buffer, n);
                 if (queued.back() != '\n') return lost();
@@ -185,10 +247,12 @@ public:
             auto line = queued.substr(0, nl + 1);
             queued.erase(0, nl + 1);
             Record record;
-            if (!parse_record(line, record) || record.seq - 1 != seq ||
-                record.ts < timestamp || (!seq && (record.duty || !record.trim)) ||
-                record.ts > duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count())
-                return lost();
+            if (!valid_next(line, record, seq, timestamp)) return lost();
+            if (proof) {
+                auto& timer = previews[record.seq % previews.size()];
+                if (!start_timer(timer, line, record)) return lost();
+                *proof = std::exchange(timer, Heartbeat{}); // revalidate at ordered consumption
+            }
             seq = record.seq;
             timestamp = record.ts;
             last = std::move(line);
@@ -327,7 +391,7 @@ void InferenceGate::service_proof() {
         throw std::logic_error("proof service outside completed compute");
     // Only the issuer samples the heartbeat. Save the first HOLD, including
     // its original expiry. Keep the public duty and pending resume untouched.
-    auto frame = held_seen ? held_frame : pipe->read_latest();
+    auto frame = held_seen ? held_frame : pipe->read_latest(&heartbeat);
     if (!frame.empty() && !pipe->still_open()) frame.clear();
     const auto now = Clock::now();
     const auto sample = heartbeat.accept(frame,
@@ -346,8 +410,9 @@ void InferenceGate::service_proof() {
         held_frame = std::move(frame);
     }
     // Compute is synchronized, the lease is gone and the proof sees only
-    // immutable host data. A warm HOLD deliberately leaves buffers resident.
-    if (sample.release && reclaim && !released) {
+    // immutable host data. A warm HOLD can be followed by urgent trim
+    // in the same read or on a later tick. Only reclaim may run ahead.
+    if (reclaim && !released && (sample.release || pipe->following_release())) {
         reclaim();
         released = true;
     }
@@ -364,7 +429,8 @@ void InferenceGate::refresh(Clock::time_point now, std::int64_t* read_ns) {
     const auto before_read = read_ns ? Clock::now() : Clock::time_point{};
     lost_pending = false;
     const auto captured = std::exchange(held_seen, 0);
-    auto frame = captured ? std::move(held_frame) : pipe ? pipe->read_latest() : read_frame(path);
+    auto frame = captured ? std::move(held_frame) :
+                 pipe ? pipe->read_latest(proof_mode ? &heartbeat : nullptr) : read_frame(path);
     if (captured && !pipe->still_open()) frame.clear();
     now = Clock::now();
     if (read_ns) *read_ns = duration_cast<nanoseconds>(now - before_read).count();

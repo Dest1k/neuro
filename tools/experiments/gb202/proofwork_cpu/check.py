@@ -149,6 +149,8 @@ def evidence(text, case, generation):
             record["closed"] = relative(fields[1])
         elif fields[0] == "call":
             record["calls"].append([relative(t) for t in fields[5:12]])
+        elif fields[0] == "trim_read":
+            record["trim_read"] = relative(fields[1])
         elif fields[0] == "times":
             record["control"] = [relative(fields[i]) for i in (5, 6, 7, 8, 10, 11, 12)]
         if fields[0] == "event":
@@ -161,9 +163,51 @@ def evidence(text, case, generation):
     return record
 
 
+TRIM_CASES = ("trim_joint", "trim_split", "trim_build", "drop_trim", "reject_trim")
+
+
+def verify_trim(record):
+    case = record["case"]
+    events, snapshots = replay(record)
+    assert case in TRIM_CASES and len(record["calls"]) == 1
+    _, _, lease, build, _, verify, verdict = record["calls"][0]
+    read, _, entered, finished, opened, stop, joined = record["control"]
+    initial, permit, warm, trim = record["commands"]
+    assert [row[0] for row in record["commands"]] == [1, 2, 3, 4]
+    assert [row[3] for row in record["commands"]] == [0, 1000, 0, 0]
+    assert initial[2] <= permit[1] <= lease <= warm[1] <= read
+    assert trim[1] <= record["trim_read"] <= entered <= opened
+    assert opened <= (build if case == "trim_build" else verify) < verdict <= joined
+    assert opened <= stop <= joined
+    if case == "trim_joint":
+        assert warm[1:3] == trim[1:3] and read == record["trim_read"]
+    else:
+        assert read <= trim[1]
+    if case in ("drop_trim", "reject_trim"):
+        assert not finished and not events and snapshots == {1: 0}
+    else:
+        assert entered <= finished <= opened
+        assert list(events) == [2, 3, 4] and snapshots == {1: 0, 3: 128, 4: 128}
+        assert (
+            events[3][0] <= entered
+            and verdict <= events[3][-1] <= events[4][0] <= events[4][-1]
+        )
+    assert record["accepted"] == (case != "reject_trim")
+
+
+def save(path, records):
+    if path:
+        with path.open("x", encoding="ascii") as output:
+            for record in records:
+                print(json.dumps(record, separators=(",", ":")), file=output)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("build", type=Path)
+    parser.add_argument(
+        "--trim", action="store_true", help="Run only the warm-to-trim controls"
+    )
     parser.add_argument(
         "--evidence", type=Path, help="New file for anonymized relative clocks"
     )
@@ -185,11 +229,30 @@ def main():
                 check=True,
             ).stdout
 
-        print(run("boundaries").strip())
         template = root / "initial"
         run("probe", "init", template)
         reference = None
         records = []
+        if args.trim:
+            passed = [
+                line for line in run("trim").splitlines() if line.startswith("PASS ")
+            ]
+            assert len(passed) == 45
+            print(*passed, sep="\n")
+            for seq, case in enumerate(TRIM_CASES, 101):
+                ledger = root / str(seq)
+                shutil.copyfile(template, ledger)
+                generation = f"{seq:032x}"
+                text = run("probe", "run", ledger, generation, case, "0", "1")
+                stats, events = validate(text, case, 0, 1, generation)
+                record = evidence(text, case, generation)
+                record["accepted"] = int(stats[5])
+                verify_trim(record)
+                records.append(record)
+                print(case, *stats, "|", ", ".join(events), flush=True)
+            save(args.evidence, records)
+            return
+        print(run("boundaries").strip())
         for seq, (case, index, mode) in enumerate(schedule(), 1):
             ledger = root / str(seq)
             shutil.copyfile(template, ledger)
@@ -218,10 +281,7 @@ def main():
             assert text.count("NRESUME1 3 ") == (condition == "lapse")
             print(condition, text.splitlines()[-1])
         assert (root / "continuous").read_bytes() == (root / "lapse").read_bytes()
-        if args.evidence:
-            with args.evidence.open("x", encoding="ascii") as output:
-                for record in records:
-                    print(json.dumps(record, separators=(",", ":")), file=output)
+        save(args.evidence, records)
 
 
 if __name__ == "__main__":

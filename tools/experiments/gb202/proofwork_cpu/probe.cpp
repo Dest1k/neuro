@@ -100,11 +100,13 @@ struct Trial {
         which=std::move(test); index=k; mode=mode_;
         natural=which=="natural_build" || which=="natural_verify";
         build=which=="natural_build" || which=="build_stall" || which=="stale_build" ||
-              which=="build_exception" || which=="drop_build";
-        invalid=which=="reject" || which=="reject_swap" || which=="reject_eof" || which=="reject_drop";
+              which=="build_exception" || which=="drop_build" || which=="trim_build";
+        invalid=which=="reject" || which=="reject_swap" || which=="reject_eof" ||
+                which=="reject_drop" || which=="reject_trim";
         replace=which=="stale_build" || which=="stale_verified" || which=="reject_swap" || which=="build_exception";
         after=replace;
-        const bool valid_drop=which=="drop_exception" || which=="drop_build" || which=="drop_pending";
+        const bool valid_drop=which=="drop_exception" || which=="drop_build" ||
+                              which=="drop_pending" || which=="drop_trim";
         fatal=invalid || which=="build_exception" || valid_drop;
         expected=index+int((!fatal || valid_drop) && !replace);
         check(k>=0 && k<=1 && ::pipe(tap)==0,"fixture init");
@@ -135,7 +137,7 @@ void drop() {
     t.drop_owner=tid();
     ++t.releases;
     if(t.which=="drop_exception" || t.which=="reject_drop" || t.which=="drop_build" ||
-       t.which=="drop_pending")
+       t.which=="drop_pending" || t.which=="drop_trim" || t.which=="reject_trim")
         throw std::runtime_error("controlled reclaim failure");
     t.dropped=ns(); // no CUDA: only the end of a synthetic reclaim
 }
@@ -251,7 +253,10 @@ void exercise(const fs::path& path,const std::string& gen,const std::string& sce
     const bool eof=scenario=="eof" || scenario=="reject_eof";
     const bool late_close=scenario=="held_eof";
     const bool ttl=scenario=="ttl";
-    const bool batch=scenario=="queued";
+    const bool split_trim=scenario=="trim_split" || scenario=="trim_build" ||
+                          scenario=="drop_trim" || scenario=="reject_trim";
+    const bool escalate=split_trim || scenario=="trim_joint";
+    const bool batch=scenario=="queued" || escalate;
     const bool stop_early=scenario=="stop";
     const bool second=scenario=="resume";
     const bool timed=scenario!="unprofiled";
@@ -260,7 +265,7 @@ void exercise(const fs::path& path,const std::string& gen,const std::string& sce
     const bool compact=t.natural || scenario=="slow_verify" || scenario=="unprofiled";
     const bool pending=scenario=="drop_pending";
     const bool drop_error=scenario=="drop_exception" || scenario=="reject_drop" ||
-                          scenario=="drop_build" || pending;
+                          scenario=="drop_build" || pending || scenario=="drop_trim" || scenario=="reject_trim";
     const auto job=notify("proof",easy_target());
     if(!pending)pool.acknowledge_submits(SubmitBurst::normal);
     else check(index==1 && forked,"need two claims");
@@ -307,15 +312,22 @@ void exercise(const fs::path& path,const std::string& gen,const std::string& sce
     }
     if(pending)until([&]{return stats.submits==1 && !stats.accepted;},"missing outstanding request");
     else if(controlled && index)until([&]{return stats.accepted==unsigned(index);},"previous accept missing");
-    auto command=t.frame(3,0,!warm);
-    if(batch) command+=t.frame(4,0,false);
+    auto command=t.frame(3,0,!warm && !escalate);
+    if(batch && !split_trim) command+=t.frame(4,0,escalate);
     t.begin=ns();
     if(eof)t.hangup(); else t.send(command);
+    if(split_trim){
+        until([&]{return t.read_hold!=0;},"warm HOLD unread");
+        check(!t.releases && t.output==1,"unexpected action on warm HOLD");
+        t.send(t.frame(4,0,true));
+    }
     t.written=ns();
     if(controlled) {
         if(forked){
             until([&]{return eof?t.read_eof!=0:t.read_hold!=0;},"HOLD/EOF not consumed during proof");
             if(!warm)until([&]{return drop_error?t.releases>0:t.dropped!=0;},"reclaim not reached during proof");
+            if(escalate)check(t.read_renewal && t.read_hold<=t.read_renewal &&
+                              t.read_renewal<=t.drop_enter,"reclaim without ordered reads");
         }
         if(late_close)t.hangup();
         if(t.replace){
@@ -411,6 +423,7 @@ void exercise(const fs::path& path,const std::string& gen,const std::string& sce
              <<' '<<t.drop_enter<<' '<<t.dropped<<' '<<t.replaced<<' '<<t.opened<<' '<<t.stopped<<' '<<t.joined
              <<' '<<t.again<<' '<<t.read_renewal<<' '<<t.resume<<'\n'
              <<"control "<<t.read_owner<<' '<<t.drop_owner<<' '<<t.releases<<' '<<t.seen<<' '<<t.frozen<<' '<<t.queued<<'\n';
+    if(escalate)std::cout<<"trim_read "<<t.read_renewal<<'\n';
     for(int i=0;i<t.calls;++i){
         auto& r=t.rec[i];
         check(r.issuer==target.issuer && r.builder==target.builder && (r.issuer!=r.builder)==forked,"proof ownership");
