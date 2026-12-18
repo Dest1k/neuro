@@ -1,16 +1,17 @@
 """CPU-only panel contract checks. No sockets, miners or CUDA."""
-from contextlib import nullcontext, redirect_stdout, redirect_stderr
 import base64
 import gzip
+import hashlib
 import io
 import json
 import os
-from pathlib import Path
 import struct
 import sys
 import tempfile
-from types import SimpleNamespace
 import unittest
+from contextlib import nullcontext, redirect_stderr, redirect_stdout
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
@@ -36,6 +37,8 @@ class PanelTests(unittest.TestCase):
         self.serve_frames = loop.serve
         self.served = self.enterContext(patch.object(loop, "serve", return_value=[]))
         self.wrong_count = self.missing_ledger = False
+        self.extra_output = b""
+        self.rate_attempts = 2
 
     def worker(self, command, cwd, **kwargs):
         config = json.loads((cwd / command[2]).read_bytes())
@@ -44,7 +47,7 @@ class PanelTests(unittest.TestCase):
         suffix = ".compact1536" if compact else ".wide8192" if wide else ""
         if not self.missing_ledger:
             (cwd / (config["journal"] + suffix)).write_bytes(b"fixture")
-        count = int(kwargs["env"]["NEURO_MAX_ATTEMPTS"] or 2)
+        count = int(kwargs["env"]["NEURO_MAX_ATTEMPTS"] or self.rate_attempts)
         rows, cols = (1536, 5120) if compact else (config["rows"], 8192 if wide else config["cols"])
         tiles = count * rows * cols // 128
         if self.wrong_count:
@@ -59,9 +62,11 @@ class PanelTests(unittest.TestCase):
         def finish(timeout):
             child.poll.return_value = 0
             prefix = b""
+            seconds = int(kwargs["env"]["NEURO_MAX_SECONDS"])
             if "--progress" in command:
+                end_ns = (seconds + 1) * 1_000_000_000 - 50_000_000
                 prefix = (f"NPROG1 1000000000 0 -2\nNPROG1 3050000000 {tiles // 2} -2\n"
-                          f"NPROG1 5950000000 {tiles} -2\n").encode()
+                          f"NPROG1 {end_ns} {tiles} -2\n").encode()
             if "--drain-events" in command:
                 if "--inference-pipe" in command:
                     self.assertFalse((cwd / "rate.state").exists())
@@ -71,10 +76,10 @@ class PanelTests(unittest.TestCase):
                     self.assertEqual(frame.split()[3], b"1000")
                     prefix = b""
                 prefix += b"NRESUME1 2 1050000000 1040000000 0\n"
-                for i in range(50):
+                for i in range(10 * seconds):
                     completed = (0 if i < 10 else 1 if i < 30 else 2) * tiles // 2
                     prefix += f"NPROG1 {1000000000 + i * 100000000} {completed} 1000\n".encode()
-            return prefix + f"1 {count} {tiles} {tail}\n".encode(), None
+            return prefix + self.extra_output + f"1 {count} {tiles} {tail}\n".encode(), None
 
         child.communicate.side_effect = finish
         return child
@@ -258,6 +263,123 @@ class PanelTests(unittest.TestCase):
         for args.rows, args.cols in [(1536, 5120), (3072, 6016), (1536, 6144), (1024, 6016)]:
             self.assertFalse(loop.valid_mode(args))
 
+    def test_geo1_rates_across_bct(self):
+        for experimental in (False, True):
+            for mode in ("B", "C", "T"):
+                with self.subTest(experimental=experimental, mode=mode):
+                    self.check_pair(experimental, mode)
+
+    def check_pair(self, experimental, mode):
+        shape = "--experimental-gb202geo1" if experimental else "--compact"
+        flags = ["--batch"] if mode == "B" else ["--controlled", "--pipe"]
+        cols, per = (6016, 72192) if experimental else (5120, 61440)
+        path = "experimental_direct_profile" if experimental else "compact_preset"
+        # Attempts 257 and 258. Only the first is sampled and starts a new series.
+        self.rate_attempts = 258
+        self.extra_output = b""
+        if mode == "T":
+            flags.append("--attempt-timing")
+            self.extra_output = (
+                b"NSTEP2 0 1 1 2 3 400 90000 6 7 0 0 0 0 0 0 0 200 50 100 100 40000\n"
+                b"NSTEP2 5 1 1 2 3 400 92000 6 7 1 1300 100 60000 300 200 0 200 50 100 100 40000\n"
+            )
+        digest = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+        with patch.object(rate.time, "perf_counter", side_effect=[10., 16.]):
+            result = self.run_cli(rate, "--miner", __file__, "--expected-sha256", digest, shape,
+                                  "--seconds", 6, "--warmup", 2, *flags)
+        command = self.spawn.call_args.args[0]
+        self.assertEqual((self.profile["rows"], self.profile["cols"]),
+                         (1536, 6016) if experimental else (1024, 1024))
+        self.assertEqual("--compact" in command, not experimental)
+        self.assertNotIn("--experimental-gb202geo1", command)
+        self.assertEqual("--batch" in command, mode == "B")
+        self.assertEqual("--inference-pipe" in command, mode != "B")
+        self.assertEqual("--attempt-timing" in command, mode == "T")
+        sample, = result["samples"]
+        self.assertEqual(result["executable_sha256"], digest)
+        for obj in (result, sample):
+            self.assertIs(obj["experimental_gb202geo1"], experimental)
+            self.assertIs(obj["batch"], mode == "B")
+            self.assertIs(obj["controlled"], mode != "B")
+            self.assertIs(obj["pipe"], mode != "B")
+        self.assertEqual((sample["rows"], sample["cols"]), (1536, cols))
+        self.assertEqual((sample["profile_rows"], sample["profile_cols"]),
+                         (self.profile["rows"], self.profile["cols"]))
+        self.assertEqual(sample["launch_path"], path)
+        self.assertEqual(sample["shape_evidence"], path + "_and_exact_tile_counters")
+        self.assertFalse(sample["independent_shape_proof"])
+        self.assertEqual(sample["expected_tiles_per_attempt"], per)
+        self.assertEqual(sample["checked_tiles"], 258 * per)
+        self.assertEqual(sample["configured_seconds"], 6)
+        self.assertEqual(sample["steady"]["warmup_seconds"], 2)
+        self.assertEqual(sample["steady"]["attempts"], 129)
+        self.assertEqual(sample["steady"]["checked_tiles"], 129 * per)
+        self.assertAlmostEqual(sample["th_s"], 258 * per * 128 * 4096 / 6e12)
+        self.assertEqual("timing" in sample, mode == "T")
+        self.assertEqual("nstep_lines" in sample, mode == "T")
+        if mode == "T":
+            self.assertEqual(sample["nstep_lines"], self.extra_output.decode().splitlines())
+            self.assertEqual(sample["timing"]["measured"], 2)
+            self.assertEqual(sample["timing"]["event_samples"], 1)
+            self.assertEqual(sample["timing"]["groups"][1]["mean_stream_us"]["fullk"], 60.)
+
+    def test_rate_rejects_mismatched_measurement_mode(self):
+        for args, extra, reason in [
+            (["--batch"], b"NDRAIN1 1 10 0 0 0 11\n", "control"),
+            (["--batch"], b"NSTEP2 0\n", "timing"),
+            (["--controlled"], b"NSTEP2 0\n", "timing"),
+            (["--controlled", "--attempt-timing"], b"", "NSTEP"),
+        ]:
+            self.extra_output = extra
+            self.rate_attempts = 258
+            with self.subTest(args=args, extra=extra), \
+                    patch.object(rate.time, "perf_counter", side_effect=[10., 15.]), \
+                    self.assertRaisesRegex(ValueError, reason):
+                self.run_cli(rate, "--miner", __file__, "--experimental-gb202geo1",
+                             "--seconds", 5, "--warmup", 2, *args)
+
+    def test_rate_checks_binary_before_and_after(self):
+        exe = self.work / "fixture"
+        exe.write_bytes(b"before")
+        args = ["--miner", exe, "--experimental-gb202geo1", "--batch", "--seconds", 5]
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            self.run_cli(rate, *args, "--expected-sha256", "0" * 64)
+        self.socket.assert_not_called()
+        self.spawn.assert_not_called()
+
+        def change(*args, **kwargs):
+            exe.write_bytes(b"after")
+            return self.worker(*args, **kwargs)
+
+        self.spawn.side_effect = change
+        with patch.object(rate.time, "perf_counter", side_effect=[10., 15.]), \
+                self.assertRaisesRegex(RuntimeError, "miner changed"):
+            self.run_cli(rate, *args)
+        self.spawn.assert_called_once()
+
+    def test_geo1_rate_rejects_shape_substitution_before_launch(self):
+        self.assertFalse(rate.supported(1536, 6016, False, True, False))
+        self.assertTrue(rate.supported(1536, 5120, False, True, False))
+        self.assertTrue(rate.supported(1536, 6016, False, True, False, experimental_gb202geo1=True))
+        for rows, cols in ((1536., 6016), (1536, 6016.)):
+            with self.assertRaises(ValueError):
+                rate.measure(__file__, 5, 0, cols, rows=rows, batch=True, experimental_gb202geo1=True)
+        for flags in (["--compact", "--batch"], ["--wide", "--batch"], ["--rows", 1024, "--batch"],
+                      ["--rows", 3072, "--batch"], ["--cols", 5120, "--batch"],
+                      ["--batch", "--cols", 6016, 5120], [],
+                      ["--batch", "--controlled", "--warmup", 2]):
+            with self.subTest(flags=flags), self.assertRaises(SystemExit), redirect_stderr(io.StringIO()):
+                self.run_cli(rate, "--miner", __file__, "--experimental-gb202geo1", *flags)
+        with self.assertRaises(SystemExit), redirect_stderr(io.StringIO()):
+            self.run_cli(rate, "--miner", __file__, "--rows", 1536, "--cols", 6016, "--batch")
+        self.spawn.assert_not_called()
+        self.socket.assert_not_called()
+
+    def test_geo1_rate_rejects_bad_counter_evidence(self):
+        self.wrong_count = True
+        with self.assertRaisesRegex(RuntimeError, "tile count"):
+            rate.measure(__file__, 5, 0, 6016, rows=1536, batch=True, experimental_gb202geo1=True)
+
     def test_wide_still_uses_base_profile(self):
         self.measure(1024, wide=True)
         self.assertEqual((self.profile["rows"], self.profile["cols"]), (1024, 1024))
@@ -293,7 +415,8 @@ class PanelTests(unittest.TestCase):
             rate.measure(__file__, 5, 0, 5120, rows=1536, compact=True, batch=True)
 
     def test_batch_rollover_and_reclaim_checker_contract(self):
-        def replay(conn, wallet, deadline, state, cols, rows, *, count, receipt_ms):
+        def replay(conn, wallet, deadline, state, cols, rows, *, count, receipt_ms, experimental_gb202geo1=False):
+            self.assertIs(experimental_gb202geo1, width == 6016)
             self.assertEqual(count, expected)
             self.assertEqual(state is not None, reclaim)
             frames = [dict(method="mining.authorize", params=dict(wallet=wallet, type="v2"))]
@@ -313,7 +436,8 @@ class PanelTests(unittest.TestCase):
             with (patch.object(loop.time, "perf_counter_ns", side_effect=times),
                   patch("select.select", side_effect=paused) as wait):
                 proofs = self.serve_frames(conn, wallet, deadline, state, cols, rows,
-                                           count=count, receipt_ms=receipt_ms)
+                                           count=count, receipt_ms=receipt_ms,
+                                           experimental_gb202geo1=experimental_gb202geo1)
             if reclaim:
                 wait.assert_called_once()
                 self.assertEqual(state.read_text().split()[2:], ["3", "1000", "0"])
@@ -323,7 +447,7 @@ class PanelTests(unittest.TestCase):
             return proofs
 
         def checker(cmd, cwd, **kwargs):
-            options = dict(zip(cmd[1::2], cmd[2::2]))
+            options = dict(zip(cmd[1::2], cmd[2::2], strict=True))
             self.assertEqual(options["--header-hex"], loop.HEADER)
             self.assertEqual(options["--nbits"], "0x1e080000")
             self.assertEqual(options["--cert-version"], "3")
@@ -333,9 +457,12 @@ class PanelTests(unittest.TestCase):
                           cert_version=3, nbits=loop.NBITS, proof_bytes=len(raw))
             return SimpleNamespace(returncode=0, stdout=json.dumps(report))
 
+        geo = ["--experimental-gb202geo1", "--rows", 1536, "--cols", 6016]
         self.served.side_effect = replay
         for height, width, flags, reclaim in ((1024, 8192, ["--cols", 8192], False),
                                               (1024, 8192, ["--wide", "--cols", 8192], False),
+                                              (1536, 6016, geo, False),
+                                              (1536, 6016, geo, True),
                                               (1536, 5120, ["--compact"], False),
                                               (1536, 5120, ["--rows", 1536, "--cols", 5120], False),
                                               (1536, 5120, ["--compact"], True),
@@ -364,8 +491,9 @@ class PanelTests(unittest.TestCase):
                 self.assertEqual(result["tiles"], expected * height * width // 128)
                 self.assertFalse(result["verified"])
                 verify.assert_not_called()
+                shape = geo if width == 6016 else ["--rows", height, "--cols", width]
                 checked = self.run_cli(loop, "--verify-dir", target, "--reference", __file__,
-                                       "--rows", height, "--cols", width, *([] if reclaim else ["--rollover"]))
+                                       *shape, *([] if reclaim else ["--rollover"]))
                 self.assertTrue(checked["passed"])
                 self.assertEqual(checked["proofs"], result["proofs"])
                 self.assertNotIn("receipt_ms", checked)

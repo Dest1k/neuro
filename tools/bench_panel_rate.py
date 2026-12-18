@@ -7,16 +7,17 @@ import argparse
 import hashlib
 import json
 import os
-from pathlib import Path
 import secrets
 import socket
 import statistics
 import subprocess
 import sys
 import tempfile
-import time
 import threading
+import time
 from contextlib import contextmanager, nullcontext
+from itertools import pairwise
+from pathlib import Path
 
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -27,6 +28,7 @@ else:
 WIDTHS = (1024, 2048, 4096, 5120, 8192, 16384)
 HEIGHTS = (1024, 1536, 2048, 4096, 8192)
 COMPACT = (1536, 5120)
+GEO1 = (1536, 6016)
 
 
 def _control():
@@ -75,10 +77,15 @@ def _heartbeat(writer, proc=None):
         raise RuntimeError("lost full duty heartbeat") from errors[0]
 
 
-def supported(rows, cols, wide, batch, compact, controlled=False):
+def supported(rows, cols, wide, batch, compact, controlled=False, experimental_gb202geo1=False):
+    if type(rows) is not int or type(cols) is not int:
+        return False
+    if experimental_gb202geo1:
+        return ((rows, cols) == GEO1 and not wide and not compact and
+                (batch or controlled) and not (batch and controlled))
     if controlled and (batch or not compact):
         return False
-    if type(rows) is not int or type(cols) is not int or rows not in HEIGHTS or cols not in WIDTHS:
+    if rows not in HEIGHTS or cols not in WIDTHS:
         return False
     if compact or rows == 1536 or cols == 5120:
         return (batch or controlled) and not wide and (rows, cols) == COMPACT
@@ -123,7 +130,7 @@ def steady_work(output, seconds, warmup, rows, cols, final_tiles, *, controlled=
                 or events[0][-1] != b"0" or not 0 < int(events[0][3]) <= int(events[0][2])
                 or ack > int(events[0][3])
                 or pipe_sequence is not None and not 2 <= int(events[0][1]) <= pipe_sequence
-                or any(b[0] - a[0] > 250_000_000 for a, b in zip(records, records[1:]))):
+                or any(b[0] - a[0] > 250_000_000 for a, b in pairwise(records))):
             raise ValueError("interrupted full grant")
     origin = records[0][0]
     start = origin + warmup * 1_000_000_000
@@ -140,7 +147,7 @@ def steady_work(output, seconds, warmup, rows, cols, final_tiles, *, controlled=
 
 
 def measure(exe, seconds, device, cols, wide=False, rows=1024, batch=False, compact=False, warmup=None,
-            controlled=False, timing=False, pipe=False):
+            controlled=False, timing=False, pipe=False, experimental_gb202geo1=False):
     if pipe and not controlled:
         raise ValueError("pipe requires controlled mode")
     if timing and not controlled:
@@ -149,7 +156,8 @@ def measure(exe, seconds, device, cols, wide=False, rows=1024, batch=False, comp
         raise ValueError("controlled rate requires warmup")
     if warmup is not None and (type(warmup) is not int or not 0 <= warmup <= seconds - 2):
         raise ValueError("warmup must leave at least two measured seconds")
-    if not 5 <= seconds <= 120 or device < 0 or not supported(rows, cols, wide, batch, compact, controlled):
+    if not 5 <= seconds <= 120 or device < 0 or not supported(
+            rows, cols, wide, batch, compact, controlled, experimental_gb202geo1):
         raise ValueError("invalid device, duration or panel shape")
     with tempfile.TemporaryDirectory(prefix="neuro-rate-") as directory, \
             socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
@@ -205,11 +213,24 @@ def measure(exe, seconds, device, cols, wide=False, rows=1024, batch=False, comp
                 or not journal.is_file() or journal.stat().st_size == 0
                 or suffix and (root / "job.ledger").exists()):
             raise RuntimeError("expected unchanged profile and separate nonempty journal")
+        lines = output.splitlines()
+        if not controlled and any(line.startswith((b"NDRAIN", b"NRESUME", b"NPIPE")) for line in lines):
+            raise ValueError("unexpected control records")
+        steps = [line for line in lines if line.startswith(b"NSTEP")]
+        if steps and not timing:
+            raise ValueError("unexpected timing data")
         sample = miner_report(output, elapsed, cols=cols, rows=rows)
         if not sample["attempts"] or elapsed < seconds * .95:
             raise RuntimeError("worker stopped early")
-        sample.update(rows=rows, cols=cols, batch=batch, controlled=controlled, pipe=pipe, configured_seconds=seconds,
-                      configured_th_s=sample["th_s"] * elapsed / seconds)
+        launch_path = ("experimental_direct_profile" if experimental_gb202geo1 else
+                       "compact_preset" if compact else "wide_preset" if wide else "direct_profile")
+        sample.update(rows=rows, cols=cols, batch=batch, controlled=controlled, pipe=pipe,
+                      configured_seconds=seconds, configured_th_s=sample["th_s"] * elapsed / seconds,
+                      experimental_gb202geo1=experimental_gb202geo1,
+                      profile_rows=profile["rows"], profile_cols=profile["cols"], launch_path=launch_path,
+                      expected_tiles_per_attempt=rows * cols // 128,
+                      shape_evidence=launch_path + "_and_exact_tile_counters",
+                      independent_shape_proof=False)
         if pipe:
             sample.update(status, pipe_sequence=writer.sequence)
         if timing:
@@ -218,6 +239,8 @@ def measure(exe, seconds, device, cols, wide=False, rows=1024, batch=False, comp
             else:
                 from attempt_profile import timings
             sample["timing"] = timings(output, sample["attempts"])
+            # Retain only the numeric records accepted by the parser, never the full log.
+            sample["nstep_lines"] = [line.decode("ascii") for line in steps]
         if warmup is not None:
             sample["steady"] = steady_work(output, seconds, warmup, rows, cols, sample["checked_tiles"],
                                            controlled=controlled, pipe_sequence=sample.get("pipe_sequence"))
@@ -227,8 +250,9 @@ def measure(exe, seconds, device, cols, wide=False, rows=1024, batch=False, comp
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--miner", required=True, type=Path)
+    parser.add_argument("--expected-sha256", help="match a separately recorded build digest before launch")
     parser.add_argument("--rows", type=int, choices=HEIGHTS)
-    parser.add_argument("--cols", type=int, nargs="+", choices=WIDTHS)
+    parser.add_argument("--cols", type=int, nargs="+", choices=WIDTHS + (GEO1[1],))
     parser.add_argument("--device", type=int, default=0)
     parser.add_argument("--seconds", type=int, default=30)
     parser.add_argument("--wide", action="store_true", help="use --wide for the 8192-column runs")
@@ -236,7 +260,9 @@ def main():
     parser.add_argument("--controlled", action="store_true", help="isolated full grant with --compact and --warmup")
     parser.add_argument("--pipe", action="store_true", help="send --controlled NIF1 grants over stdin")
     parser.add_argument("--attempt-timing", action="store_true", help="sample the controlled CUDA stream")
-    parser.add_argument("--batch", action="store_true", help="batch standalone CUDA 1024x8192 or 1536x5120 attempts")
+    parser.add_argument("--batch", action="store_true", help="batch standalone CUDA attempts on a supported panel")
+    parser.add_argument("--experimental-gb202geo1", action="store_true",
+                        help="use the separately compiled 1536x6016 direct profile")
     parser.add_argument("--warmup", type=int, help="exclude this many initial seconds from a separate steady rate")
     args = parser.parse_args()
     if args.pipe and not args.controlled:
@@ -247,26 +273,36 @@ def main():
         parser.error("--controlled requires --warmup")
     if args.warmup is not None and not 0 <= args.warmup <= args.seconds - 2:
         parser.error("--warmup must leave at least two measured seconds")
-    if args.cols is None and not args.compact:
-        parser.error("--cols is required unless using --compact")
-    args.rows = args.rows or (COMPACT[0] if args.compact else 1024)
-    args.cols = args.cols or [COMPACT[1]]
+    if args.cols is None and not args.compact and not args.experimental_gb202geo1:
+        parser.error("--cols is required unless using --compact or --experimental-gb202geo1")
+    args.rows = args.rows or (GEO1[0] if args.experimental_gb202geo1 else COMPACT[0] if args.compact else 1024)
+    args.cols = args.cols or [GEO1[1] if args.experimental_gb202geo1 else COMPACT[1]]
     if args.device < 0 or not 5 <= args.seconds <= 120 or len(args.cols) * args.seconds > 240:
         parser.error("use a nonnegative device and 5..120 s per run, at most 240 s total")
     if args.wide and (args.compact or args.rows != 1024):
         parser.error("--wide requires 1024 rows without --compact")
-    if any(not supported(args.rows, cols, args.wide and cols == 8192, args.batch, args.compact, args.controlled)
-           for cols in args.cols):
-        parser.error("unsupported mode or shape. 1536x5120 requires --batch or --compact --controlled without --wide")
-    results = [measure(args.miner, args.seconds, args.device, cols, args.wide and cols == 8192,
-                       rows=args.rows, batch=args.batch, compact=args.compact, warmup=args.warmup,
-                       controlled=args.controlled, timing=args.attempt_timing, pipe=args.pipe)
-               for cols in args.cols]
+    if any(not supported(args.rows, cols, args.wide and cols == 8192, args.batch, args.compact,
+                         args.controlled, args.experimental_gb202geo1) for cols in args.cols):
+        parser.error("unsupported mode or shape. 1536x5120 requires --batch or --compact --controlled. "
+                     "1536x6016 requires --experimental-gb202geo1 with --batch or --controlled")
+    exe = args.miner.resolve(strict=True)
+    digest = hashlib.sha256(exe.read_bytes()).hexdigest()
+    if args.expected_sha256 is not None and digest != args.expected_sha256:
+        parser.error("miner SHA-256 does not match the selected build")
+    results = []
+    for cols in args.cols:
+        results.append(measure(exe, args.seconds, args.device, cols, args.wide and cols == 8192,
+                               rows=args.rows, batch=args.batch, compact=args.compact, warmup=args.warmup,
+                               controlled=args.controlled, timing=args.attempt_timing, pipe=args.pipe,
+                               experimental_gb202geo1=args.experimental_gb202geo1))
+        if hashlib.sha256(exe.read_bytes()).hexdigest() != digest:
+            raise RuntimeError("miner changed during measurement")
     medians = {w: statistics.median(r["th_s"] for r in results if r["cols"] == w)
                for w in sorted(set(args.cols))}
     print(json.dumps(dict(samples=results, median_wall_th_s=medians, device=args.device, rows=args.rows,
                           batch=args.batch, controlled=args.controlled, pipe=args.pipe,
-                          executable_sha256=hashlib.sha256(args.miner.read_bytes()).hexdigest(),
+                          experimental_gb202geo1=args.experimental_gb202geo1,
+                          executable_sha256=digest,
                           pool_acceptance_checked=False), allow_nan=False))
 
 
