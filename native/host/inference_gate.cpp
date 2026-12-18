@@ -275,8 +275,11 @@ void InferenceGate::refresh(Clock::time_point now, std::int64_t* read_ns) {
     const auto frame = pipe ? pipe->read_latest() : read_frame(path);
     now = Clock::now();
     if (read_ns) *read_ns = duration_cast<nanoseconds>(now - before_read).count();
-    grant = heartbeat.accept(frame, duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count(),
-                             duration_cast<milliseconds>(now.time_since_epoch()).count());
+    const auto sample = [&](Clock::time_point stamp) {
+        return heartbeat.accept(frame, duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count(),
+                                duration_cast<milliseconds>(stamp.time_since_epoch()).count());
+    };
+    grant = sample(now);
     if (pipe && grant.permille < 0) pipe->discard();
     if (pipe_was_open && pipe->failed() && events &&
         !write_progress_line(*events, "NPIPE1 CLOSED " + std::to_string(ns(now))))
@@ -287,10 +290,13 @@ void InferenceGate::refresh(Clock::time_point now, std::int64_t* read_ns) {
     poll = now + interval;
     if (grant.permille > 0)
         poll = std::min(poll, Clock::time_point(milliseconds(heartbeat.expiry_ms())));
-    if (grant.release && reclaim && !released) {
-        reclaim();
-        released = true;
-    }
+    const auto reclaim_if_due = [&] {
+        if (grant.release && reclaim && !released) {
+            reclaim();
+            released = true;
+        }
+    };
+    reclaim_if_due();
     if (grant.permille > 0) released = false;
     if (events) {
         if (grant.permille <= 0) pending_resume = 0;
@@ -298,11 +304,23 @@ void InferenceGate::refresh(Clock::time_point now, std::int64_t* read_ns) {
         // Only this thread can admit work. A synchronous callback has already
         // returned here, including its readback, or there has been no work.
         if (new_hold) {
-            const std::lock_guard<std::mutex> lock(progress_output);
+            std::unique_lock<std::mutex> lock(progress_output);
             // The synchronous issuer is the sole writer of the tile count.
             // The output lock also orders this observation against NPROG1.
             const auto completed = drain_tiles ? drain_tiles->load() : 0;
-            const auto ack = ns(Clock::now());
+            // Reclaim or contention on the output lock may outlast this HOLD.
+            // Recheck the same frame at the ACK stamp, preserving its original
+            // monotonic expiry and any later commands already in the pipe.
+            const auto stamp = Clock::now();
+            grant = sample(stamp);
+            if (grant.permille != 0) {
+                if (pipe) pipe->discard();
+                status.store(-1);
+                lock.unlock();
+                reclaim_if_due();
+                return;
+            }
+            const auto ack = ns(stamp);
             auto line = (drain_tiles ? "NDRAIN2 " : "NDRAIN1 ") + std::to_string(heartbeat.sequence()) +
                     " " + std::to_string(seen) + " " + std::to_string(last.admitted) +
                     " " + std::to_string(last.submit) + " " + std::to_string(last.done) +

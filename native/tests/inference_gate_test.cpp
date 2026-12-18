@@ -190,6 +190,51 @@ void check_pipe(bool emit_snapshots = false) {
     }
 }
 
+void check_reclaim_expiry() {
+    // The synchronous callback queues a fresh zero before returning. It
+    // must not be consumed as a substitute for the expired trim.
+    static ControlPair pair;
+    static int calls = 0;
+    static const auto hold = [](int seq, int age_ms = 0) {
+        const auto now = duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count();
+        return "NIF1 " + std::to_string(now - age_ms) + " " + std::to_string(seq) + " 0 1\n";
+    };
+    const auto slow = [] {
+        if (++calls != 1) return;
+        std::this_thread::sleep_for(milliseconds(380)); // exceeds the original 350 ms TTL
+        pair.send(hold(2));
+    };
+    std::ostringstream events;
+    std::atomic<int> state{-2};
+    std::atomic<std::uint64_t> tiles{0};
+    InferenceGate gate({}, state, slow, &events, pair.fds[0], &tiles, std::string(32, 'b'));
+    pair.send(hold(1));
+    require(!gate.admit_prepared() && calls == 1, "expected a single synchronous reclaim");
+    require(events.str().empty() && state == -1, "expired trim acknowledged after reclaim");
+    require(!gate.admit_prepared() && state == 0 && calls == 1, "queued hold lost or reclaimed twice");
+    const auto line = events.str();
+    require(line.rfind("NDRAIN2 2 ", 0) == 0 && line.find('\n') == line.size() - 1,
+            "expected one ACK for the fresh hold only");
+    require(!gate.admit_prepared() && events.str() == line && calls == 1, "duplicate ACK or reclaim");
+
+    // Both records can also arrive in one read. Discarding the expired
+    // record must preserve the newer one in the pipe's internal queue.
+    ControlPair batch;
+    std::ostringstream trace;
+    std::atomic<int> batch_state{-2};
+    static int batch_calls = 0;
+    InferenceGate batched({}, batch_state, [] {
+        ++batch_calls;
+        std::this_thread::sleep_for(milliseconds(190));
+    }, &trace, batch.fds[0]);
+    const auto first = hold(1, 200);
+    batch.send(first + hold(2));
+    require(!batched.admit_prepared() && batch_state == -1 && trace.str().empty() && batch_calls == 1,
+            "expired first record in burst acknowledged");
+    require(!batched.admit_prepared() && batch_state == 0 && batch_calls == 1 &&
+            trace.str().rfind("NDRAIN1 2 ", 0) == 0, "fresh tail of burst discarded");
+}
+
 void check_admission(const std::filesystem::path& path, bool report) {
     std::atomic<int> state{-2};
     std::ostringstream events;
@@ -375,5 +420,6 @@ int main(int argc, char** argv) {
     check_admission(path, false);
     check_admission(path, true);
     check_pipe();
+    check_reclaim_expiry();
     std::cout << "inference gate ok\n";
 }
