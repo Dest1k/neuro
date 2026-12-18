@@ -443,6 +443,12 @@ void InferenceGate::confirm_attempt(bool check_hold) {
         // Check for a queued hold now, without admitting another callback.
         poll = {};
         refresh(Clock::now());
+#if defined(__linux__) && defined(NEURO_PIPE_RECHECK)
+    } else if (pipe) {
+        // A short callback can queue HOLD inside the cached grant period.
+        // Let the next wait read it after miss accounting and before claim.
+        poll = {};
+#endif
     }
 }
 } // namespace neuro::host
