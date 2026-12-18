@@ -103,7 +103,7 @@ __device__ __forceinline__ void lanek_wait(unsigned bar, int parity) {
 #endif
 
 template<int Rows = 128, int Cols = 128, int Group = 1, bool Tree = true,
-         int Stripe = 1, bool Packed = false>
+         int Stripe = 1, bool Packed = false, bool Transcript = true>
 __global__ __launch_bounds__(Rows * Cols / 128, Packed ? 3 : 1)
 void fullk_kernel_lane(const std::int8_t* a, const std::int8_t* bt,
                        std::uint32_t* transcript, std::int32_t* final_c, Shape shape) {
@@ -221,7 +221,8 @@ void fullk_kernel_lane(const std::int8_t* a, const std::int8_t* bt,
                 }
             }
         }
-        out[m * tiles] = lanek_hash<Tree>(d);
+        // The isolated GB202 control retains the final reduction and store.
+        if (Transcript || m == milestones - 1) out[m * tiles] = lanek_hash<Tree>(d);
     }
 
     // Undo both permutations using D's register layout. Each M16 gives

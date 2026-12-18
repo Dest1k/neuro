@@ -111,6 +111,13 @@ if(NEURO_BUILD_CPU_CHECKS)
   add_test(NAME neuro_miner_engine COMMAND neuro_miner_engine_test)
   set_tests_properties(neuro_miner_engine PROPERTIES TIMEOUT 180)
 
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_executable(neuro_gb202_control_test native/tests/gb202_control_test.cpp)
+    target_link_libraries(neuro_gb202_control_test PRIVATE neuro_miner_engine)
+    add_test(NAME neuro_gb202_control COMMAND neuro_gb202_control_test)
+    set_tests_properties(neuro_gb202_control PROPERTIES TIMEOUT 60)
+  endif()
+
   if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND OpenSSL_FOUND)
     target_compile_definitions(neuro_miner_engine_test PRIVATE NEURO_TEST_OPENSSL=1)
     add_executable(neuro_pool_tls_test native/tests/pool_tls_test.cpp)

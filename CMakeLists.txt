@@ -198,6 +198,15 @@ if(NEURO_ENABLE_CUDA)
   # execution remains explicit; ordinary ctest does not initialize a device.
   add_test(NAME neuro_fullk_host_validation COMMAND neuro_fullk_probe --host-validation)
 
+  option(NEURO_GB202_PROBE "Build the isolated SM120 diagnostic" OFF)
+  if(NEURO_GB202_PROBE)
+    add_executable(neuro_gb202_probe native/cuda/gb202_probe.cu)
+    target_include_directories(neuro_gb202_probe PRIVATE native/include)
+    target_compile_options(neuro_gb202_probe PRIVATE -Xptxas=-v)
+    set_target_properties(neuro_gb202_probe PROPERTIES CUDA_STANDARD 17 CUDA_STANDARD_REQUIRED ON)
+    add_test(NAME neuro_gb202_host COMMAND neuro_gb202_probe --host-only)
+  endif()
+
   add_executable(neuro_pearl_probe native/cuda/pearl_probe.cu)
   target_link_libraries(neuro_pearl_probe PRIVATE neuro_fullk_cuda
     neuro_fullk_reference neuro_pearl_input)
