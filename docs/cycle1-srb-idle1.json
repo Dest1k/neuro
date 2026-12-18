@@ -1,0 +1,62 @@
+{
+  "log_seconds": 180.07600485,
+  "difficulty": 2097152,
+  "accepted": 44,
+  "rejected": 0,
+  "stale_flags": 0,
+  "accepted_difficulty": 92274688,
+  "difficulty_per_second": 512420.7863055553,
+  "reported_total_th_s": [
+    1970.93,
+    1977.82
+  ],
+  "samples": 908,
+  "nvml_seconds": 180.0908492925,
+  "max_gap_ms": 295.303677,
+  "cards": [
+    {
+      "index": 0,
+      "accepted": 13,
+      "min_free_mib": 3402,
+      "peak_c": 89,
+      "at_91_c": 0,
+      "mean_w": 599.709318352897,
+      "wh": 30.00060013077763
+    },
+    {
+      "index": 1,
+      "accepted": 10,
+      "min_free_mib": 3402,
+      "peak_c": 91,
+      "at_91_c": 7,
+      "mean_w": 599.858213216106,
+      "wh": 30.008048631436132
+    },
+    {
+      "index": 2,
+      "accepted": 11,
+      "min_free_mib": 3402,
+      "peak_c": 86,
+      "at_91_c": 0,
+      "mean_w": 599.7863775966147,
+      "wh": 30.004455037624005
+    },
+    {
+      "index": 3,
+      "accepted": 10,
+      "min_free_mib": 3402,
+      "peak_c": 81,
+      "at_91_c": 0,
+      "mean_w": 599.7030156592006,
+      "wh": 30.00028483703857
+    }
+  ],
+  "board_wh": 120.01338863687634,
+  "board_mean_w": 2399.0569248248185,
+  "common_seconds": 179.8792883475,
+  "common_board_j": 431540.4294472704,
+  "fully_contained_accepted": 44,
+  "difficulty_per_board_j": 213.82628765093486,
+  "independent_pool_accounting": false,
+  "snapshot_sha256": "7b7c4b25dcc8b43ec8f9680a58dae82c138e68fd6b1a25ba3227e399ff1dd9f3"
+}
