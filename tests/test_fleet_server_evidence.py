@@ -110,6 +110,24 @@ class ServerEvidenceTests(unittest.TestCase):
         self.window["inference_errors"] = dict(oom=0, errors=0, preemptions=0)
         self.assertFalse(self.evaluate(self.pin, self.trial.limits)["qualified"])
 
+    def test_sse_id_is_client_only_and_cannot_mix_routes_or_replace_token_times(self):
+        rows = [r for call in self.window["calls"] for r in call["batch"]]
+        for row in rows:
+            row["request_id_mode"] = "json_sse"
+        result = self.evaluate(None)
+        self.assertEqual(result["request_binding"], "client_echo")
+        self.assertEqual(result["qualification_scope"], "server_evidence_missing")
+        self.assertEqual(result["controlled"]["server_itl_ms"]["n"], 0)
+        self.assertFalse(result["qualified"])
+        self.rejected(self.pin)  # Prior header-mode capture has a different hash.
+        self.doc["calls_sha256"] = calls_sha256(self.window["calls"])
+        self.assertTrue(self.evaluate(write_evidence(self.path, self.doc))["qualified"])
+        self.doc["engine"][1]["granularity"] = "step"
+        self.rejected(write_evidence(self.path, self.doc))
+        for mode in ("header", "unrecognised"):
+            rows[-1]["request_id_mode"] = mode
+            self.assertEqual(self.evaluate(None)["request_binding"], "invalid")
+
     def test_unsafe_or_malformed_file(self):
         self.path.unlink()
         self.rejected(self.pin)

@@ -36,6 +36,15 @@ def usage(tokens):
     return event(dict(choices=[], usage=dict(prompt_tokens=23, completion_tokens=tokens)))
 
 
+def traced_frames():
+    return [dict(id="chatcmpl-" + RID, **payload) for payload in (
+        dict(choices=[dict(delta=dict(role="assistant"))]),
+        dict(choices=[dict(delta=dict(reasoning=TEXT))]),
+        dict(choices=[dict(delta=dict(content=TEXT))]),
+        dict(choices=[dict(delta={}, finish_reason="length")]),
+        dict(choices=[], usage=dict(completion_tokens=5)))]
+
+
 def response(body, status=b"200 OK", headers=b""):
     return (b"HTTP/1.1 " + status + b"\r\nContent-Type: text/event-stream; charset=utf-8\r\n"
             b"Connection: close\r\n" + headers + b"\r\n" + body)
@@ -226,11 +235,66 @@ class ProbeTests(unittest.TestCase):
             self.assertFalse(row["ok"] or row["request_id_confirmed"] or signal.is_set())
             self.assertNotIn("untrusted-value", json.dumps(row))
 
+    def test_explicit_json_sse_echo_through_gateway_without_response_header(self):
+        body = b"".join(map(event, traced_frames())) + DONE
+        self.wire.payload = response(body)
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = bench.main(["--url", URL, "--model", "m", "--request-id", RID,
+                               "--request-id-mode", "json_sse"])
+        self.assertEqual(code, 0)
+        self.open.assert_called_once()
+        row = json.loads(out.getvalue())
+        self.assertTrue(row["ok"] and row["request_id_confirmed"] and self.wire.eof_requested)
+        self.assertEqual(row["request_id_mode"], "json_sse")
+        self.assertEqual(row["ttft_ms"], 20)
+        self.assertEqual(row["chunks"], 2)
+        self.assertEqual(row["completion_tokens"], 5)
+        self.assertNotIn("server_itl_ms", row)
+        self.assertNotIn(TEXT, out.getvalue())
+        headers, payload = bytes(self.wire.sent).split(b"\r\n\r\n", 1)
+        self.assertIn(b"x-request-id: " + RID.encode(), headers.lower())
+        self.assertEqual(json.loads(payload), dict(json.loads(bench._request("m", 64, 0)), request_id=RID))
+
+    def test_json_sse_conflicts_including_late_frames_never_confirm(self):
+        for i in range(len(traced_frames())):
+            for value in (None, "chatcmpl-foreign", RID):
+                frames = traced_frames()
+                if value is None:
+                    del frames[i]["id"]
+                else:
+                    frames[i]["id"] = value
+                self.wire.payload = response(b"".join(map(event, frames)) + DONE, headers=ECHO)
+                signal = threading.Event()
+                row = bench.run_once(URL, "m", request_id=RID, request_id_mode="json_sse",
+                                     first_token_event=signal)
+                self.assertEqual(row["error"], "response_id_mismatch")
+                self.assertFalse(row["ok"] or row["request_id_confirmed"])
+                self.assertEqual(signal.is_set(), i > 1)
+                self.assertNotIn("foreign", json.dumps(row))
+        self.assertEqual(self.open.call_count, 3 * len(traced_frames()))
+
+    def test_json_sse_has_no_fallback_and_rejects_bad_headers_or_invalid_config(self):
+        for mode, key in (("auto", RID), ("json_sse", None), ("json_sse", "0" * 32)):
+            row = bench.run_once(URL, "m", request_id=key, request_id_mode=mode)
+            self.assertEqual(row["error"], "invalid_config")
+        self.open.assert_not_called()
+        body = b"".join(map(event, traced_frames())) + DONE
+        for mode, headers in (("header", b""), ("json_sse", ECHO * 2),
+                              ("json_sse", b"X-Request-Id: foreign\r\n")):
+            self.wire.payload = response(body, headers=headers)
+            row = bench.run_once(URL, "m", request_id=RID, request_id_mode=mode)
+            self.assertEqual(row["error"], "request_id_mismatch")
+            self.assertFalse(row["ok"] or row["request_id_confirmed"])
+            self.assertIsNone(row["first_ns"])
+        self.assertEqual(self.open.call_count, 3)
+
     def test_correlated_attempt_requires_one_terminal_choice_and_complete_transfer(self):
         chunk = delta(content=TEXT)
         for body, error in ((chunk + usage(2), "missing_finish"),
                             (chunk + b'data: {"error":1,"error":null}\n\n', "bad_stream"),
                             (event(dict(choices=[dict(index=False)])), "bad_stream"),
+                            (event(dict(choices=[None])), "bad_stream"),
                             (chunk + FINISH + FINISH + usage(2), "choice_after_finish"),
                             (chunk + FINISH + chunk + usage(2), "choice_after_finish"),
                             (chunk + usage(2) + FINISH, "choice_after_usage"),

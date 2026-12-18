@@ -63,16 +63,19 @@ def _endpoint(url, api_key, allow_remote, allow_plaintext):
     return host, address, parsed.port or (443 if tls else 80), tls, authority, path
 
 
-def _request(model, max_tokens, prompt_id):
+def _request(model, max_tokens, prompt_id, *, json_id=None):
     if (not isinstance(model, str) or not 1 <= len(model) <= 512 or not model.isprintable()
             or not model.strip() or type(max_tokens) is not int or not 1 <= max_tokens <= 2048
             or type(prompt_id) is not int or not 0 <= prompt_id < 2**31):
         raise ValueError
     prompt = (f"Starting at {prompt_id:010d}, list 2048 consecutive integers in ascending order. "
               "Separate them with spaces. Output only the numbers.")
-    return json.dumps(dict(model=model, messages=[dict(role="user", content=prompt)],
-                           temperature=0, max_tokens=max_tokens, stream=True,
-                           stream_options=dict(include_usage=True))).encode("ascii")
+    request = dict(model=model, messages=[dict(role="user", content=prompt)],
+                   temperature=0, max_tokens=max_tokens, stream=True,
+                   stream_options=dict(include_usage=True))
+    if json_id is not None:
+        request["request_id"] = json_id
+    return json.dumps(request).encode("ascii")
 
 
 def _events(response, deadline):
@@ -128,6 +131,10 @@ def _consume(response, deadline, result, stamps, max_tokens, first_token_event):
             raise _Failure("bad_stream")
         if obj.get("error") is not None:
             raise _Failure("api_error")
+        # Check each frame before recording usage or signalling first output.
+        if (result.get("request_id_mode") == "json_sse"
+                and obj.get("id") != "chatcmpl-" + result["request_id"]):
+            raise _Failure("response_id_mismatch")
         usage = obj.get("usage")
         if usage is not None:
             if correlated and result["completion_tokens"] is not None:
@@ -150,11 +157,11 @@ def _consume(response, deadline, result, stamps, max_tokens, first_token_event):
                 raise _Failure("bad_stream")
             continue
         choice = choices[0]
-        if correlated and type(choice.get("index", 0)) is not int:
+        if not isinstance(choice, dict) or (correlated and type(choice.get("index", 0)) is not int):
             raise _Failure("bad_stream")
         if correlated and result["finish_reason"] is not None:
             raise _Failure("choice_after_finish")
-        if not isinstance(choice, dict) or choice.get("index", 0) != 0:
+        if choice.get("index", 0) != 0:
             raise _Failure("bad_stream")
         finish = choice.get("finish_reason")
         if finish is not None:
@@ -235,9 +242,11 @@ def _exchange(endpoint, api_key, body, deadline, result, stamps, max_tokens, wai
                 result["http_status"] = response.status
                 if response.status != 200:
                     raise _Failure("http_error")
-                if ("request_id" in result and
-                        response.headers.get_all("X-Request-Id") != [result["request_id"]]):
-                    raise _Failure("request_id_mismatch")
+                if "request_id" in result:
+                    echo = response.headers.get_all("X-Request-Id")
+                    optional = result.get("request_id_mode") == "json_sse" and echo is None
+                    if not optional and echo != [result["request_id"]]:
+                        raise _Failure("request_id_mismatch")
                 length = response.getheader("Content-Length")
                 transfer = response.getheader("Transfer-Encoding", "").lower()
                 if (response.getheader("Content-Type", "").partition(";")[0].strip().lower() != "text/event-stream"
@@ -282,12 +291,17 @@ def _valid_request_id(value):
 def request_binding(calls):
     """Classify a capture prefix, including warm-up and post-check attempts."""
     rows = [row for call in calls for row in call["batch"]]
-    if not any("request_id" in row or "request_id_confirmed" in row for row in rows):
+    if not any("request_id" in row or "request_id_confirmed" in row
+               or "request_id_mode" in row for row in rows):
         return "untracked"
+    mode = rows[0].get("request_id_mode", "header")
+    if mode not in ("header", "json_sse"):
+        return "invalid"
     seen = set()
     for row in rows:
         key = row.get("request_id")
-        if (not _valid_request_id(key) or key in seen or row.get("request_id_confirmed") is not True
+        if (row.get("request_id_mode", "header") != mode or not _valid_request_id(key)
+                or key in seen or row.get("request_id_confirmed") is not True
                 or type(row.get("http_status")) is not int or row["http_status"] != 200
                 or row.get("finish_reason") not in ("stop", "length")
                 or row.get("ok") is not True or row.get("error") is not None):
@@ -298,7 +312,7 @@ def request_binding(calls):
 
 def run_once(url, model, *, api_key=None, max_tokens=64, timeout=30, prompt_id=0,
              allow_remote=False, allow_plaintext=False, wait_eof=False, first_token_event=None,
-             request_id=None):
+             request_id=None, request_id_mode="header"):
     """Return one JSON-safe timing record. Only synthetic input is accepted.
 
     A fresh optional threading.Event signals the first nonempty reasoning
@@ -307,8 +321,11 @@ def run_once(url, model, *, api_key=None, max_tokens=64, timeout=30, prompt_id=0
     requires allow_remote. Sending a key over HTTP on LAN additionally requires
     allow_plaintext. Failures never retry and carry no provider message.
 
-    An optional fresh, opaque request_id from the trial plan requires exactly
-    one matching response header, a terminal choice, usage, DONE and EOF.
+    A fresh, opaque request_id from the trial plan requires a terminal choice,
+    usage, DONE and EOF. Header mode requires exactly one matching response
+    header. Explicit json_sse also sends the ID in JSON for gateways that
+    rebuild headers. It requires chatcmpl-<ID> on every JSON event including
+    usage and rejects conflicting or duplicate headers. No fallback or retry.
     An echo alone cannot link a request to an engine or prove token times.
     """
     stamps = []
@@ -324,11 +341,17 @@ def run_once(url, model, *, api_key=None, max_tokens=64, timeout=30, prompt_id=0
         if type(timeout) not in (int, float) or not 0 < timeout <= 120:
             raise ValueError
         endpoint = _endpoint(url, api_key, allow_remote, allow_plaintext)
-        body = _request(model, max_tokens, prompt_id)
+        if request_id_mode not in ("header", "json_sse") or (
+                request_id_mode == "json_sse" and request_id is None):
+            raise ValueError
+        if request_id is not None and (not _valid_request_id(request_id) or request_id == api_key):
+            raise ValueError
+        body = _request(model, max_tokens, prompt_id,
+                        json_id=request_id if request_id_mode == "json_sse" else None)
         if request_id is not None:
-            if not _valid_request_id(request_id) or request_id == api_key:
-                raise ValueError
             result.update(request_id=request_id, request_id_confirmed=False)
+            if request_id_mode == "json_sse":
+                result["request_id_mode"] = request_id_mode
             wait_eof = True
     except (ValueError, TypeError, OverflowError):
         return dict(result, error="invalid_config", start_ns=None, first_ns=None, last_ns=None,
@@ -462,6 +485,9 @@ def main(argv=None):
     parser.add_argument("--max-tokens", type=int, default=64)
     parser.add_argument("--timeout", type=float, default=30, help="whole request deadline in seconds, up to 120")
     parser.add_argument("--prompt-id", type=int, default=0, help="vary synthetic input across calls")
+    parser.add_argument("--request-id", help="fresh 32-digit lowercase hex ID from the trial plan")
+    parser.add_argument("--request-id-mode", choices=("header", "json_sse"), default="header",
+                        help="require response header echo or vLLM chat ID in every SSE JSON event")
     args = vars(parser.parse_args(argv))
     name = args.pop("key_env")
     if name is not None:
