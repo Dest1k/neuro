@@ -1,0 +1,124 @@
+"""Offline observations for a single stock process with four contexts."""
+from itertools import combinations_with_replacement, pairwise, product
+import json
+from pathlib import Path
+import sys
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools/experiments/gb202"))
+from stock_observation import coverage
+
+
+def series():
+    return [dict(interval_ns=[t, t+3], run_token="one-run", source="miner_console",
+                 resident_count=4, resident_gpus=[0, 1, 2, 3], enabled_count=4,
+                 known_enabled=dict.fromkeys(range(4), True))
+            for t in (10, 20, 30, 40)]
+
+
+class CoverageTests(unittest.TestCase):
+    def test_limit_includes_read_duration(self):
+        self.assertEqual(coverage(series(), 0, 50, 13),
+                         {"samples": 4, "max_separation_bound_ns": 13})
+        with self.assertRaisesRegex(ValueError, "coverage gap"):
+            coverage(series(), 0, 50, 12)
+
+    def test_no_extension_to_window_edges(self):
+        rows = series()
+        for subset in (rows[1:], rows[:-1], rows[:1]+rows[2:], [], rows[:1]):
+            with self.assertRaises(ValueError):
+                coverage(subset, 0, 50, 13)
+
+    def test_missing_partial_paused_or_other_process(self):
+        for changes in (dict(resident_gpus=[0, 0, 1, 2]), dict(resident_gpus=[0, True, 2, 3]),
+                        dict(resident_gpus=[0, 1, 3]), dict(resident_count=3),
+                        dict(enabled_count=None), dict(enabled_count=0),
+                        dict(source="coordinator_frozen"), dict(run_token="other"),
+                        dict(interval_ns=[22, 30]), dict(interval_ns=[30, 29])):
+            rows = series()
+            rows[2].update(changes)
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                coverage(rows, 0, 50, 13)
+
+    def test_no_sorting_or_implicit_fill(self):
+        rows = series()
+        for bad in (None, {}, rows[0], rows[3]):
+            with self.assertRaises(ValueError):
+                coverage(rows[:2]+[bad]+rows[3:], 0, 50, 100)
+
+    def test_dominant_window_edges(self):
+        for intervals, end, bound in (([[20, 25], [26, 29]], 30, 25),
+                                      ([[0, 2], [4, 9]], 25, 21)):
+            samples = [dict(row, interval_ns=t) for row, t in zip(series(), intervals)]
+            self.assertEqual(coverage(samples, 0, end, bound)["max_separation_bound_ns"], bound)
+            with self.assertRaisesRegex(ValueError, "coverage gap"):
+                coverage(samples, 0, end, bound - 1)
+
+    def test_bound_matches_every_placement_on_a_small_clock(self):
+        # Independent oracle: vary the instant of every read within its interval.
+        for size in (2, 3, 4):
+            for times in combinations_with_replacement(range(9), 2 * size):
+                starts = times[::2]
+                if len(set(starts)) != size:
+                    continue
+                spans = list(zip(starts, times[1::2]))
+                rows = [dict(row, interval_ns=list(span)) for row, span in zip(series(), spans)]
+                placements = product(*(range(a, b + 1) for a, b in spans))
+                worst = max(b - a for points in placements for a, b in pairwise((0, *points, 9)))
+                self.assertEqual(coverage(rows, 0, 9, worst)["max_separation_bound_ns"], worst)
+                with self.assertRaisesRegex(ValueError, "coverage gap"):
+                    coverage(rows, 0, 9, worst - 1)
+
+    def test_enabled_mask_before_and_after_json(self):
+        for rows, key in ((series(), 2), (json.loads(json.dumps(series())), "2")):
+            self.assertEqual(coverage(rows, 0, 50, 13)["samples"], 4)
+            for value in (False, None, 1, "true"):
+                rows[1]["known_enabled"][key] = value
+                with self.subTest(key=key, value=value), self.assertRaises(ValueError):
+                    coverage(rows, 0, 50, 13)
+            del rows[1]["known_enabled"][key]
+            with self.assertRaises(ValueError):
+                coverage(rows, 0, 50, 13)
+
+    def test_no_enablement_inferred_from_totals(self):
+        rows = series()
+        del rows[0]["known_enabled"]
+        with self.assertRaises(ValueError):
+            coverage(rows, 0, 50, 13)
+        for mask in (None, [True]*4, dict.fromkeys(range(5), True),
+                     dict.fromkeys((False, 1, 2, 3), True),
+                     dict.fromkeys((0, "1", 2, 3), True)):
+            rows[0]["known_enabled"] = mask
+            with self.subTest(mask=mask), self.assertRaises(ValueError):
+                coverage(rows, 0, 50, 13)
+
+    def test_raw_scope_must_stay_on_same_running_generation(self):
+        status = dict(boot="boot-a", srb_state="running", miner_running=True,
+                      miner_paused=False, miner_generation=2, runtime_generation=5,
+                      gpu_unknown=False, stop_failed=False)
+        rows = [dict(row, scope=status) for row in series()]
+        self.assertEqual(coverage(rows, 0, 50, 13)["samples"], 4)
+        for change in (dict(boot="boot-b"), dict(miner_generation=3),
+                       dict(runtime_generation=6), dict(srb_state="paused"),
+                       dict(miner_paused=True), dict(gpu_unknown=True),
+                       dict(stop_failed=True), dict(miner_running=1),
+                       dict(runtime_generation=True), dict(miner_generation=-1),
+                       dict(boot="")):
+            rows[1]["scope"] = dict(status, **change)
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                coverage(rows, 0, 50, 13)
+        for bad in (None, {}, dict(status, miner_generation=True)):
+            with self.subTest(scope=bad), self.assertRaises(ValueError):
+                coverage([dict(row, scope=bad) for row in rows], 0, 50, 13)
+        del rows[1]["scope"]
+        with self.assertRaises(ValueError):
+            coverage(rows, 0, 50, 13)
+
+    def test_explicit_bounds_required(self):
+        for args in ((50, 0, 13), (False, 50, 13), (0, 50, 0), (0, 42, 13)):
+            with self.assertRaises(ValueError):
+                coverage(series(), *args)
+
+
+if __name__ == "__main__":
+    unittest.main()
