@@ -1,0 +1,1169 @@
+{
+  "admission": [
+    {
+      "after_peer": [
+        1,
+        1
+      ],
+      "before_probe": [
+        2,
+        2
+      ],
+      "close": [
+        "peer-1234abcd",
+        "next-1234abcd"
+      ],
+      "during_probe": [
+        2,
+        2
+      ],
+      "initial": [
+        2,
+        2
+      ],
+      "late": "absent",
+      "limit": "requests",
+      "mode": "cancel",
+      "peer_yield": [
+        "peer",
+        [
+          33
+        ]
+      ],
+      "probe_prompt_tokens": 3,
+      "rejection": "QueueOverflowError",
+      "subsequent_yield": [
+        "next",
+        [
+          55
+        ]
+      ],
+      "target_registered": true,
+      "tasks_after_cleanup": 0,
+      "unread": null
+    },
+    {
+      "after_peer": [
+        1,
+        0
+      ],
+      "before_probe": [
+        2,
+        1
+      ],
+      "close": [
+        "peer-1234abcd",
+        "next-1234abcd"
+      ],
+      "during_probe": [
+        2,
+        1
+      ],
+      "initial": [
+        2,
+        2
+      ],
+      "late": "delta",
+      "limit": "requests",
+      "mode": "cancel",
+      "peer_yield": [
+        "peer",
+        [
+          33
+        ]
+      ],
+      "probe_prompt_tokens": 3,
+      "rejection": "QueueOverflowError",
+      "subsequent_yield": [
+        "next",
+        [
+          55
+        ]
+      ],
+      "target_registered": true,
+      "tasks_after_cleanup": 0,
+      "unread": [
+        "local",
+        [
+          91
+        ]
+      ]
+    },
+    {
+      "after_peer": [
+        0,
+        0
+      ],
+      "before_probe": [
+        1,
+        1
+      ],
+      "close": [
+        "probe-1234abcd",
+        "peer-1234abcd",
+        "next-1234abcd"
+      ],
+      "during_probe": [
+        2,
+        4
+      ],
+      "initial": [
+        2,
+        2
+      ],
+      "late": "stop",
+      "limit": "requests",
+      "mode": "cancel",
+      "peer_yield": [
+        "peer",
+        [
+          33
+        ]
+      ],
+      "probe_prompt_tokens": 3,
+      "rejection": null,
+      "subsequent_yield": [
+        "next",
+        [
+          55
+        ]
+      ],
+      "target_registered": false,
+      "tasks_after_cleanup": 0,
+      "unread": [
+        "local",
+        [
+          91
+        ]
+      ]
+    },
+    {
+      "after_peer": [
+        1,
+        1
+      ],
+      "before_probe": [
+        2,
+        2
+      ],
+      "close": [
+        "peer-1234abcd",
+        "next-1234abcd"
+      ],
+      "during_probe": [
+        2,
+        2
+      ],
+      "initial": [
+        2,
+        2
+      ],
+      "late": "absent",
+      "limit": "tokens",
+      "mode": "cancel",
+      "peer_yield": [
+        "peer",
+        [
+          33
+        ]
+      ],
+      "probe_prompt_tokens": 3,
+      "rejection": "MaxQueuedTokensError",
+      "subsequent_yield": [
+        "next",
+        [
+          55
+        ]
+      ],
+      "target_registered": true,
+      "tasks_after_cleanup": 0,
+      "unread": null
+    },
+    {
+      "after_peer": [
+        1,
+        0
+      ],
+      "before_probe": [
+        2,
+        1
+      ],
+      "close": [
+        "probe-1234abcd",
+        "peer-1234abcd",
+        "next-1234abcd"
+      ],
+      "during_probe": [
+        3,
+        4
+      ],
+      "initial": [
+        2,
+        2
+      ],
+      "late": "delta",
+      "limit": "tokens",
+      "mode": "cancel",
+      "peer_yield": [
+        "peer",
+        [
+          33
+        ]
+      ],
+      "probe_prompt_tokens": 3,
+      "rejection": null,
+      "subsequent_yield": [
+        "next",
+        [
+          55
+        ]
+      ],
+      "target_registered": true,
+      "tasks_after_cleanup": 0,
+      "unread": [
+        "local",
+        [
+          91
+        ]
+      ]
+    },
+    {
+      "after_peer": [
+        0,
+        0
+      ],
+      "before_probe": [
+        1,
+        1
+      ],
+      "close": [
+        "probe-1234abcd",
+        "peer-1234abcd",
+        "next-1234abcd"
+      ],
+      "during_probe": [
+        2,
+        4
+      ],
+      "initial": [
+        2,
+        2
+      ],
+      "late": "stop",
+      "limit": "tokens",
+      "mode": "cancel",
+      "peer_yield": [
+        "peer",
+        [
+          33
+        ]
+      ],
+      "probe_prompt_tokens": 3,
+      "rejection": null,
+      "subsequent_yield": [
+        "next",
+        [
+          55
+        ]
+      ],
+      "target_registered": false,
+      "tasks_after_cleanup": 0,
+      "unread": [
+        "local",
+        [
+          91
+        ]
+      ]
+    },
+    {
+      "after_peer": [
+        1,
+        1
+      ],
+      "before_probe": [
+        2,
+        2
+      ],
+      "close": [
+        "peer-1234abcd",
+        "next-1234abcd"
+      ],
+      "during_probe": [
+        2,
+        2
+      ],
+      "initial": [
+        2,
+        2
+      ],
+      "late": "absent",
+      "limit": "requests",
+      "mode": "raise",
+      "peer_yield": [
+        "peer",
+        [
+          33
+        ]
+      ],
+      "probe_prompt_tokens": 3,
+      "rejection": "QueueOverflowError",
+      "subsequent_yield": [
+        "next",
+        [
+          55
+        ]
+      ],
+      "target_registered": true,
+      "tasks_after_cleanup": 0,
+      "unread": null
+    },
+    {
+      "after_peer": [
+        1,
+        0
+      ],
+      "before_probe": [
+        2,
+        1
+      ],
+      "close": [
+        "peer-1234abcd",
+        "next-1234abcd"
+      ],
+      "during_probe": [
+        2,
+        1
+      ],
+      "initial": [
+        2,
+        2
+      ],
+      "late": "delta",
+      "limit": "requests",
+      "mode": "raise",
+      "peer_yield": [
+        "peer",
+        [
+          33
+        ]
+      ],
+      "probe_prompt_tokens": 3,
+      "rejection": "QueueOverflowError",
+      "subsequent_yield": [
+        "next",
+        [
+          55
+        ]
+      ],
+      "target_registered": true,
+      "tasks_after_cleanup": 0,
+      "unread": [
+        "local",
+        [
+          91
+        ]
+      ]
+    },
+    {
+      "after_peer": [
+        0,
+        0
+      ],
+      "before_probe": [
+        1,
+        1
+      ],
+      "close": [
+        "probe-1234abcd",
+        "peer-1234abcd",
+        "next-1234abcd"
+      ],
+      "during_probe": [
+        2,
+        4
+      ],
+      "initial": [
+        2,
+        2
+      ],
+      "late": "stop",
+      "limit": "requests",
+      "mode": "raise",
+      "peer_yield": [
+        "peer",
+        [
+          33
+        ]
+      ],
+      "probe_prompt_tokens": 3,
+      "rejection": null,
+      "subsequent_yield": [
+        "next",
+        [
+          55
+        ]
+      ],
+      "target_registered": false,
+      "tasks_after_cleanup": 0,
+      "unread": [
+        "local",
+        [
+          91
+        ]
+      ]
+    },
+    {
+      "after_peer": [
+        1,
+        1
+      ],
+      "before_probe": [
+        2,
+        2
+      ],
+      "close": [
+        "peer-1234abcd",
+        "next-1234abcd"
+      ],
+      "during_probe": [
+        2,
+        2
+      ],
+      "initial": [
+        2,
+        2
+      ],
+      "late": "absent",
+      "limit": "tokens",
+      "mode": "raise",
+      "peer_yield": [
+        "peer",
+        [
+          33
+        ]
+      ],
+      "probe_prompt_tokens": 3,
+      "rejection": "MaxQueuedTokensError",
+      "subsequent_yield": [
+        "next",
+        [
+          55
+        ]
+      ],
+      "target_registered": true,
+      "tasks_after_cleanup": 0,
+      "unread": null
+    },
+    {
+      "after_peer": [
+        1,
+        0
+      ],
+      "before_probe": [
+        2,
+        1
+      ],
+      "close": [
+        "probe-1234abcd",
+        "peer-1234abcd",
+        "next-1234abcd"
+      ],
+      "during_probe": [
+        3,
+        4
+      ],
+      "initial": [
+        2,
+        2
+      ],
+      "late": "delta",
+      "limit": "tokens",
+      "mode": "raise",
+      "peer_yield": [
+        "peer",
+        [
+          33
+        ]
+      ],
+      "probe_prompt_tokens": 3,
+      "rejection": null,
+      "subsequent_yield": [
+        "next",
+        [
+          55
+        ]
+      ],
+      "target_registered": true,
+      "tasks_after_cleanup": 0,
+      "unread": [
+        "local",
+        [
+          91
+        ]
+      ]
+    },
+    {
+      "after_peer": [
+        0,
+        0
+      ],
+      "before_probe": [
+        1,
+        1
+      ],
+      "close": [
+        "probe-1234abcd",
+        "peer-1234abcd",
+        "next-1234abcd"
+      ],
+      "during_probe": [
+        2,
+        4
+      ],
+      "initial": [
+        2,
+        2
+      ],
+      "late": "stop",
+      "limit": "tokens",
+      "mode": "raise",
+      "peer_yield": [
+        "peer",
+        [
+          33
+        ]
+      ],
+      "probe_prompt_tokens": 3,
+      "rejection": null,
+      "subsequent_yield": [
+        "next",
+        [
+          55
+        ]
+      ],
+      "target_registered": false,
+      "tasks_after_cleanup": 0,
+      "unread": [
+        "local",
+        [
+          91
+        ]
+      ]
+    }
+  ],
+  "original": {
+    "cancel": {
+      "abort": [],
+      "abort_sink": [],
+      "action": {
+        "generate_q": null,
+        "inner_queue": "local-1234abcd",
+        "origin": "CancelledError",
+        "outcome": "CancelledError"
+      },
+      "admission_reject": [],
+      "after_action": {
+        "external": {
+          "local": [
+            "local-1234abcd"
+          ],
+          "peer": [
+            "peer-1234abcd"
+          ]
+        },
+        "queued_tokens": 2,
+        "states": [
+          "peer-1234abcd",
+          "local-1234abcd"
+        ],
+        "unfinished": 2
+      },
+      "after_late_stop": {
+        "external": {},
+        "queued_tokens": 0,
+        "states": [],
+        "unfinished": 0
+      },
+      "after_peer": {
+        "external": {
+          "local": [
+            "local-1234abcd"
+          ]
+        },
+        "queued_tokens": 1,
+        "states": [
+          "local-1234abcd"
+        ],
+        "unfinished": 1
+      },
+      "attempted": [
+        "peer-1234abcd",
+        "local-1234abcd"
+      ],
+      "before": {
+        "external": {
+          "peer": [
+            "peer-1234abcd"
+          ]
+        },
+        "queued_tokens": 1,
+        "states": [
+          "peer-1234abcd"
+        ],
+        "unfinished": 1
+      },
+      "close": [
+        "peer-1234abcd"
+      ],
+      "consumer_gone": {
+        "external": {
+          "local": [
+            "local-1234abcd"
+          ]
+        },
+        "queued_tokens": 1,
+        "states": [
+          "local-1234abcd"
+        ],
+        "unfinished": 1
+      },
+      "created": [
+        "peer-1234abcd",
+        "local-1234abcd"
+      ],
+      "live_tasks": [
+        "output_handler"
+      ],
+      "paused": {
+        "generate_q": null,
+        "inner_queue": "local-1234abcd",
+        "maps": {
+          "external": {
+            "local": [
+              "local-1234abcd"
+            ],
+            "peer": [
+              "peer-1234abcd"
+            ]
+          },
+          "queued_tokens": 2,
+          "states": [
+            "peer-1234abcd",
+            "local-1234abcd"
+          ],
+          "unfinished": 2
+        }
+      },
+      "peer_yield": [
+        "peer",
+        [
+          33
+        ]
+      ],
+      "puts": [
+        [
+          "peer-1234abcd",
+          [
+            "peer",
+            [
+              33
+            ]
+          ]
+        ],
+        [
+          "local-1234abcd",
+          [
+            "local",
+            [
+              91
+            ]
+          ]
+        ]
+      ],
+      "ready": true,
+      "returned": [
+        "peer-1234abcd"
+      ],
+      "target_yield": null,
+      "tasks_after_cleanup": 0,
+      "unread": [
+        "local",
+        [
+          91
+        ]
+      ]
+    },
+    "ok": {
+      "abort": [],
+      "abort_sink": [],
+      "action": {
+        "generate_q": "local-1234abcd",
+        "outcome": "waiting_get"
+      },
+      "admission_reject": [],
+      "after_action": {
+        "external": {
+          "local": [
+            "local-1234abcd"
+          ],
+          "peer": [
+            "peer-1234abcd"
+          ]
+        },
+        "queued_tokens": 2,
+        "states": [
+          "peer-1234abcd",
+          "local-1234abcd"
+        ],
+        "unfinished": 2
+      },
+      "after_late_stop": {
+        "external": {},
+        "queued_tokens": 0,
+        "states": [],
+        "unfinished": 0
+      },
+      "after_peer": {
+        "external": {
+          "local": [
+            "local-1234abcd"
+          ]
+        },
+        "queued_tokens": 1,
+        "states": [
+          "local-1234abcd"
+        ],
+        "unfinished": 1
+      },
+      "attempted": [
+        "peer-1234abcd",
+        "local-1234abcd"
+      ],
+      "before": {
+        "external": {
+          "peer": [
+            "peer-1234abcd"
+          ]
+        },
+        "queued_tokens": 1,
+        "states": [
+          "peer-1234abcd"
+        ],
+        "unfinished": 1
+      },
+      "close": [
+        "peer-1234abcd",
+        "local-1234abcd"
+      ],
+      "consumer_gone": {
+        "external": {},
+        "queued_tokens": 0,
+        "states": [],
+        "unfinished": 0
+      },
+      "created": [
+        "peer-1234abcd",
+        "local-1234abcd"
+      ],
+      "live_tasks": [
+        "output_handler"
+      ],
+      "paused": {
+        "generate_q": null,
+        "inner_queue": "local-1234abcd",
+        "maps": {
+          "external": {
+            "local": [
+              "local-1234abcd"
+            ],
+            "peer": [
+              "peer-1234abcd"
+            ]
+          },
+          "queued_tokens": 2,
+          "states": [
+            "peer-1234abcd",
+            "local-1234abcd"
+          ],
+          "unfinished": 2
+        }
+      },
+      "peer_yield": [
+        "peer",
+        [
+          33
+        ]
+      ],
+      "puts": [
+        [
+          "peer-1234abcd",
+          [
+            "peer",
+            [
+              33
+            ]
+          ]
+        ],
+        [
+          "local-1234abcd",
+          [
+            "local",
+            [
+              11
+            ]
+          ]
+        ]
+      ],
+      "ready": false,
+      "returned": [
+        "peer-1234abcd",
+        "local-1234abcd"
+      ],
+      "target_yield": [
+        "local",
+        [
+          11
+        ]
+      ],
+      "tasks_after_cleanup": 0,
+      "unread": null
+    },
+    "raise": {
+      "abort": [],
+      "abort_sink": [],
+      "action": {
+        "generate_q": null,
+        "inner_queue": "local-1234abcd",
+        "origin": "RuntimeError",
+        "outcome": "EngineGenerateError"
+      },
+      "admission_reject": [],
+      "after_action": {
+        "external": {
+          "local": [
+            "local-1234abcd"
+          ],
+          "peer": [
+            "peer-1234abcd"
+          ]
+        },
+        "queued_tokens": 2,
+        "states": [
+          "peer-1234abcd",
+          "local-1234abcd"
+        ],
+        "unfinished": 2
+      },
+      "after_late_stop": {
+        "external": {},
+        "queued_tokens": 0,
+        "states": [],
+        "unfinished": 0
+      },
+      "after_peer": {
+        "external": {
+          "local": [
+            "local-1234abcd"
+          ]
+        },
+        "queued_tokens": 1,
+        "states": [
+          "local-1234abcd"
+        ],
+        "unfinished": 1
+      },
+      "attempted": [
+        "peer-1234abcd",
+        "local-1234abcd"
+      ],
+      "before": {
+        "external": {
+          "peer": [
+            "peer-1234abcd"
+          ]
+        },
+        "queued_tokens": 1,
+        "states": [
+          "peer-1234abcd"
+        ],
+        "unfinished": 1
+      },
+      "close": [
+        "peer-1234abcd"
+      ],
+      "consumer_gone": {
+        "external": {
+          "local": [
+            "local-1234abcd"
+          ]
+        },
+        "queued_tokens": 1,
+        "states": [
+          "local-1234abcd"
+        ],
+        "unfinished": 1
+      },
+      "created": [
+        "peer-1234abcd",
+        "local-1234abcd"
+      ],
+      "live_tasks": [
+        "output_handler"
+      ],
+      "paused": {
+        "generate_q": null,
+        "inner_queue": "local-1234abcd",
+        "maps": {
+          "external": {
+            "local": [
+              "local-1234abcd"
+            ],
+            "peer": [
+              "peer-1234abcd"
+            ]
+          },
+          "queued_tokens": 2,
+          "states": [
+            "peer-1234abcd",
+            "local-1234abcd"
+          ],
+          "unfinished": 2
+        }
+      },
+      "peer_yield": [
+        "peer",
+        [
+          33
+        ]
+      ],
+      "puts": [
+        [
+          "peer-1234abcd",
+          [
+            "peer",
+            [
+              33
+            ]
+          ]
+        ],
+        [
+          "local-1234abcd",
+          [
+            "local",
+            [
+              91
+            ]
+          ]
+        ]
+      ],
+      "ready": true,
+      "returned": [
+        "peer-1234abcd"
+      ],
+      "target_yield": null,
+      "tasks_after_cleanup": 0,
+      "unread": [
+        "local",
+        [
+          91
+        ]
+      ]
+    },
+    "reject_client": {
+      "abort": [],
+      "abort_sink": [],
+      "action": {
+        "generate_q": null,
+        "inner_queue": "local-1234abcd",
+        "origin": "QueueOverflowError",
+        "outcome": "QueueOverflowError"
+      },
+      "admission_reject": [
+        [
+          "local-1234abcd",
+          1,
+          1,
+          1
+        ]
+      ],
+      "after_action": {
+        "external": {
+          "peer": [
+            "peer-1234abcd"
+          ]
+        },
+        "queued_tokens": 1,
+        "states": [
+          "peer-1234abcd"
+        ],
+        "unfinished": 1
+      },
+      "after_late_stop": {
+        "external": {},
+        "queued_tokens": 0,
+        "states": [],
+        "unfinished": 0
+      },
+      "after_peer": {
+        "external": {},
+        "queued_tokens": 0,
+        "states": [],
+        "unfinished": 0
+      },
+      "attempted": [
+        "peer-1234abcd"
+      ],
+      "before": {
+        "external": {
+          "peer": [
+            "peer-1234abcd"
+          ]
+        },
+        "queued_tokens": 1,
+        "states": [
+          "peer-1234abcd"
+        ],
+        "unfinished": 1
+      },
+      "close": [
+        "peer-1234abcd"
+      ],
+      "consumer_gone": {
+        "external": {},
+        "queued_tokens": 0,
+        "states": [],
+        "unfinished": 0
+      },
+      "created": [
+        "peer-1234abcd",
+        "local-1234abcd"
+      ],
+      "live_tasks": [
+        "output_handler"
+      ],
+      "paused": null,
+      "peer_yield": [
+        "peer",
+        [
+          33
+        ]
+      ],
+      "puts": [
+        [
+          "peer-1234abcd",
+          [
+            "peer",
+            [
+              33
+            ]
+          ]
+        ]
+      ],
+      "ready": false,
+      "returned": [
+        "peer-1234abcd"
+      ],
+      "target_yield": null,
+      "tasks_after_cleanup": 0,
+      "unread": null
+    },
+    "reject_plain": {
+      "abort": [],
+      "abort_sink": [],
+      "action": {
+        "generate_q": null,
+        "inner_queue": "local-1234abcd",
+        "origin": "QueueOverflowError",
+        "outcome": "EngineGenerateError"
+      },
+      "admission_reject": [
+        [
+          "local-1234abcd",
+          1,
+          1,
+          1
+        ]
+      ],
+      "after_action": {
+        "external": {
+          "peer": [
+            "peer-1234abcd"
+          ]
+        },
+        "queued_tokens": 1,
+        "states": [
+          "peer-1234abcd"
+        ],
+        "unfinished": 1
+      },
+      "after_late_stop": {
+        "external": {},
+        "queued_tokens": 0,
+        "states": [],
+        "unfinished": 0
+      },
+      "after_peer": {
+        "external": {},
+        "queued_tokens": 0,
+        "states": [],
+        "unfinished": 0
+      },
+      "attempted": [
+        "peer-1234abcd"
+      ],
+      "before": {
+        "external": {
+          "peer": [
+            "peer-1234abcd"
+          ]
+        },
+        "queued_tokens": 1,
+        "states": [
+          "peer-1234abcd"
+        ],
+        "unfinished": 1
+      },
+      "close": [
+        "peer-1234abcd"
+      ],
+      "consumer_gone": {
+        "external": {},
+        "queued_tokens": 0,
+        "states": [],
+        "unfinished": 0
+      },
+      "created": [
+        "peer-1234abcd",
+        "local-1234abcd"
+      ],
+      "live_tasks": [
+        "output_handler"
+      ],
+      "paused": null,
+      "peer_yield": [
+        "peer",
+        [
+          33
+        ]
+      ],
+      "puts": [
+        [
+          "peer-1234abcd",
+          [
+            "peer",
+            [
+              33
+            ]
+          ]
+        ]
+      ],
+      "ready": false,
+      "returned": [
+        "peer-1234abcd"
+      ],
+      "target_yield": null,
+      "tasks_after_cleanup": 0,
+      "unread": null
+    }
+  }
+}

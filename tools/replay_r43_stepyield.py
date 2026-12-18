@@ -116,6 +116,7 @@ def observed(owner):
 
 
 class Trial:
+    abort_keys = (KEY,)
     errored = log_stats = log_requests = False
     output_handler = logger_manager = model_config = None
     renderer = NS(mm_processor_cache=None)
@@ -126,7 +127,7 @@ class Trial:
         self.failure = AbortFailure("synthetic transfer failure") if fail else None
         self.source_error = None
         self.saved_at_cancel = None
-        r = bind(self, taps)
+        r = self.scope = bind(self, taps)
         self.log, self.puts, self.aborts, self.sent = [], [], [], []
         self.q = None
         self.taps = taps
@@ -149,17 +150,20 @@ class Trial:
             get_output_async=self.source,
             abort_requests_async=self.sink,
         )
+        self.gen = self.new_generator(EXT)
+
+    def new_generator(self, external):
         params = NS(
             n=1,
             extra_args=None,
             detokenize=False,
-            output_kind=r["RequestOutputKind"].DELTA,
+            output_kind=self.scope["RequestOutputKind"].DELTA,
             stream_interval=None,
             max_tokens=5,
             top_p=1,
             temperature=0,
         )
-        self.gen = self.generate({"type": "tokens"}, params, EXT)
+        return self.generate({"type": "tokens"}, params, external)
 
     def record_error(self, message):
         self.handler_errors.append(sys.exception())
@@ -185,11 +189,11 @@ class Trial:
             raise item
         return item
 
-    def submit(self, ids, final=False, error=None):
+    def submit(self, ids, final=False, error=None, *, key=KEY):
         self.parked.clear()
         self.source_error = error
         row = NS(
-            request_id=KEY,
+            request_id=key,
             new_token_ids=list(ids),
             error=None,
             finished=final,
@@ -210,7 +214,7 @@ class Trial:
             self.feed.put_nowait(error)
 
     async def abort(self, key, internal=False):
-        assert internal is True and key == KEY
+        assert internal is True and key in self.abort_keys
         self.aborts.append((key, internal))
         self.log.append(("abort", key, internal))
         return await self.original_abort(key, internal=internal)

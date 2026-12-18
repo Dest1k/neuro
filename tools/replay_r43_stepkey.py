@@ -27,6 +27,14 @@ DIGESTS = {
 }
 
 
+ADMISSION_METHODS = (
+    "check_admission",
+    "_record_admission_rejection",
+    "get_num_unfinished_requests",
+    "get_num_queued_tokens",
+)
+
+
 def load_snapshot(root, *, generation=False):
     global DEFINITIONS
     files = {}
@@ -49,6 +57,7 @@ def load_snapshot(root, *, generation=False):
         methods.extend(
             definition(engine, name) for name in ("generate", "add_request", "_add_request")
         )
+        methods.extend(definition(engine, name) for name in ADMISSION_METHODS)
     init = trees["__init__.py"]
     (strings,) = [
         n
