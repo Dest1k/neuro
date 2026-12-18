@@ -28,6 +28,25 @@ def _command_deadline(start_ns, command_end_ns=None):
     return min(limit, command_end_ns)
 
 
+def _notice_pending(gate):
+    """Check only the precondition for consuming status, never ACK delivery."""
+    # The earlier status-only experiment has neither phase nor send lock.
+    # A mixed/partial upgrade must not fall back to its old boolean.
+    if hasattr(gate, "finished"):
+        return (
+            not hasattr(gate, "ack_phase")
+            and not hasattr(gate, "ack_once")
+            and gate.finished is False
+        )
+    once = getattr(gate, "ack_once", None)
+    # The writer claims the attempt before it changes the phase to writing.
+    return (
+        getattr(gate, "ack_phase", None) == "open"
+        and once is not None
+        and once.locked() is False
+    )
+
+
 def wait_bound(
     process, identity, gate, start_ns, *, command_end_ns=None, stop_on_timeout=False
 ):
@@ -49,7 +68,7 @@ def wait_bound(
         if not (
             gate.bound is True
             and gate.released is True
-            and gate.finished is False
+            and _notice_pending(gate)
             and gate.proc is process
             and identity.pid == process.pid
             and identity.pfd == fd

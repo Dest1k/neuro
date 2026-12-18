@@ -5,6 +5,7 @@ import select
 import signal
 import subprocess
 import sys
+import threading
 import time
 import unittest
 from contextlib import ExitStack, contextmanager
@@ -136,6 +137,52 @@ class ExitStatus(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "pidfd changed"):
                 wait_bound(p, ident, gate, start)
             self.assertIsNone(p.returncode)
+
+    def test_notice_must_be_open_and_unclaimed_before_wait(self):
+        with child() as (p, ident, gate, start):
+            release(p, gate)
+            self.assertTrue(ready(ident.pfd, 3000))
+            # Refuse mixed or partial interfaces, even with finished=False.
+            gate.ack_phase = "open"
+            with patch.object(os, "waitid") as wait:
+                with self.assertRaisesRegex(RuntimeError, "unbound"):
+                    wait_bound(p, ident, gate, start)
+                del gate.finished
+                with self.assertRaisesRegex(RuntimeError, "unbound"):
+                    wait_bound(p, ident, gate, start)
+                gate.ack_once = threading.Lock()
+                for phase in ("writing", "written", "failed", None, "unknown"):
+                    gate.ack_phase = phase
+                    with (
+                        self.subTest(phase=phase),
+                        self.assertRaisesRegex(RuntimeError, "unbound"),
+                    ):
+                        wait_bound(p, ident, gate, start)
+                gate.ack_phase = "open"
+                with gate.ack_once, self.assertRaisesRegex(RuntimeError, "unbound"):
+                    wait_bound(p, ident, gate, start)
+                wait.assert_not_called()
+            self.assertIsNone(p.returncode)
+            self.assertEqual(wait_bound(p, ident, gate, start), 0)
+
+    def test_notice_claimed_during_status_consumption(self):
+        with child("fail") as (p, ident, gate, start):
+            del gate.finished
+            gate.ack_phase = "open"
+            gate.ack_once = threading.Lock()
+            release(p, gate)
+            real_waitid = os.waitid
+
+            def consume(*args):
+                row = real_waitid(*args)
+                self.assertTrue(gate.ack_once.acquire(False))
+                return row
+
+            with patch.object(os, "waitid", side_effect=consume) as wait:
+                with self.assertRaisesRegex(RuntimeError, "unbound"):
+                    wait_bound(p, ident, gate, start)
+                self.assertEqual(p.returncode, 37)
+                wait.assert_called_once()
 
     def test_missing_status_does_not_publish_a_code(self):
         with child() as (p, ident, gate, start):
@@ -292,6 +339,49 @@ class CompletionDeadline(unittest.TestCase):
         start = time.monotonic_ns()
         with self.assertRaisesRegex(RuntimeError, "late before end"):
             record_reap(0, forbidden, forbidden, start_ns=start, command_end_ns=start)
+
+    @unittest.skipUnless(sys.platform == "linux", "Linux pipe accounting")
+    def test_sent_byte_and_zero_exit_do_not_prove_receipt(self):
+        for mode, remaining in (("read", b"0"), ("skip", b"1")):
+            with self.subTest(mode=mode):
+                self.check_pipe_reader(mode, remaining)
+
+    def check_pipe_reader(self, mode, remaining):
+        reader = """
+import fcntl, os, signal, struct, sys, termios
+signal.alarm(5)
+fd = int(sys.argv[1])
+if os.read(0, 1) != b"G":
+    os._exit(99)
+if sys.argv[2] == "read" and os.read(fd, 1) != b"R":
+    os._exit(98)
+queued = fcntl.ioctl(fd, termios.FIONREAD, bytes(4))
+print(struct.unpack("I", queued)[0])
+"""
+        with ExitStack() as stack:
+            rd, wr = os.pipe2(os.O_NONBLOCK | os.O_CLOEXEC)
+            stack.callback(os.close, rd)
+            stack.callback(os.close, wr)
+            observer = stack.enter_context(
+                subprocess.Popen(
+                    [sys.executable, "-IBS", "-c", reader, str(rd), mode],
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE,
+                    pass_fds=(rd,),
+                    env={},
+                )
+            )
+            events = []
+            record_reap(
+                0,
+                lambda: events.append("record"),
+                lambda rc: events.append(os.write(wr, b"R")),
+                start_ns=time.monotonic_ns(),
+            )
+            self.assertEqual(events, ["record", 1])
+            raw, _ = observer.communicate(b"G", timeout=3)
+            self.assertEqual(observer.returncode, 0)
+            self.assertEqual(raw.strip(), remaining)
 
     def test_record_survives_failed_notification_without_retry(self):
         effects = []
