@@ -8,7 +8,7 @@ import struct
 
 # The anonymous namespace and the file name change between translation units.
 # Match the explicit template arguments, including the old implicit transcript.
-SYMBOL = re.compile(rb"^\.text\..*fullk_kernel_laneILi128ELi128ELi1ELb0ELi2ELb1E(Lb[01]E)?EEv")
+SYMBOL = re.compile(rb"^\.text\..*fullk_kernel_laneILi128ELi128ELi1ELb0ELi([23])ELb1E(Lb[01]E)?EEv")
 
 
 def sections(path):
@@ -33,7 +33,9 @@ def sections(path):
         match = SYMBOL.match(names[name:].split(b"\0", 1)[0])
         if kind != 1 or not match:
             continue
-        variant = "mma_final_xor" if match[1] == b"Lb0E" else "transcript"
+        variant = "mma_final_xor" if match[2] == b"Lb0E" else "transcript"
+        if match[1] == b"3":
+            variant = "stripe3_" + variant
         if variant in result:
             raise ValueError("duplicate kernel")
         code = get(i)

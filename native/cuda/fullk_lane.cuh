@@ -120,10 +120,23 @@ void fullk_kernel_lane(const std::int8_t* a, const std::int8_t* bt,
     const int lane = tid & 31, warp = tid >> 5;
     // A group of Stripe consecutive CTAs shares a Bt panel. A 1024-row
     // stripe bounds the working set of A even on the tallest fields.
+#if defined(NEURO_GB202_STRIPE_PAIR) && NEURO_GB202_STRIPE_PAIR
+    static_assert(Stripe == 1 || Stripe == 8 || (Packed && (Stripe == 2 || Stripe == 3)));
+    static_assert(!Packed || (Rows == 128 && Cols == 128 && (Stripe == 2 || Stripe == 3)));
+    int cta_m, cta_n;
+    if constexpr (Stripe == 3) {
+        cta_m = (blockIdx.z * 3 + blockIdx.x) * Rows;
+        cta_n = blockIdx.y * Cols;
+    } else {
+        cta_m = (blockIdx.y * Stripe + blockIdx.x % Stripe) * Rows;
+        cta_n = (blockIdx.x / Stripe) * Cols;
+    }
+#else
     static_assert(Stripe == 1 || Stripe == 8 || (Packed && Stripe == 2));
     static_assert(!Packed || (Rows == 128 && Cols == 128 && Stripe == 2));
     const int cta_m = (blockIdx.y * Stripe + blockIdx.x % Stripe) * Rows;
     const int cta_n = (blockIdx.x / Stripe) * Cols;
+#endif
 
     // The row parity chooses banks 0..15 vs 16..31. Bits 1 and 2 of
     // the row permute its four 16-byte vectors for conflict-free ldmatrix.

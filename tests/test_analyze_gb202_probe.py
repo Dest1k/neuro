@@ -1,5 +1,5 @@
 """Synthetic gb202_probe output only. No CUDA, hardware measurements or miner runs."""
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 import io
 import json
 from pathlib import Path
@@ -59,19 +59,27 @@ def stream(rows):
     return io.BytesIO(b"".join(json.dumps(r).encode() + b"\n" for r in rows))
 
 
-def synthetic_ptxas(pairs=3, *, cases=CASES):
+def synthetic_pair(first, second, pairs, cases):
     rows = synthetic(pairs, cases=cases)
     for row in rows:
         if row["type"] == "verified":
             del row["final_xor_words"]
             row["second_transcript_words"] = row["transcript_words"]
         if "variant" in row:
-            row["variant"] = {FULL: "ptxas_o3", LAST: "ptxas_o1"}[row["variant"]]
-        if row["type"] == "sample" and (row["pair"], row["variant"]) in ((1, "ptxas_o1"), (2, "ptxas_o3")):
+            row["variant"] = {FULL: first, LAST: second}[row["variant"]]
+        if row["type"] == "sample" and (row["pair"], row["variant"]) in ((1, second), (2, first)):
             row["event_ms"] /= 2
             row["us_per_panel"] /= 2
             row["nominal_tmac_s"] *= 2
     return rows
+
+
+def synthetic_ptxas(pairs=3, *, cases=CASES):
+    return synthetic_pair("ptxas_o3", "ptxas_o1", pairs, cases)
+
+
+def synthetic_stripe(pairs=3, *, cases=CASES):
+    return synthetic_pair("stripe2", "stripe3", pairs, cases)
 
 
 def analyze(rows, pairs=3, reps=16, sms=188):
@@ -79,6 +87,63 @@ def analyze(rows, pairs=3, reps=16, sms=188):
 
 
 class AnalysisTests(unittest.TestCase):
+    def test_stripe_cli_full_and_single_panels(self):
+        for cases in (CASES, *([case] for case in CASES)):
+            shape = "all" if cases == CASES else f"{cases[0][0]}x{cases[0][1]}"
+            output = io.StringIO()
+            with self.subTest(shape=shape), redirect_stdout(output), \
+                    patch.object(Path, "open", return_value=stream(synthetic_stripe(cases=cases))):
+                status = probe.main(["synthetic", "--pairs", "3", "--reps", "16", "--sms", "188",
+                                     "--shape", shape, "--stripe-pair"])
+                self.assertEqual(status, 0)
+                report = json.loads(output.getvalue())
+                self.assertEqual(list(report["kernels"]), ["stripe2", "stripe3"])
+                self.assertEqual(report["samples"], len(cases) * 12)
+                self.assertEqual([p["ctas"] for p in report["shapes"]], [c[2] for c in cases])
+                for panel in report["shapes"]:
+                    self.assertNotIn("transcript_time_overhead_pct", panel)
+                    self.assertNotIn("ptxas_o1_speedup_vs_o3_pct", panel)
+                    speedup = panel["stripe3_speedup_vs_stripe2_pct"]
+                    for key, value in dict(median=25, mad=62.5, min=-37.5, max=150).items():
+                        self.assertAlmostEqual(speedup[key], value)
+                    for metrics in panel["variants"].values():
+                        self.assertEqual("rate_ratio_to_1536x5120" in metrics, shape == "all")
+                if shape == "all":
+                    self.assertEqual(report["shapes"][0]["mirrored_us_per_panel"],
+                                     {"stripe2": [125, 375, 625], "stripe3": [100, 150, 1000]})
+
+    def test_stripe_rejects_mixed_incomplete_or_wrong_plan(self):
+        rows = synthetic_stripe(cases=[CASES[2]])
+        options = dict(pairs=3, reps=16, sms=188, stripe_pair=True, shape="1536x6016")
+        for bad in (rows[:-1], rows[:-2] + rows[-1:], rows + rows, synthetic_stripe(),
+                    synthetic_stripe(cases=[CASES[4]]), synthetic_ptxas(cases=[CASES[2]])):
+            with self.assertRaises(ValueError):
+                probe.analyze(stream(bad), **options)
+        for index, field, value in ((2, "variant", "stripe3"), (3, "variant", "ptxas_o1"),
+                                    (4, "transcript_words", 1), (4, "second_transcript_words", 1),
+                                    (4, "final_xor_words", 72192), (5, "variant", "stripe2"),
+                                    (6, "variant", "ptxas_o3"), (-2, "waves", 1)):
+            bad = rows.copy()
+            bad[index] = dict(rows[index], **{field: value})
+            with self.subTest(index=index, field=field), self.assertRaises(ValueError):
+                probe.analyze(stream(bad), **options)
+        for options in ({}, {"ptxas_pair": True}):
+            with self.assertRaises(ValueError):
+                probe.analyze(stream(synthetic_stripe()), pairs=3, reps=16, sms=188, **options)
+
+    def test_paired_modes_are_exclusive_before_reading(self):
+        options = dict(ptxas_pair=True, stripe_pair=True)
+        data = stream(synthetic_stripe())
+        with self.assertRaises(ValueError):
+            probe.analyze(data, pairs=3, reps=16, sms=188, **options)
+        self.assertEqual(data.tell(), 0)
+        with self.assertRaises(ValueError):
+            probe.summarize([], [], 3, 16, 188, {}, **options)
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as conflict:
+            probe.main(["synthetic", "--pairs", "3", "--reps", "16", "--sms", "188",
+                        "--ptxas-pair", "--stripe-pair"])
+        self.assertEqual(conflict.exception.code, 2)
+
     def test_single_shape_mirrored_times_and_absolute_rates(self):
         for case in CASES:
             m, n, ctas, _ = case

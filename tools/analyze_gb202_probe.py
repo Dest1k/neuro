@@ -9,8 +9,9 @@ Each pair has two mirrored visits per shape and variant. Pool their event
 times for equal work before computing ratios within that pair. The summary
 describes kernel arithmetic on resident operands. mma_final_xor still writes
 the last XOR, so the time delta includes any change in compiler scheduling.
-With --ptxas-pair both kernels write the full transcript. O1 speedup in
-percent is 100 * (time_O3 / time_O1 - 1) within each mirrored pair.
+With --ptxas-pair (O3 vs O1) or --stripe-pair (stripe2 vs stripe3) both
+kernels write the full transcript. The second kernel's speedup in percent
+is 100 * (time_first / time_second - 1) within each mirrored pair.
 Device identity, process exit and external test conditions need separate checks.
 """
 import argparse
@@ -32,6 +33,7 @@ CASES = (
 SHAPES = {f"{m}x{n}": (m, n, fingerprint) for m, n, fingerprint in CASES}
 FULL, LAST = "transcript", "mma_final_xor"
 PTXAS = ("ptxas_o3", "ptxas_o1")
+STRIPE = ("stripe2", "stripe3")
 K = 4096
 
 
@@ -97,8 +99,18 @@ def _spread(values):
                 min=min(values), max=max(values))
 
 
-def analyze(stream, *, pairs, reps, sms, ptxas_pair=False, shape="all"):
+def _comparison(ptxas_pair, stripe_pair):
+    _require(not (ptxas_pair and stripe_pair), "choose only one paired experiment")
+    if stripe_pair:
+        return STRIPE, "stripe3_speedup_vs_stripe2_pct"
+    if ptxas_pair:
+        return PTXAS, "ptxas_o1_speedup_vs_o3_pct"
+    return (FULL, LAST), "transcript_time_overhead_pct"
+
+
+def analyze(stream, *, pairs, reps, sms, ptxas_pair=False, stripe_pair=False, shape="all"):
     """Read binary JSONL. Reject partial runs and any deviation from the planned visit order."""
+    (first, second), _ = _comparison(ptxas_pair, stripe_pair)
     _integer(pairs, 1, 128)
     _integer(reps, 1, 32)
     _integer(sms)
@@ -109,13 +121,12 @@ def analyze(stream, *, pairs, reps, sms, ptxas_pair=False, shape="all"):
         panel = dict(m=m, n=n, ctas=(m // 128) * (n // 128), mac_per_panel=m * n * K)
         _read(stream, dict(type="cpu", fingerprint=fingerprint, **panel))
         panels.append(panel)
-    first, second = PTXAS if ptxas_pair else (FULL, LAST)
     kernels = _device(stream, sms, (first, second))
     for panel in panels:
         m, n = panel["m"], panel["n"]
         tiles = (m // 8) * (n // 16)
         verification = dict(type="verified", m=m, n=n, sampled_cells=384, transcript_words=tiles * 32)
-        if ptxas_pair:
+        if second != LAST:
             verification["second_transcript_words"] = tiles * 32
         else:
             verification["final_xor_words"] = tiles
@@ -151,13 +162,13 @@ def analyze(stream, *, pairs, reps, sms, ptxas_pair=False, shape="all"):
     _read(stream, dict(type="complete", gpu_observed=True, samples=visits * pairs))
     _require(not stream.read(1), "data after completion")
 
-    return summarize(panels, elapsed, pairs, reps, sms, kernels, ptxas_pair=ptxas_pair)
+    return summarize(panels, elapsed, pairs, reps, sms, kernels,
+                     ptxas_pair=ptxas_pair, stripe_pair=stripe_pair)
 
 
-def summarize(panels, elapsed, pairs, reps, sms, kernels, *, ptxas_pair=False):
+def summarize(panels, elapsed, pairs, reps, sms, kernels, *, ptxas_pair=False, stripe_pair=False):
     """Use only the two-visit means to make the arithmetic separately reproducible."""
-    first, second = PTXAS if ptxas_pair else (FULL, LAST)
-    metric = "ptxas_o1_speedup_vs_o3_pct" if ptxas_pair else "transcript_time_overhead_pct"
+    (first, second), metric = _comparison(ptxas_pair, stripe_pair)
     results = []
     for panel, times in zip(panels, elapsed):
         metrics = {}
@@ -179,14 +190,16 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("path", type=Path)
     parser.add_argument("--shape", default="all", choices=("all", *SHAPES))
-    parser.add_argument("--ptxas-pair", action="store_true", help="compare full-transcript O3 and O1")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--ptxas-pair", action="store_true", help="compare full-transcript O3 and O1")
+    modes.add_argument("--stripe-pair", action="store_true", help="compare full-transcript stripe2 and stripe3")
     for option in ("pairs", "reps", "sms"):
         parser.add_argument("--" + option, type=int, required=True)
     args = parser.parse_args(argv)
     try:
         with args.path.open("rb") as stream:
             result = analyze(stream, pairs=args.pairs, reps=args.reps, sms=args.sms,
-                             ptxas_pair=args.ptxas_pair, shape=args.shape)
+                             ptxas_pair=args.ptxas_pair, stripe_pair=args.stripe_pair, shape=args.shape)
         output = json.dumps(result, allow_nan=False)
     except (OSError, ValueError, ArithmeticError, RecursionError):
         # Never echo filenames, input lines or private device details.

@@ -219,6 +219,16 @@ if(NEURO_ENABLE_CUDA)
       set_target_properties(${target} PROPERTIES CUDA_STANDARD 17 CUDA_STANDARD_REQUIRED ON)
     endforeach()
     add_test(NAME neuro_gb202_pair_host COMMAND neuro_gb202_ptxas_pair --host-only)
+
+    # The S2/S3 pair lives under the probe option; its macro is private to this
+    # translation unit so the production kernel and both earlier probes stay
+    # unchanged. Both variants use -O3 and write the full transcript.
+    add_executable(neuro_gb202_stripe_pair native/cuda/gb202_probe.cu)
+    target_compile_definitions(neuro_gb202_stripe_pair PRIVATE NEURO_GB202_STRIPE_PAIR=1)
+    target_compile_options(neuro_gb202_stripe_pair PRIVATE -Xptxas=-v,-O3)
+    target_include_directories(neuro_gb202_stripe_pair PRIVATE native/include)
+    set_target_properties(neuro_gb202_stripe_pair PROPERTIES CUDA_STANDARD 17 CUDA_STANDARD_REQUIRED ON)
+    add_test(NAME neuro_gb202_stripe_pair_host COMMAND neuro_gb202_stripe_pair --host-only)
   endif()
 
   add_executable(neuro_pearl_probe native/cuda/pearl_probe.cu)

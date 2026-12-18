@@ -22,6 +22,11 @@ constexpr bool paired_ptxas = true;
 #else
 constexpr bool paired_ptxas = false;
 #endif
+#ifdef NEURO_GB202_STRIPE_PAIR
+constexpr bool stripe_pair = true;
+#else
+constexpr bool stripe_pair = false;
+#endif
 
 namespace {
 
@@ -209,16 +214,29 @@ struct Inputs {
 
 template<bool Primary>
 const void* kernel_address() {
+#ifdef NEURO_GB202_STRIPE_PAIR
+    return reinterpret_cast<const void*>(
+        fullk_kernel_lane<128, 128, 1, false, Primary ? 2 : 3, true, true>);
+#else
 #ifdef NEURO_GB202_PTXAS_PAIR
     if constexpr (!Primary) return gb202_o1_kernel();
 #endif
     return reinterpret_cast<const void*>(
         fullk_kernel_lane<128, 128, 1, false, 2, true, Primary || paired_ptxas>);
+#endif
 }
 
 template<bool Primary>
 void launch(Inputs inputs, Shape s, std::int32_t* final_c = nullptr) {
     checkpoint();
+#ifdef NEURO_GB202_STRIPE_PAIR
+    const auto* bt = inputs.bt + (s.rows - min_m) * inner;
+    void* args[] = {&inputs.a, &bt, &inputs.out, &final_c, &s};
+    const dim3 grid = Primary
+        ? dim3(s.cols / 128 * 2, s.rows / 256)
+        : dim3(3, s.cols / 128, s.rows / 384);
+    check(cudaLaunchKernel(kernel_address<Primary>(), grid, dim3(threads), args, 0, nullptr));
+#else
     const dim3 grid(s.cols / 128 * 2, s.rows / 256);
 #ifdef NEURO_GB202_PTXAS_PAIR
     const auto* bt = inputs.bt + (s.rows - min_m) * inner;
@@ -229,11 +247,16 @@ void launch(Inputs inputs, Shape s, std::int32_t* final_c = nullptr) {
         inputs.a, inputs.bt + (s.rows - min_m) * inner, inputs.out, final_c, s);
     check(cudaGetLastError());
 #endif
+#endif
 }
 
 const char* variant(bool primary) {
+#ifdef NEURO_GB202_STRIPE_PAIR
+    return primary ? "stripe2" : "stripe3";
+#else
     if constexpr (paired_ptxas) return primary ? "ptxas_o3" : "ptxas_o1";
     return primary ? "transcript" : "mma_final_xor";
+#endif
 }
 
 template<bool Primary>
@@ -282,7 +305,7 @@ void verify(const Panel& panel, Inputs inputs, std::int32_t* final_c) {
     std::vector<std::uint32_t> actual(panel.reference.size());
     check(cudaMemcpy(actual.data(), inputs.out, bytes, cudaMemcpyDeviceToHost));
     for (std::size_t i = 0; i < actual.size(); ++i) {
-        const bool written = Primary || paired_ptxas || i >= actual.size() - tiles(s);
+        const bool written = Primary || paired_ptxas || stripe_pair || i >= actual.size() - tiles(s);
         const auto expected = written ? panel.reference[i] : 0x5a5a5a5au;
         if (actual[i] != expected) throw std::runtime_error(
             std::string(variant(Primary)) + " mismatch at word " + std::to_string(i));
@@ -368,8 +391,10 @@ void measure(const Options& o, const Bytes& dense, const Bytes& pa, const Bytes&
             const auto s = panel.spec.shape;
             std::cout << R"({"type":"verified","m":)" << s.rows << R"(,"n":)" << s.cols
                       << R"(,"transcript_words":)" << panel.reference.size()
-                      << (paired_ptxas ? R"(,"second_transcript_words":)" : R"(,"final_xor_words":)")
-                      << (paired_ptxas ? panel.reference.size() : std::size_t(tiles(s)))
+                      << ((paired_ptxas || stripe_pair) ?
+                          R"(,"second_transcript_words":)" : R"(,"final_xor_words":)")
+                      << ((paired_ptxas || stripe_pair) ?
+                          panel.reference.size() : std::size_t(tiles(s)))
                       << R"(,"sampled_cells":384})" << std::endl;
         }
     }
@@ -378,7 +403,7 @@ void measure(const Options& o, const Bytes& dense, const Bytes& pa, const Bytes&
     const int count = static_cast<int>(panels.size());
     // The earlier short run drifted before the NVML clock sample changed.
     // Warm both candidates on identical resident data before starting the timer.
-    if constexpr (paired_ptxas) {
+    if constexpr (paired_ptxas || stripe_pair) {
         for (int round = 0; round < 8; ++round) {
             for (const auto& panel : panels) {
                 for (int i = 0; i < 16; ++i) {
@@ -413,8 +438,13 @@ void run(const Options& o) {
     std::vector<Panel> panels;
     for (const Case c : cases) {
         const auto s = c.shape;
+        const bool rows_ok = s.rows % 256 == 0
+#ifdef NEURO_GB202_STRIPE_PAIR
+            && s.rows % 384 == 0
+#endif
+            ;
         require(s.rows >= min_m && s.rows <= max_m && s.rows + s.cols <= max_total &&
-                s.rows % 256 == 0 && s.cols % 128 == 0 && s.rows / 128 * (s.cols / 128) == c.ctas &&
+                rows_ok && s.cols % 128 == 0 && s.rows / 128 * (s.cols / 128) == c.ctas &&
                 tiles(s) <= tiles({3072, 6016}), "unsafe diagnostic shape");
         const auto name = std::to_string(s.rows) + "x" + std::to_string(s.cols);
         if (o.shape == "all" || o.shape == name) panels.push_back({c, {}, {}});
