@@ -1,0 +1,13 @@
+group,nominal_ms,n,endpoint,min_ms,max_ms,phase_ms,grants_min,grants_max,censored_min
+short,120,17,to_client_ms,200.666097,296.794284,0,0,0,17
+short,120,17,to_client_ms,200.666097,296.794284,30,0,0,17
+short,120,17,to_accept_ms,201.436713,298.157196,0,0,0,17
+short,120,17,to_accept_ms,201.436713,298.157196,30,0,0,17
+short,17000,2,to_client_ms,17103.635602,17109.879302,0,2,2,0
+short,17000,2,to_client_ms,17103.635602,17109.879302,30,2,2,0
+short,17000,2,to_accept_ms,17105.166113,17111.48188,0,2,2,0
+short,17000,2,to_accept_ms,17105.166113,17111.48188,30,2,2,0
+mixed,250,1,to_client_ms,340.189048,340.189048,0,0,0,1
+mixed,250,1,to_client_ms,340.189048,340.189048,30,0,0,1
+mixed,250,1,to_accept_ms,345.622854,345.622854,0,0,0,1
+mixed,250,1,to_accept_ms,345.622854,345.622854,30,0,0,1

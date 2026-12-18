@@ -29,6 +29,9 @@ class Decision:
     reason: str
 
 
+_MS = 1_000_000  # All policy clocks and durations below are integer nanoseconds.
+
+
 class Policy:
     """Aim for measured latency headroom. Unknown headroom means no probe."""
 
@@ -37,71 +40,79 @@ class Policy:
             if limit is not None and not 0 < limit < math.inf:
                 raise ValueError("latency limits must be positive finite milliseconds")
         self.ttft, self.itl = ttft_ms, itl_ms
-        self.last = self.idle_since = self.hold_since = None
-        self.deadline = self.next_probe = 0.
+        self.last_ns = self.idle_since_ns = self.hold_since_ns = None
+        self.deadline_ns = self.next_probe_ns = 0
         self.duty = self.running = self.idle_samples = 0
         self.pressure = False
 
     def reset_after_error(self):
         new = Policy(ttft_ms=self.ttft, itl_ms=self.itl)
         new.pressure = self.pressure
-        new.next_probe = self.next_probe
+        new.next_probe_ns = self.next_probe_ns
         return new
 
-    def _hold(self, now, reason, delay=0., release=False):
-        self.deadline = max(self.deadline, now + delay)
+    def _hold(self, now, reason, delay=0, release=False):
+        self.deadline_ns = max(self.deadline_ns, now + delay)
         self.duty = 0
-        if self.hold_since is None:
-            self.hold_since = now
-        return Decision(0, release or now - self.hold_since > 3, reason)
+        if self.hold_since_ns is None:
+            self.hold_since_ns = now
+        return Decision(0, release or now - self.hold_since_ns > 3000 * _MS, reason)
 
-    def update(self, *, now, running, waiting, ttft_ms, itl_ms, prefill, decoding, kv_fraction,
-               payload_ready=False):
-        if (type(payload_ready) is not bool or not math.isfinite(now) or now < 0 or self.last is not None and now < self.last
+    def update(self, *, now, **sample):
+        """Compatibility entry point for callers that supply seconds."""
+        if not math.isfinite(now) or now < 0:
+            raise ValueError("invalid inference sample")
+        return self.update_ns(now=round(now * 1_000_000_000), **sample)
+
+    def update_ns(self, *, now, running, waiting, ttft_ms, itl_ms, prefill, decoding, kv_fraction,
+                  payload_ready=False):
+        """Use the original monotonic clock for exact age and continuity checks."""
+        if (type(payload_ready) is not bool or type(now) is not int or now < 0
+                or self.last_ns is not None and now < self.last_ns
                 or type(running) is not int or type(waiting) is not int or min(running, waiting) < 0
                 or type(prefill) is not bool or type(decoding) is not bool
                 or kv_fraction is not None and not 0 <= kv_fraction <= 1
                 or any(x is not None and not 0 <= x < math.inf for x in (ttft_ms, itl_ms))):
             raise ValueError("invalid inference sample")
-        if self.last is not None and now - self.last >= .35:
-            self.idle_since = None
+        if self.last_ns is not None and now - self.last_ns >= 350 * _MS:
+            self.idle_since_ns = None
             self.idle_samples = self.duty = 0
-            self.deadline = now + .15
-        self.last = now
+            self.deadline_ns = now + 150 * _MS
+        self.last_ns = now
         arrival = running > self.running
         self.running = running
         active = bool(running or waiting or prefill or decoding)
         if active:
-            self.idle_since = None
+            self.idle_since_ns = None
             self.idle_samples = 0
         # Do not lose the probe penalty when the same sample also carries
         # queue or memory pressure.
         if (active and self.duty and self.itl is not None and itl_ms is not None
                 and itl_ms >= self.itl):
-            self.next_probe = max(self.next_probe, now + 3.)
+            self.next_probe_ns = max(self.next_probe_ns, now + 3000 * _MS)
         if kv_fraction is not None:
             self.pressure = kv_fraction >= (.87 if self.pressure else .95)
         # Memory pressure is distinct from a short compute hold. Maintain
         # pressure until we actually observe recovery.
         if self.pressure:
-            self.idle_since = None
+            self.idle_since_ns = None
             self.idle_samples = 0
-            return self._hold(now, "memory", .15, True)
+            return self._hold(now, "memory", 150 * _MS, True)
         # A first-token observation and prompt growth often arrive in the
         # same scrape. Account for the breach before the arrival fast path.
         if active and ttft_ms is not None and self.ttft is not None and ttft_ms > self.ttft:
-            self.next_probe = max(self.next_probe, now + 2.)
-            return self._hold(now, "ttft", .35)
+            self.next_probe_ns = max(self.next_probe_ns, now + 2000 * _MS)
+            return self._hold(now, "ttft", 350 * _MS)
         if waiting or prefill or arrival:
-            return self._hold(now, "arrival", .15)
+            return self._hold(now, "arrival", 150 * _MS)
         if not active:
-            if self.idle_since is None:
-                self.idle_since = now
+            if self.idle_since_ns is None:
+                self.idle_since_ns = now
             self.idle_samples += 1
-            if (self.idle_samples < 3 or now - self.idle_since < .35
-                    or now < self.deadline):
+            if (self.idle_samples < 3 or now - self.idle_since_ns < 350 * _MS
+                    or now < self.deadline_ns):
                 return self._hold(now, "idle-check")
-            self.hold_since = None
+            self.hold_since_ns = None
             self.duty = 1000
             return Decision(1000, False, "idle")
 
@@ -109,8 +120,8 @@ class Policy:
             return self._hold(now, "no-headroom-sample")
         load = itl_ms / self.itl
         if load >= 1:
-            return self._hold(now, "latency", .35)
-        if now < self.deadline:
+            return self._hold(now, "latency", 350 * _MS)
+        if now < self.deadline_ns:
             return self._hold(now, "cooldown")
         if self.duty == 1000:
             self.duty = 0
@@ -118,14 +129,14 @@ class Policy:
         # requested wall-time duty for short work items, never an SM partition.
         if load > .965:
             self.duty //= 2
-            self.next_probe = max(self.next_probe, now + .15)
-        elif load < .94 and now >= self.next_probe:
+            self.next_probe_ns = max(self.next_probe_ns, now + 150 * _MS)
+        elif load < .94 and now >= self.next_probe_ns:
             step = max(3, round(75 * (1 - load)))
             self.duty = min(999, self.duty + step)
-            self.next_probe = now + .12
+            self.next_probe_ns = now + 120 * _MS
         if not self.duty:
             return self._hold(now, "latency-margin")
-        self.hold_since = None
+        self.hold_since_ns = None
         return Decision(self.duty, False, "decode")
 
 
@@ -253,9 +264,9 @@ class RequestGate:
                     p = self._policy
                     kv, ttft, itl = fields["kv_fraction"], fields["ttft_ms"], fields["itl_ms"]
                     if ttft is not None and p.ttft is not None and ttft > p.ttft:
-                        p.next_probe = max(p.next_probe, now / 1e9 + 2.)
+                        p.next_probe_ns = max(p.next_probe_ns, now + 2000 * _MS)
                     if was_active and itl is not None and p.itl is not None and itl >= p.itl:
-                        p.next_probe = max(p.next_probe, now / 1e9 + 3.)
+                        p.next_probe_ns = max(p.next_probe_ns, now + 3000 * _MS)
                     if kv is not None and kv >= .95:
                         p.pressure = True
                         return self._send(Decision(0, True, "memory"))
@@ -265,7 +276,7 @@ class RequestGate:
                     fields["waiting"] = max(1, fields["waiting"])
                 ready = bool(self._decode and self._open and not self._pending
                              and len(self._open) == fields["running"])
-                action = self._policy.update(now=now / 1e9, payload_ready=ready, **fields)
+                action = self._policy.update_ns(now=now, payload_ready=ready, **fields)
             except (TypeError, KeyError, ValueError, OverflowError):
                 self._policy = self._policy.reset_after_error()
                 if raise_on_error:
@@ -604,12 +615,12 @@ def main():
     previous = None
     with Writer(args.state).owned() as writer:
         while not halted:
-            tick = time.perf_counter()
+            tick = time.perf_counter_ns()
             try:
                 metrics = read_metrics(args.url, .14, allow_remote=args.allow_remote, bearer=bearer)
                 sample = collector.observe(metrics)
-                action = policy.update(now=time.perf_counter(), **vars(sample))
-                if time.perf_counter() - tick >= .2:
+                action = policy.update_ns(now=time.perf_counter_ns(), **vars(sample))
+                if time.perf_counter_ns() - tick >= 200 * _MS:
                     raise ValueError("sample too old")
             except (ValueError, OSError):
                 action = Decision(0, True, "signal-error")
@@ -620,7 +631,8 @@ def main():
             if previous != action.reason:
                 print(f"{action.reason}  duty={action.permille}/1000  reclaim_hint={int(action.release)}", flush=True)
                 previous = action.reason
-            time.sleep(max(.005, tick + args.interval_ms / 1000 - time.perf_counter()))
+            remaining_ns = tick + args.interval_ms * _MS - time.perf_counter_ns()
+            time.sleep(max(5 * _MS, remaining_ns) / 1_000_000_000)
 
 
 if __name__ == "__main__":

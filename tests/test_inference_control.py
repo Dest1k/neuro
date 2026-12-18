@@ -162,6 +162,8 @@ class PolicyTests(unittest.TestCase):
 
 class ControllerTests(unittest.TestCase):
     SLOW = object()
+    AT_LIMIT = object()
+    BELOW_LIMIT = object()
     INTERRUPT = object()
 
     def replay(self, documents):
@@ -176,8 +178,8 @@ class ControllerTests(unittest.TestCase):
             item = next(pending)
             if isinstance(item, Exception):
                 raise item
-            if item is self.SLOW:
-                now += .21
+            if item in (self.SLOW, self.AT_LIMIT, self.BELOW_LIMIT):
+                now += {self.SLOW: .21, self.AT_LIMIT: .2, self.BELOW_LIMIT: .199999999}[item]
                 return scrape(generation=100)  # valid counters, age is the sole failure
             if item is self.INTERRUPT:
                 handlers[2]()
@@ -190,7 +192,8 @@ class ControllerTests(unittest.TestCase):
             if len(actions) == len(documents) + 1:  # include the writer's startup pause
                 handlers[15]()
 
-        clock = SimpleNamespace(perf_counter=lambda: now, sleep=sleep, time_ns=lambda: 10**18)
+        clock = SimpleNamespace(perf_counter_ns=lambda: round(now * 1_000_000_000),
+                                sleep=sleep, time_ns=lambda: 10**18)
         signals = SimpleNamespace(SIGTERM=15, SIGINT=2, signal=handlers.__setitem__)
         with tempfile.TemporaryDirectory() as work:
             args = ["control", "--state", str(Path(work) / "state"), "--interval-ms", "100"]
@@ -207,6 +210,11 @@ class ControllerTests(unittest.TestCase):
     def test_stop_during_scrape_does_not_publish_a_late_grant(self):
         result = self.replay([scrape()] * 4 + [self.INTERRUPT])
         self.assertEqual([x.permille for x in result], [0] * 4)
+
+    def test_cli_requires_scrape_strictly_under_200_ms(self):
+        before = [scrape(generation=100)] * 5
+        self.assertEqual(self.replay(before + [self.BELOW_LIMIT])[-1], Decision(1000, False, "idle"))
+        self.assertEqual(self.replay(before + [self.AT_LIMIT])[-1], Decision(0, True, "signal-error"))
 
     def test_loss_resets_idle_and_collector_before_recovery(self):
         for loss in (OSError("offline"), "not metrics", self.SLOW, scrape(generation=1)):

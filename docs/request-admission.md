@@ -34,7 +34,10 @@ writer. If storage is unavailable the old frame can survive until its
 350 ms expiry. This expiry provides no bound on outstanding CUDA work.
 
 The default mode holds while any request is open. Full duty needs at least
-three fresh idle observations over 350 ms. Decode experiments require
+three fresh idle observations spanning at least 350 ms. Adjacent samples
+must be strictly less than 350 ms apart. RequestGate passes integer
+monotonic nanoseconds through both comparisons. See the [gap replay and
+boundary checks](gb202-gap-replay-20261218.md). Decode experiments require
 `decode=True`, measured ITL, a configured budget, matching request counts
 and payloads on every open stream. The standalone metrics CLI lacks
 ingress events. With frozen idle gauges it can still grant full duty while
