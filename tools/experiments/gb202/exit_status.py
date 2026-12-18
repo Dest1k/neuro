@@ -1,74 +1,151 @@
-"""Offline GB202 experiment. Read the exit status of one already bound Linux child.
+"""Offline GB202 experiment for a single already bound Linux child.
 
-The controller owns both the Popen and its one and only wait. The live
-binding, independent observer, deadline enforcement during cleanup and
-return of resources belong to the caller. This function issues no credit.
+Only the controller reaps its child. A local status, record or notification
+cannot confirm the independent observer, cleanup of descendants or GPU return.
 """
 
 import os
 import select
+import signal
 import subprocess
 import time
 
+STATUS_NS = 7_300_000_000
+COMMAND_NS = 7_500_000_000
+CLEANUP_NS = 100_000_000
+MS = 1_000_000
 
-def wait_bound(process, identity, gate, start_ns):
+
+def _command_deadline(start_ns, command_end_ns=None):
+    """Both budgets start before launch. The caller can only shorten them."""
+    if type(start_ns) is not int or start_ns < 0:
+        raise ValueError("invalid start")
+    limit = start_ns + COMMAND_NS
+    if command_end_ns is None:
+        return limit
+    if type(command_end_ns) is not int:
+        raise ValueError("invalid command deadline")
+    return min(limit, command_end_ns)
+
+
+def wait_bound(
+    process, identity, gate, start_ns, *, command_end_ns=None, stop_on_timeout=False
+):
     """Return a real exit code or negative signal. Missing status is an error.
 
     Never use a competing Popen.poll(), wait(), communicate() or a SIGCHLD
     reaper. Do not retry with a PID lookup or fall back to Popen.wait().
-    The observer retains its own handle and does not reap the worker.
+    Only opt into timeout cleanup for the controller's own disposable child.
+    A late status updates the owned Popen but cannot convert timeout to success.
     """
-    if not (
-        gate.bound is True
-        and gate.released is True
-        and gate.finished is False
-        and gate.proc is process
-        and identity.pid == process.pid
-        and process.returncode is None
-        and type(start_ns) is int
-    ):
-        raise RuntimeError("unbound exit")
+    if type(stop_on_timeout) is not bool:
+        raise ValueError("invalid cleanup option")
+    outer = _command_deadline(start_ns, command_end_ns)
+    stop = min(start_ns + STATUS_NS, outer)
     fd = identity.pfd
+    attempted = False
 
     def pinned():
+        if not (
+            gate.bound is True
+            and gate.released is True
+            and gate.finished is False
+            and gate.proc is process
+            and identity.pid == process.pid
+            and identity.pfd == fd
+        ):
+            raise RuntimeError("unbound exit")
         current = os.fstat(fd)
         if (current.st_dev, current.st_ino) != gate.pin.pidfd or not os.path.samestat(
             current, os.fstat(gate.fd)
         ):
             raise RuntimeError("pidfd changed")
 
+    def timeout():
+        return subprocess.TimeoutExpired(process.args, max(0, stop - start_ns) / 1e9)
+
+    def consume(*, diagnostic=False):
+        nonlocal attempted
+        pinned()
+        if attempted or process.returncode is not None or not identity.exited():
+            raise RuntimeError("pidfd not ready")
+        if not diagnostic and time.monotonic_ns() >= stop:
+            raise timeout()
+        attempted = True
+        row = os.waitid(os.P_PIDFD, fd, os.WEXITED | os.WNOHANG)
+        if (
+            row is None
+            or row.si_pid != process.pid
+            or row.si_code not in (os.CLD_EXITED, os.CLD_KILLED, os.CLD_DUMPED)
+        ):
+            raise RuntimeError("no child status")
+        normal = row.si_code == os.CLD_EXITED
+        if (
+            process.returncode is not None
+            or type(row.si_status) is not int
+            or not (0 <= row.si_status <= 255 if normal else 1 <= row.si_status <= 64)
+        ):
+            raise RuntimeError("exit disagreement")
+        rc = row.si_status if normal else -row.si_status
+        # The kernel already consumed this status, even on a late return.
+        process.returncode = rc
+        pinned()
+        if not identity.exited():
+            raise RuntimeError("lost pidfd exit")
+        if not diagnostic and time.monotonic_ns() >= stop:
+            raise timeout()
+        return rc
+
+    def cleanup():
+        until = min(outer, time.monotonic_ns() + CLEANUP_NS)
+        pinned()
+        if process.returncode is not None:
+            raise RuntimeError("already consumed")
+        if not identity.exited():
+            pinned()
+            try:
+                signal.pidfd_send_signal(fd, signal.SIGKILL)
+            except ProcessLookupError:
+                pass  # The child may have exited between the check and signal.
+            poller.poll(max(0, (until - time.monotonic_ns()) // MS))
+        consume(diagnostic=True)
+
     pinned()
-    stop = start_ns + 7_300_000_000
+    if process.returncode is not None:
+        raise RuntimeError("unbound exit")
     poller = select.poll()
     poller.register(fd, select.POLLIN)
-    remaining = stop - time.monotonic_ns()
-    if remaining <= 0 or not poller.poll((remaining + 999_999) // 1_000_000):
-        raise subprocess.TimeoutExpired(process.args, 7.30)
-    pinned()
-    if not identity.exited():
-        raise RuntimeError("pidfd not ready")
+    try:
+        remaining = stop - time.monotonic_ns()
+        if remaining <= 0 or not poller.poll((remaining + MS - 1) // MS):
+            raise timeout()
+        if time.monotonic_ns() >= stop:
+            raise timeout()
+        return consume()
+    except subprocess.TimeoutExpired as failure:
+        if stop_on_timeout and not attempted:
+            try:
+                cleanup()
+            except Exception as secondary:  # noqa: BLE001 - cleanup must preserve the timeout.
+                failure.add_note("cleanup unconfirmed: " + type(secondary).__name__)
+        raise
 
-    # Readiness is distinct from ownership of the exit status. In particular
-    # ECHILD here must escape without recording even an apparent zero.
-    row = os.waitid(os.P_PIDFD, fd, os.WEXITED | os.WNOHANG)
-    if (
-        row is None
-        or row.si_pid != process.pid
-        or row.si_code not in (os.CLD_EXITED, os.CLD_KILLED, os.CLD_DUMPED)
-    ):
-        raise RuntimeError("no child status")
-    normal = row.si_code == os.CLD_EXITED
-    if (
-        process.returncode is not None
-        or type(row.si_status) is not int
-        or not (0 <= row.si_status <= 255 if normal else 1 <= row.si_status <= 64)
-    ):
-        raise RuntimeError("exit disagreement")
-    rc = row.si_status if normal else -row.si_status
-    # waitid already reaped the child. Keep the Popen synchronized even
-    # when the following evidence checks fail. Its cached value is not proof.
-    process.returncode = rc
-    pinned()
-    if not identity.exited() or time.monotonic_ns() >= stop:
-        raise RuntimeError("late or missing exit")
-    return rc
+
+def record_reap(rc, write_end, reaped, *, start_ns, command_end_ns=None):
+    """Bound completion of the local record and reap notification.
+
+    Call after preparing the record, including hashing, with the original
+    launch timestamp. Reaping also needs reporting on a nonzero exit.
+    A callback can have visible effects before a deadline failure is known.
+    """
+    if type(rc) is not int or not -64 <= rc <= 255:
+        raise ValueError("invalid exit code")
+    deadline_ns = _command_deadline(start_ns, command_end_ns)
+    if time.monotonic_ns() >= deadline_ns:
+        raise RuntimeError("late before end")
+    write_end()
+    if time.monotonic_ns() >= deadline_ns:
+        raise RuntimeError("late end write")
+    reaped(rc)
+    if time.monotonic_ns() >= deadline_ns:
+        raise RuntimeError("late reap notification")

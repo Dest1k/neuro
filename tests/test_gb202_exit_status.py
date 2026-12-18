@@ -13,7 +13,8 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from experiments.gb202.exit_status import wait_bound
+from experiments.gb202 import exit_status
+from experiments.gb202.exit_status import record_reap, wait_bound
 
 CHILD = """
 import os, signal, sys
@@ -154,6 +155,159 @@ class ExitStatus(unittest.TestCase):
                 ):
                     wait_bound(p, ident, gate, start)
                 self.assertIsNone(p.returncode)
+
+    def test_strict_status_boundary_and_late_zero(self):
+        # The child has physically exited. Only the controller clock is moved.
+        for stage in ("entry", "ready", "before_status", "in_status"):
+            for delta in (-1, 0, 1):
+                with self.subTest(stage=stage, delta=delta):
+                    self.check_status_boundary(stage, delta)
+
+    def check_status_boundary(self, stage, delta):
+        with child() as (p, ident, gate, start):
+            release(p, gate)
+            self.assertTrue(ready(gate.fd, 3000))
+            clock = SimpleNamespace(now=start)
+            clock.monotonic_ns = lambda: clock.now
+
+            def advance(point):
+                if point == stage:
+                    clock.now = start + 7_300_000_000 + delta
+
+            def observed():
+                advance("before_status")
+                return ready(ident.pfd)
+
+            def polled(_):
+                advance("ready")
+                return [(ident.pfd, select.POLLIN)]
+
+            real_waitid = os.waitid
+
+            def consumed(*args):
+                row = real_waitid(*args)
+                advance("in_status")
+                return row
+
+            ident.exited = observed
+            advance("entry")
+            poller = SimpleNamespace(register=lambda *_: None, poll=polled)
+            selector = SimpleNamespace(poll=lambda: poller, POLLIN=select.POLLIN)
+            with (
+                patch.object(exit_status, "time", clock),
+                patch.object(exit_status, "select", selector),
+                patch.object(os, "waitid", side_effect=consumed) as wait,
+                patch.object(signal, "pidfd_send_signal") as send,
+            ):
+                if delta < 0:
+                    self.assertEqual(wait_bound(p, ident, gate, start), 0)
+                else:
+                    with self.assertRaises(subprocess.TimeoutExpired):
+                        wait_bound(p, ident, gate, start, stop_on_timeout=True)
+                wait.assert_called_once_with(
+                    os.P_PIDFD, ident.pfd, os.WEXITED | os.WNOHANG
+                )
+                send.assert_not_called()
+                self.assertEqual(p.returncode, 0)
+
+    def test_cleanup_error_preserves_timeout(self):
+        with child() as (p, ident, gate, start):
+            gate.released = True
+            with (
+                patch.object(
+                    signal, "pidfd_send_signal", side_effect=PermissionError
+                ) as send,
+                patch.object(os, "waitid") as wait,
+                self.assertRaises(subprocess.TimeoutExpired) as caught,
+            ):
+                wait_bound(
+                    p, ident, gate, start, command_end_ns=start, stop_on_timeout=True
+                )
+            send.assert_called_once_with(ident.pfd, signal.SIGKILL)
+            wait.assert_not_called()
+            self.assertIsNone(p.returncode)
+            self.assertIn(
+                "cleanup unconfirmed: PermissionError", caught.exception.__notes__
+            )
+
+    def test_expired_budget_for_own_blocked_child(self):
+        with child() as (p, ident, gate, start):
+            gate.released = True
+            with (
+                patch.object(os, "waitid", wraps=os.waitid) as wait,
+                self.assertRaises(subprocess.TimeoutExpired),
+            ):
+                wait_bound(p, ident, gate, start - 7_301_000_000, stop_on_timeout=True)
+            wait.assert_called_once_with(os.P_PIDFD, ident.pfd, os.WEXITED | os.WNOHANG)
+            self.assertEqual(p.returncode, -signal.SIGKILL)
+
+
+class CompletionDeadline(unittest.TestCase):
+    def test_strict_record_and_notification_boundary(self):
+        for stage in ("hash", "write", "notify"):
+            for delta in (-1, 0, 1):
+                with self.subTest(stage=stage, delta=delta):
+                    self.check_completion_boundary(stage, delta)
+
+    def check_completion_boundary(self, stage, delta):
+        start = 100
+        clock = SimpleNamespace(now=start)
+        clock.monotonic_ns = lambda: clock.now
+        effects = []
+
+        def advance(point):
+            effects.append(point)
+            if point == stage:
+                clock.now = start + 7_500_000_000 + delta
+
+        def finish():
+            advance("hash")
+            record_reap(
+                0,
+                lambda: advance("write"),
+                lambda rc: advance("notify"),
+                start_ns=start,
+                command_end_ns=start + 9_000_000_000,
+            )
+
+        with patch.object(exit_status, "time", clock):
+            if delta < 0:
+                finish()
+            else:
+                with self.assertRaisesRegex(RuntimeError, "late"):
+                    finish()
+        expected = ["hash", "write", "notify"]
+        self.assertEqual(
+            effects,
+            expected if delta < 0 else expected[: expected.index(stage) + 1],
+        )
+
+    def test_invalid_or_expired_record_has_no_effect(self):
+        def forbidden(*args):
+            self.fail("unexpected write or notification")
+
+        for rc in (False, None, -65, 256):
+            with self.subTest(rc=rc), self.assertRaises(ValueError):
+                record_reap(rc, forbidden, forbidden, start_ns=time.monotonic_ns())
+        start = time.monotonic_ns()
+        with self.assertRaisesRegex(RuntimeError, "late before end"):
+            record_reap(0, forbidden, forbidden, start_ns=start, command_end_ns=start)
+
+    def test_record_survives_failed_notification_without_retry(self):
+        effects = []
+
+        def notify(rc):
+            effects.append(rc)
+            raise BrokenPipeError
+
+        with self.assertRaises(BrokenPipeError):
+            record_reap(
+                37,
+                lambda: effects.append("record"),
+                notify,
+                start_ns=time.monotonic_ns(),
+            )
+        self.assertEqual(effects, ["record", 37])
 
 
 if __name__ == "__main__":
