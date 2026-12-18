@@ -1,0 +1,977 @@
+{
+  "between_writes": {
+    "active_fast": {
+      "between": {
+        "changed": [
+          [
+            "active"
+          ]
+        ],
+        "manager_frees": 1,
+        "pending_fast": 0,
+        "pending_input": 0,
+        "target": null
+      },
+      "changed": [
+        [
+          "active"
+        ],
+        []
+      ],
+      "first_step_row_reads": [
+        "peer"
+      ],
+      "manager_frees": 1,
+      "output_queue": [
+        {
+          "finished": [
+            [
+              0,
+              "active"
+            ]
+          ],
+          "packets": [
+            [
+              1,
+              "peer",
+              1
+            ]
+          ]
+        }
+      ]
+    },
+    "active_input": {
+      "between": {
+        "changed": [],
+        "manager_frees": 0,
+        "pending_fast": 1,
+        "pending_input": 0,
+        "target": "RUNNING"
+      },
+      "changed": [
+        [
+          "active"
+        ],
+        []
+      ],
+      "first_step_row_reads": [
+        "peer"
+      ],
+      "manager_frees": 1,
+      "output_queue": [
+        {
+          "finished": [
+            [
+              0,
+              "active"
+            ]
+          ],
+          "packets": [
+            [
+              1,
+              "peer",
+              1
+            ]
+          ]
+        }
+      ]
+    },
+    "after_drain": {
+      "between": {
+        "changed": [],
+        "manager_frees": 0,
+        "pending_fast": 1,
+        "pending_input": 0,
+        "target": "RUNNING"
+      },
+      "changed": [
+        [
+          "active"
+        ],
+        []
+      ],
+      "first_step_row_reads": [
+        "active",
+        "peer"
+      ],
+      "manager_frees": 1,
+      "output_queue": [
+        {
+          "finished": [],
+          "packets": [
+            [
+              0,
+              "active",
+              1
+            ],
+            [
+              1,
+              "peer",
+              1
+            ]
+          ]
+        },
+        {
+          "finished": [
+            [
+              0,
+              "active"
+            ]
+          ],
+          "packets": [
+            [
+              1,
+              "peer",
+              1
+            ]
+          ]
+        }
+      ]
+    },
+    "idle": {
+      "between": {
+        "changed": [],
+        "manager_frees": 0,
+        "pending_fast": 0,
+        "pending_input": 0,
+        "target": null
+      },
+      "changed": [
+        []
+      ],
+      "first_step_row_reads": [],
+      "manager_frees": 0,
+      "output_queue": [
+        {
+          "finished": [],
+          "packets": []
+        }
+      ]
+    },
+    "pending_add": {
+      "between": {
+        "changed": [
+          []
+        ],
+        "manager_frees": 0,
+        "pending_fast": 0,
+        "pending_input": 1,
+        "target": null
+      },
+      "changed": [
+        [],
+        [
+          "new"
+        ]
+      ],
+      "first_step_row_reads": [
+        "peer"
+      ],
+      "manager_frees": 1,
+      "output_queue": [
+        {
+          "finished": [],
+          "packets": [
+            [
+              1,
+              "peer",
+              1
+            ]
+          ]
+        }
+      ]
+    }
+  },
+  "blocked_head": {
+    "fences": [
+      2,
+      1
+    ],
+    "pool_calls": [
+      [
+        "copy",
+        2
+      ],
+      [
+        "active",
+        2
+      ]
+    ]
+  },
+  "early_before_add": [
+    {
+      "changed": [],
+      "processed": 0,
+      "received": [
+        "new",
+        "new"
+      ],
+      "scheduled": 0
+    },
+    {
+      "changed": [
+        "new"
+      ],
+      "processed": 0,
+      "received": [
+        "new",
+        "new"
+      ],
+      "scheduled": 0
+    }
+  ],
+  "fixed_frontier_both_orders": [
+    [
+      "connector.finished",
+      "active",
+      2,
+      0,
+      "FINISHED_ABORTED"
+    ],
+    [
+      "encoder.free",
+      "active",
+      2,
+      0
+    ],
+    [
+      "manager.pop",
+      "active",
+      2,
+      0
+    ],
+    [
+      "pool.free_blocks",
+      "active",
+      2,
+      2,
+      [
+        "active.b",
+        "active.a"
+      ]
+    ]
+  ],
+  "forced_key_reuse": {
+    "distinct_objects": true,
+    "first": "FINISHED_ABORTED",
+    "second": "FINISHED_ABORTED"
+  },
+  "idle": [
+    {
+      "changed": [],
+      "processed": 0,
+      "received": [
+        "unknown"
+      ],
+      "scheduled": 0
+    }
+  ],
+  "late_rows_with_and_without_equal": true,
+  "mixed_variants": 8,
+  "profiles": {
+    "fast_deferred": {
+      "abort_calls": [
+        {
+          "changed": [
+            "active",
+            "held",
+            "remote"
+          ],
+          "processed": 0,
+          "received": [
+            "active",
+            "active",
+            "held",
+            "unknown",
+            "done",
+            "remote",
+            "active",
+            "held",
+            "unknown"
+          ],
+          "scheduled": 2
+        },
+        {
+          "changed": [],
+          "processed": 1,
+          "received": [
+            "active",
+            "active",
+            "held",
+            "unknown",
+            "done",
+            "remote"
+          ],
+          "scheduled": 2
+        },
+        {
+          "changed": [],
+          "processed": 1,
+          "received": [
+            "active",
+            "held",
+            "unknown"
+          ],
+          "scheduled": 2
+        }
+      ],
+      "after_empty": {
+        "active_calls": [
+          "connector.finished",
+          "encoder.free",
+          "manager.pop"
+        ],
+        "pending": [
+          2
+        ],
+        "processed": 1,
+        "scheduled": 2
+      },
+      "after_first": {
+        "active_calls": [
+          "connector.finished",
+          "encoder.free",
+          "manager.pop"
+        ],
+        "pending": [
+          2
+        ],
+        "processed": 1,
+        "scheduled": 2
+      },
+      "after_second": {
+        "active_calls": [
+          "connector.finished",
+          "encoder.free",
+          "manager.pop",
+          "pool.free_blocks"
+        ],
+        "pending": [],
+        "processed": 2,
+        "scheduled": 2
+      },
+      "calls_by_request": {
+        "active": [
+          [
+            "connector.finished",
+            2,
+            0,
+            "FINISHED_ABORTED"
+          ],
+          [
+            "encoder.free",
+            2,
+            0
+          ],
+          [
+            "manager.pop",
+            2,
+            0
+          ],
+          [
+            "pool.free_blocks",
+            2,
+            2,
+            [
+              "active.b",
+              "active.a"
+            ]
+          ]
+        ],
+        "done": [
+          [
+            "connector.finished",
+            0,
+            0,
+            "FINISHED_STOPPED"
+          ],
+          [
+            "encoder.free",
+            0,
+            0
+          ],
+          [
+            "manager.free",
+            2,
+            2
+          ]
+        ],
+        "held": [
+          [
+            "connector.finished",
+            2,
+            0,
+            "FINISHED_ABORTED"
+          ],
+          [
+            "encoder.free",
+            2,
+            0
+          ],
+          [
+            "manager.free",
+            2,
+            2
+          ]
+        ],
+        "remote": [
+          [
+            "connector.finished",
+            2,
+            0,
+            "FINISHED_ABORTED"
+          ],
+          [
+            "encoder.free",
+            2,
+            0
+          ],
+          [
+            "manager.free",
+            2,
+            2
+          ]
+        ]
+      },
+      "detached_active_counter": 3,
+      "finished_notice": [
+        "active",
+        "done",
+        "held",
+        "remote"
+      ],
+      "held_counter": 0,
+      "peer_outputs": 2
+    },
+    "fast_direct": {
+      "abort_calls": [
+        {
+          "changed": [
+            "active",
+            "held",
+            "remote"
+          ],
+          "processed": 0,
+          "received": [
+            "active",
+            "active",
+            "held",
+            "unknown",
+            "done",
+            "remote",
+            "active",
+            "held",
+            "unknown"
+          ],
+          "scheduled": 0
+        },
+        {
+          "changed": [],
+          "processed": 0,
+          "received": [
+            "active",
+            "active",
+            "held",
+            "unknown",
+            "done",
+            "remote"
+          ],
+          "scheduled": 0
+        },
+        {
+          "changed": [],
+          "processed": 0,
+          "received": [
+            "active",
+            "held",
+            "unknown"
+          ],
+          "scheduled": 0
+        }
+      ],
+      "after_empty": {
+        "active_calls": [
+          "connector.finished",
+          "encoder.free",
+          "manager.free"
+        ],
+        "pending": [],
+        "processed": 0,
+        "scheduled": 0
+      },
+      "after_first": {
+        "active_calls": [
+          "connector.finished",
+          "encoder.free",
+          "manager.free"
+        ],
+        "pending": [],
+        "processed": 0,
+        "scheduled": 0
+      },
+      "after_second": {
+        "active_calls": [
+          "connector.finished",
+          "encoder.free",
+          "manager.free"
+        ],
+        "pending": [],
+        "processed": 0,
+        "scheduled": 0
+      },
+      "calls_by_request": {
+        "active": [
+          [
+            "connector.finished",
+            0,
+            0,
+            "FINISHED_ABORTED"
+          ],
+          [
+            "encoder.free",
+            0,
+            0
+          ],
+          [
+            "manager.free",
+            0,
+            0
+          ]
+        ],
+        "done": [
+          [
+            "connector.finished",
+            0,
+            0,
+            "FINISHED_STOPPED"
+          ],
+          [
+            "encoder.free",
+            0,
+            0
+          ],
+          [
+            "manager.free",
+            0,
+            0
+          ]
+        ],
+        "held": [
+          [
+            "connector.finished",
+            0,
+            0,
+            "FINISHED_ABORTED"
+          ],
+          [
+            "encoder.free",
+            0,
+            0
+          ],
+          [
+            "manager.free",
+            0,
+            0
+          ]
+        ],
+        "remote": [
+          [
+            "connector.finished",
+            0,
+            0,
+            "FINISHED_ABORTED"
+          ],
+          [
+            "encoder.free",
+            0,
+            0
+          ],
+          [
+            "manager.free",
+            0,
+            0
+          ]
+        ]
+      },
+      "detached_active_counter": 3,
+      "finished_notice": [
+        "active",
+        "done",
+        "held",
+        "remote"
+      ],
+      "held_counter": 0,
+      "peer_outputs": 2
+    },
+    "input_deferred": {
+      "abort_calls": [
+        {
+          "changed": [
+            "active",
+            "held",
+            "remote"
+          ],
+          "processed": 0,
+          "received": [
+            "active",
+            "active",
+            "held",
+            "unknown",
+            "done",
+            "remote"
+          ],
+          "scheduled": 1
+        },
+        {
+          "changed": [],
+          "processed": 0,
+          "received": [
+            "active",
+            "held",
+            "unknown"
+          ],
+          "scheduled": 1
+        },
+        {
+          "changed": [],
+          "processed": 0,
+          "received": [
+            "active",
+            "active",
+            "held",
+            "unknown",
+            "done",
+            "remote",
+            "active",
+            "held",
+            "unknown"
+          ],
+          "scheduled": 2
+        }
+      ],
+      "after_empty": {
+        "active_calls": [
+          "connector.finished",
+          "encoder.free",
+          "manager.pop",
+          "pool.free_blocks"
+        ],
+        "pending": [],
+        "processed": 1,
+        "scheduled": 2
+      },
+      "after_first": {
+        "active_calls": [
+          "connector.finished",
+          "encoder.free",
+          "manager.pop",
+          "pool.free_blocks"
+        ],
+        "pending": [],
+        "processed": 1,
+        "scheduled": 2
+      },
+      "after_second": {
+        "active_calls": [
+          "connector.finished",
+          "encoder.free",
+          "manager.pop",
+          "pool.free_blocks"
+        ],
+        "pending": [],
+        "processed": 2,
+        "scheduled": 2
+      },
+      "calls_by_request": {
+        "active": [
+          [
+            "connector.finished",
+            1,
+            0,
+            "FINISHED_ABORTED"
+          ],
+          [
+            "encoder.free",
+            1,
+            0
+          ],
+          [
+            "manager.pop",
+            1,
+            0
+          ],
+          [
+            "pool.free_blocks",
+            2,
+            1,
+            [
+              "active.b",
+              "active.a"
+            ]
+          ]
+        ],
+        "done": [
+          [
+            "connector.finished",
+            0,
+            0,
+            "FINISHED_STOPPED"
+          ],
+          [
+            "encoder.free",
+            0,
+            0
+          ],
+          [
+            "manager.free",
+            2,
+            2
+          ]
+        ],
+        "held": [
+          [
+            "connector.finished",
+            1,
+            0,
+            "FINISHED_ABORTED"
+          ],
+          [
+            "encoder.free",
+            1,
+            0
+          ],
+          [
+            "manager.free",
+            2,
+            2
+          ]
+        ],
+        "remote": [
+          [
+            "connector.finished",
+            1,
+            0,
+            "FINISHED_ABORTED"
+          ],
+          [
+            "encoder.free",
+            1,
+            0
+          ],
+          [
+            "manager.free",
+            2,
+            2
+          ]
+        ]
+      },
+      "detached_active_counter": 3,
+      "finished_notice": [
+        "active",
+        "done",
+        "held",
+        "remote"
+      ],
+      "held_counter": 0,
+      "peer_outputs": 2
+    },
+    "input_direct": {
+      "abort_calls": [
+        {
+          "changed": [
+            "active",
+            "held",
+            "remote"
+          ],
+          "processed": 0,
+          "received": [
+            "active",
+            "active",
+            "held",
+            "unknown",
+            "done",
+            "remote"
+          ],
+          "scheduled": 0
+        },
+        {
+          "changed": [],
+          "processed": 0,
+          "received": [
+            "active",
+            "held",
+            "unknown"
+          ],
+          "scheduled": 0
+        },
+        {
+          "changed": [],
+          "processed": 0,
+          "received": [
+            "active",
+            "active",
+            "held",
+            "unknown",
+            "done",
+            "remote",
+            "active",
+            "held",
+            "unknown"
+          ],
+          "scheduled": 0
+        }
+      ],
+      "after_empty": {
+        "active_calls": [
+          "connector.finished",
+          "encoder.free",
+          "manager.free"
+        ],
+        "pending": [],
+        "processed": 0,
+        "scheduled": 0
+      },
+      "after_first": {
+        "active_calls": [
+          "connector.finished",
+          "encoder.free",
+          "manager.free"
+        ],
+        "pending": [],
+        "processed": 0,
+        "scheduled": 0
+      },
+      "after_second": {
+        "active_calls": [
+          "connector.finished",
+          "encoder.free",
+          "manager.free"
+        ],
+        "pending": [],
+        "processed": 0,
+        "scheduled": 0
+      },
+      "calls_by_request": {
+        "active": [
+          [
+            "connector.finished",
+            0,
+            0,
+            "FINISHED_ABORTED"
+          ],
+          [
+            "encoder.free",
+            0,
+            0
+          ],
+          [
+            "manager.free",
+            0,
+            0
+          ]
+        ],
+        "done": [
+          [
+            "connector.finished",
+            0,
+            0,
+            "FINISHED_STOPPED"
+          ],
+          [
+            "encoder.free",
+            0,
+            0
+          ],
+          [
+            "manager.free",
+            0,
+            0
+          ]
+        ],
+        "held": [
+          [
+            "connector.finished",
+            0,
+            0,
+            "FINISHED_ABORTED"
+          ],
+          [
+            "encoder.free",
+            0,
+            0
+          ],
+          [
+            "manager.free",
+            0,
+            0
+          ]
+        ],
+        "remote": [
+          [
+            "connector.finished",
+            0,
+            0,
+            "FINISHED_ABORTED"
+          ],
+          [
+            "encoder.free",
+            0,
+            0
+          ],
+          [
+            "manager.free",
+            0,
+            0
+          ]
+        ]
+      },
+      "detached_active_counter": 3,
+      "finished_notice": [
+        "active",
+        "done",
+        "held",
+        "remote"
+      ],
+      "held_counter": 0,
+      "peer_outputs": 2
+    }
+  },
+  "stale": {
+    "after_abort": [
+      3,
+      3
+    ],
+    "after_late": [
+      0,
+      0
+    ],
+    "before": [
+      3,
+      3
+    ],
+    "duplicate_kv": "AssertionError",
+    "extra_output_from_held": 0
+  },
+  "step": [
+    {
+      "changed": [
+        "active"
+      ],
+      "processed": 0,
+      "received": [
+        "active",
+        "active"
+      ],
+      "scheduled": 0
+    },
+    {
+      "changed": [],
+      "processed": 0,
+      "received": [
+        "active",
+        "active"
+      ],
+      "scheduled": 0
+    }
+  ]
+}
