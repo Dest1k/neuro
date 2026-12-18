@@ -1,0 +1,413 @@
+{
+  "schema": "neuro.r43_stepbatch.v1",
+  "paired_batches": 9,
+  "projection_sha256": "c4c5e8b3581f67b760561750248ed1f917e21a32cc5063e4ba6f02c90ccc6724",
+  "wrong_positional_joins": 10,
+  "scheduled": 12,
+  "scheduler_groups": {
+    "7": 5,
+    "2": 3,
+    "13": 0
+  },
+  "processor_groups": {
+    "active": {
+      "client": 7,
+      "m": 5,
+      "s": 5,
+      "seen": 5,
+      "f": 5,
+      "original": null,
+      "final": null,
+      "matched": false
+    },
+    "double": {
+      "client": 7,
+      "m": 6,
+      "s": 4,
+      "seen": 4,
+      "f": 2,
+      "original": "length",
+      "final": "stop",
+      "matched": true
+    },
+    "string": {
+      "client": 7,
+      "m": 4,
+      "s": 4,
+      "seen": 4,
+      "f": 1,
+      "original": null,
+      "final": "stop",
+      "matched": true
+    },
+    "late": {
+      "client": 7,
+      "m": 5,
+      "s": 3,
+      "seen": 3,
+      "f": 3,
+      "original": "stop",
+      "final": "stop",
+      "matched": false
+    },
+    "tail": {
+      "client": 7,
+      "m": 2,
+      "s": 2,
+      "seen": 2,
+      "f": 2,
+      "original": null,
+      "final": null,
+      "matched": false
+    },
+    "eos": {
+      "client": 2,
+      "m": 6,
+      "s": 3,
+      "seen": 3,
+      "f": 3,
+      "original": "stop",
+      "final": "stop",
+      "matched": false
+    },
+    "quiet": {
+      "client": 2,
+      "m": 3,
+      "s": 3,
+      "seen": 3,
+      "f": 3,
+      "original": null,
+      "final": null,
+      "matched": false
+    }
+  },
+  "put_effects": [
+    [
+      7,
+      "active",
+      "packet"
+    ],
+    [
+      7,
+      "double",
+      "packet"
+    ],
+    [
+      7,
+      "string",
+      "packet"
+    ],
+    [
+      7,
+      "late",
+      "packet"
+    ],
+    [
+      7,
+      "tail",
+      "packet"
+    ],
+    [
+      2,
+      "eos",
+      "packet"
+    ],
+    [
+      2,
+      "foreign",
+      "error_packet"
+    ]
+  ],
+  "failures": {
+    "before_put": {
+      "before_propagation": {
+        "active": "packet",
+        "double": "packet",
+        "string": "packet",
+        "late": null,
+        "tail": null
+      },
+      "after_propagation": {
+        "active": "exception",
+        "double": "packet",
+        "string": "packet",
+        "late": "exception",
+        "tail": "exception"
+      }
+    },
+    "after_put": {
+      "before_propagation": {
+        "active": "packet",
+        "double": "packet",
+        "string": "packet",
+        "late": "packet",
+        "tail": null
+      },
+      "after_propagation": {
+        "active": "exception",
+        "double": "packet",
+        "string": "packet",
+        "late": "packet",
+        "tail": "exception"
+      }
+    },
+    "split_before_failure": {
+      "before_propagation": {
+        "active": "packet",
+        "double": "packet",
+        "string": "packet",
+        "late": "packet",
+        "tail": null
+      },
+      "after_propagation": {
+        "active": "exception",
+        "double": "packet",
+        "string": "packet",
+        "late": "packet",
+        "tail": "exception"
+      }
+    }
+  },
+  "calls": {
+    "mixed": {
+      "scheduler_returned": true,
+      "native_clients": [
+        7,
+        2,
+        13
+      ],
+      "slices": [
+        {
+          "client": 7,
+          "size": 5,
+          "returned": true,
+          "aborts": [
+            "string"
+          ]
+        },
+        {
+          "client": 2,
+          "size": 4,
+          "returned": true,
+          "aborts": []
+        }
+      ],
+      "packets": 6
+    },
+    "runner_reversed": {
+      "scheduler_returned": true,
+      "native_clients": [
+        7,
+        2,
+        13
+      ],
+      "slices": [
+        {
+          "client": 7,
+          "size": 5,
+          "returned": true,
+          "aborts": [
+            "string"
+          ]
+        },
+        {
+          "client": 2,
+          "size": 4,
+          "returned": true,
+          "aborts": []
+        }
+      ],
+      "packets": 6
+    },
+    "schedule_changed": {
+      "scheduler_returned": true,
+      "native_clients": [
+        2,
+        7,
+        13
+      ],
+      "slices": [
+        {
+          "client": 2,
+          "size": 4,
+          "returned": true,
+          "aborts": []
+        },
+        {
+          "client": 7,
+          "size": 5,
+          "returned": true,
+          "aborts": [
+            "string"
+          ]
+        }
+      ],
+      "packets": 6
+    },
+    "split": {
+      "scheduler_returned": true,
+      "native_clients": [
+        7,
+        2,
+        13
+      ],
+      "slices": [
+        {
+          "client": 7,
+          "size": 3,
+          "returned": true,
+          "aborts": [
+            "string"
+          ]
+        },
+        {
+          "client": 7,
+          "size": 2,
+          "returned": true,
+          "aborts": []
+        },
+        {
+          "client": 2,
+          "size": 4,
+          "returned": true,
+          "aborts": []
+        }
+      ],
+      "packets": 6
+    },
+    "missing_native": {
+      "scheduler_returned": true,
+      "native_clients": [],
+      "slices": [
+        {
+          "client": 7,
+          "size": 5,
+          "returned": true,
+          "aborts": [
+            "string"
+          ]
+        },
+        {
+          "client": 2,
+          "size": 4,
+          "returned": true,
+          "aborts": []
+        }
+      ],
+      "packets": 6
+    },
+    "scheduler_failure": {
+      "scheduler_returned": false,
+      "native_clients": [],
+      "slices": [],
+      "packets": 0
+    },
+    "before_put": {
+      "scheduler_returned": true,
+      "native_clients": [
+        7,
+        2,
+        13
+      ],
+      "slices": [
+        {
+          "client": 7,
+          "size": 5,
+          "returned": false,
+          "aborts": null
+        },
+        {
+          "client": 2,
+          "size": 4,
+          "returned": true,
+          "aborts": []
+        }
+      ],
+      "packets": 4
+    },
+    "after_put": {
+      "scheduler_returned": true,
+      "native_clients": [
+        7,
+        2,
+        13
+      ],
+      "slices": [
+        {
+          "client": 7,
+          "size": 5,
+          "returned": false,
+          "aborts": null
+        },
+        {
+          "client": 2,
+          "size": 4,
+          "returned": true,
+          "aborts": []
+        }
+      ],
+      "packets": 5
+    },
+    "split_before_failure": {
+      "scheduler_returned": true,
+      "native_clients": [
+        7,
+        2,
+        13
+      ],
+      "slices": [
+        {
+          "client": 7,
+          "size": 3,
+          "returned": true,
+          "aborts": [
+            "string"
+          ]
+        },
+        {
+          "client": 7,
+          "size": 2,
+          "returned": false,
+          "aborts": null
+        },
+        {
+          "client": 2,
+          "size": 4,
+          "returned": true,
+          "aborts": []
+        }
+      ],
+      "packets": 5
+    }
+  },
+  "slot_pairs": {
+    "isolated": {
+      "processor_returned": true,
+      "put_returned": true,
+      "before": "packet",
+      "read_before_error": false,
+      "after": "packet"
+    },
+    "shared": {
+      "processor_returned": true,
+      "put_returned": true,
+      "before": "packet",
+      "read_before_error": false,
+      "after": "exception"
+    },
+    "shared_read": {
+      "processor_returned": true,
+      "put_returned": true,
+      "before": "packet",
+      "read_before_error": true,
+      "after": "exception"
+    },
+    "signal_failure": {
+      "processor_returned": false,
+      "put_returned": false,
+      "before": "packet",
+      "read_before_error": false,
+      "after": "exception"
+    }
+  }
+}
