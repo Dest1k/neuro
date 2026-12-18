@@ -28,3 +28,16 @@ def launch_pulses(start_ns, bound_ns, pulses_ns, *, observed_ns):
             selected.append(stamp)
         previous = stamp
     return selected
+
+
+def verify_launch_pulses(start_ns, bound_ns, pulses_ns, *, observed_ns, recorded_ns):
+    """Check a decoded launch record against a separately retained full trace.
+
+    The caller must bind both inputs to the same observation. This check cannot
+    identify a sample already missing from both sources.
+    """
+    expected = launch_pulses(start_ns, bound_ns, pulses_ns, observed_ns=observed_ns)
+    if (type(recorded_ns) is not list
+            or any(type(stamp) is not int for stamp in recorded_ns)
+            or recorded_ns != expected):
+        raise ValueError("launch record does not match the full pulse trace")
