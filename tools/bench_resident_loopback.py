@@ -1,0 +1,293 @@
+#!/usr/bin/env python3
+"""Four leased Linux GPUs, one synthetic 127.0.0.1 job per worker, no model.
+
+Run under the site's bounded supervisor and independent demand/lease guard.
+Revoke with SIGTERM or create ROOT/stop. The simulated idle signal below
+does not monitor real demand. Record NVML, process identities and card
+mapping separately over phases[].first_ns..last_ns (host monotonic ns).
+Only warm holds count towards synthetic drain latency. Verify any receipts
+offline with verify_fleet_window.py for proofs only. No inference SLO.
+"""
+import argparse
+from contextlib import ExitStack
+from dataclasses import asdict
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import signal
+import subprocess
+import sys
+import time
+from types import SimpleNamespace
+
+if __package__:
+    from .bench_fleet_window import Peer, FleetGeometry, _reap_workers, require
+    from .fleet_drain import _commands, _records
+    from .fleet_qualification import _distribution
+    from .inference_control import Decision, InferencePipe, Policy, RequestGate
+    from .verify_fleet_window import _progress, _totals_match
+else:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from bench_fleet_window import Peer, FleetGeometry, _reap_workers, require
+    from fleet_drain import _commands, _records
+    from fleet_qualification import _distribution
+    from inference_control import Decision, InferencePipe, Policy, RequestGate
+    from verify_fleet_window import _progress, _totals_match
+
+
+def _idle():
+    return SimpleNamespace(running=0, waiting=0, ttft_ms=None, itl_ms=None,
+                           prefill=False, decoding=False, kv_fraction=None)
+
+
+def _audit(root, report, *, through_ns=None):
+    """Check all closed phases before granting again, then replay through exit."""
+    frames, phases = report["frames"], report["phases"]
+    geometry = FleetGeometry.from_manifest(report)
+    for i, device in enumerate(report["devices"]):
+        key = str(device)
+        path = root / key / "output"
+        commands = _commands(frames, i, key)
+        events = _records(path, commands, shutdown_ns=report.get("pipe_shutdown_ns"))
+        samples = _progress(path.read_bytes(), {})
+        first_grant = next((start for start, _, duty in commands.values() if duty), None)
+        startup = [(t, n, duty) for t, n, duty in samples if first_grant is None or t < first_grant]
+        require(startup and all(t > 0 and n == 0 and duty in (-1, 0) for t, n, duty in startup),
+                "unexpected progress before first grant")
+        require(all(t % geometry.tiles_per_attempt == 0 for _, t, _ in samples), "partial tile grid")
+        previous_done = previous_tiles = 0
+        for j, phase in enumerate(phases):
+            first = phase["frame"]
+            stop = phases[j + 1]["frame"] if j + 1 < len(phases) else len(frames)
+            start, end = frames[first]["start_ns"], phase["last_ns"]
+            # Include idle-check zeros between the end of a synthetic request
+            # and the very first positive publication, even on a slow return.
+            until = frames[stop]["start_ns"] if stop < len(frames) else (through_ns or end)
+            active = phase["name"] in ("warmup", "resume")
+            sequences = [f["sequences"][key] for f in frames[first:stop]]
+            require(all(commands[s][2] == (1000 if active else 0) for s in sequences),
+                    "unexpected permit during phase")
+            if active:
+                resumes = [s for s in sequences if s in events]
+                require(len(resumes) == 1, "expected exactly one resume")
+                seq = resumes[0]
+                done, admit, prior = events[seq]
+                require(prior == previous_done and start <= admit <= done, "resume did not follow hold")
+                edge = done
+                row = dict(sequence=seq, first_admitted_ns=admit, first_done_ns=done,
+                           previous_done_ns=prior)
+            else:
+                seq = sequences[0]
+                require(seq in events, "missing exact drain ACK")
+                seen, admit, submit, done, edge = events[seq]
+                require((phase["name"] == "cold") == (done == 0), "wrong cold/warm state")
+                previous_done = done
+                row = dict(sequence=seq, seen_ns=seen, admitted_ns=admit, submit_ns=submit,
+                           done_ns=done, ack_ns=edge)
+            rows = [(t, n, duty) for t, n, duty in samples if edge <= t < until]
+            stamps = [edge, *(t for t, _, _ in rows), until]
+            require(start <= edge < end <= until and len(rows) >= 2
+                    and max(b - a for a, b in zip(stamps, stamps[1:])) <= 200_000_000,
+                    "insufficient progress coverage")
+            require(all(duty == (1000 if active else 0) for _, _, duty in rows), "lost permit")
+            if active:
+                require(rows[-1][1] > rows[0][1] >= previous_tiles, "no active progress")
+            else:
+                require(rows[0][1] == rows[-1][1] and (done or not rows[0][1]), "work during HOLD")
+            previous_tiles = rows[-1][1]
+            phase["workers"][key] = dict(row, first_tiles=rows[0][1], last_tiles=previous_tiles)
+        if "pipe_shutdown_ns" in report:
+            require(report["workers"][key]["counters"][2] == previous_tiles, "work after final ACK")
+
+    for phase in phases:
+        workers = phase["workers"]
+        field = "first_done_ns" if phase["name"] in ("warmup", "resume") else "ack_ns"
+        slow = max(workers, key=lambda d: workers[d][field])
+        phase.update(first_ns=workers[slow][field], last_device=int(slow))
+        if "request_in_ns" in phase:
+            require(phase["request_in_ns"] <= frames[phase["frame"]]["start_ns"], "wrong arrival")
+            phase["drain_ns"] = phase["first_ns"] - phase["request_in_ns"]
+
+
+def run(root, miner, devices, *, cycles=3, panel="square", available=None):
+    """available() may raise to revoke the trial. A revoked trial cannot resume."""
+    require(sys.platform == "linux" and os.geteuid() != 0, "use non-root Linux")
+    require(len(devices) == 4 and len(set(devices)) == 4
+            and all(type(d) is int and 0 <= d <= 31 for d in devices), "four distinct GPUs required")
+    require(type(cycles) is int and 3 <= cycles <= 8 and panel in ("square", "compact"), "invalid plan")
+    root, miner = Path(root).resolve(), Path(miner).resolve(strict=True)
+    geometry = FleetGeometry.select(panel_mode=panel)
+    report = dict(devices=list(devices), **asdict(geometry), cycles=cycles, workers={}, frames=[], phases=[],
+                  exe_sha256=hashlib.sha256(miner.read_bytes()).hexdigest(), synthetic_arrivals=True,
+                  pool_acceptance_checked=False, calls=[], decode=False, drain_events=True,
+                  pipe=True, finished=False, proof_ok=None)
+    root.mkdir(mode=0o700)
+    workers, peers, writers = {}, {}, {}
+    clock = time.perf_counter_ns
+    deadline = clock() + 40_000_000_000
+    stop = root / "stop"
+
+    def authorized():
+        if available:
+            available()
+        require(clock() < deadline, "trial expired")
+
+    def check():
+        authorized()
+        require(not stop.exists(), "trial stopped")
+        require(all(p.poll() is None and not peers[d].error for d, p in workers.items()),
+                "worker or peer failed")
+
+    def publish(action, epoch, _sample):
+        begin = clock()
+        if action.permille and not any(report["frames"][-1]["duty"]):
+            # Cover the zero heartbeats issued during the idle check too.
+            # A failed audit closes all four pipes before the next grant.
+            _audit(root, report, through_ns=begin)
+
+        def recheck_grant():
+            check()
+            now = clock()
+            require(now - begin < 200_000_000 and now - report["frames"][-1]["start_ns"] < 350_000_000,
+                    "stale decision or expired heartbeat")
+
+        start = clock()
+        seq = {}
+        for d, w in writers.items():
+            if action.permille:
+                recheck_grant()
+            seq[str(d)] = w.send(action)
+        if action.permille:
+            recheck_grant()
+        report["frames"].append(dict(start_ns=start, end_ns=clock(), reason=action.reason,
+                                     sequences=seq, duty=[action.permille] * 4, epoch=epoch))
+
+    gate = RequestGate(publish, Policy(), clock=clock)
+
+    def phase(name, seconds):
+        check()
+        item = dict(name=name, workers={}, frame=len(report["frames"]))
+        active = name in ("warmup", "resume")
+        if name in ("warm_hold", "hold"):
+            ticket, = gate.arrive()
+            require(not gate.failed, "failed to revoke all grants")
+            item.update(request_in_ns=ticket.request_in_ns, epoch=ticket.epoch)
+        elif active:
+            while True:
+                check()
+                decision = gate.observe(_idle, raise_on_error=True)
+                require(not gate.failed, "permit channel failed")
+                if decision.permille == 1000:
+                    item["frame"] = len(report["frames"]) - 1
+                    break
+                time.sleep(.05)
+        else:
+            publish(Decision(0, False, name), None, None)
+        report["phases"].append(item)
+        until = clock() + int(seconds * 1e9)
+        while True:
+            time.sleep(.05)
+            check()
+            if clock() >= until:
+                break
+            if active:
+                decision = gate.observe(_idle, raise_on_error=True)
+                require(not gate.failed and decision.permille == 1000, "lost idle grant")
+            else:
+                publish(Decision(0, False, name), item.get("epoch"), None)
+        item["last_ns"] = clock()
+        if not active:
+            _audit(root, report)
+            if "epoch" in item:
+                gate.end(ticket)
+                item["request_end_ns"] = clock()
+
+    try:
+        with ExitStack() as stack, ExitStack() as channels:
+            try:
+                for d in devices:
+                    check()
+                    work = root / str(d)
+                    peer = peers[d] = stack.enter_context(Peer(work, d, panel_mode=panel))
+                    writer = writers[d] = channels.enter_context(InferencePipe().owned())
+                    out = stack.enter_context((work / "output").open("xb"))
+                    cmd = [miner, "--config", peer.profile, "--progress", "--drain-events",
+                           "--inference-pipe", "--stop-file", stop]
+                    workers[d] = subprocess.Popen(
+                        cmd, cwd=work, stdin=writer.reader, stdout=out, stderr=subprocess.STDOUT,
+                        env=dict(os.environ, RAYON_NUM_THREADS="2", NEURO_MAX_SECONDS="45",
+                                 NEURO_MAX_ATTEMPTS=""))
+                    writer.child_started()
+                    report["workers"][str(d)] = dict(pid=workers[d].pid)
+                # The independent observer can bind process generations while
+                # the workers are still alive. This file is not proof of identity.
+                (root / "workers.json").write_text(json.dumps(report["workers"]), encoding="ascii")
+                startup = clock() + 8_000_000_000
+                while not all(b"NPROG1 " in (root / str(d) / "output").read_bytes() for d in devices):
+                    check()
+                    require(clock() < startup, "startup timeout")
+                    time.sleep(.05)
+                phase("cold", 1.)
+                phase("warmup", 2.)
+                for cycle in range(cycles):
+                    phase("hold" if cycle else "warm_hold", .4 if cycle else 2.)
+                    phase("resume", .7)
+                phase("final", .4)
+            finally:
+                error = sys.exc_info()[1]
+                report["pipe_shutdown_ns"] = clock()
+                try:
+                    channels.close()
+                finally:
+                    try:
+                        stop.touch()
+                    finally:
+                        _reap_workers(workers, report, error, [])
+        for d in devices:
+            worker = report["workers"][str(d)]
+            output = (root / str(d) / "output").read_bytes()
+            counts = list(map(int, re.findall(rb"\d+", output.strip().splitlines()[-1])))
+            worker.update(error=peers[d].error, receipts=peers[d].receipts, counters=counts)
+            require(worker["exit"] == 0 and not worker["error"] and len(counts) == 9
+                    and _totals_match(output, counts) and counts[0] == 1 and counts[1] > 0
+                    and counts[2] == counts[1] * geometry.tiles_per_attempt
+                    and counts[3] == counts[4] == counts[5] == len(peers[d].receipts)
+                    and not any(counts[6:]), "inconsistent worker result")
+        _audit(root, report)
+        drains = [p for p in report["phases"] if "drain_ns" in p]
+        worst = max(drains, key=lambda p: p["drain_ns"])
+        authorized()  # The shutdown above created our own stop file.
+        report.update(finished=True, synthetic_drain_ms=_distribution([p["drain_ns"] / 1e6 for p in drains]),
+                      worst_device=worst["last_device"], worst_epoch=worst["epoch"])
+        return report
+    finally:
+        (root / "result.json").write_text(json.dumps(report), encoding="ascii")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--miner", required=True, type=Path)
+    parser.add_argument("--root", required=True, type=Path)
+    parser.add_argument("--devices", nargs=4, type=int, default=[0, 1, 2, 3])
+    parser.add_argument("--cycles", type=int, default=3)
+    parser.add_argument("--panel", choices=("square", "compact"), default="square")
+    args = parser.parse_args()
+    revoked = False
+
+    def stop(*_):
+        nonlocal revoked
+        revoked = True
+
+    def guard():
+        require(not revoked, "trial revoked")
+
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+    data = run(args.root, args.miner, args.devices, cycles=args.cycles, panel=args.panel, available=guard)
+    print(json.dumps({k: data[k] for k in ("finished", "synthetic_drain_ms", "worst_device", "worst_epoch")}))
+
+
+if __name__ == "__main__":
+    main()

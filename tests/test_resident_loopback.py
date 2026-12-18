@@ -1,0 +1,232 @@
+"""Real local sockets, four synthetic subprocesses and real private permit pipes."""
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+import time
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+import bench_resident_loopback as probe
+
+
+# No CUDA or external address. One completed grid per granted heartbeat.
+WORKER = r'''#!/usr/bin/env python3
+import json
+from pathlib import Path
+import socket
+import sys
+from time import perf_counter_ns as now
+config = json.loads(Path(sys.argv[2]).read_text())
+assert sys.argv[3:7] == ["--progress", "--drain-events", "--inference-pipe", "--stop-file"]
+assert config["pool_host"] == "127.0.0.1" and config["wallet"].startswith("fixture-")
+with socket.create_connection(("127.0.0.1", config["pool_port"]), timeout=2) as sock:
+    auth = dict(jsonrpc="2.0", method="mining.authorize", id=1,
+                params=dict(wallet=config["wallet"], type="v2"))
+    sock.sendall((json.dumps(auth)+"\n").encode())
+    stream = sock.makefile("rb")
+    assert json.loads(stream.readline())["result"]
+    assert json.loads(stream.readline())["params"]["job_id"] == "bench-214"
+    admit = done = tiles = attempts = active = 0
+    for line in sys.stdin:
+        tag, stamp, seq, duty, trim = line.split()
+        assert tag == "NIF1" and duty in ("0", "1000")
+        if duty == "0":
+            active = 0
+            print("NDRAIN1", seq, now(), admit, admit, done, now())
+        else:
+            previous, admit, done = done, now(), now()
+            if not active:
+                print("NRESUME1", seq, done, admit, previous)
+            active = 1
+            attempts += 1
+            tiles += config["rows"] * config["cols"] // 128
+        print("NPROG1", now(), tiles, duty, flush=True)
+    print("NPIPE1 CLOSED", now())
+    print(f"Сеанс завершён. Заданий 1, попыток {attempts}, тайлов {tiles}, найдено 0, "
+          "отправлено 0, принято 0, отклонено 0, устарело 0, без ответа 0.")
+'''
+
+
+@unittest.skipUnless(sys.platform == "linux", "Linux-only subprocess protocol")
+class ResidentTests(unittest.TestCase):
+    def setUp(self):
+        base = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.exe = base / "simulator"
+        self.exe.write_text(WORKER, encoding="utf-8")
+        self.exe.chmod(0o700)
+        self.root = base / "capture"
+        self.devices = [3, 0, 1, 2]
+        self.enterContext(patch.object(os, "geteuid", return_value=1000))
+
+    def result(self):
+        data = json.loads((self.root / "result.json").read_text())
+        self.assertTrue((self.root / "stop").exists())
+        self.assertEqual(len(set(w["pid"] for w in data["workers"].values())), 4)
+        pids = json.loads((self.root / "workers.json").read_text())
+        self.assertEqual(pids, {d: {"pid": w["pid"]} for d, w in data["workers"].items()})
+        for w in data["workers"].values():
+            self.assertEqual(w["exit"], 0)
+            with self.assertRaises(ChildProcessError):
+                os.waitpid(w["pid"], os.WNOHANG)
+        return data
+
+    def test_synthetic_drains_and_negative_evidence(self):
+        probe.run(self.root, self.exe, self.devices)
+        data = self.result()
+        self.assertTrue(data["finished"])
+        self.assertFalse(data["pool_acceptance_checked"])
+        self.assertEqual(data["calls"], [])
+        self.assertEqual(data["synthetic_drain_ms"]["n"], 3)
+        samples = []
+        end = 0
+        for phase in data["phases"]:
+            self.assertLess(end, phase["first_ns"])
+            end = phase["last_ns"]
+            self.assertLess(phase["first_ns"], end)
+            if "drain_ns" in phase:
+                last = max(w["ack_ns"] for w in phase["workers"].values())
+                self.assertEqual(phase["drain_ns"], last - phase["request_in_ns"])
+                samples.append(phase["drain_ns"])
+        self.assertEqual(data["synthetic_drain_ms"]["p99"], max(samples) / 1e6)
+        hold = data["phases"][2]
+        self.assertEqual(hold["name"], "warm_hold")
+        path = self.root / "0" / "output"
+        original = path.read_bytes()
+        rows = original.splitlines(keepends=True)
+        early = next(row for row in rows if row.startswith(b"NPROG1 "))
+        path.write_bytes(original.replace(early, early.rsplit(b" ", 1)[0] + b" -2\n", 1))
+        with self.assertRaisesRegex(RuntimeError, "before first grant"):
+            probe._audit(self.root, data)
+        ack = next(i for i, row in enumerate(rows)
+                   if row.startswith(f'NDRAIN1 {hold["workers"]["0"]["sequence"]} '.encode()))
+        path.write_bytes(b"".join(rows[:ack] + rows[ack+1:]))
+        with self.assertRaisesRegex(RuntimeError, "missing exact"):
+            probe._audit(self.root, data)
+        path.write_bytes(original)
+        # One additional completed grid on a zero heartbeat. Retain monotonicity.
+        for i in range(ack + 3, len(rows)):
+            if rows[i].startswith(b"NPROG1 "):
+                tag, stamp, tiles, duty = rows[i].split()
+                rows[i] = b" ".join((tag, stamp, str(int(tiles) + 8192).encode(), duty)) + b"\n"
+        path.write_bytes(b"".join(rows))
+        with self.assertRaisesRegex(RuntimeError, "work during HOLD"):
+            probe._audit(self.root, data)
+
+    def test_partial_publication_closes_all_children(self):
+        send = probe.InferencePipe.send
+        grants = []
+
+        def fault(writer, action):
+            if action.permille:
+                grants.append(writer)
+                if len(grants) == 2:
+                    raise BrokenPipeError()
+            return send(writer, action)
+
+        with patch.object(probe.InferencePipe, "send", fault):
+            with self.assertRaisesRegex(RuntimeError, "permit channel"):
+                probe.run(self.root, self.exe, self.devices, panel="compact")
+        self.assertFalse(self.result()["finished"])
+        self.assertEqual(len(grants), 2)
+        self.assertFalse(any(w.active for w in grants))
+
+    def test_revoke_during_cold_phase(self):
+        def guard():
+            if (self.root / "2" / "output").exists() and all(
+                    b"NPROG1 " in (self.root / str(d) / "output").read_bytes() for d in self.devices):
+                raise RuntimeError("lease lost")
+
+        with self.assertRaisesRegex(RuntimeError, "lease lost"):
+            probe.run(self.root, self.exe, self.devices, available=guard)
+        self.assertFalse(self.result()["finished"])
+
+    def test_idle_check_cannot_hide_work_after_ack(self):
+        send = probe.InferencePipe.send
+        grants = []
+
+        def inject(writer, action):
+            if action.permille:
+                grants.append(writer)
+            if action.reason == "idle-check":
+                # Inject one unauthorized positive grant on the wire. The
+                # command log still records a zero. The next grant must fail.
+                return send(writer, probe.Decision(1000, False, "broken"))
+            return send(writer, action)
+
+        with patch.object(probe.InferencePipe, "send", inject):
+            with self.assertRaisesRegex(RuntimeError, "permit channel"):
+                probe.run(self.root, self.exe, self.devices)
+        result = self.result()
+        self.assertEqual(grants, [])
+        self.assertFalse(result["finished"])
+        self.assertTrue(all(not any(f["duty"]) for f in result["frames"]))
+
+    def test_invalid_plans_before_spawn(self):
+        with patch.object(probe.subprocess, "Popen", side_effect=AssertionError("unexpected worker")):
+            for devices in ([0], [0, 1, 1, 3], [0, 1, 2, -1]):
+                with self.assertRaises(RuntimeError):
+                    probe.run(self.root, self.exe, devices)
+            with patch.object(os, "geteuid", return_value=0), self.assertRaises(RuntimeError):
+                probe.run(self.root, self.exe, self.devices)
+            self.assertFalse(self.root.exists())
+
+    def test_revocation_on_first_and_last_send(self):
+        send = probe.InferencePipe.send
+        for limit in (1, 4):
+            with self.subTest(limit=limit):
+                self.root = self.exe.parent / f"send-{limit}"
+                grants = []
+
+                def revoke(writer, action):
+                    seq = send(writer, action)
+                    if action.permille:
+                        grants.append(writer)
+                    return seq
+
+                def guard():
+                    if len(grants) >= limit:
+                        raise RuntimeError("lease lost")
+
+                with patch.object(probe.InferencePipe, "send", revoke):
+                    with self.assertRaisesRegex(RuntimeError, "permit channel"):
+                        probe.run(self.root, self.exe, self.devices, available=guard)
+                self.assertEqual(len(grants), limit)
+                self.assertFalse(self.result()["finished"])
+
+    def test_expired_audit_prevents_first_grant(self):
+        audit = probe._audit
+
+        def delayed(*args, **kwargs):
+            audit(*args, **kwargs)
+            if "through_ns" in kwargs:
+                time.sleep(.36)
+
+        with patch.object(probe, "_audit", delayed), self.assertRaisesRegex(RuntimeError, "permit channel"):
+            probe.run(self.root, self.exe, self.devices)
+        self.assertFalse(self.result()["finished"])
+        for device in self.devices:
+            self.assertNotIn(b"NRESUME1", (self.root / str(device) / "output").read_bytes())
+
+    def test_revocation_in_last_audit(self):
+        audit = probe._audit
+        revoked = False
+
+        def final(root, report, **kwargs):
+            nonlocal revoked
+            audit(root, report, **kwargs)
+            revoked = "pipe_shutdown_ns" in report
+
+        def guard():
+            if revoked:
+                raise RuntimeError("lease lost after shutdown")
+
+        with patch.object(probe, "_audit", final), self.assertRaisesRegex(RuntimeError, "after shutdown"):
+            probe.run(self.root, self.exe, self.devices, available=guard)
+        self.assertFalse(self.result()["finished"])
+
+
+if __name__ == "__main__":
+    unittest.main()
