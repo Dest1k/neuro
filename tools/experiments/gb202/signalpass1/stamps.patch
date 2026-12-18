@@ -1,0 +1,60 @@
+--- a/native/proof/pearl_proof.cpp
++++ b/native/proof/pearl_proof.cpp
+@@ -14,6 +14,12 @@
+ #include <string>
+ #include <string_view>
+ #include <vector>
++#include <chrono>
++namespace signalpass {
++using Clock = std::chrono::steady_clock;
++static_assert(Clock::is_steady);
++Clock::time_point begin, end;
++}
+
+ namespace neuro::proof {
+ namespace {
+@@ -323,7 +329,9 @@
+
+ static std::string build_checked(const pearl::Request& request, const pearl::PreparedInput& input,
+                                  Tile tile, bool deferred) {
++    signalpass::begin = signalpass::Clock::now();
+     detail::validate_signals(request, input, deferred);
++    signalpass::end = signalpass::Clock::now();
+     detail::validate_tile(request.shape, tile);
+ #if defined(NEURO_COMPACT_WITNESS)
+     if (deferred && request.cert_version == 3 && fullk::compact_panel(request.shape))
+--- a/native/tests/compact_proof_series.cpp
++++ b/native/tests/compact_proof_series.cpp
+@@ -7,6 +7,7 @@
+ #include <iomanip>
+ #include <iostream>
+ #include <stdexcept>
++namespace signalpass { extern std::chrono::steady_clock::time_point begin, end; }
+
+ int main() {
+     using namespace neuro;
+@@ -30,6 +31,7 @@
+     // Keep clock reads and the measured region identical to the stock series.
+     struct Bounds { Clock::time_point start, built, end; };
+     Bounds trace[40];
++    Clock::time_point begin_validation[40], end_validation[40];
+ #endif
+     for (int k = 0; k < 40; ++k) {
+         request.attempt_index = (k * 17) % pearl::max_attempts;
+@@ -43,6 +45,8 @@
+         const auto end = Clock::now();
+ #ifdef NEURO_TEST_PROOF_TIMES
+         trace[k] = {start, built, end};
++        begin_validation[k] = signalpass::begin;
++        end_validation[k] = signalpass::end;
+ #endif
+         if (!result.valid) throw std::runtime_error(result.error);
+         std::cout << raw << '\n';
+@@ -57,5 +61,7 @@
+     for (const auto& t : trace)
+         std::cerr << "bounds " << ns(t.start) << ' ' << ns(t.built) << ' ' << ns(t.end) << '\n';
+ #endif
++    for (int k = 0; k < 40; ++k)
++        std::cerr << "signals " << ns(begin_validation[k]) << ' ' << ns(end_validation[k]) << '\n';
+     return std::cout && std::cerr ? 0 : 1;
+ }

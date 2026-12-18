@@ -1,0 +1,49 @@
+--- a/native/proof/pearl_proof.cpp
++++ b/native/proof/pearl_proof.cpp
+@@ -207,26 +207,36 @@
+         throw std::invalid_argument("prepared signal dimensions differ from proof request");
+     }
+     if (!std::all_of(input.signal_bt.begin(), input.signal_bt.end(), [](std::int8_t x) { return x == 0; })) {
+         throw std::invalid_argument("proof producer currently requires an all-zero B signal");
+     }
+-    // Most rows are entirely zero. Check their actual bytes independently
+-    // of the caller's mutation history. Hash the entire matrix below.
+-    static constexpr std::array<std::int8_t, fullk::inner> zero{};
+-    for (std::size_t offset = 0; offset < input.signal_a.size(); offset += zero.size()) {
+-        const auto* row = input.signal_a.data() + offset;
+-        if (std::memcmp(row, zero.data(), zero.size()) == 0) continue;
+-        if (!std::all_of(row, row + zero.size(), [](std::int8_t x) { return x >= -64 && x <= 64; }))
+-            throw std::invalid_argument("A signal is outside the verifier's int7 range [-64,64]");
+-    }
+     pearl::Digest key{};
+     blake3_hasher hasher;
+     blake3_hasher_init(&hasher);
+     blake3_hasher_update(&hasher, request.header.data(), request.header.size());
+     blake3_hasher_update(&hasher, PEARL_CONTIGUOUS_CONFIG, 52);
+     blake3_hasher_finalize(&hasher, key.data(), key.size());
+-    if (key != input.job_key || digest(input.signal_a.data(), input.signal_a.size(), key) != input.commitment_a ||
++    // Check every row from its actual bytes, then hash the same contiguous
++    // block while it is still local. The mutation history is never consulted.
++    static constexpr std::array<std::int8_t, fullk::inner> zero{};
++    constexpr std::size_t block_bytes = 256 * 1024;
++    static_assert(block_bytes % fullk::inner == 0);
++    blake3_hasher_init_keyed(&hasher, key.data());
++    for (std::size_t base = 0; base < input.signal_a.size(); base += block_bytes) {
++        const auto count = std::min(block_bytes, input.signal_a.size() - base);
++        const auto* block = input.signal_a.data() + base;
++        for (std::size_t offset = 0; offset < count; offset += zero.size()) {
++            const auto* row = block + offset;
++            if (std::memcmp(row, zero.data(), zero.size()) == 0) continue;
++            if (!std::all_of(row, row + zero.size(), [](std::int8_t x) { return x >= -64 && x <= 64; }))
++                throw std::invalid_argument("A signal is outside the verifier's int7 range [-64,64]");
++        }
++        blake3_hasher_update(&hasher, block, count);
++    }
++    pearl::Digest commitment_a{};
++    blake3_hasher_finalize(&hasher, commitment_a.data(), commitment_a.size());
++    if (key != input.job_key || commitment_a != input.commitment_a ||
+         (deferred ? zero_digest(bt_bytes, key) : digest(input.signal_bt.data(), bt_bytes, key))
+             != input.commitment_b) {
+         throw std::invalid_argument("prepared signal commitments do not match the proof job");
+     }
+     pearl::Digest b_seed{}, a_seed{};
