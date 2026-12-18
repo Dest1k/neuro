@@ -1,0 +1,77 @@
+{
+  "first_attempts": 36,
+  "first_hits": [
+    {
+      "gpu": 3,
+      "grant_number": 6,
+      "phase": "resume",
+      "to_proof_ms": 2.089062,
+      "to_after_verify_ms": 22.103478
+    }
+  ],
+  "slow_stops": [
+    {
+      "gpu": 0,
+      "epoch": 1,
+      "first_after_grant": false,
+      "ack_ms": 15.278879,
+      "done_ms": -6.898006,
+      "before_proof_ms": -4.838206,
+      "after_proof_ms": 6.830355,
+      "after_verify_ms": 15.256635
+    },
+    {
+      "gpu": 0,
+      "epoch": 7,
+      "first_after_grant": false,
+      "ack_ms": 12.988813,
+      "done_ms": -9.453085,
+      "before_proof_ms": -7.451114,
+      "after_proof_ms": 4.296888,
+      "after_verify_ms": 12.966875
+    },
+    {
+      "gpu": 1,
+      "epoch": 1,
+      "first_after_grant": false,
+      "ack_ms": 14.425968,
+      "done_ms": -7.829752,
+      "before_proof_ms": -5.628366,
+      "after_proof_ms": 5.902339,
+      "after_verify_ms": 14.402872
+    },
+    {
+      "gpu": 2,
+      "epoch": 2,
+      "first_after_grant": false,
+      "ack_ms": 21.789469,
+      "done_ms": -0.146152,
+      "before_proof_ms": 1.945164,
+      "after_proof_ms": 13.427652,
+      "after_verify_ms": 21.767912
+    },
+    {
+      "gpu": 2,
+      "epoch": 7,
+      "first_after_grant": false,
+      "ack_ms": 21.840244,
+      "done_ms": -0.4707,
+      "before_proof_ms": 1.615748,
+      "after_proof_ms": 13.371608,
+      "after_verify_ms": 21.818926
+    },
+    {
+      "gpu": 3,
+      "epoch": 7,
+      "first_after_grant": false,
+      "ack_ms": 20.53861,
+      "done_ms": -1.682588,
+      "before_proof_ms": 0.465413,
+      "after_proof_ms": 12.066013,
+      "after_verify_ms": 20.516512
+    }
+  ],
+  "stop_observations": 32,
+  "stopped_on_hit": 13,
+  "verified": 413
+}
