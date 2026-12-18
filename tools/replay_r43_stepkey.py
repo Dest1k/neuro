@@ -27,7 +27,7 @@ DIGESTS = {
 }
 
 
-def load_snapshot(root):
+def load_snapshot(root, *, generation=False):
     global DEFINITIONS
     files = {}
     for name, digest in DIGESTS.items():
@@ -42,6 +42,13 @@ def load_snapshot(root):
         (node,) = [n for n in parent.body if getattr(n, "name", None) == name]
         return node
 
+    engine = definition(trees["async_llm.py"], "AsyncLLM")
+    methods = [definition(engine, "abort"), definition(engine, "_run_output_handler")]
+    if generation:
+        methods.append(definition(trees["async_llm.py"], "InputStreamError"))
+        methods.extend(
+            definition(engine, name) for name in ("generate", "add_request", "_add_request")
+        )
     init = trees["__init__.py"]
     (strings,) = [
         n
@@ -66,13 +73,7 @@ def load_snapshot(root):
                 )
             ],
         ),
-        (
-            "async_llm.py",
-            [
-                definition(definition(trees["async_llm.py"], "AsyncLLM"), "abort"),
-                definition(definition(trees["async_llm.py"], "AsyncLLM"), "_run_output_handler"),
-            ],
-        ),
+        ("async_llm.py", methods),
     ):
         # Keep decorators, control flow and bodies intact. Do not import vLLM.
         module = ast.Module(body=nodes, type_ignores=[])
@@ -123,7 +124,7 @@ LogprobsProcessor = NS(
 )
 
 
-def make_runtime(values, disabled, errors):
+def make_scope(values, disabled, errors):
     # Fresh globals per case. Class methods and their closures share only this namespace.
     scope = {
         "__name__": "r43_synthetic",
@@ -156,6 +157,11 @@ def make_runtime(values, disabled, errors):
     }
     for code in DEFINITIONS:
         exec(code, scope)  # noqa: S102 - full definitions from hash-pinned bytes
+    return scope
+
+
+def make_runtime(values, disabled, errors):
+    scope = make_scope(values, disabled, errors)
     return NS(
         envs=scope["envs"],
         Input=type("Input", (), {"assign_request_id": scope["assign_request_id"]}),
