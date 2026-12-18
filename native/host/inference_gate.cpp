@@ -17,6 +17,9 @@
 #else
 #include <cerrno>
 #include <fcntl.h>
+#if defined(__linux__) && defined(NEURO_PIPE_WAKE)
+#include <poll.h>
+#endif
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
@@ -132,6 +135,24 @@ public:
 
     bool failed() const noexcept { return broken; }
     void discard() { last.clear(); }
+
+#if defined(__linux__) && defined(NEURO_PIPE_WAKE)
+    // Readiness only. The single issuer still consumes and validates every frame.
+    bool ready_until(steady_clock::time_point deadline, const std::atomic<bool>& stop) const {
+        if (broken) return false;
+        if (!queued.empty()) return true;
+        pollfd watch{fd, POLLIN, 0};
+        while (!stop.load()) {
+            const auto left = duration_cast<nanoseconds>(deadline - steady_clock::now());
+            if (left <= nanoseconds::zero()) return false;
+            const timespec timeout{0, static_cast<long>(left.count())}; // at most 3 ms
+            const int rc = ::ppoll(&watch, 1, &timeout, nullptr);
+            if (rc >= 0) return rc > 0; // includes HUP/ERR/NVAL: read_latest fails closed
+            if (errno != EINTR) return false; // sleep out the existing deadline
+        }
+        return false;
+    }
+#endif
 
     std::string read_latest() {
         if (broken) return {};
@@ -381,6 +402,15 @@ bool InferenceGate::wait(const std::atomic<bool>& stop) {
         refresh(now);
         if (grant.permille > 0 && (grant.permille == 1000 || now >= pacing.next()))
             return !stop.load();
+#if defined(__linux__) && defined(NEURO_PIPE_WAKE)
+        if (pipe && grant.permille == 0) {
+            if (pipe->ready_until(poll, stop)) {
+                poll = {}; // resume via the stop check and the ordinary refresh
+                continue;
+            }
+            if (stop.load()) return false;
+        }
+#endif
         rest((grant.permille > 0 ? std::min(poll, pacing.next()) : poll) - Clock::now());
     }
     return false;

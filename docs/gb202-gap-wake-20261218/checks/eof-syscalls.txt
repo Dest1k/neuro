@@ -1,0 +1,56 @@
+thread0 clock_nanosleep(CLOCK_REALTIME, 0, {tv_sec=0, tv_nsec=8000000} <unfinished ...>
+thread1 ppoll([{fd=3, events=POLLIN}], 1, {tv_sec=0, tv_nsec=873596}, NULL, 8) = 0 (Timeout)
+thread1 ppoll([{fd=3, events=POLLIN}], 1, {tv_sec=0, tv_nsec=2990200}, NULL, 8) = 0 (Timeout)
+thread1 ppoll([{fd=3, events=POLLIN}], 1, {tv_sec=0, tv_nsec=2990800}, NULL, 8 <unfinished ...>
+thread0 <... clock_nanosleep resumed>, <address>) = 0
+thread1 <... ppoll resumed>)            = 1 ([{fd=3, revents=POLLHUP}], left {tv_sec=0, tv_nsec=0})
+thread0 clock_nanosleep(CLOCK_REALTIME, 0, {tv_sec=0, tv_nsec=160000000} <unfinished ...>
+thread1 clock_nanosleep(CLOCK_REALTIME, 0, {tv_sec=0, tv_nsec=2980800}, <address>) = 0
+thread1 clock_nanosleep(CLOCK_REALTIME, 0, {tv_sec=0, tv_nsec=2990700}, <address>) = 0
+thread1 clock_nanosleep(CLOCK_REALTIME, 0, {tv_sec=0, tv_nsec=2990900}, <address>) = 0
+thread1 clock_nanosleep(CLOCK_REALTIME, 0, {tv_sec=0, tv_nsec=2991100}, <address>) = 0
+thread1 clock_nanosleep(CLOCK_REALTIME, 0, {tv_sec=0, tv_nsec=2991000}, <address>) = 0
+thread1 clock_nanosleep(CLOCK_REALTIME, 0, {tv_sec=0, tv_nsec=2991000}, <address>) = 0
+thread1 clock_nanosleep(CLOCK_REALTIME, 0, {tv_sec=0, tv_nsec=2990900}, <address>) = 0
+thread1 clock_nanosleep(CLOCK_REALTIME, 0, {tv_sec=0, tv_nsec=2990400}, <address>) = 0
+thread1 clock_nanosleep(CLOCK_REALTIME, 0, {tv_sec=0, tv_nsec=2990600}, <address>) = 0
+thread1 clock_nanosleep(CLOCK_REALTIME, 0, {tv_sec=0, tv_nsec=2990900}, <address>) = 0
+thread1 clock_nanosleep(CLOCK_REALTIME, 0, {tv_sec=0, tv_nsec=2990400}, <address>) = 0
+thread1 clock_nanosleep(CLOCK_REALTIME, 0, {tv_sec=0, tv_nsec=2990400}, <address>) = 0
+thread1 clock_nanosleep(CLOCK_REALTIME, 0, {tv_sec=0, tv_nsec=2991100}, <address>) = 0
+thread1 clock_nanosleep(CLOCK_REALTIME, 0, {tv_sec=0, tv_nsec=2990900}, <address>) = 0
+thread1 clock_nanosleep(CLOCK_REALTIME, 0, {tv_sec=0, tv_nsec=2991300}, <address>) = 0
+thread1 clock_nanosleep(CLOCK_REALTIME, 0, {tv_sec=0, tv_nsec=2991100}, <address>) = 0
+thread1 clock_nanosleep(CLOCK_REALTIME, 0, {tv_sec=0, tv_nsec=2979500}, <address>) = 0
+thread1 clock_nanosleep(CLOCK_REALTIME, 0, {tv_sec=0, tv_nsec=2990400}, <address>) = 0
+thread1 clock_nanosleep(CLOCK_REALTIME, 0, {tv_sec=0, tv_nsec=2991000}, <address>) = 0
+thread1 clock_nanosleep(CLOCK_REALTIME, 0, {tv_sec=0, tv_nsec=2990800}, <address>) = 0
+thread1 clock_nanosleep(CLOCK_REALTIME, 0, {tv_sec=0, tv_nsec=2990800}, <address>) = 0
+thread1 clock_nanosleep(CLOCK_REALTIME, 0, {tv_sec=0, tv_nsec=2991000}, <address>) = 0
+thread1 clock_nanosleep(CLOCK_REALTIME, 0, {tv_sec=0, tv_nsec=2990899}, <address>) = 0
+thread1 clock_nanosleep(CLOCK_REALTIME, 0, {tv_sec=0, tv_nsec=2990300}, <address>) = 0
+thread1 clock_nanosleep(CLOCK_REALTIME, 0, {tv_sec=0, tv_nsec=2991200}, <address>) = 0
+thread1 clock_nanosleep(CLOCK_REALTIME, 0, {tv_sec=0, tv_nsec=2989600}, <address>) = 0
+thread1 clock_nanosleep(CLOCK_REALTIME, 0, {tv_sec=0, tv_nsec=2990900}, <address>) = 0
+thread1 clock_nanosleep(CLOCK_REALTIME, 0, {tv_sec=0, tv_nsec=2990800}, <address>) = 0
+thread1 clock_nanosleep(CLOCK_REALTIME, 0, {tv_sec=0, tv_nsec=2987600}, <address>) = 0
+thread1 clock_nanosleep(CLOCK_REALTIME, 0, {tv_sec=0, tv_nsec=2987300}, <address>) = 0
+thread1 clock_nanosleep(CLOCK_REALTIME, 0, {tv_sec=0, tv_nsec=2987300}, <address>) = 0
+thread1 clock_nanosleep(CLOCK_REALTIME, 0, {tv_sec=0, tv_nsec=2991100}, <address>) = 0
+thread1 clock_nanosleep(CLOCK_REALTIME, 0, {tv_sec=0, tv_nsec=2985600}, <address>) = 0
+thread1 clock_nanosleep(CLOCK_REALTIME, 0, {tv_sec=0, tv_nsec=2991100}, <address>) = 0
+thread1 clock_nanosleep(CLOCK_REALTIME, 0, {tv_sec=0, tv_nsec=2991000}, <address>) = 0
+thread1 clock_nanosleep(CLOCK_REALTIME, 0, {tv_sec=0, tv_nsec=2990700}, <address>) = 0
+thread1 clock_nanosleep(CLOCK_REALTIME, 0, {tv_sec=0, tv_nsec=2990100}, <address>) = 0
+thread1 clock_nanosleep(CLOCK_REALTIME, 0, {tv_sec=0, tv_nsec=2991099}, <address>) = 0
+thread1 clock_nanosleep(CLOCK_REALTIME, 0, {tv_sec=0, tv_nsec=2991099}, <address>) = 0
+thread1 clock_nanosleep(CLOCK_REALTIME, 0, {tv_sec=0, tv_nsec=2991100}, <address>) = 0
+thread1 clock_nanosleep(CLOCK_REALTIME, 0, {tv_sec=0, tv_nsec=2991000}, <address>) = 0
+thread1 clock_nanosleep(CLOCK_REALTIME, 0, {tv_sec=0, tv_nsec=2991100}, <address>) = 0
+thread1 clock_nanosleep(CLOCK_REALTIME, 0, {tv_sec=0, tv_nsec=2990899}, <address>) = 0
+thread1 clock_nanosleep(CLOCK_REALTIME, 0, {tv_sec=0, tv_nsec=2991100}, <address>) = 0
+thread1 clock_nanosleep(CLOCK_REALTIME, 0, {tv_sec=0, tv_nsec=2990900} <unfinished ...>
+thread0 <... clock_nanosleep resumed>, <address>) = 0
+thread1 <... clock_nanosleep resumed>, <address>) = 0
+thread0 +++ exited with 0 +++
+thread1 +++ exited with 0 +++

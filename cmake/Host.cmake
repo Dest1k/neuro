@@ -38,6 +38,14 @@ add_library(neuro_miner_engine STATIC native/host/miner_engine.cpp native/host/i
 target_include_directories(neuro_miner_engine PUBLIC native/include)
 target_link_libraries(neuro_miner_engine PUBLIC neuro_miner_ledger neuro_pool_session)
 
+option(NEURO_PIPE_WAKE "Experiment with descriptor readiness during Linux NIF1 HOLD" OFF)
+if(NEURO_PIPE_WAKE)
+  if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    message(FATAL_ERROR "NEURO_PIPE_WAKE requires Linux ppoll")
+  endif()
+  target_compile_definitions(neuro_miner_engine PRIVATE NEURO_PIPE_WAKE=1)
+endif()
+
 add_library(neuro_miner_console STATIC native/host/miner_console.cpp native/host/miner_telemetry.cpp)
 target_link_libraries(neuro_miner_console PUBLIC neuro_miner_engine)
 add_executable(neuro_miner native/host/neuro_miner.cpp)
@@ -101,6 +109,13 @@ if(NEURO_BUILD_CPU_CHECKS)
            COMMAND "${Python3_EXECUTABLE}" -IB "${CMAKE_SOURCE_DIR}/native/tests/drain_wire.py"
                    "$<TARGET_FILE:neuro_inference_gate_test>")
   set_tests_properties(neuro_drain_wire PROPERTIES TIMEOUT 20)
+  if(NEURO_PIPE_WAKE)
+    add_executable(neuro_pipe_wake_test native/tests/pipe_wake_test.cpp)
+    target_link_libraries(neuro_pipe_wake_test PRIVATE neuro_miner_engine)
+    target_link_options(neuro_pipe_wake_test PRIVATE "LINKER:--wrap=ppoll")
+    add_test(NAME neuro_pipe_wake COMMAND neuro_pipe_wake_test)
+    set_tests_properties(neuro_pipe_wake PROPERTIES TIMEOUT 10)
+  endif()
 
   add_executable(neuro_miner_console_test native/tests/miner_console_test.cpp)
   target_link_libraries(neuro_miner_console_test PRIVATE neuro_miner_console)
