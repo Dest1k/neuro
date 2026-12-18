@@ -73,6 +73,56 @@ class ResidentTests(unittest.TestCase):
                 os.waitpid(w["pid"], os.WNOHANG)
         return data
 
+    def test_no_resume_after_marker(self):
+        marker = self.root / "zero.json"
+        snapshots = []
+        def check():
+            if marker.exists():
+                snapshots.append((time.perf_counter_ns(), json.loads(marker.read_text())))
+        probe.run(self.root, self.exe, self.devices, zero_seconds=1, available=check)
+        data = self.result()
+        self.assertTrue(data["finished"] and snapshots)
+        self.assertFalse(marker.exists())
+        z = data["zero"]
+        self.assertTrue(all(value == z for _, value in snapshots))
+        self.assertTrue(z["ack_ns"] < z["ready_ns"] <= snapshots[0][0] < z["until_ns"])
+        self.assertEqual(z["until_ns"] - z["ready_ns"], 1_000_000_000)
+        self.assertEqual([x["name"] for x in data["phases"]], ["cold", "warmup", "warm_hold"])
+        for f in data["frames"][data["phases"][2]["frame"]:]:
+            self.assertEqual(f["duty"], [0] * 4)
+        for key, w in z["workers"].items():
+            self.assertEqual(w["last_tiles"], data["workers"][key]["counters"][2])
+            self.assertGreater(w["done_ns"], 0)
+
+    def test_zero_jump_at_marker(self):
+        changed = WORKER.replace("            active = 0", """            active = 0
+            if (Path.cwd().parent / "zero.json").exists() and not Path("jump").exists():
+                Path("jump").touch()
+                attempts += 1
+                tiles += config["rows"] * config["cols"] // 128""")
+        self.exe.write_text(changed, encoding="utf-8")
+        with self.assertRaisesRegex(RuntimeError, "work during HOLD"):
+            probe.run(self.root, self.exe, self.devices, zero_seconds=1)
+        self.assertFalse((self.root / "zero.json").exists())
+        self.assertFalse(self.result()["finished"])
+
+    def test_withdraw_zero(self):
+        marker = self.root / "zero.json"
+        def check():
+            if marker.exists():
+                raise RuntimeError("demand during zero")
+        with self.assertRaisesRegex(RuntimeError, "demand during zero"):
+            probe.run(self.root, self.exe, self.devices, zero_seconds=2, available=check)
+        self.assertFalse(marker.exists())
+        self.assertFalse(self.result()["finished"])
+
+    def test_invalid_zero(self):
+        for opt in (dict(cycles=4), dict(attempt_timing=True), dict(zero_seconds=31),
+                    dict(zero_seconds=False), dict(zero_seconds=0)):
+            with self.assertRaisesRegex(RuntimeError, "invalid zero plan"):
+                probe.run(self.root, self.exe, self.devices, **(dict(zero_seconds=3) | opt))
+        self.assertFalse(self.root.exists())
+
     def test_exact_hit_with_reversed_worker_order(self):
         def row(done):
             return dict(done_ns=done, seen_ns=200, ack_ns=205)
@@ -228,6 +278,18 @@ class ResidentTests(unittest.TestCase):
         self.assertFalse(self.result()["finished"])
         for device in self.devices:
             self.assertNotIn(b"NRESUME1", (self.root / str(device) / "output").read_bytes())
+
+    def test_external_stop_in_final_audit(self):
+        audit = probe._audit
+
+        def final(root, report, **kwargs):
+            audit(root, report, **kwargs)
+            if report["phases"][-1]["name"] == "final" and "pipe_shutdown_ns" not in report:
+                (root / "stop").touch()
+
+        with patch.object(probe, "_audit", final), self.assertRaisesRegex(RuntimeError, "external stop"):
+            probe.run(self.root, self.exe, self.devices)
+        self.assertFalse(self.result()["finished"])
 
     def test_revocation_in_last_audit(self):
         audit = probe._audit

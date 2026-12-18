@@ -133,12 +133,20 @@ def _attribute(report, hits):
                           hit=hit_intervals(times, entry, seen) if times else None)
 
 
-def run(root, miner, devices, *, cycles=3, panel="square", available=None, attempt_timing=False):
+def run(root, miner, devices, *, cycles=None, panel="square", available=None,
+        attempt_timing=False, zero_seconds=None):
     """available() may raise to revoke the trial. A revoked trial cannot resume."""
     require(sys.platform == "linux" and os.geteuid() != 0, "use non-root Linux")
     require(len(devices) == 4 and len(set(devices)) == 4
             and all(type(d) is int and 0 <= d <= 31 for d in devices), "four distinct GPUs required")
-    require(type(cycles) is int and 3 <= cycles <= 8 and panel in ("square", "compact"), "invalid plan")
+    require(panel in ("square", "compact"), "invalid plan")
+    if zero_seconds is None:
+        cycles = 3 if cycles is None else cycles
+        require(type(cycles) is int and 3 <= cycles <= 8, "invalid plan")
+    else:
+        require(type(zero_seconds) is int and 1 <= zero_seconds <= 30
+                and cycles is None and not attempt_timing, "invalid zero plan")
+        cycles = 0
     root, miner = Path(root).resolve(), Path(miner).resolve(strict=True)
     geometry = FleetGeometry.select(panel_mode=panel)
     report = dict(devices=list(devices), **asdict(geometry), cycles=cycles, workers={}, frames=[], phases=[],
@@ -150,6 +158,8 @@ def run(root, miner, devices, *, cycles=3, panel="square", available=None, attem
     clock = time.perf_counter_ns
     deadline = clock() + 40_000_000_000
     stop = root / "stop"
+    marker = root / "zero.json"
+    frozen = False
 
     def authorized():
         if available:
@@ -163,6 +173,7 @@ def run(root, miner, devices, *, cycles=3, panel="square", available=None, attem
                 "worker or peer failed")
 
     def publish(action, epoch, _sample):
+        require(not frozen or not action.permille, "grant after permanent hold")
         begin = clock()
         if action.permille and not any(report["frames"][-1]["duty"]):
             # Cover the zero heartbeats issued during the idle check too.
@@ -257,10 +268,40 @@ def run(root, miner, devices, *, cycles=3, panel="square", available=None, attem
                     time.sleep(.05)
                 phase("cold", 1.)
                 phase("warmup", 2.)
-                for cycle in range(cycles):
-                    phase("hold" if cycle else "warm_hold", .4 if cycle else 2.)
-                    phase("resume", .7)
-                phase("final", .4)
+                if zero_seconds is None:
+                    for cycle in range(cycles):
+                        phase("hold" if cycle else "warm_hold", .4 if cycle else 2.)
+                        phase("resume", .7)
+                    phase("final", .4)
+                else:
+                    # One-way transition. First replay all four exact ACKs
+                    # and check zero duty, heartbeat coverage and flat tiles.
+                    frozen = True
+                    phase("warm_hold", 1.)
+                    check()
+                    hold = report["phases"][-1]
+                    ready = clock()
+                    end = ready + zero_seconds * 1_000_000_000
+                    require(end < deadline, "insufficient time for zero interval")
+                    report["zero"] = dict(ready_ns=ready, until_ns=end,
+                                          ack_ns=hold["first_ns"], workers=hold["workers"].copy())
+                    # The operator must independently supervise all PIDs,
+                    # demand and remaining time. Keep a single continuous
+                    # zero phase from the first ACK through pipe shutdown.
+                    tmp = root / "zero.tmp"
+                    tmp.write_text(json.dumps(report["zero"]), encoding="ascii")
+                    check()
+                    require(clock() < end, "zero window already expired")
+                    tmp.replace(marker)
+                    try:
+                        while clock() < end:
+                            check()
+                            publish(Decision(0, False, "warm_hold"), hold["epoch"], None)
+                            time.sleep(.05)
+                        check()
+                        hold["last_ns"] = clock()
+                    finally:
+                        marker.unlink(missing_ok=True)
             finally:
                 error = sys.exc_info()[1]
                 report["pipe_shutdown_ns"] = clock()
@@ -268,7 +309,10 @@ def run(root, miner, devices, *, cycles=3, panel="square", available=None, attem
                     channels.close()
                 finally:
                     try:
-                        stop.touch()
+                        try:
+                            stop.touch(exist_ok=False)
+                        except FileExistsError:
+                            require(error is not None, "external stop before shutdown")
                     finally:
                         _reap_workers(workers, report, error, [])
         for d in devices:
@@ -282,6 +326,9 @@ def run(root, miner, devices, *, cycles=3, panel="square", available=None, attem
                     and counts[3] == counts[4] == counts[5] == len(peers[d].receipts)
                     and not any(counts[6:]), "inconsistent worker result")
         _audit(root, report)
+        if zero_seconds is not None:
+            require(report["zero"]["workers"] == report["phases"][-1]["workers"],
+                    "zero interval changed after handoff")
         if attempt_timing:
             _attribute(report, {key: parse_hits((root / key / "output").read_bytes(), worker["counters"][3])
                                 for key, worker in report["workers"].items()})
@@ -300,7 +347,9 @@ def main():
     parser.add_argument("--miner", required=True, type=Path)
     parser.add_argument("--root", required=True, type=Path)
     parser.add_argument("--devices", nargs=4, type=int, default=[0, 1, 2, 3])
-    parser.add_argument("--cycles", type=int, default=3)
+    plan = parser.add_mutually_exclusive_group()
+    plan.add_argument("--cycles", type=int, help="3 to 8 resume cycles (default 3)")
+    plan.add_argument("--zero-seconds", type=int, help="warm once, hold for 1 to 30 seconds, never resume")
     parser.add_argument("--panel", choices=("square", "compact"), default="square")
     parser.add_argument("--attempt-timing", action="store_true", help="diagnostic NHIT1 and CUDA events")
     args = parser.parse_args()
@@ -316,7 +365,7 @@ def main():
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
     data = run(args.root, args.miner, args.devices, cycles=args.cycles, panel=args.panel, available=guard,
-               attempt_timing=args.attempt_timing)
+               attempt_timing=args.attempt_timing, zero_seconds=args.zero_seconds)
     print(json.dumps({k: data[k] for k in ("finished", "synthetic_drain_ms", "worst_device", "worst_epoch")}))
 
 
