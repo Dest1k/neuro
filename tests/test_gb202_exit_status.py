@@ -330,6 +330,82 @@ class ObserverDelivery(unittest.TestCase):
                 exit_status.require_observer_delivery(True, saved, expected)
 
 
+class FinalizeReceipt(unittest.TestCase):
+    def setUp(self):
+        self.calls = []
+        self.pin = SimpleNamespace(deadline_ns=100)
+        self.token = object()
+        self.seal = object()
+        self.receipt = ({"credit": False}, True)
+        self.store = SimpleNamespace(commit=self.commit, read_receipt=self.read)
+
+    def commit(self, root, witness, pin, token, status):
+        self.assertEqual((root, witness, pin), ("op", "rx", self.pin))
+        self.assertIs(token, self.token)
+        self.calls.append(("commit", status))
+        return self.seal
+
+    def read(self, root, witness, pin, seal):
+        self.assertEqual((root, witness, pin), ("op", "rx", self.pin))
+        self.assertIs(seal, self.seal)
+        self.calls.append("read")
+        return self.receipt
+
+    def finish(self, status=0, now=99):
+        with patch.object(exit_status.time, "monotonic_ns", return_value=now):
+            return exit_status.finalize_receipt(
+                self.store, "op", "rx", self.pin, self.token, status
+            )
+
+    def test_delivery_and_diagnostic_eof_are_distinct(self):
+        for bit in (True, False):
+            with self.subTest(read=bit):
+                self.calls.clear()
+                self.receipt = ({"credit": False}, bit)
+                seal, row, read = self.finish()
+                self.assertIs(seal, self.seal)
+                self.assertIs(row, self.receipt[0])
+                self.assertIs(read, bit)
+                self.assertEqual(self.calls, [("commit", 0), "read"])
+
+    def test_written_file_does_not_publish_a_seal_on_read_failure(self):
+        for point in ("commit", "read_receipt"):
+            with self.subTest(point=point):
+                self.calls.clear()
+                error = InterruptedError(point)
+                seal = row = read = None
+                with (
+                    patch.object(self.store, point, side_effect=error) as failed,
+                    self.assertRaises(InterruptedError) as caught,
+                ):
+                    seal, row, read = self.finish()
+                failed.assert_called_once()
+                self.assertIs(caught.exception, error)
+                self.assertEqual((seal, row, read), (None, None, None))
+                expected = [] if point == "commit" else [("commit", 0)]
+                self.assertEqual(self.calls, expected)
+
+    def test_no_retry_or_read_on_failed_observer(self):
+        for status in (75, -9, False):
+            with self.subTest(status=status):
+                self.calls.clear()
+                with self.assertRaisesRegex(ValueError, "observer failed"):
+                    self.finish(status)
+                self.assertEqual(self.calls, [("commit", status)])
+
+    def test_no_implicit_credit_or_unknown_read(self):
+        for credit, read in ((True, True), (0, True), (False, None), (False, 1)):
+            with self.subTest(credit=credit, read=read):
+                self.receipt = ({"credit": credit}, read)
+                with self.assertRaisesRegex(ValueError, "invalid observer receipt"):
+                    self.finish()
+
+    def test_readback_must_finish_before_deadline(self):
+        with self.assertRaisesRegex(TimeoutError, "late observer readback"):
+            self.finish(now=self.pin.deadline_ns)
+        self.assertEqual(self.calls, [("commit", 0), "read"])
+
+
 class CompletionDeadline(unittest.TestCase):
     def test_strict_record_and_notification_boundary(self):
         for stage in ("hash", "write", "notify"):

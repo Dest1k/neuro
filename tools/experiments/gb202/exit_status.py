@@ -197,3 +197,21 @@ def require_observer_delivery(ack_read, recorded, expected_peer):
         and recorded == [pid, uid, gid]
     ):
         raise ValueError("inconsistent observer identity")
+
+
+def finalize_receipt(store, root, witness, pin, token, observer_status):
+    """Expose the seal only together with the verified live readback.
+
+    Commit consumes the reservation even on a failed observer exit. A file
+    can survive a failed commit or read. Never rebuild a seal from it or
+    retry the reservation. Historical reads have their own time checks.
+    """
+    seal = store.commit(root, witness, pin, token, observer_status)
+    if type(observer_status) is not int or observer_status != 0:
+        raise ValueError("observer failed")
+    row, read = store.read_receipt(root, witness, pin, seal)
+    if row["credit"] is not False or type(read) is not bool:
+        raise ValueError("invalid observer receipt")
+    if time.monotonic_ns() >= pin.deadline_ns:
+        raise TimeoutError("late observer readback")
+    return seal, row, read
