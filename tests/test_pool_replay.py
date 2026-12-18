@@ -39,6 +39,16 @@ class StrictProtocolTests(unittest.TestCase):
         with self.assertRaises(ReplayError):
             reader.finish()
 
+    def test_value_depth_matches_native_profile(self):
+        for opening, closing in ((b"[", b"]"), (b'{"v":', b"}")):
+            with self.subTest(container=opening):
+                value = opening * 15 + b'0' + closing * 15
+                strict_object(b'{"x":' + value + b'}')
+                with self.assertRaisesRegex(ReplayError, "depth"):
+                    strict_object(b'{"x":' + opening + value + closing + b'}')
+        text = "[{" * 100
+        self.assertEqual(strict_object(json.dumps({"x": text}).encode())["x"], text)
+
     def test_deeply_nested_bounded_json_is_a_reported_failure(self):
         nested = b'{"x":' + b'[' * 20000 + b'0' + b']' * 20000 + b'}'
         self.assertLess(len(nested), 65536)

@@ -34,6 +34,7 @@ ROOT = Path(__file__).resolve().parents[1]
 MAX_RAW_PROOF = 1024 * 1024
 MAX_ENCODED_PROOF = 4 * ((MAX_RAW_PROOF + 2) // 3)
 MAX_JSON_FRAME = 2 * 1024 * 1024
+MAX_VALUE_DEPTH = 16  # native/host/pool_wire.cpp, root object at depth zero
 MAX_EVENT_LINE = 64 * 1024
 MAX_NATIVE_LOG = 512 * 1024
 EVENT_PREFIX = b"NEURO_EVENT "
@@ -91,6 +92,16 @@ def strict_object(raw: bytes, *, limit: int = MAX_JSON_FRAME) -> dict:
     except (ValueError, UnicodeError, RecursionError) as error:
         raise ReplayError("Invalid UTF-8/JSON frame or excessive nesting") from error
     require(type(result) is dict, "JSON-RPC frame must be an object")
+
+    # The JSON decoder's recursion threshold varies with the Python runtime.
+    # Check decoded values so brackets inside strings do not count as levels.
+    def check_depth(value, depth):
+        require(depth <= MAX_VALUE_DEPTH, "JSON value exceeds the profile depth")
+        if isinstance(value, (dict, list)):
+            for child in value.values() if isinstance(value, dict) else value:
+                check_depth(child, depth + 1)
+
+    check_depth(result, 0)
     return result
 
 

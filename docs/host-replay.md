@@ -290,3 +290,19 @@ logs and `reports/iteration-05-pool-replay.json`. Current platform reports are
 identified by `state/current.json` and the latest iteration entry. Earlier
 arithmetic and proof gates remain in place; a network replay pass never replaces
 them.
+
+## Replay JSON depth on 18 December 2026
+
+On CPython 3.14.4 the existing 20,000-level fixture decoded successfully
+on revision `9ac4128`. A byte bound and a handler for `RecursionError`
+alone left the result dependent on the interpreter. The local Python
+reader now checks the decoded value depth using the native wire profile
+in `native/host/pool_wire.cpp`. The root object is at depth zero. Values
+at depth 16 are accepted and values at 17 are rejected. Delimiters in
+strings do not contribute. The check applies after decoding, so it
+does not bound allocation inside the JSON decoder.
+
+Run `python3 -IBS -m unittest discover -s tests -p test_pool_replay.py`.
+Linux passed 21 cases. The Windows-only termination case was skipped.
+The standard 128 × 128 recovery case `received_without_ack` also passed
+using two fresh CPU processes and two verified synthetic proofs.
