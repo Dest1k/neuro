@@ -24,6 +24,7 @@ from types import SimpleNamespace
 
 if __package__:
     from .bench_fleet_window import Peer, FleetGeometry, _reap_workers, require
+    from .fleet_hit_timing import hit_intervals, parse_hits
     from .fleet_drain import _commands, _records
     from .fleet_qualification import _distribution
     from .inference_control import Decision, InferencePipe, Policy, RequestGate
@@ -31,6 +32,7 @@ if __package__:
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from bench_fleet_window import Peer, FleetGeometry, _reap_workers, require
+    from fleet_hit_timing import hit_intervals, parse_hits
     from fleet_drain import _commands, _records
     from fleet_qualification import _distribution
     from inference_control import Decision, InferencePipe, Policy, RequestGate
@@ -111,7 +113,27 @@ def _audit(root, report, *, through_ns=None):
             phase["drain_ns"] = phase["first_ns"] - phase["request_in_ns"]
 
 
-def run(root, miner, devices, *, cycles=3, panel="square", available=None):
+def _attribute(report, hits):
+    """Match only the same PID and exact callback completion. Keep unmatched gaps."""
+    for phase in report["phases"]:
+        if "request_in_ns" not in phase:
+            continue
+        entry = phase["request_in_ns"]
+        frame = report["frames"][phase["frame"]]
+        for key, worker in phase["workers"].items():
+            done, seen = worker["done_ns"], worker["seen_ns"]
+            before, after = frame["writes"][key]
+            require(entry <= frame["start_ns"] <= before <= after <= frame["end_ns"]
+                    and before <= seen <= worker["ack_ns"], "wrong command interval")
+            times = hits[key].get(done)
+            worker.update(return_after_entry_ns=max(0, done - entry),
+                          host_wait_ns=seen - max(entry, done),
+                          observe_lower_bound_ns=max(0, seen - after),
+                          ack_after_seen_ns=worker["ack_ns"] - seen,
+                          hit=hit_intervals(times, entry, seen) if times else None)
+
+
+def run(root, miner, devices, *, cycles=3, panel="square", available=None, attempt_timing=False):
     """available() may raise to revoke the trial. A revoked trial cannot resume."""
     require(sys.platform == "linux" and os.geteuid() != 0, "use non-root Linux")
     require(len(devices) == 4 and len(set(devices)) == 4
@@ -122,7 +144,7 @@ def run(root, miner, devices, *, cycles=3, panel="square", available=None):
     report = dict(devices=list(devices), **asdict(geometry), cycles=cycles, workers={}, frames=[], phases=[],
                   exe_sha256=hashlib.sha256(miner.read_bytes()).hexdigest(), synthetic_arrivals=True,
                   pool_acceptance_checked=False, calls=[], decode=False, drain_events=True,
-                  pipe=True, finished=False, proof_ok=None)
+                  pipe=True, attempt_timing=attempt_timing, finished=False, proof_ok=None)
     root.mkdir(mode=0o700)
     workers, peers, writers = {}, {}, {}
     clock = time.perf_counter_ns
@@ -154,15 +176,17 @@ def run(root, miner, devices, *, cycles=3, panel="square", available=None):
                     "stale decision or expired heartbeat")
 
         start = clock()
-        seq = {}
+        seq, writes = {}, {}
         for d, w in writers.items():
             if action.permille:
                 recheck_grant()
+            before = clock()
             seq[str(d)] = w.send(action)
+            writes[str(d)] = [before, clock()]
         if action.permille:
             recheck_grant()
         report["frames"].append(dict(start_ns=start, end_ns=clock(), reason=action.reason,
-                                     sequences=seq, duty=[action.permille] * 4, epoch=epoch))
+                                     sequences=seq, writes=writes, duty=[action.permille] * 4, epoch=epoch))
 
     gate = RequestGate(publish, Policy(), clock=clock)
 
@@ -215,6 +239,8 @@ def run(root, miner, devices, *, cycles=3, panel="square", available=None):
                     out = stack.enter_context((work / "output").open("xb"))
                     cmd = [miner, "--config", peer.profile, "--progress", "--drain-events",
                            "--inference-pipe", "--stop-file", stop]
+                    if attempt_timing:
+                        cmd.append("--attempt-timing")
                     workers[d] = subprocess.Popen(
                         cmd, cwd=work, stdin=writer.reader, stdout=out, stderr=subprocess.STDOUT,
                         env=dict(os.environ, RAYON_NUM_THREADS="2", NEURO_MAX_SECONDS="45",
@@ -256,6 +282,9 @@ def run(root, miner, devices, *, cycles=3, panel="square", available=None):
                     and counts[3] == counts[4] == counts[5] == len(peers[d].receipts)
                     and not any(counts[6:]), "inconsistent worker result")
         _audit(root, report)
+        if attempt_timing:
+            _attribute(report, {key: parse_hits((root / key / "output").read_bytes(), worker["counters"][3])
+                                for key, worker in report["workers"].items()})
         drains = [p for p in report["phases"] if "drain_ns" in p]
         worst = max(drains, key=lambda p: p["drain_ns"])
         authorized()  # The shutdown above created our own stop file.
@@ -273,6 +302,7 @@ def main():
     parser.add_argument("--devices", nargs=4, type=int, default=[0, 1, 2, 3])
     parser.add_argument("--cycles", type=int, default=3)
     parser.add_argument("--panel", choices=("square", "compact"), default="square")
+    parser.add_argument("--attempt-timing", action="store_true", help="diagnostic NHIT1 and CUDA events")
     args = parser.parse_args()
     revoked = False
 
@@ -285,7 +315,8 @@ def main():
 
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
-    data = run(args.root, args.miner, args.devices, cycles=args.cycles, panel=args.panel, available=guard)
+    data = run(args.root, args.miner, args.devices, cycles=args.cycles, panel=args.panel, available=guard,
+               attempt_timing=args.attempt_timing)
     print(json.dumps({k: data[k] for k in ("finished", "synthetic_drain_ms", "worst_device", "worst_epoch")}))
 
 

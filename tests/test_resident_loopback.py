@@ -73,9 +73,28 @@ class ResidentTests(unittest.TestCase):
                 os.waitpid(w["pid"], os.WNOHANG)
         return data
 
+    def test_exact_hit_with_reversed_worker_order(self):
+        def row(done):
+            return dict(done_ns=done, seen_ns=200, ack_ns=205)
+        workers = {"1": row(95), "0": row(95), "2": row(94)}
+        data = dict(phases=[dict(frame=0, workers=workers, request_in_ns=100)],
+                    frames=[dict(start_ns=102, end_ns=115, writes={
+                        "0": [103, 105], "1": [105, 110], "2": [111, 115]})])
+        hit = {95: [95, 105, 178, 191, 205, 217, 240]}
+        probe._attribute(data, {"0": hit, "1": {}, "2": hit})
+        self.assertIsNone(workers["1"]["hit"])
+        self.assertIsNone(workers["2"]["hit"])
+        self.assertEqual(workers["0"]["observe_lower_bound_ns"], 95)
+        self.assertEqual(workers["0"]["host_wait_ns"], 100)
+        self.assertEqual(workers["0"]["hit"]["overlap_ns"]["proof"], 73)
+        data["frames"][0]["writes"]["0"] = [106, 105]
+        with self.assertRaises(RuntimeError):
+            probe._attribute(data, {"0": hit, "1": {}, "2": hit})
+
     def test_synthetic_drains_and_negative_evidence(self):
-        probe.run(self.root, self.exe, self.devices)
+        probe.run(self.root, self.exe, self.devices, attempt_timing=True)
         data = self.result()
+        self.assertTrue(data["attempt_timing"])
         self.assertTrue(data["finished"])
         self.assertFalse(data["pool_acceptance_checked"])
         self.assertEqual(data["calls"], [])
