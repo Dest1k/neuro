@@ -406,6 +406,100 @@ class FinalizeReceipt(unittest.TestCase):
         self.assertEqual(self.calls, [("commit", 0), "read"])
 
 
+class ChildSnapshot(unittest.TestCase):
+    def setUp(self):
+        self.error = RuntimeError("initial operation failed")
+        self.stamp = 99
+        self.calls = 0
+
+    def reader(self, *steps):
+        def read():
+            step = steps[self.calls]
+            self.calls += 1
+            if isinstance(step, BaseException):
+                raise step
+            self.stamp, text = step
+            return text
+
+        return exit_status.child_snapshot_reader(
+            read, 100, self.error, lambda: self.stamp
+        )
+
+    def test_one_retry_for_all_passes(self):
+        last = OSError("second read failure")
+        snapshot = self.reader(InterruptedError(), (98, "31 32"), (99, "33"), last)
+        self.assertEqual(snapshot(), [31, 32])
+        self.assertEqual(snapshot(), [33])
+        with self.assertRaises(OSError) as exc:
+            snapshot()
+        self.assertIs(exc.exception, last)
+        self.assertEqual(self.calls, 4)
+        self.assertIn("children not confirmed clear", self.error.__notes__)
+
+    def test_parse_whole_snapshot_before_returning_any_child(self):
+        snapshot = self.reader((98, "31 malformed"), (99, "32"), (99, ""))
+        self.assertEqual(snapshot(), [32])
+        self.assertEqual(snapshot(), [])
+        self.assertEqual(self.error.__notes__, ["children read: ValueError"])
+
+    def test_final_check_shares_retry_and_deadline(self):
+        for stamp in (99, 100, 101):
+            with self.subTest(stamp=stamp):
+                self.calls = 0
+                snapshot = self.reader((98, "31"), KeyboardInterrupt(), (stamp, ""))
+                self.assertEqual(snapshot(), [31])
+                if stamp < 100:
+                    self.assertEqual(snapshot(), [])
+                else:
+                    with self.assertRaisesRegex(TimeoutError, "late empty"):
+                        snapshot()
+                    self.assertIn("children not confirmed clear", self.error.__notes__)
+                self.assertEqual(self.calls, 3)
+
+    def test_expired_read_or_unexpected_error_is_not_retried(self):
+        for stamp, error in ((100, InterruptedError()), (99, RuntimeError())):
+            with self.subTest(stamp=stamp):
+                self.calls = 0
+                self.stamp = stamp
+                with self.assertRaises(type(error)) as exc:
+                    self.reader(error)()
+                self.assertIs(exc.exception, error)
+                self.assertEqual(self.calls, 1)
+
+    def test_persistent_failure_preserves_initial_exception(self):
+        snapshot = self.reader(OSError("read"), OSError("repeat"))
+
+        def cleanup():
+            try:
+                raise self.error
+            except RuntimeError as err:
+                try:
+                    snapshot()
+                except OSError as extra:
+                    err.add_note("drain: " + type(extra).__name__)
+                raise
+
+        with self.assertRaises(RuntimeError) as caught:
+            cleanup()
+        self.assertIs(caught.exception, self.error)
+        self.assertEqual(self.calls, 2)
+        self.assertEqual(
+            self.error.__notes__,
+            [
+                "children read: OSError",
+                "children read: OSError",
+                "children not confirmed clear",
+                "drain: OSError",
+            ],
+        )
+
+    def test_expiry_does_not_hide_remaining_children(self):
+        snapshot = self.reader((101, "31"), (102, ""))
+        self.assertEqual(snapshot(), [31])
+        with self.assertRaises(TimeoutError):
+            snapshot()
+
+
 class CompletionDeadline(unittest.TestCase):
     def test_strict_record_and_notification_boundary(self):
         for stage in ("hash", "write", "notify"):

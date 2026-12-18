@@ -215,3 +215,36 @@ def finalize_receipt(store, root, witness, pin, token, observer_status):
     if time.monotonic_ns() >= pin.deadline_ns:
         raise TimeoutError("late observer readback")
     return seal, row, read
+
+
+def child_snapshot_reader(read_text, deadline_ns, error, now):
+    """Use one retry across all cleanup passes, including the final check.
+
+    A nonempty snapshot is only a list for best-effort cleanup. The caller
+    still verifies each child's identity and parentage. An empty list can
+    confirm timely cleanup only if the read itself finished before expiry.
+    """
+    retry = True
+
+    def snapshot():
+        nonlocal retry
+        for _ in range(2):
+            try:
+                children = [int(pid) for pid in read_text().split()]
+            except BaseException as extra:
+                error.add_note("children read: " + type(extra).__name__)
+                if (
+                    not retry
+                    or not isinstance(extra, (OSError, ValueError, KeyboardInterrupt))
+                    or now() >= deadline_ns
+                ):
+                    error.add_note("children not confirmed clear")
+                    raise
+                retry = False
+                continue
+            if not children and now() >= deadline_ns:
+                error.add_note("children not confirmed clear")
+                raise TimeoutError("late empty child list")
+            return children
+
+    return snapshot
