@@ -1,0 +1,58 @@
+[
+  {
+    "scenario": "accept",
+    "verified_failure": true,
+    "submitted": 1,
+    "accepted": 0,
+    "rejected": 0,
+    "unknown": 1,
+    "injected": false,
+    "closed_after_reject_ns": 7979812,
+    "injection_check_after_reject_ns": 65164504,
+    "hold_ack": false,
+    "next_after_reopen": 2,
+    "uncertain_after_reopen": 1
+  },
+  {
+    "scenario": "reject",
+    "verified_failure": true,
+    "submitted": 1,
+    "accepted": 0,
+    "rejected": 0,
+    "unknown": 1,
+    "injected": false,
+    "closed_after_reject_ns": 7716913,
+    "injection_check_after_reject_ns": 65183405,
+    "hold_ack": false,
+    "next_after_reopen": 2,
+    "uncertain_after_reopen": 1
+  },
+  {
+    "scenario": "loss",
+    "verified_failure": true,
+    "submitted": 1,
+    "accepted": 0,
+    "rejected": 0,
+    "unknown": 1,
+    "injected": false,
+    "closed_after_reject_ns": 6801211,
+    "injection_check_after_reject_ns": 65327005,
+    "hold_ack": false,
+    "next_after_reopen": 2,
+    "uncertain_after_reopen": 1
+  },
+  {
+    "scenario": "silent",
+    "verified_failure": true,
+    "submitted": 1,
+    "accepted": 0,
+    "rejected": 0,
+    "unknown": 1,
+    "injected": false,
+    "closed_after_reject_ns": 3939506,
+    "injection_check_after_reject_ns": null,
+    "hold_ack": false,
+    "next_after_reopen": 2,
+    "uncertain_after_reopen": 1
+  }
+]
