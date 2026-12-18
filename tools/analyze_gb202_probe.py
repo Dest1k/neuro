@@ -136,6 +136,11 @@ def analyze(stream, *, pairs, reps, sms):
     _read(stream, dict(type="complete", gpu_observed=True, samples=visits * pairs))
     _require(not stream.read(1), "data after completion")
 
+    return summarize(panels, elapsed, pairs, reps, sms, kernels)
+
+
+def summarize(panels, elapsed, pairs, reps, sms, kernels):
+    """Use only the two-visit means to make the arithmetic separately reproducible."""
     results = []
     for panel, times in zip(panels, elapsed):
         metrics = {}
@@ -146,9 +151,10 @@ def analyze(stream, *, pairs, reps, sms):
             metrics[name] = dict(us_per_panel=_spread(durations), kernel_tmac_s=_spread(rate),
                                  rate_ratio_to_1536x5120=_spread(ratios))
         overhead = [100 * (t / x - 1) for t, x in zip(times[FULL], times[LAST])]
-        results.append(dict(**panel, variants=metrics, transcript_time_overhead_pct=_spread(overhead)))
+        results.append(dict(**panel, variants=metrics, transcript_time_overhead_pct=_spread(overhead),
+                            mirrored_us_per_panel=times))
     return dict(scope="resident_kernel_only", pairs=pairs, reps=reps, sm_count=sms,
-                k=K, samples=visits * pairs, kernels=kernels, shapes=results)
+                k=K, samples=4 * len(panels) * pairs, kernels=kernels, shapes=results)
 
 
 def main(argv=None):
