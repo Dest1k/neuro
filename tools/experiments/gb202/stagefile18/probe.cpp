@@ -15,6 +15,9 @@ constexpr unsigned rounds = 8;
 constexpr char scope[] = "stagefile18";
 using Plans = std::array<MinerPlan, rounds * 64>;
 
+#ifdef STAGEPREP24
+#include "stageprep24.inc"
+#else
 auto run(const fs::path& path, const Job& input, bool stage, Plans& plans) {
     MinerLedger ledger(path, scope);
     matches = fallbacks = 0;
@@ -30,6 +33,7 @@ auto run(const fs::path& path, const Job& input, bool stage, Plans& plans) {
     require(matches == (stage ? rounds - 1 : 0) && !fallbacks, "unexpected forecast count");
     return elapsed.count();
 }
+#endif
 
 void recovery(const fs::path& root, const Job& input, const Plans& plans) {
     const auto live = root / "writer";
@@ -74,10 +78,22 @@ int main(int argc, char** argv) {
         require(order == "AB" || order == "BA", "expected AB or BA");
         TemporaryDirectory tmp;
         auto input = job();
+#ifdef STAGEPREP24
+        input.shape = {1536, 5120};
+#endif
         {
             MinerLedger init(tmp.root / "initial", scope);
             input.connection = init.next_connection();
         }
+#ifdef STAGEPREP24
+        // Warm both paths on private copies. Preserve the same cache history for AB and BA.
+        Plans warm{};
+        for (char mode : std::string("AB")) {
+            const auto path = tmp.root / ("warm-" + std::string(1, mode));
+            fs::copy_file(tmp.root / "initial", path);
+            (void)run(path, input, mode == 'B', warm);
+        }
+#endif
         Plans a{}, b{};
         long long time_a = 0, time_b = 0;
         for (char mode : order) {
