@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
@@ -58,6 +59,28 @@ struct ZeroBCommitment {
     Digest commitment{};
 };
 
+struct BtStorage {
+    std::vector<std::int8_t> bytes;
+    // Live reader leases, not shared_ptr copies. The cache's acquire load
+    // orders the last release before it reuses these bytes.
+    std::atomic<std::size_t> readers{0};
+};
+
+// The returned snapshot shares this lease, not the storage owner. The cache
+// keeps no strong lease, so an old weak_ptr cannot reopen a reused buffer.
+struct BtReaderLease {
+    std::shared_ptr<BtStorage> owner;
+    explicit BtReaderLease(std::shared_ptr<BtStorage> value)
+        : owner(std::move(value)) {
+        owner->readers.fetch_add(1, std::memory_order_relaxed);
+    }
+    ~BtReaderLease() {
+        owner->readers.fetch_sub(1, std::memory_order_release);
+    }
+    BtReaderLease(const BtReaderLease&) = delete;
+    BtReaderLease& operator=(const BtReaderLease&) = delete;
+};
+
 // B noise is fixed by the job key, the all-zero Bt commitment, N, and the
 // certificate binding. The attempt index changes A only. Reuse the fused Bt.
 struct ZeroBNoise {
@@ -69,10 +92,9 @@ struct ZeroBNoise {
     std::uint64_t stamp = 0;
     using Bytes = std::vector<std::int8_t>;
     Bytes noisy_bt;
-    // On first borrow move the allocation into an immutable generation.
-    // Never recycle a published vector, even if only weak readers remain.
-    std::shared_ptr<const Bytes> snapshot;
-    const Bytes& bytes() const { return snapshot ? *snapshot : noisy_bt; }
+    // Only the current generation stays in the cache. A reader can outlive it.
+    std::shared_ptr<BtStorage> snapshot;
+    const Bytes& bytes() const { return snapshot ? snapshot->bytes : noisy_bt; }
 };
 
 // The donor incremental digest keeps chunk chaining values for one buffer address.
@@ -555,6 +577,12 @@ PreparedInput prepare_zero_b(const Request& request, const std::function<void()>
         // Keep the original single fill without a controller. During a
         // controlled fill the old stamp must be invalid before any callback.
         auto& bytes = noise_b.noisy_bt;
+        // donor_config_mutex excludes new leases. A zero count pairs with
+        // the last lease's release, even if old weak handles still exist.
+        if (noise_b.snapshot && noise_b.snapshot->readers.load(std::memory_order_acquire) == 0) {
+            bytes.swap(noise_b.snapshot->bytes);
+            noise_b.snapshot.reset();
+        }
         // Reserve before invalidation, without copying a differently sized
         // matrix. A moved-out generation needs the same bounded fill as a resize.
         std::vector<std::int8_t> replacement;
@@ -726,9 +754,12 @@ std::shared_ptr<const std::vector<std::int8_t>> snapshot_cached_noisy_bt(
     auto& bt = checked_bt_locked(stamp);
     if (bt.bytes().size() != expected_bytes)
         throw std::invalid_argument("cached noisy Bt does not match the bounded shape");
-    if (!bt.snapshot)
-        bt.snapshot = std::make_shared<const ZeroBNoise::Bytes>(std::move(bt.noisy_bt));
-    return bt.snapshot;
+    if (!bt.snapshot) {
+        bt.snapshot = std::make_shared<BtStorage>();
+        bt.snapshot->bytes.swap(bt.noisy_bt);
+    }
+    auto lease = std::make_shared<BtReaderLease>(bt.snapshot);
+    return std::shared_ptr<const ZeroBNoise::Bytes>(lease, &bt.snapshot->bytes);
 }
 
 }  // namespace neuro::pearl

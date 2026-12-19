@@ -6,8 +6,10 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <future>
 #include <new>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -17,6 +19,7 @@ namespace pearl = neuro::pearl;
 // calling thread and the chosen scratch or matrix allocation during a miss.
 thread_local bool fail_pairs = false;
 thread_local std::size_t fail_bt_size = 0;
+thread_local const void* retired_bt = nullptr;
 constexpr std::size_t pair_bytes = 2 * neuro::fullk::inner * sizeof(std::uint32_t);
 
 template<class F>
@@ -41,8 +44,11 @@ void snapshot_replacement() {
     const auto get = [&] { return pearl::snapshot_cached_noisy_bt(stamp, size); };
     expect_invalid([&] { pearl::snapshot_cached_noisy_bt(0, size); });
     expect_invalid([&] { pearl::snapshot_cached_noisy_bt(stamp, size - 1); });
-    const auto view = get();
-    if (*view != saved || get().get() != view.get())
+    auto original = get();
+    std::weak_ptr<const std::vector<std::int8_t>> weak = original;
+    auto view = weak.lock();
+    original.reset();
+    if (!view || *view != saved || get().get() != view.get())
         throw std::runtime_error("Bt snapshot not reused on hit");
     auto hit = pearl::prepare_zero_b(r);
     pearl::fuse_noisy_a(hit);
@@ -79,14 +85,68 @@ void snapshot_replacement() {
     if (next_stamp == stamp || *view != saved || copied == saved)
         throw std::runtime_error("snapshot changed across replacement");
     expect_invalid(get);
-    // A weak reader can acquire ownership even after the last external
-    // strong reference is gone. It must never observe the next generation.
-    std::weak_ptr<const std::vector<std::int8_t>> weak =
-        pearl::snapshot_cached_noisy_bt(next_stamp, size);
+    // Drop the last reader while prepare_zero_b holds the cache mutex.
+    // Reuse the released matrix without reviving its weak handle. The first
+    // generation above stays live throughout both replacements.
+    auto reader = pearl::snapshot_cached_noisy_bt(next_stamp, size);
+    weak = reader;
     r.cert_version = 2;
-    (void)pearl::prepare_zero_b(r);
-    if (auto old = weak.lock(); old && *old != copied)
-        throw std::runtime_error("weak snapshot followed the cache into a new generation");
+    fail_bt_size = size;
+    const auto restored = pearl::prepare_zero_b(r, [&] { reader.reset(); });
+    if (fail_bt_size != size) throw std::runtime_error("released Bt allocated again");
+    fail_bt_size = 0;
+    const auto restored_stamp = restored.noisy.bt_resident_stamp;
+    if (restored_stamp == next_stamp || restored_stamp == stamp || weak.lock())
+        throw std::runtime_error("old Bt generation reopened");
+    expect_invalid([&] { pearl::snapshot_cached_noisy_bt(next_stamp, size); });
+    pearl::copy_cached_noisy_bt(restored_stamp, copied);
+    if (copied != saved || *view != saved)
+        throw std::runtime_error("incorrect Bt after buffer reuse");
+
+    // The cache must not retain an unbounded pool of retired generations.
+    retired_bt = view->data();
+    view.reset();
+    if (retired_bt) throw std::runtime_error("retired Bt retained after its last reader");
+}
+
+void concurrent_replacement() {
+    pearl::Request r;
+    r.shape = {128, 128};
+    r.header.assign(pearl::header_bytes, 0x33);
+    r.seed.assign(pearl::attempt_seed_bytes, 0x5a);
+    r.defer_a_noise = r.narrow_deferred = true;
+    using Matrix = std::vector<std::int8_t>;
+    Matrix expected[2];
+    for (int i = 0; i < 2; ++i) {
+        r.cert_version = 2 + i;
+        const auto result = pearl::prepare_zero_b(r);
+        pearl::copy_cached_noisy_bt(result.noisy.bt_resident_stamp, expected[i]);
+    }
+    if (expected[0] == expected[1]) throw std::runtime_error("Bt test needs distinct generations");
+    const auto size = expected[0].size();
+    for (int i = 0; i < 128; ++i) {
+        const int old = i % 2;
+        r.cert_version = 2 + old;
+        const auto stamp = pearl::prepare_zero_b(r).noisy.bt_resident_stamp;
+        auto reader = pearl::snapshot_cached_noisy_bt(stamp, size);
+        auto other = pearl::snapshot_cached_noisy_bt(stamp, size);
+        std::weak_ptr<const Matrix> weak = reader;
+        std::future<bool> checked;
+        r.cert_version = 2 + (1 - old);
+        const auto next = pearl::prepare_zero_b(r, [&] {
+            if (checked.valid()) return;
+            // Last release can happen on either side of the writer's check.
+            checked = std::async(std::launch::async, [hold = std::move(reader), weak, old, &expected]() mutable {
+                auto promoted = weak.lock();
+                hold.reset();
+                return promoted && *promoted == expected[old];
+            });
+            other.reset();
+        });
+        if (!checked.get() || weak.lock() ||
+            *pearl::snapshot_cached_noisy_bt(next.noisy.bt_resident_stamp, size) != expected[1 - old])
+            throw std::runtime_error("concurrent Bt generation mismatch");
+    }
 }
 
 void interrupted_replacement() {
@@ -252,8 +312,11 @@ void* operator new(std::size_t bytes) {
     throw std::bad_alloc();
 }
 
-void operator delete(void* p) noexcept { std::free(p); }
-void operator delete(void* p, std::size_t) noexcept { std::free(p); }
+void operator delete(void* p) noexcept {
+    if (p == retired_bt) retired_bt = nullptr;
+    std::free(p);
+}
+void operator delete(void* p, std::size_t) noexcept { ::operator delete(p); }
 
 int main() {
     try {
@@ -262,6 +325,7 @@ int main() {
         check_change(128, 256);
         check_change(256, 128);
         snapshot_replacement();
+        concurrent_replacement();
         return 0;
     } catch (const std::exception& e) {
         std::fprintf(stderr, "Bt cache check failed: %s\n", e.what());

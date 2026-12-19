@@ -56,7 +56,7 @@ Sample run(Prepare upload, const Bytes& expected) {
     return {elapsed, replace};
 }
 
-void compare(bool balanced) {
+void compare(bool balanced, bool view_only) {
     auto input = prepare(1);
     Bytes data;
     pearl::copy_cached_noisy_bt(input.noisy.bt_resident_stamp, data);
@@ -74,6 +74,16 @@ void compare(bool balanced) {
     prepare(2);
     const auto a = [&] { return run<original::Uploads>(original::prepare_bt_upload, ref.bt_fallback); };
     const auto b = [&] { return run<borrowed::Uploads>(borrowed::prepare_bt_upload, ref.bt_fallback); };
+    if (view_only) {
+        // Keep the copy path out of the allocation history between samples.
+        std::cout << "sample,view_pack_ns,after_view_ns\n";
+        for (int i = -4; i < 32; ++i) {
+            const auto v = b();
+            if (i >= 0)
+                std::cout << i << ',' << v.upload.count() << ',' << v.replace.count() << '\n';
+        }
+        return;
+    }
     std::cout << "pair,order,copy_pack_ns,view_pack_ns,after_copy_ns,after_view_ns\n";
     for (int i = -4; i < 32; ++i) {
         const int phase = (i + 4) % 4;
@@ -91,6 +101,8 @@ void compare(bool balanced) {
 } // namespace neuro
 
 int main(int argc, char** argv) {
-    if (argc > 2 || (argc == 2 && std::strcmp(argv[1], "--balanced") != 0)) return 2;
-    neuro::compare(argc == 2);
+    const bool balanced = argc == 2 && std::strcmp(argv[1], "--balanced") == 0;
+    const bool view_only = argc == 2 && std::strcmp(argv[1], "--view-only") == 0;
+    if (argc != 1 && !balanced && !view_only) return 2;
+    neuro::compare(balanced, view_only);
 }
