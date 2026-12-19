@@ -1,0 +1,379 @@
+diff --git a/native/host/miner_engine.cpp b/native/host/miner_engine.cpp
+index 952e479..19b9607 100644
+--- a/native/host/miner_engine.cpp
++++ b/native/host/miner_engine.cpp
+@@ -22,6 +22,12 @@
+ #if defined(NEURO_BATCHRESET65) && !defined(NEURO_BATCHRES62)
+ #error "NEURO_BATCHRESET65 requires NEURO_BATCHRES62"
+ #endif
++#if defined(NEURO_BATCHDIRECT66) && \
++    (!defined(NEURO_BATCHRES62) || !defined(NEURO_BATCHRESET65))
++#error "NEURO_BATCHDIRECT66 requires NEURO_BATCHRES62 and NEURO_BATCHRESET65"
++#elif defined(NEURO_BATCHDIRECT66) && NEURO_BATCHDIRECT66 != 0 && NEURO_BATCHDIRECT66 != 1
++#error "NEURO_BATCHDIRECT66 must be 0 (batch) or 1 (direct)"
++#endif
+
+ namespace neuro::host {
+
+@@ -378,7 +384,18 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
+                 };
+                 for (std::uint32_t i = 0; i < count; ++i)
+                     ledger.reserve_attempt(plan.series, plan.index + i, options.reserve_group);
+-                if (!options.scan_batch) {
++#if defined(NEURO_BATCHDIRECT66)
++                // Both arms retain B admission, queue and reservation. Only
++                // the direct arm selects the ordinary single-attempt backend.
++                const bool compact_pair = options.scan_batch && !options.gate &&
++                    options.defer_a_noise && options.reserve_group &&
++                    ticket.job->shape.rows == 1536 && ticket.job->shape.cols == 5120 &&
++                    count == 1;
++                const bool direct_batch = compact_pair && NEURO_BATCHDIRECT66 == 1;
++#else
++                constexpr bool direct_batch = false;
++#endif
++                if (!options.scan_batch || direct_batch) {
+                     if (profile) profile->begin(plan.index == 0);
+                     // Both modes have a single issuer. An empty proofs pointer
+                     // keeps verification synchronous while servicing preparation.
+@@ -487,6 +504,17 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
+                     if (publishing) throw;
+                     deferred_error = "unknown batch execution failure";
+                 }
++#if defined(NEURO_BATCHDIRECT66) && NEURO_BATCHDIRECT66 == 0
++                // A failed singleton has no successful sibling to publish.
++                // Match run_attempt: close new sends before ledger I/O, retain
++                // the first error and drain only already issued requests.
++                if (compact_pair && (!deferred_error.empty() || results[0].status == Status::error)) {
++                    const auto& reason = deferred_error.empty() ? results[0].error : deferred_error;
++                    fail(reason.empty() ? "batch attempt failed" : reason, Failure::replies_only);
++                    if (!delivered) ledger.finish(plan.series, plan.index, AttemptOutcome::error);
++                    break;
++                }
++#endif
+                 if (!deferred_error.empty()) {
+                     for (std::uint32_t i = delivered; i < count; ++i)
+                         ledger.finish(plan.series, plan.index + i, AttemptOutcome::error);
+diff --git a/native/tests/miner_engine_test.cpp b/native/tests/miner_engine_test.cpp
+index 7d924f1..0cf76a3 100644
+--- a/native/tests/miner_engine_test.cpp
++++ b/native/tests/miner_engine_test.cpp
+@@ -38,6 +38,11 @@
+ #include <unistd.h>
+ #endif
+
++#if defined(NEURO_BATCHDIRECT66) && \
++    (!defined(NEURO_BATCHRES62) || !defined(NEURO_BATCHRESET65))
++#error "NEURO_BATCHDIRECT66 requires NEURO_BATCHRES62 and NEURO_BATCHRESET65"
++#endif
++
+ namespace {
+ namespace fs = std::filesystem;
+ using namespace neuro::host;
+@@ -1075,6 +1080,7 @@ void batch_prefix(const fs::path& path, int capacity, const std::vector<std::uin
+     }
+ }
+
++#if !defined(NEURO_BATCHDIRECT66) || NEURO_BATCHDIRECT66 == 0
+ void batch_before_wait(const fs::path& path, int limit) {
+     const auto notification = notify("window", miss_target());
+     const auto before = fs::path(path.string() + ".before");
+@@ -1202,8 +1208,98 @@ void batch_before_wait(const fs::path& path, int limit) {
+                 clean.series == 9 && clean.index == 1 && clean.seed == crash_before.seed,
+             "pre-wait renewal failed to separate crash coverage from the live prefix");
+ }
++#endif
+
+ #if defined(NEURO_BATCHRES62)
++neuro::fullk::Result compact_tile(const Job& job, const MinerPlan& plan, std::uint32_t index) {
++    neuro::pearl::Request request;
++    request.shape = job.shape;
++    request.cert_version = job.cert_version;
++    request.header.assign(job.header.begin(), job.header.end());
++    request.seed.assign(plan.seed.begin(), plan.seed.end());
++    request.attempt_index = index;
++    request.defer_a_noise = request.narrow_deferred = true;
++    auto prepared = neuro::pearl::prepare_zero_b(request);
++    const auto panel = neuro::pearl::materialize_proof_panel(prepared, 0, 0);
++    const auto dense = neuro::fullk::reference(panel);
++    neuro::fullk::Result result;
++    result.jackpot_evaluated = result.jackpot_hit = true;
++    result.jackpot_row = result.jackpot_col = 0;
++    result.winner = neuro::fullk::WinnerTranscript{job.shape, 0, 0, {}};
++    for (int i = 0; i < neuro::fullk::milestones; ++i)
++        result.winner->words[i] = dense.transcript[i * neuro::fullk::tile_count(panel.shape)];
++    return result;
++}
++#endif
++
++#if defined(NEURO_BATCHDIRECT66)
++// Hold the receiver until an already verified result is queued and the
++// last attempt fails. Neither arm may start a submission after the fault.
++void compact_queued_error(const fs::path& path) {
++    constexpr auto last = neuro::pearl::max_attempts - 1;
++    const auto notification = notify("queued-win", easy_target());
++    ScriptPool pool;
++    pool.push(notification);
++    pool.acknowledge_submits(SubmitBurst::normal);
++    Coordinator coordinator;
++    MinerLedger ledger(path, "queued-win");
++    auto opt = options();
++    opt.shape = {1536, 5120};
++    opt.defer_a_noise = opt.reserve_group = true;
++    opt.result_queue_cap = batch_capacity(opt.shape);
++    opt.max_attempts = last + 2;
++    auto job = parse_message(notification).job;
++    job.shape = opt.shape;
++    const auto plan = ledger.claim(job, true, false);
++    auto winning_tile = compact_tile(job, plan, last - 1);
++    unsigned calls = 0, scans = 0;
++    opt.scan_batch = [&](std::uint32_t count, const NextPanel& next,
++                         const std::function<void()>& before_wait) {
++        const auto* input = next();
++        if (count != 1 || !input || input->signal_attempt != scans++)
++            throw std::runtime_error("wrong scan before last fault");
++        if (before_wait) before_wait();
++        if (input->signal_attempt == last) throw std::runtime_error("compact final fault");
++        return std::vector<int>{input->signal_attempt == last - 1 ? 0 : -1};
++    };
++    const Compute compute = [&](const neuro::fullk::Input& input) {
++        ++calls;
++        if (input.signal_attempt == last) throw std::runtime_error("compact final fault");
++        if (input.signal_attempt != last - 1) return miss_result(input);
++        if (!pool.wait_for_held_receive()) throw std::runtime_error("receiver not held");
++        return winning_tile;
++    };
++    std::atomic<bool> stop{false};
++    EngineStats stats;
++    pool.hold_idle(true);
++    std::thread worker([&] { run_miner(coordinator, ledger, pool, compute, opt, stop, stats); });
++    StopJoin join{stop, worker};
++    const bool stopped = wait_until([&] { return stop.load(); }, 5000);
++    const bool queued = stats.found == 1 && pool.count_method("mining.submit") == 0;
++    pool.hold_idle(false);
++    worker.join();
++#if defined(NEURO_BATCHDIRECT66) && NEURO_BATCHDIRECT66 == 1
++    require(scans == 0 && calls == last + 1, "direct fault repeated or skipped an attempt");
++#else
++    require(scans == last + 1 && calls == 1, "batch fault repeated or skipped a replay");
++#endif
++    require(stopped && queued && stats.fatal && stats.errors == 1 &&
++                stats.last_error.find("compact final fault") != std::string::npos &&
++                stats.attempts == last && stats.misses == last - 1 && stats.found == 1 &&
++                !stats.submits && !stats.accepted && !stats.unknown &&
++                !stats.rejected && !pool.count_method("mining.submit") && ledger.healthy(),
++            "queued winner after final fault: submits=" + std::to_string(stats.submits) +
++            " accepted=" + std::to_string(stats.accepted) + " stale=" + std::to_string(stats.stale) +
++            " error=" + stats.last_error);
++    const auto copy = fs::path(path.string() + ".stopped");
++    fs::copy_file(path, copy);
++    const auto next = MinerLedger(copy, "queued-win").claim(job);
++    require(next.series == plan.series + 1 && next.index == 0 && next.seed != plan.seed,
++            "reopened queued winner reused an attempt or skipped a series");
++}
++#endif
++
++#if defined(NEURO_BATCHRES62) && (!defined(NEURO_BATCHDIRECT66) || NEURO_BATCHDIRECT66 == 0)
+ // The scan is simulated. Reconstruct only the selected tile on the CPU,
+ // then let the ordinary worker verify, journal and submit it to ScriptPool.
+ void compact_last_winner(const fs::path& path) {
+@@ -1224,16 +1320,7 @@ void compact_last_winner(const fs::path& path) {
+     // Obtain the same seed without consuming any attempts. Compute the
+     // expected tile before the worker starts, independent of its cache state.
+     const auto plan = ledger.claim(job, true, false);
+-    neuro::pearl::Request request;
+-    request.shape = job.shape;
+-    request.cert_version = job.cert_version;
+-    request.header.assign(job.header.begin(), job.header.end());
+-    request.seed.assign(plan.seed.begin(), plan.seed.end());
+-    request.attempt_index = last;
+-    request.defer_a_noise = request.narrow_deferred = true;
+-    auto prepared = neuro::pearl::prepare_zero_b(request);
+-    const auto panel = neuro::pearl::materialize_proof_panel(prepared, 0, 0);
+-    const auto dense = neuro::fullk::reference(panel);
++    const auto winning_tile = compact_tile(job, plan, last);
+     std::uint64_t scan_stamp = 0, replay_stamp = 0;
+     unsigned scans = 0, replays = 0;
+     opt.scan_batch = [&](std::uint32_t count, const NextPanel& next,
+@@ -1257,13 +1344,7 @@ void compact_last_winner(const fs::path& path) {
+         replay_stamp = input.signal_stamp;
+         if (input.signal_attempt != last || !scan_stamp || !replay_stamp)
+             throw std::runtime_error("wrong compact winner replay");
+-        neuro::fullk::Result result;
+-        result.jackpot_evaluated = result.jackpot_hit = true;
+-        result.jackpot_row = result.jackpot_col = 0;
+-        result.winner = neuro::fullk::WinnerTranscript{input.shape, 0, 0, {}};
+-        for (int i = 0; i < neuro::fullk::milestones; ++i)
+-            result.winner->words[i] = dense.transcript[i * neuro::fullk::tile_count(panel.shape)];
+-        return result;
++        return winning_tile;
+     };
+     std::atomic<bool> stop{false};
+     EngineStats stats;
+@@ -1286,6 +1367,147 @@ void compact_last_winner(const fs::path& path) {
+ }
+ #endif
+
++#if defined(NEURO_BATCHDIRECT66) && NEURO_BATCHDIRECT66 == 1
++// The compact one-panel B must use run_attempt with the ordinary compute.
++// The batch callback is deliberately counted, and every compute call must
++// match one reserved series index, exposing a fallback or second launch.
++void batch_direct_winner(const fs::path& path) {
++    constexpr auto last = neuro::pearl::max_attempts - 1;
++    const auto notification = notify("direct-win", easy_target());
++    ScriptPool pool;
++    pool.push(notification);
++    pool.acknowledge_submits(SubmitBurst::normal);
++    Coordinator coordinator;
++    MinerLedger ledger(path, "direct-win");
++    auto opt = options();
++    opt.shape = {1536, 5120};
++    opt.defer_a_noise = opt.reserve_group = true;
++    opt.result_queue_cap = batch_capacity(opt.shape);
++    opt.max_attempts = last + 2;
++    auto job = parse_message(notification).job;
++    job.shape = opt.shape;
++    const auto plan = ledger.claim(job, true, false);
++    const auto winning_tile = compact_tile(job, plan, last);
++    unsigned calls = 0, scans = 0;
++    std::uint64_t winner_stamp = 0, next_stamp = 0;
++    bool winner = false;
++    opt.scan_batch = [&](std::uint32_t, const NextPanel&, const std::function<void()>&) {
++        ++scans;
++        return std::vector<int>{-1};
++    };
++    const Compute compute = [&](const neuro::fullk::Input& input) {
++        const unsigned call = calls++;
++        if (input.signal_attempt != call % neuro::pearl::max_attempts)
++            throw std::runtime_error("direct compact attempt order or second launch");
++        // An older series can remain in the report while its ACK is pending.
++        const auto series = plan.series + call / neuro::pearl::max_attempts;
++        const auto reserved = "\"series\":" + std::to_string(series) + ",\"next\":" +
++                              std::to_string(input.signal_attempt + 1) + ",";
++        if (ledger.report_json().find(reserved) == std::string::npos)
++            throw std::runtime_error("direct compact reserved more than the current attempt");
++        if (input.signal_attempt == last) {
++            if (winner || !input.signal_stamp)
++                throw std::runtime_error("direct compact last panel launched twice");
++            winner = true;
++            winner_stamp = input.signal_stamp;
++            std::vector<std::int8_t> signal;
++            try {
++                neuro::pearl::copy_cached_signal(winner_stamp, last, signal);
++            } catch (const std::invalid_argument&) {
++                throw std::runtime_error("direct compact final cache was not prepared");
++            }
++            if (signal.empty())
++                throw std::runtime_error("direct compact final cache is empty");
++            return winning_tile;
++        }
++        if (winner && input.signal_attempt == 0) {
++            if (input.signal_stamp == winner_stamp)
++                throw std::runtime_error("direct compact retained the final stamp across 63 -> 0");
++            bool stale = false;
++            std::vector<std::int8_t> signal;
++            try {
++                neuro::pearl::copy_cached_signal(winner_stamp, last, signal);
++            } catch (const std::invalid_argument&) {
++                stale = true;
++            }
++            if (!stale)
++                throw std::runtime_error("direct compact final stamp survived 63 -> 0");
++            try {
++                neuro::pearl::copy_cached_signal(input.signal_stamp, 0, signal);
++            } catch (const std::invalid_argument&) {
++                throw std::runtime_error("direct compact attempt zero was not restored after 63 -> 0");
++            }
++            if (signal.empty())
++                throw std::runtime_error("direct compact attempt zero cache is empty");
++            next_stamp = input.signal_stamp;
++        }
++        return miss_result(input);
++    };
++    std::atomic<bool> stop{false};
++    EngineStats stats;
++    run_miner(coordinator, ledger, pool, compute, opt, stop, stats);
++    require(!stats.fatal && calls == last + 2 && scans == 0 && winner &&
++                stats.attempts == calls && stats.misses == last + 1 &&
++                stats.found == 1 && stats.accepted == 1 && stats.submits == 1 &&
++                next_stamp && next_stamp != winner_stamp && !stats.cancelled &&
++                !stats.unknown && !stats.rejected && pool.count_method("mining.submit") == 1,
++            "direct compact launch, 63 -> 0 or last-panel winner failed: " + stats.last_error);
++    const auto stopped = fs::path(path.string() + ".stopped");
++    fs::copy_file(path, stopped);
++    const auto clean = MinerLedger(stopped, "direct-win").claim(job);
++    require(clean.series == plan.series + 1 && clean.index == 1,
++            "clean reopening after direct last winner lost the next prefix");
++}
++
++void batch_direct_error(const fs::path& path) {
++    constexpr auto last = neuro::pearl::max_attempts - 1;
++    ScriptPool pool;
++    const auto notification = notify("direct-error", miss_target());
++    pool.push(notification);
++    Coordinator coordinator;
++    MinerLedger ledger(path, "direct-error");
++    auto opt = options();
++    opt.shape = {1536, 5120};
++    opt.defer_a_noise = opt.reserve_group = true;
++    opt.result_queue_cap = batch_capacity(opt.shape);
++    opt.max_attempts = last + 2;
++    unsigned calls = 0, scans = 0;
++    opt.scan_batch = [&](std::uint32_t, const NextPanel&, const std::function<void()>&) {
++        ++scans;
++        return std::vector<int>{-1};
++    };
++    const Compute compute = [&](const neuro::fullk::Input& input) {
++        const unsigned call = calls++;
++        if (input.signal_attempt != call % neuro::pearl::max_attempts)
++            throw std::runtime_error("direct error attempt order or second launch");
++        if (input.signal_attempt == last)
++            throw std::runtime_error("direct last attempt fault");
++        return miss_result(input);
++    };
++    std::atomic<bool> stop{false};
++    EngineStats stats;
++    std::thread worker([&] { run_miner(coordinator, ledger, pool, compute, opt, stop, stats); });
++    StopJoin join{stop, worker};
++    require(wait_until([&] { return stop.load(); }, 5000), "direct error did not stop the worker");
++    worker.join();
++    // A fully settled series leaves the live report. Reopen the durable
++    // state and prove no reservation can be replayed, including the fault.
++    auto job = parse_message(notification).job;
++    job.shape = opt.shape;
++    const auto copy = fs::path(path.string() + ".stopped");
++    fs::copy_file(path, copy);
++    const auto next = MinerLedger(copy, "direct-error").claim(job);
++    require(calls == last + 1 && scans == 0 && stats.fatal && stats.errors == 1 &&
++                stats.attempts == last && stats.misses == last && !stats.found &&
++                !stats.submits && !pool.count_method("mining.submit") && !stats.cancelled &&
++                stats.tiles == last * neuro::fullk::tile_count(opt.shape) &&
++                stats.last_error.find("direct last attempt fault") != std::string::npos &&
++                next.series == 2 && next.index == 0 &&
++                ledger.healthy(),
++            "direct error launched a second attempt, used the batch path or lost its reservation");
++}
++#endif
++
+ void batch_hits(const fs::path& path, bool fail_last, SubmitBurst burst = SubmitBurst::normal) {
+     const bool replace_after_ack = burst == SubmitBurst::replace;
+     ScriptPool pool;
+@@ -1933,11 +2155,19 @@ int main() {
+         batch_prefix(dir.root / "batch-prefix.ledger", 8, {8, 8, 8, 8, 8, 8, 8, 3, 8, 1});
+         batch_prefix(dir.root / "batch-16.ledger", 16, {16, 16, 16, 11, 9});
+         batch_prefix(dir.root / "batch-32.ledger", 48, {32, 27, 9});
++#if defined(NEURO_BATCHDIRECT66) && NEURO_BATCHDIRECT66 == 1
++        batch_direct_winner(dir.root / "batch-direct-winner.ledger");
++        batch_direct_error(dir.root / "batch-direct-error.ledger");
++#else
+         batch_before_wait(dir.root / "batch-window.ledger", 513);
+         batch_before_wait(dir.root / "batch-capped.ledger", 64);
+         batch_before_wait(dir.root / "batch-unlimited.ledger", 0);
+ #if defined(NEURO_BATCHRES62)
+         compact_last_winner(dir.root / "batch-last-winner.ledger");
++#endif
++#endif
++#if defined(NEURO_BATCHDIRECT66)
++        compact_queued_error(dir.root / "batch-queued-fault.ledger");
+ #endif
+         batch_hits(dir.root / "batch-hits.ledger", false);
+         batch_hits(dir.root / "batch-hit-error.ledger", true);
