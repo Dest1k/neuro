@@ -73,9 +73,18 @@ def stats(values):
             "min": ordered[0], "max": ordered[-1]}
 
 
-def validate(root, mode, staged=None):
+DEFER_METRICS = {
+    # CPU of all process threads, from just before HOLD3 to the end of the second pause.
+    "hold3_through_quiet5_cpu_ns": ("before_hold_cpu", "quiet_cpu_3"),
+    "compute65_to_hold5_ns": ("compute65", "hold5"),
+}
+
+
+def validate(root, mode, staged=None, deferred=None):
     r = json.loads((root / "result.json").read_text())
     schema = "neuro.rollwake15.result.v1" if staged is None else "neuro.stagehold28.result.v1"
+    if deferred is not None:
+        schema = "neuro.stagedefer30.result.v1"
     if r["schema"] != schema or r["mode"] != mode:
         raise ValueError(f"wrong result in {root}")
     if mode not in ("hold", "lost") or any(type(value) is not int
@@ -101,7 +110,8 @@ def validate(root, mode, staged=None):
     if staged is None:
         publication = done <= r["file_entry"] <= r["hold3"] <= r["file_return"] <= r["dir_entry"]
     else:
-        if (r["staged"], r["matches"], r["fallbacks"]) != (int(staged),) * 3:
+        fallback = int(staged and not (deferred and mode == "lost"))
+        if (r["staged"], r["matches"], r["fallbacks"]) != (int(staged), int(staged), fallback):
             raise ValueError(f"wrong publication mode in {root}")
         publication = (done <= r["claim_entry"] <= r["hold3"] <= r["claim_start"] <= r["dir_entry"]
                        and r["dir_return"] <= r["claim_return"] <= seen)
@@ -109,6 +119,19 @@ def validate(root, mode, staged=None):
             and r["dir_entry"] <= r["dir_return"] <= seen <= drain <= r["ack3"] <= r["received3"]
             and 0 <= r["quiet_cpu_0"] <= r["quiet_cpu_1"] and r["series"] == 2 and r["permit_result"] == 0):
         raise ValueError(f"inconsistent first HOLD or journal in {root}")
+    if deferred is not None:
+        if (staged is not True or r["deferred"] != int(deferred)
+                or r["forecasts"] != 1 + fallback or not 0 <= r["before_hold_cpu"] <= r["quiet_cpu_0"]):
+            raise ValueError(f"wrong forecast count, CPU or mode in {root}")
+        created = r["second_created"]
+        if not deferred:
+            in_phase = r["claim_start"] <= created <= r["claim_return"]
+        elif mode == "lost":
+            in_phase = created == 0
+        else:
+            in_phase = r["compute65"] <= created <= r["hold5"]
+        if not in_phase:
+            raise ValueError(f"second forecast launched out of phase in {root}")
     if mode == "lost":
         if (r["calls"], r["attempts"], r["inference_duty"], r["forced_calls"], r["admit_calls"],
                 r["cancelled"], r["drops"], r["next_index"]) != (64, 64, -1, 1, 64, 0, 2, 0):
@@ -134,6 +157,8 @@ def validate(root, mode, staged=None):
         raise ValueError(f"inconsistent repeated HOLD or resume in {root}")
     r.update(drain3=drain, drain5=drain5, admit4=events[4][1], admit6=events[6][1])
     metrics = METRICS if staged is None else METRICS | STAGE_METRICS
+    if deferred is not None:
+        metrics = metrics | DEFER_METRICS
     for key, (begin, end) in metrics.items():
         r[key] = r[end] - r[begin]
     r["quiet_cpu_ns"] = r["quiet3_cpu_ns"] + r["quiet5_cpu_ns"]
@@ -146,6 +171,8 @@ def write_csv(path, groups, run_order, metrics):
                 "admit_calls", "inference_duty", "series", "next_index")
     if "claim_ns" in metrics:
         counters += ("staged", "matches", "fallbacks")
+    if "hold3_through_quiet5_cpu_ns" in metrics:
+        counters += ("deferred", "forecasts")
     columns = [*counters, *metrics, "quiet_cpu_ns"]
     with path.open("x", newline="") as out:
         writer = csv.writer(out, lineterminator="\n")
@@ -163,8 +190,11 @@ def main():
     parser.add_argument("--probe-on", type=Path, required=True)
     parser.add_argument("--work", type=Path, required=True)
     parser.add_argument("--pairs", type=int, default=12)
-    parser.add_argument("--stage-hold", action="store_true",
-                        help="compare journal staging with identical wake settings at the claim barrier")
+    comparison = parser.add_mutually_exclusive_group()
+    comparison.add_argument("--stage-hold", action="store_true",
+                            help="compare journal staging with identical wake settings at the claim barrier")
+    comparison.add_argument("--stage-defer", action="store_true",
+                            help="stage in both builds, compare immediate vs first-miss start")
     args = parser.parse_args()
     if args.pairs < 1:
         parser.error("--pairs must be positive")
@@ -180,21 +210,30 @@ def main():
         parser.error(f"--work must be new or empty: {work}")
     work.mkdir(parents=True, exist_ok=True)
 
+    use_claim = args.stage_hold or args.stage_defer
+
+    def checked(root, mode, variant):
+        if args.stage_defer:
+            return validate(root, mode, staged=True, deferred=variant == "on")
+        return validate(root, mode, variant == "on" if args.stage_hold else None)
+
     def seed(name):
-        if not args.stage_hold:
+        if not use_claim:
             return None
         path = work / name
         subprocess.run([str(probes["off"]), "init", str(path)], timeout=15, check=True)
         return path
 
     def check_pair(name):
-        if not args.stage_hold:
+        if not use_claim:
             return
         left, right = (work / f"{name}-{v}" / "ledger.bin" for v in ("off", "on"))
         if left.read_bytes() != right.read_bytes():
             raise ValueError(f"unmatched terminal journals for {name}")
 
-    metrics = METRICS | STAGE_METRICS if args.stage_hold else METRICS
+    metrics = METRICS | STAGE_METRICS if use_claim else METRICS
+    if args.stage_defer:
+        metrics = metrics | DEFER_METRICS
     groups = defaultdict(list)
     run_order = []
     for pair in range(args.pairs):
@@ -205,7 +244,7 @@ def main():
             name = f"hold-{pair:02d}-{variant}"
             root = work / name
             execute(probes[variant], "hold", root, work / f"{name}.log", initial)
-            row = validate(root, "hold", variant == "on" if args.stage_hold else None)
+            row = checked(root, "hold", variant)
             groups[variant].append(row)
         check_pair(f"hold-{pair:02d}")
     losses = {}
@@ -213,7 +252,7 @@ def main():
     for variant, probe in probes.items():
         root = work / f"lost-{variant}"
         execute(probe, "lost", root, work / f"lost-{variant}.log", initial)
-        losses[variant] = validate(root, "lost", variant == "on" if args.stage_hold else None)
+        losses[variant] = checked(root, "lost", variant)
 
     check_pair("lost")
     for variant, probe in probes.items():
@@ -255,11 +294,19 @@ def main():
             "Check CMake build flags independently. The probe result does not encode the wake option.",
         ],
     }
-    if args.stage_hold:
+    if use_claim:
         summary["schema"] = "neuro.stagehold28.measurement.v1"
         summary["notes"][0] = "Switch staging only. Both variants receive HOLD at the same claim barrier."
         summary["notes"][-1] = "The gate, wake mode, proof mode and forced rollover refresh must be identical."
         summary["claim_source_sha256"] = hashlib.sha256(Path(__file__).with_name("claim.inc").read_bytes()).hexdigest()
+    if args.stage_defer:
+        summary["schema"] = "neuro.stagedefer30.measurement.v1"
+        summary["notes"][0] = "Off starts in claim. On starts after the first covered miss. Both stage."
+        for variant, row in losses.items():
+            summary["channel_loss"][variant].update(
+                {k: row[k] for k in ("forecasts", "matches", "fallbacks", "next_index")})
+        inc = Path(__file__).resolve().parents[1] / "stagefile18" / "defer.inc"
+        summary["defer_source_sha256"] = hashlib.sha256(inc.read_bytes()).hexdigest()
     (work / "summary.json").write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n")
     write_csv(work / "pairs.csv", groups, run_order, metrics)
     print(json.dumps({"summary": str(work / "summary.json"), "comparisons": comparisons}, indent=2))

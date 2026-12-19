@@ -13,6 +13,12 @@ thread_local bool predict_next = false;
 thread_local unsigned matches = 0, fallbacks = 0;
 #endif
 
+#ifdef STAGEDEFER30
+// One ledger in the probe. Read these only after the worker threads join.
+unsigned forecast_count = 0;
+std::int64_t second_created = 0;
+#endif
+
 // Predict one new series after the selected group finishes with all misses.
 // Only the owner's byte-for-byte comparison permits publication.
 static std::unique_ptr<StageFile> forecast(State copy, const std::filesystem::path& path,
@@ -58,7 +64,13 @@ static std::unique_ptr<StageFile> forecast(State copy, const std::filesystem::pa
         attempt.outcome = AttemptOutcome::running;
     }
     copy.open.push_back(std::move(next));
-    return std::make_unique<StageFile>(path, encode_record(header_body(copy)));
+    auto file = std::make_unique<StageFile>(path, encode_record(header_body(copy)));
+#ifdef STAGEDEFER30
+    if (++forecast_count == 2)
+        second_created = std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count();
+#endif
+    return file;
 }
 
 #ifndef STAGEWORKER29

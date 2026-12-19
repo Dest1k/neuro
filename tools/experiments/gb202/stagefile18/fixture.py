@@ -28,6 +28,9 @@ struct MinerLedger::Impl {""")
     # temporary file, but the committed checkpoint is the only input.
     text = one(text, "    State state;\n    std::set<int> archived_requests;", """
     std::unique_ptr<StageFile> staged;
+#if defined(STAGEDEFER30) && STAGEDEFER30
+#include "defer.inc"
+#endif
     State state;
     std::set<int> archived_requests;""")
     text = one(text, "        lock_exclusive(lock.fd);", """        lock_exclusive(lock.fd);
@@ -44,8 +47,18 @@ struct MinerLedger::Impl {""")
                 write_new_file(temp, record.data(), record.size());
                 replace_file(temp, path);
             }
+#if defined(STAGEDEFER30) && STAGEDEFER30
+            arm_forecast(group, from, precover_window);
+#else
             if (predict_next && group && !from && !precover_window)
-                staged = forecast(state, path, group);""")
+                staged = forecast(state, path, group);
+#endif""")
+    covered = """    if (outcome == AttemptOutcome::miss && impl_->covered_series == series_id &&
+        index >= impl_->covered_from) {"""
+    text = one(text, covered, covered + """
+#if defined(STAGEDEFER30) && STAGEDEFER30
+        impl_->start_forecast(series_id, index);
+#endif""")
     return "#include <future>\n" + text
 
 

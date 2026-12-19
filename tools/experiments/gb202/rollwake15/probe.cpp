@@ -11,6 +11,10 @@
 namespace neuro::host {
 extern bool predict_next;
 extern unsigned matches, fallbacks;
+#ifdef STAGEDEFER30
+extern unsigned forecast_count;
+extern std::int64_t second_created;
+#endif
 }
 #endif
 
@@ -59,6 +63,9 @@ struct Trial {
     I dir_entry = 0, dir_return = 0;
     I hold3 = 0, ack3 = 0, received3 = 0, grant4 = 0, read4 = 0, compute65 = 0;
     I hold5 = 0, ack5 = 0, received5 = 0, grant6 = 0, read6 = 0, compute66 = 0;
+#ifdef STAGEDEFER30
+    I before_hold_cpu = -1;
+#endif
     I quiet_cpu[4]{-1, -1, -1, -1};
     EngineStats stats;
     ScriptPool pool;
@@ -133,7 +140,9 @@ void reclaim() {
 void export_result(const fs::path& root, const Trial& t, std::uint64_t series, std::uint32_t next) {
     std::ofstream out(root / "result.json");
     check(static_cast<bool>(out), "result JSON");
-#ifdef STAGEHOLD28
+#ifdef STAGEDEFER30
+    out << "{\"schema\":\"neuro.stagedefer30.result.v1\",\"mode\":\"" << t.mode << '"';
+#elif defined(STAGEHOLD28)
     out << "{\"schema\":\"neuro.stagehold28.result.v1\",\"mode\":\"" << t.mode << '"';
 #else
     out << "{\"schema\":\"neuro.rollwake15.result.v1\",\"mode\":\"" << t.mode << '"';
@@ -145,6 +154,10 @@ void export_result(const fs::path& root, const Trial& t, std::uint64_t series, s
         {"staged", STAGEHOLD28}, {"matches", neuro::host::matches}, {"fallbacks", neuro::host::fallbacks},
 #else
         {"file_entry", t.file_entry}, {"file_return", t.file_return},
+#endif
+#ifdef STAGEDEFER30
+        {"deferred", STAGEDEFER30}, {"before_hold_cpu", t.before_hold_cpu},
+        {"forecasts", neuro::host::forecast_count}, {"second_created", neuro::host::second_created},
 #endif
         {"dir_entry", t.dir_entry}, {"dir_return", t.dir_return},
         {"hold3", t.hold3}, {"ack3", t.ack3}, {"received3", t.received3},
@@ -208,6 +221,9 @@ void exercise(const fs::path& root, const std::string& mode, const fs::path& ini
         std::unique_lock<std::mutex> lock(t.mu);
         check(t.cv.wait_for(lock, std::chrono::seconds(15), [&] { return t.entered; }), "publication barrier");
     }
+#ifdef STAGEDEFER30
+    t.before_hold_cpu = cpu_ns();
+#endif
     t.send(3, 0, true);
     {
         std::lock_guard<std::mutex> lock(t.mu);
@@ -244,7 +260,21 @@ void exercise(const fs::path& root, const std::string& mode, const fs::path& ini
     for (std::size_t i = 0; i < t.indices.size() && i < 64; ++i) check(t.indices[i] == i, "first series index");
 #ifdef STAGEHOLD28
     neuro::host::predict_next = false;
-    check(neuro::host::matches == STAGEHOLD28 && neuro::host::fallbacks == STAGEHOLD28,
+    unsigned expected_fallbacks = STAGEHOLD28;
+#ifdef STAGEDEFER30
+    const auto created = neuro::host::second_created;
+    if (STAGEDEFER30 && mode == "lost") {
+        expected_fallbacks = 0;
+        check(!created, "forecast after lost grant");
+    } else if (STAGEDEFER30) {
+        check(t.compute65 <= created && created <= t.hold5, "forecast outside first resumed miss");
+    } else {
+        check(t.claim_start <= created && created <= t.claim_return, "forecast outside claim");
+    }
+    check(neuro::host::forecast_count == 1 + expected_fallbacks, "unexpected forecast count");
+    check(t.before_hold_cpu >= 0 && t.before_hold_cpu <= t.quiet_cpu[0], "invalid process CPU");
+#endif
+    check(neuro::host::matches == STAGEHOLD28 && neuro::host::fallbacks == expected_fallbacks,
           "wrong number of forecasts or superseded checkpoints");
     check(t.claim_entry && t.claim_entry <= t.hold3 && t.hold3 <= t.claim_start &&
           t.claim_start <= t.dir_entry && t.dir_entry <= t.dir_return &&
