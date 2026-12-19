@@ -1,0 +1,297 @@
+--- a/native/cuda/mining_cuda.cu
++++ b/native/cuda/mining_cuda.cu
+@@ -409,27 +409,47 @@
+         }
+         if (!signal_ready) {
+             const std::int8_t* signal_bytes = nullptr;
++#if defined(NEURO_GATHER80) && NEURO_GATHER80
++            bool signal_gathered = false;
++#endif
+             if (input.signal_a.size() == a_count) {
+                 signal_bytes = input.signal_a.data();
+             } else if (input.signal_stamp != 0) {
+-                pearl::copy_cached_signal(input.signal_stamp, input.signal_attempt, signal_fallback);
+-                if (signal_fallback.size() != a_count)
+-                    throw std::invalid_argument("cached signal A does not match the bounded shape");
+-                signal_bytes = signal_fallback.data();
++#if defined(NEURO_GATHER80) && NEURO_GATHER80
++                if (resident.sparse) {
++                    pearl::gather_cached_signal(input, uploads.packed_fallback);
++                    signal_bytes = uploads.packed_fallback.data();
++                    signal_gathered = true;
++                } else
++#endif
++                {
++                    pearl::copy_cached_signal(input.signal_stamp, input.signal_attempt, signal_fallback);
++                    if (signal_fallback.size() != a_count)
++                        throw std::invalid_argument("cached signal A does not match the bounded shape");
++                    signal_bytes = signal_fallback.data();
++                }
+             }
+             if (!signal_bytes)
+                 throw std::invalid_argument("CUDA backend input lengths do not match the bounded shape");
+             std::size_t bytes = a_count;
+             if (resident.sparse) {
+-                // A rewind or a restored prefix can begin at any index.
+-                // Gather the final rows in slot order from this exact stamp.
+-                // Duplicate slots are harmless since the map picks the last.
+-                bytes = input.signal_rows.size() * row_bytes;
+-                uploads.packed_fallback.resize(bytes);
+-                for (std::size_t slot = 0; slot < input.signal_rows.size(); ++slot)
+-                    std::memcpy(uploads.packed_fallback.data() + slot * row_bytes,
+-                                signal_bytes + input.signal_rows[slot] * row_bytes, row_bytes);
+-                signal_bytes = uploads.packed_fallback.data();
++#if defined(NEURO_GATHER80) && NEURO_GATHER80
++                if (!signal_gathered) {
++#endif
++                    // A rewind or a restored prefix can begin at any index.
++                    // Gather the final rows in slot order from this exact stamp.
++                    // Duplicate slots are harmless since the map picks the last.
++                    bytes = input.signal_rows.size() * row_bytes;
++                    uploads.packed_fallback.resize(bytes);
++                    for (std::size_t slot = 0; slot < input.signal_rows.size(); ++slot)
++                        std::memcpy(uploads.packed_fallback.data() + slot * row_bytes,
++                                    signal_bytes + input.signal_rows[slot] * row_bytes, row_bytes);
++                    signal_bytes = uploads.packed_fallback.data();
++#if defined(NEURO_GATHER80) && NEURO_GATHER80
++                } else {
++                    bytes = uploads.packed_fallback.size();
++                }
++#endif
+             }
+             check(cudaMemcpyAsync(resident.signal, signal_bytes, bytes, cudaMemcpyHostToDevice,
+                                   resident.stream),
+--- a/native/include/neuro/pearl_input.hpp
++++ b/native/include/neuro/pearl_input.hpp
+@@ -11,6 +11,17 @@
+
+ namespace neuro::pearl {
+
++#if defined(NEURO_GATHER80)
++#define NEURO_G80_STR_IMPL(x) #x
++#define NEURO_G80_STR(x) NEURO_G80_STR_IMPL(x)
++static_assert(sizeof(NEURO_G80_STR(NEURO_GATHER80)) == 2 &&
++              (NEURO_G80_STR(NEURO_GATHER80)[0] == '0' ||
++               NEURO_G80_STR(NEURO_GATHER80)[0] == '1'),
++              "NEURO_GATHER80 must be exactly 0 or 1");
++#undef NEURO_G80_STR
++#undef NEURO_G80_STR_IMPL
++#endif
++
+ using Digest = std::array<std::uint8_t, 32>;
+ inline constexpr int header_bytes = 76;
+ inline constexpr int attempt_seed_bytes = 32;
+@@ -108,6 +119,16 @@
+ void copy_cached_signal(std::uint64_t stamp, std::uint32_t attempt,
+                         std::vector<std::int8_t>& dest);
+
++#if defined(NEURO_GATHER80) && NEURO_GATHER80
++// Copies the input.signal_rows rows of the cached signal for input.signal_stamp
++// and input.signal_attempt directly into dest, in row-list order and including
++// duplicates. Cache size, stamp, attempt, history length, and every row index
++// are validated under one donor_config_mutex hold; no reference into the cache
++// outlives it. Used by the narrow compact upload path.
++void gather_cached_signal(const fullk::Input& input,
++                          std::vector<std::int8_t>& dest);
++#endif
++
+ // Copies the process-cached noisy Bt for this resident stamp. The bytes do not
+ // change while the stamp is current.
+ void copy_cached_noisy_bt(std::uint64_t stamp, std::vector<std::int8_t>& dest);
+--- a/native/pearl/pearl_input.cpp
++++ b/native/pearl/pearl_input.cpp
+@@ -825,6 +825,35 @@
+     dest = signal.signal;
+ }
+
++#if defined(NEURO_GATHER80) && NEURO_GATHER80
++void gather_cached_signal(const fullk::Input& input, std::vector<std::int8_t>& dest) {
++    std::lock_guard<std::mutex> lock(donor_config_mutex);
++    const auto& signal = process_cache().signal;
++    const int rows = input.shape.rows;
++    const std::uint32_t attempt = input.signal_attempt;
++    if (!signal.ready() || !input.signal_stamp || signal.stamp != input.signal_stamp ||
++        signal.attempt != attempt)
++        throw std::invalid_argument("deferred signal is not in the process cache");
++    if (rows <= 0 || signal.rows != rows ||
++        signal.signal.size() != static_cast<std::size_t>(rows) * fullk::inner)
++        throw std::invalid_argument("cached signal A does not match the bounded shape");
++    if (attempt >= max_attempts ||
++        input.signal_rows.size() != static_cast<std::size_t>(attempt) + 1)
++        throw std::invalid_argument("cached signal history does not match the attempt");
++    for (const int row : input.signal_rows)
++        if (row < 0 || row >= rows)
++            throw std::invalid_argument("cached signal row is outside the matrix");
++    const auto row_bytes = static_cast<std::size_t>(fullk::inner);
++    dest.resize(input.signal_rows.size() * row_bytes);
++    for (std::size_t slot = 0; slot < input.signal_rows.size(); ++slot) {
++        const int row = input.signal_rows[slot];
++        std::memcpy(dest.data() + slot * row_bytes,
++                    signal.signal.data() + static_cast<std::size_t>(row) * row_bytes,
++                    row_bytes);
++    }
++}
++#endif
++
+ namespace {
+ ZeroBNoise& checked_bt_locked(std::uint64_t stamp) {
+     auto& bt = process_cache().noise_b;
+--- a/native/tests/pearl_input_test.cpp
++++ b/native/tests/pearl_input_test.cpp
+@@ -415,6 +415,146 @@
+     reject(rebound, 0, 0, "stale A after seed change");
+ }
+
++#if defined(NEURO_GATHER80) && NEURO_GATHER80
++fullk::Input gather_input(const pearl::PreparedInput& prepared) {
++    fullk::Input input = prepared.noisy;
++    input.device_fuse_a = true;
++    input.signal_a = prepared.signal_a;
++    input.signal_rows.assign(prepared.mutation_rows.begin(), prepared.mutation_rows.end());
++    input.signal_stamp = prepared.signal_stamp;
++    input.signal_attempt = prepared.signal_attempt;
++    input.changed_row = prepared.changed_row;
++    return input;
++}
++
++void require_narrow_cache_input(const fullk::Input& input, const std::string& label) {
++    require(input.device_fuse_a && fullk::compact_panel(input.shape),
++            label + ": expected a compact device-fuse input");
++    require(input.signal_stamp != 0, label + ": missing signal stamp");
++    require(input.signal_attempt > 0 && input.signal_attempt < pearl::max_attempts,
++            label + ": expected a nonzero attempt");
++    require(!input.signal_rows.empty() &&
++                input.signal_rows.size() == static_cast<std::size_t>(input.signal_attempt) + 1,
++            label + ": wrong signal history length");
++    require(input.signal_rows.back() == input.changed_row,
++            label + ": history does not end at the changed row");
++    const auto full_bytes = static_cast<std::size_t>(input.shape.rows) * fullk::inner;
++    require(input.signal_a.empty() || input.signal_a.size() == fullk::inner,
++            label + ": expected a narrow signal upload");
++    require(input.signal_a.size() != full_bytes,
++            label + ": full A input would bypass the narrow cache fallback");
++}
++
++void check_gather_matches_copy(const fullk::Input& input, const std::string& label) {
++    require_narrow_cache_input(input, label);
++    const auto row_bytes = static_cast<std::size_t>(fullk::inner);
++    const auto full_bytes = static_cast<std::size_t>(input.shape.rows) * row_bytes;
++    std::vector<std::int8_t> full;
++    pearl::copy_cached_signal(input.signal_stamp, input.signal_attempt, full);
++    require(full.size() == full_bytes, label + ": cached A has the wrong size");
++    std::vector<std::int8_t> expected(input.signal_rows.size() * row_bytes);
++    for (std::size_t slot = 0; slot < input.signal_rows.size(); ++slot) {
++        const int row = input.signal_rows[slot];
++        require(row >= 0 && row < input.shape.rows, label + ": input row is outside the matrix");
++        std::copy_n(full.data() + static_cast<std::size_t>(row) * row_bytes,
++                    row_bytes, expected.data() + slot * row_bytes);
++    }
++    std::vector<std::int8_t> actual;
++    pearl::gather_cached_signal(input, actual);
++    require(actual.size() == expected.size(), label + ": gathered size mismatch");
++    require(std::equal(actual.begin(), actual.end(), expected.begin()),
++            label + ": gathered rows differ from copy_cached_signal");
++}
++
++void expect_gather_rejected(const fullk::Input& input, const std::string& label) {
++    std::vector<std::int8_t> dest;
++    try {
++        pearl::gather_cached_signal(input, dest);
++    } catch (const std::invalid_argument&) {
++        return;
++    }
++    throw std::runtime_error(label + ": gather accepted an invalid input");
++}
++
++void check_gather_cache_fallback(pearl::Request request) {
++    request.shape = {1536, 5120};
++    request.defer_a_noise = request.narrow_deferred = true;
++    request.header[0] ^= 0x6d;
++    request.seed[0] ^= 0x6d;
++    request.attempt_index = 0;
++    const auto cold = pearl::prepare_zero_b(request);
++    require(fullk::compact_panel(request.shape), "gather test requires a compact 1536x5120 panel");
++    require(cold.signal_stamp != 0 && cold.signal_a.size() == fullk::inner,
++            "cold narrow attempt zero did not return one signal row");
++
++    for (const std::uint32_t attempt : {std::uint32_t(1), std::uint32_t(2)}) {
++        request.attempt_index = attempt;
++        const auto step = pearl::prepare_zero_b(request);
++        require(step.signal_stamp == cold.signal_stamp && step.signal_a.size() == fullk::inner &&
++                    step.signal_attempt == attempt,
++                "narrow advance did not preserve the cache stamp or one-row upload");
++    }
++
++    // A CPU test cannot drop CUDA residency. After such a loss the cache-fallback
++    // inputs stay narrow: empty for a repeated attempt, one row for an advance,
++    // never a full A upload.
++    request.attempt_index = 2;
++    const auto repeated = pearl::prepare_zero_b(request);
++    require(repeated.signal_stamp == cold.signal_stamp && repeated.signal_a.empty() &&
++                repeated.signal_attempt == 2,
++            "repeated nonzero attempt was not a narrow cache fallback");
++    const auto repeated_input = gather_input(repeated);
++    check_gather_matches_copy(repeated_input, "repeated nonzero attempt");
++
++    request.attempt_index = 3;
++    const auto next = pearl::prepare_zero_b(request);
++    require(next.signal_stamp == cold.signal_stamp && next.signal_a.size() == fullk::inner &&
++                next.signal_attempt == 3,
++            "next narrow step did not return one signal row");
++    const auto next_input = gather_input(next);
++    check_gather_matches_copy(next_input, "next narrow step");
++
++    expect_gather_rejected(repeated_input, "foreign attempt");
++
++    // Keep the final changed row last and repeat it in an earlier slot, so the
++    // last duplicate is still the production map's winning slot.
++    auto duplicate_input = next_input;
++    require(duplicate_input.signal_rows.size() > 1, "duplicate case needs an earlier slot");
++    duplicate_input.signal_rows[1] = duplicate_input.signal_rows.back();
++    require(duplicate_input.signal_rows.back() == duplicate_input.changed_row &&
++                duplicate_input.signal_rows[1] == duplicate_input.signal_rows.back() &&
++                duplicate_input.signal_rows.size() ==
++                    static_cast<std::size_t>(duplicate_input.signal_attempt) + 1,
++            "duplicate history lost its final changed row");
++    check_gather_matches_copy(duplicate_input, "duplicate rows");
++
++    auto short_history = next_input;
++    short_history.signal_rows.pop_back();
++    expect_gather_rejected(short_history, "short signal history");
++    auto long_history = next_input;
++    long_history.signal_rows.push_back(0);
++    expect_gather_rejected(long_history, "long signal history");
++
++    auto negative_row = next_input;
++    negative_row.signal_rows.front() = -1;
++    expect_gather_rejected(negative_row, "negative signal row");
++    auto high_row = next_input;
++    high_row.signal_rows.front() = high_row.shape.rows;
++    expect_gather_rejected(high_row, "signal row beyond shape");
++
++    auto stale_stamp = next_input;
++    stale_stamp.signal_attempt = 0;
++    stale_stamp.signal_rows.resize(1);
++    auto other = request;
++    other.attempt_index = 0;
++    other.header[0] ^= 1;
++    const auto other_prepared = pearl::prepare_zero_b(other);
++    require(other_prepared.signal_stamp != stale_stamp.signal_stamp,
++            "new job did not replace the cached signal stamp");
++    expect_gather_rejected(stale_stamp, "stale signal stamp");
++}
++#endif
++
+ std::size_t check_invalid_requests(const pearl::Request& valid) {
+     using Mutation = std::function<void(pearl::Request&)>;
+     std::vector<Mutation> mutations;
+@@ -561,6 +701,9 @@
+         check_finished_signal(valid);
+         check_interrupted_signal(valid);
+         check_proof_panels(valid);
++#if defined(NEURO_GATHER80) && NEURO_GATHER80
++        check_gather_cache_fallback(valid);
++#endif
+
+         std::cout << "{\"schema\":\"neuro.pearl_input_test.v1\",\"status\":\"PASS\","
+                      "\"kind\":\"cpu_pearl_input_and_arithmetic\","
