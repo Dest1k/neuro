@@ -1,0 +1,61 @@
+--- a/native/cuda/fullk_lane.cuh
++++ b/native/cuda/fullk_lane.cuh
+@@ -5,6 +5,33 @@
+ // Group=1 or 2 K32 fragments in registers. Tree selects a local XOR tree.
+ // Each lane owns an entire logical 8x16 transcript tile in its 128 accumulators.
+
++#if defined(NEURO_REINDEX76)
++#define NEURO_RI76_STRINGIFY_IMPL(value) #value
++#define NEURO_RI76_STRINGIFY(value) NEURO_RI76_STRINGIFY_IMPL(value)
++constexpr bool reindex76_literal(const char* value) {
++    return (value[0] == '0' || value[0] == '1') && value[1] == '\0';
++}
++static_assert(reindex76_literal(NEURO_RI76_STRINGIFY(NEURO_REINDEX76)),
++              "NEURO_REINDEX76 must be exactly 0 or 1");
++#undef NEURO_RI76_STRINGIFY
++#undef NEURO_RI76_STRINGIFY_IMPL
++#endif
++
++#if defined(NEURO_REINDEX76) && NEURO_REINDEX76 == 1
++__device__ __forceinline__ unsigned lanek_reindex76_address(
++        unsigned cur, unsigned offset, unsigned k) {
++    // In the target cur has zero low 6 bits and k is 0 or 32, so this equals
++    // cur + (offset ^ k), but it consumes the current buffer's cur before XOR.
++    unsigned address;
++    asm volatile("add.u32 %0, %1, %2;\n\t"
++                 "xor.b32 %0, %0, %3;"
++                 : "=&r"(address)
++                 : "r"(cur), "r"(offset), "r"(k)
++                 : "memory");
++    return address;
++}
++#endif
++
+ #if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
+ template<int Rows, int Cols>
+ __device__ __forceinline__ void lanek_stage(
+@@ -264,8 +291,24 @@
+                     #pragma unroll
+                     for (int s = 0; s < Group; ++s) {
+                         const int k = (first + s) * 32;
++#if defined(NEURO_REINDEX76) && NEURO_REINDEX76 == 1
++                        constexpr bool reindex76 =
++                            Packed && Rows == 128 && Cols == 128 && Group == 1 &&
++                            !Tree && Stripe == 2 && Transcript;
++                        unsigned ap, bp;
++                        if constexpr (reindex76) {
++                            ap = lanek_reindex76_address(cur, static_cast<unsigned>(ao),
++                                                         static_cast<unsigned>(k));
++                            bp = lanek_reindex76_address(cur, static_cast<unsigned>(bo),
++                                                         static_cast<unsigned>(k));
++                        } else {
++                            ap = cur + (ao ^ k);
++                            bp = cur + (bo ^ k);
++                        }
++#else
+                         const unsigned ap = cur + (ao ^ k);
+                         const unsigned bp = cur + (bo ^ k);
++#endif
+                         #pragma unroll
+                         for (int i = 0; i < 4; ++i) {
+                             ldmatrix_x4(af[s][i], ap + i * 16 * 64);
