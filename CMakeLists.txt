@@ -319,13 +319,18 @@ if(NEURO_GB202GEO1 AND NEURO_BUILD_CPU_CHECKS)
     unset(geo1_probe)
 
     # Linker probes are private to the Linux/GCC CPU experiment.
-    foreach(probe IN ITEMS readyengine missgate)
+    foreach(probe IN ITEMS readyengine missgate ackfail)
       add_executable(neuro_gb202geo1_${probe}_test tools/experiments/gb202/geo1_${probe}.cpp)
       target_compile_options(neuro_gb202geo1_${probe}_test PRIVATE -Wall -Wextra -Werror)
       target_link_libraries(neuro_gb202geo1_${probe}_test PRIVATE neuro_miner_engine)
-      target_link_options(neuro_gb202geo1_${probe}_test PRIVATE
-        "LINKER:--wrap=_ZN5neuro4host11MinerLedger6finishEmjNS0_14AttemptOutcomeE"
-        "LINKER:--wrap=_ZN5neuro4host11MinerLedger15lose_connectionEm")
+      if(probe STREQUAL "ackfail")
+        target_link_options(neuro_gb202geo1_${probe}_test PRIVATE
+          "LINKER:--wrap=_ZN5neuro4host11MinerLedger15reserve_attemptEmjb")
+      else()
+        target_link_options(neuro_gb202geo1_${probe}_test PRIVATE
+          "LINKER:--wrap=_ZN5neuro4host11MinerLedger6finishEmjNS0_14AttemptOutcomeE"
+          "LINKER:--wrap=_ZN5neuro4host11MinerLedger15lose_connectionEm")
+      endif()
       add_test(NAME neuro_gb202geo1_${probe} COMMAND neuro_gb202geo1_${probe}_test)
       set_tests_properties(neuro_gb202geo1_${probe} PROPERTIES TIMEOUT 60)
     endforeach()
