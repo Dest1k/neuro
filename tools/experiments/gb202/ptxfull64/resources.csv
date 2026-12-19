@@ -1,0 +1,13 @@
+ptxas,entry,registers,stack_bytes,spill_store_bytes,spill_load_bytes,ptxas_smem_bytes,binary_shared_bytes
+1,"fullk_kernel_lane<128, 128, 1, false, 2, true, true>",162,0,0,0,32784,33808
+1,"fullk_kernel_lane<128, 128, 2, false, 1, false, true>",224,0,0,0,32768,33792
+1,"fullk_kernel_lane<128, 128, 2, false, 8, false, true>",230,0,0,0,32768,33792
+1,"fullk_kernel_fast<64, 64, 1, true>",90,0,0,0,32768,33792
+1,fullk_kernel_staged,42,0,0,0,18432,19456
+1,fullk_kernel,43,0,0,0,0,0
+3,"fullk_kernel_lane<128, 128, 1, false, 2, true, true>",168,8,4,4,32784,33808
+3,"fullk_kernel_lane<128, 128, 2, false, 1, false, true>",198,0,0,0,32768,33792
+3,"fullk_kernel_lane<128, 128, 2, false, 8, false, true>",204,0,0,0,32768,33792
+3,"fullk_kernel_fast<64, 64, 1, true>",94,0,0,0,32768,33792
+3,fullk_kernel_staged,40,0,0,0,18432,19456
+3,fullk_kernel,81,0,0,0,0,0
