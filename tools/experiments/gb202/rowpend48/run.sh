@@ -3,7 +3,11 @@
 set -eu
 cd "$(dirname "$0")/../../../.."
 p=tools/experiments/gb202/rowpend48
-b=build/rowpend48
+case "${1:-rowpend48}" in
+    rowpend48) test_src="$p/check.cpp"; b=build/rowpend48 ;;
+    rowowner49) test_src="$p/../rowowner49/check.cpp"; b=build/rowowner49 ;;
+    *) exit 2 ;;
+esac
 nv=${CUDA_HOME:-/usr/local/cuda}
 cxx=${CXX:-c++}
 export CUDA_VISIBLE_DEVICES=""
@@ -20,8 +24,11 @@ for name in SetDevice GetDeviceProperties StreamCreateWithFlags Malloc Free Mall
             EventDestroy EventElapsedTime; do
     set -- "$@" "-Wl,--wrap=cuda$name"
 done
+if [ "$b" = build/rowowner49 ]; then
+    set -- "$@" -Wl,--wrap=pearl_fill_random_a_row
+fi
 "$cxx" "$@" -O2 -Wall -Wextra -Werror -DNEURO_ROWUSE47=1 -I"$b" -I"$nv/include" \
     -I upstream/cppminer/include -I upstream/blake3/c -I "$p/../rowprep35" \
-    "$p/check.cpp" "$b/mining_cuda.o" -L"$b" -lneuro_pearl_donor -lneuro_blake3 \
+    "$test_src" "$b/mining_cuda.o" -L"$b" -lneuro_pearl_donor -lneuro_blake3 \
     native/host/compute_suspend.cpp -L"$nv/lib64" -lcudart_static -Wl,--gc-sections -lrt -pthread -ldl -o "$b/rowpend"
 timeout 20s "$b/rowpend"
