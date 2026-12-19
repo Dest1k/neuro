@@ -213,6 +213,33 @@ void fullk_kernel_lane(const std::int8_t* a, const std::int8_t* bt,
             const unsigned cur = base + half_k * panel;
             #pragma unroll
             for (int first = 0; first < 2; first += Group) {
+#ifdef NEURO_BTFRAG45
+                if constexpr (Packed && Group == 1 && Transcript && Stripe == 2 &&
+                              Rows == 128 && Cols == 128) {
+                    // Consume both column pairs of each Bt fragment before loading
+                    // the next. The four A fragments serve all eight pairs.
+                    std::uint32_t af[4][4];
+                    const int k = first * 32;
+                    const unsigned ap = cur + (ao ^ k);
+                    const unsigned bp = cur + (bo ^ k);
+                    #pragma unroll
+                    for (int i = 0; i < 4; ++i)
+                        ldmatrix_x4(af[i], ap + i * 16 * 64);
+                    #pragma unroll
+                    for (int p = 0; p < 4; ++p) {
+                        std::uint32_t bf[4];
+                        ldmatrix_x4(bf, bp + p * 16 * 64);
+                        #pragma unroll
+                        for (int q = 0; q < 2; ++q) {
+                            const std::uint32_t b[2] = {bf[2 * q], bf[2 * q + 1]};
+                            #pragma unroll
+                            for (int i = 0; i < 4; ++i)
+                                mma_16832(d[8 * i + 2 * p + q], af[i], b);
+                        }
+                    }
+                    continue;
+                }
+#endif
                 std::uint32_t af[Group][4][4], bf[Group][4][4];
                 #pragma unroll
                 for (int s = 0; s < Group; ++s) {

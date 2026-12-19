@@ -28,6 +28,11 @@ if(NEURO_PININDEX44 AND (NOT NEURO_ENABLE_CUDA OR NEURO_GB202GEO1 OR NEURO_ROWUP
     OR NEURO_FUSEWIDTH38 OR NEURO_BTVIEW41 OR NEURO_STOREC42))
   message(FATAL_ERROR "NEURO_PININDEX44 requires the standard CUDA profile without other panel experiments")
 endif()
+option(NEURO_BTFRAG45 "Consume one packed Bt fragment at a time in the compact full-K kernel" OFF)
+if(NEURO_BTFRAG45 AND (NOT NEURO_ENABLE_CUDA OR NEURO_GB202GEO1 OR NEURO_ROWUPLOAD37
+    OR NEURO_FUSEWIDTH38 OR NEURO_BTVIEW41 OR NEURO_STOREC42 OR NEURO_PININDEX44))
+  message(FATAL_ERROR "NEURO_BTFRAG45 requires the standard CUDA profile without other panel experiments")
+endif()
 option(NEURO_EXPERIMENTAL_PROOF_WORKER "Expose the experimental proof worker in the real CLI" OFF)
 if(NEURO_EXPERIMENTAL_PROOF_WORKER)
   if(NOT NEURO_ENABLE_PROOF)
@@ -232,6 +237,9 @@ if(NEURO_ENABLE_CUDA)
 
   add_library(neuro_fullk_cuda STATIC native/cuda/fullk_kernel.cu)
   target_include_directories(neuro_fullk_cuda PUBLIC native/include)
+  if(NEURO_BTFRAG45)
+    target_compile_definitions(neuro_fullk_cuda PRIVATE NEURO_BTFRAG45=1)
+  endif()
   set_target_properties(neuro_fullk_cuda PROPERTIES CUDA_STANDARD 17 CUDA_STANDARD_REQUIRED ON)
 
   add_executable(neuro_fullk_probe native/cuda/fullk_probe.cu)
