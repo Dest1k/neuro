@@ -1,0 +1,211 @@
+--- a/mining_cuda.cu
++++ b/mining_cuda.cu
+@@ -55,6 +55,10 @@
+ cudaError_t release(Resident& item) noexcept {
+     // Attempt every cleanup step, but never acknowledge a reclaim if any
+     // individual CUDA call (including an earlier async failure) failed.
++#if defined(NEURO_RECLAIM83) && NEURO_RECLAIM83 == 1
++    // The owning context may still need a reset after its buffers are gone.
++    const int device = item.device;
++#endif
+     cudaError_t first = cudaSuccess;
+     auto record = [&](cudaError_t status) {
+         if (first == cudaSuccess) first = status;
+@@ -70,11 +74,47 @@
+     if (item.staging) record(cudaFreeHost(item.staging));
+     if (item.stream) record(cudaStreamDestroy(item.stream));
+     item = {};
++#if defined(NEURO_RECLAIM83) && NEURO_RECLAIM83 == 1
++    item.device = device;
++#endif
+     return first;
+ }
+
+ // Drop the matrices and keep the stream. The next ensure_resident for this
+ // device allocates again. Used when inference needs the memory back.
++#if defined(NEURO_RECLAIM83) && NEURO_RECLAIM83 == 1
++cudaError_t release_memory(Resident& item) noexcept {
++    cudaError_t first = cudaSuccess;
++    auto record = [&](cudaError_t status) {
++        if (first == cudaSuccess) first = status;
++    };
++    if (item.device >= 0) record(cudaSetDevice(item.device));
++    if (item.a) record(cudaFree(item.a));
++    if (item.bt) record(cudaFree(item.bt));
++    if (item.signal) record(cudaFree(item.signal));
++    if (item.uniform) record(cudaFree(item.uniform));
++    if (item.transcript) record(cudaFree(item.transcript));
++    if (item.final_c) record(cudaFree(item.final_c));
++    if (item.pairs) record(cudaFree(item.pairs));
++    if (item.jackpot) record(cudaFree(item.jackpot));
++    if (item.staging) record(cudaFreeHost(item.staging));
++    item.a = nullptr;
++    item.bt = nullptr;
++    item.signal = nullptr;
++    item.uniform = nullptr;
++    item.pairs = nullptr;
++    item.transcript = nullptr;
++    item.final_c = nullptr;
++    item.jackpot = nullptr;
++    item.staging = nullptr;
++    item.bt_stamp = 0;
++    item.signal_stamp = 0;
++    item.signal_attempt = 0;
++    item.rows = 0;
++    item.cols = 0;
++    return first;
++}
++#else
+ void release_memory(Resident& item) noexcept {
+     if (item.device >= 0) cudaSetDevice(item.device);
+     if (item.a) cudaFree(item.a);
+@@ -101,11 +141,17 @@
+     item.rows = 0;
+     item.cols = 0;
+ }
++#endif
+
+ struct Cache {
+     std::mutex mutex;
+     Resident resident;
+     int checked_device = -1;
++#if defined(NEURO_RECLAIM83) && NEURO_RECLAIM83 == 1
++    // First unreported error from a release that may not have returned its
++    // resources. Keep it until the context is restored to a clean state.
++    cudaError_t release_error = cudaSuccess;
++#endif
+ };
+
+ Cache& cache() {
+@@ -113,23 +159,47 @@
+     return *instance;
+ }
+
++#if defined(NEURO_RECLAIM83) && NEURO_RECLAIM83 == 1
++void remember_release_error(Cache& state, cudaError_t error) noexcept {
++    if (error != cudaSuccess && state.release_error == cudaSuccess)
++        state.release_error = error;
++}
++#endif
++
+ void ensure_resident(Resident& item, int device, const fullk::Shape& shape,
+                      std::size_t a_count, std::size_t bt_count,
+                      std::size_t transcript_count, std::size_t final_count, bool sparse) {
+     static_assert(pearl::max_attempts == 64);
+     if (sparse && !fullk::compact_panel(shape))
+         throw std::invalid_argument("unsupported packed signal shape");
++#if defined(NEURO_RECLAIM83) && NEURO_RECLAIM83 == 1
++    // Do not re-enter a context whose previous release was not confirmed.
++    if (cache().release_error != cudaSuccess)
++        check(cache().release_error, "resume after failed CUDA release");
++#endif
+     const auto signal_bytes = sparse ? pearl::max_attempts * fullk::inner : a_count;
+     if (item.device == device && item.rows == shape.rows && item.cols == shape.cols && item.sparse == sparse && item.a &&
+         item.signal && item.uniform && item.pairs && item.transcript && item.jackpot)
+         return;
+     if (item.device != device || item.stream == nullptr) {
++#if defined(NEURO_RECLAIM83) && NEURO_RECLAIM83 == 1
++        const auto released = release(item);
++        remember_release_error(cache(), released);
++        check(released, "release old CUDA buffers");
++#else
+         check(release(item), "release old CUDA buffers");
++#endif
+         check(cudaStreamCreateWithFlags(&item.stream, cudaStreamNonBlocking),
+               "cudaStreamCreateWithFlags");
+         item.device = device;
+     } else {
++#if defined(NEURO_RECLAIM83) && NEURO_RECLAIM83 == 1
++        const auto released = release_memory(item);
++        remember_release_error(cache(), released);
++        check(released, "release resident CUDA buffers");
++#else
+         release_memory(item);
++#endif
+     }
+     const bool matrices = cudaMalloc(reinterpret_cast<void**>(&item.a), a_count) == cudaSuccess
+         && cudaMalloc(reinterpret_cast<void**>(&item.bt), bt_count) == cudaSuccess
+@@ -145,7 +215,12 @@
+             || cudaMalloc(reinterpret_cast<void**>(&item.final_c),
+                           final_count * sizeof(std::int32_t)) == cudaSuccess);
+     if (!matrices) {
++#if defined(NEURO_RECLAIM83) && NEURO_RECLAIM83 == 1
++        const auto released = release(item);
++        remember_release_error(cache(), released);
++#else
+         release(item);
++#endif
+         throw std::runtime_error("cudaMalloc: device buffer for the mining callback was not allocated");
+     }
+     item.device = device;
+@@ -247,7 +322,12 @@
+
+ void release_for_suspend() noexcept {
+     std::lock_guard<std::mutex> lock(cache().mutex);
++#if defined(NEURO_RECLAIM83) && NEURO_RECLAIM83 == 1
++    const auto released = release_memory(cache().resident);
++    remember_release_error(cache(), released);
++#else
+     release_memory(cache().resident);
++#endif
+ }
+
+ struct RegisterSuspendHook {
+@@ -693,6 +773,49 @@
+     // All work in this standalone worker has already synchronized. Clear
+     // every cached pointer, stream and stamp before dropping its context.
+     std::lock_guard<std::mutex> lock(cache().mutex);
++#if defined(NEURO_RECLAIM83) && NEURO_RECLAIM83 == 1
++    // Attempt the reset even after an error, but report the first error so
++    // this call cannot confirm the release. A later call may confirm only
++    // after the reset actually succeeded.
++    auto& state = cache();
++    auto& resident = state.resident;
++    int device = resident.device;
++    if (device < 0) device = state.checked_device;
++    if (device < 0) {
++        if (state.release_error != cudaSuccess) {
++            const auto error = state.release_error;
++            state.release_error = cudaSuccess;
++            check(error, "release idle CUDA buffers");
++        }
++        return;
++    }
++    cudaError_t first = state.release_error;
++    const char* operation = "release idle CUDA buffers";
++    auto record = [&](cudaError_t status, const char* name) {
++        if (status != cudaSuccess && first == cudaSuccess) {
++            first = status;
++            operation = name;
++        }
++    };
++    const auto selected = cudaSetDevice(device);
++    record(selected, "select idle worker");
++    if (selected != cudaSuccess) {
++        state.release_error = first;
++        check(first, operation);
++    }
++    resident.device = device;
++    record(release(resident), "release idle CUDA buffers");
++    state.checked_device = -1;
++    const auto reset = cudaDeviceReset();
++    record(reset, "release idle worker context");
++    if (reset == cudaSuccess) {
++        resident.device = -1;
++        state.release_error = cudaSuccess;
++    } else {
++        state.release_error = first;
++    }
++    check(first, operation);
++#else
+     auto& resident = cache().resident;
+     if (resident.device < 0) return;
+     check(cudaSetDevice(resident.device), "select idle worker");
+@@ -700,6 +823,7 @@
+     cache().checked_device = -1;
+     check(cudaDeviceReset(), "release idle worker context");
+     check(freed, "release idle CUDA buffers");
++#endif
+ }
+
+ int cuda_device_count() {
