@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Only forecasts from fully grouped, single-series reservations.
-#ifdef STAGEENGINE27
+#if defined(STAGEWORKER29)
+static_assert(STAGEWORKER29 == 0 || STAGEWORKER29 == 1, "invalid journal mode");
+static constexpr bool predict_next = STAGEWORKER29 != 0;
+#elif defined(STAGEENGINE27)
 // The compute and network threads share a single ledger. Only rewrite()
 // updates counters, under its lock. The harness reads them after join.
 bool predict_next = false;
@@ -58,5 +61,7 @@ static std::unique_ptr<StageFile> forecast(State copy, const std::filesystem::pa
     return std::make_unique<StageFile>(path, encode_record(header_body(copy)));
 }
 
+#ifndef STAGEWORKER29
 #include "cases.inc"
 void exercise_stage(const std::filesystem::path& root) { check_stage(root); }
+#endif

@@ -35,10 +35,12 @@ struct MinerLedger::Impl {""")
                 "cannot remove abandoned stage");""")
     text = one(text, """            write_new_file(temp, record.data(), record.size());
             replace_file(temp, path);""", """            auto pending = std::move(staged);
-            if (pending && pending->publish(record)) {
-                ++matches;
-            } else {
-                if (pending) ++fallbacks;
+            const bool published_stage = pending && pending->publish(record);
+#ifndef STAGEWORKER29
+            if (published_stage) ++matches;
+            else if (pending) ++fallbacks;
+#endif
+            if (!published_stage) {
                 write_new_file(temp, record.data(), record.size());
                 replace_file(temp, path);
             }
