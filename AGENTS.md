@@ -176,9 +176,15 @@ result, check what the available engineers can do independently.
 Before maintenance or a hardware trial, read the
 [owner amendment and window accounting](docs/gb202-clockaccess42-20261219.md).
 Sol alone controls the site. Apply the 20 December amendment below first.
-Stock chrony through the approved tunnel may persist. The only Proxmox
-exception covers guest-agent access, the two relay services and VM-specific
-NTP forwarding. Minimal, tested and reversible gateway maintenance changes
+The owner's Spark is the primary UTC source candidate for Gooxi. Sol
+may configure stock chrony on Spark, its independent external sources,
+limited delivery to the guest, scoped rules, monitoring, recovery and rollback.
+Keep Spark services intact. Reboot requires separate owner approval.
+Use only approved protected paths. No public NTP service or broader access.
+The only Proxmox exception covers guest-agent access, the two relay
+services and VM-specific NTP forwarding, including adaptation for Spark.
+Do not change hypervisor clocks, DNS, general routing or virtualization.
+Minimal, tested and reversible gateway maintenance changes
 are allowed. Model, inference configuration, profiles, credentials and
 permissions remain fixed. Hardware admission criteria remain unchanged.
 
@@ -190,8 +196,12 @@ conditional. Until positive acceptance is recorded, only the previously
 approved single-purpose windows and their original conditions apply.
 DRAIN49 spent the primary chrony window and the first-entry exception.
 CLOCKRES56 spent the reserve on 20 December before the service switch.
-No one-off chrony window remains. Neither the gateway nor the hardware
-trial window may be repurposed for clock maintenance.
+On 20 December at 01:18 MSK the owner separately authorized ONE new
+window solely to switch the guest to stock chrony from Spark. Verify
+the operator ledger before use. This single allowance is independent of
+client acceptance. All safeguards and the 300-second total limit apply.
+It cannot fund another Windows-path attempt. Neither the gateway nor
+the hardware trial window may be repurposed for clock maintenance.
 Verify the remaining ledger, including the separately approved gateway
 fix. A real cutoff consumes a one-off slot even on failure. No fresh
 allowance follows from a new session, code change, event or restart.
@@ -221,9 +231,14 @@ a real end-to-end model reply, normal services and resource return. Never
 chain windows, replay closed attempts or repeat a known failure unchanged.
 Report results and service transitions to the owner.
 
-After PUBLICLIVE54 and CLOCKRES56, diagnose the remaining delay after
-connection setup with user access open. Verify all feasible prerequisites
-before any cutoff. Keep the existing clock limits and hardware admission.
+Keep Windows and public NTP as a diagnostic fallback only. Stop tuning
+that path. Qualify Spark against independent upstreams and measure the
+actual guest route with access open before switching. Include freshness,
+complete error bounds, loss of reference and recovery. No clock steps.
+Restore access and verify service immediately, then monitor convergence
+and subsequent exchanges with access open. Keep the existing clock
+limits and hardware admission. Kimi's external observer work is isolated
+from live admission and requires owner approval for any live change.
 Proceed to T → C upon existing admission, independently of notification
 upgrades or other research. Changes to inference configuration, weaker
 protections or out-of-program work need a separate owner decision.
