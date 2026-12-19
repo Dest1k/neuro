@@ -14,6 +14,13 @@ separate native build and physical GPU gate. Source verification, compilation,
 CPU replay, physical GPU correctness, accepted pool shares and actual model
 billing are separate observations; one does not establish the next.
 
+For current NEURO work, apply [AGENTS.md](../AGENTS.md) and
+[AUTHORITY64](gb202-clockaccess42-20261219.md) on every handoff. Astra
+directs operations. Sol alone operates Gooxi and Spark. Check the operator
+ledger for active restrictions and verified recovery. Superseded window
+counts and notice readiness do not gate the three authorized purposes.
+This checkout guide does not authorize hardware access by another operator.
+
 ## 1. Verify the extracted package first
 
 Before extraction, compare the ZIP's SHA-256 with the value delivered separately

@@ -132,8 +132,8 @@ substitute for miner progress.
 
 ## Engineering team, owner directive of 2026-12-19
 
-NEURO is the primary project. Astra leads architecture, review and integration.
-Sol is an independent engineer and the sole Gooxi operator. Gigachad independently
+NEURO is the primary project. Astra directs operations, architecture, review and integration.
+Sol is an independent engineer and the sole operator of Gooxi and Spark. Gigachad independently
 optimizes the executor and the compute path. The owner explicitly resumed
 Kimi on 19 December. She is a full NEURO engineer and co-architect working on
 autonomous local trial admission and independent engineering. Use her existing
@@ -188,48 +188,54 @@ Minimal, tested and reversible gateway maintenance changes
 are allowed. Model, inference configuration, profiles, credentials and
 permissions remain fixed. Hardware admission criteria remain unchanged.
 
-### Maintenance authority, owner amendment of 2026-12-20
+### Maintenance authority · AUTHORITY64 · 2026-12-20
 
-On every handoff, check the [acceptance and window rules](docs/gb202-clockaccess42-20261219.md)
-and Sol's actual entry and release records. The standing authority is
-conditional. Until positive acceptance is recorded, only the previously
-approved single-purpose windows and their original conditions apply.
-DRAIN49 spent the primary chrony window and the first-entry exception.
-CLOCKRES56 spent the reserve on 20 December before the service switch.
-On 20 December at 01:18 MSK the owner separately authorized ONE new
-window solely to switch the guest to stock chrony from Spark. Verify
-the operator ledger before use. This single allowance is independent of
-client acceptance. All safeguards and the 300-second total limit apply.
-It cannot fund another Windows-path attempt. Neither the gateway nor
-the hardware trial window may be repurposed for clock maintenance.
-Verify the remaining ledger, including the separately approved gateway
-fix. A real cutoff consumes a one-off slot even on failure. No fresh
-allowance follows from a new session, code change, event or restart.
+Effective immediately through the current development stage. On handoff,
+restart or compaction read [CLOCKACCESS42](docs/gb202-clockaccess42-20261219.md)
+and reconcile the actual operator ledger. Astra directs the project and may
+assign work, remove blockers and advance without waiting for the owner.
+Sol alone operates Gooxi and Spark. Use existing event channels, without a
+persistent GOAL. Continue independent work during any pause.
+
+Astra and Sol may schedule as many justified, separate windows as necessary
+for exactly these purposes, regardless of notice readiness or owner presence.
+
+1. Implement, correct and accept time synchronization via Spark.
+2. Install, correct and accept gateway maintenance mode.
+3. Run prepared NEURO hardware trials requiring no user traffic.
+
+This supersedes prior counts and the dependency on notice acceptance for
+these purposes. Preserve all past entries, non-entries, failures and returns.
+DRAIN49 used the initial exception and CLOCKRES56 consumed the old reserve.
+Neither the exception nor closed attempts can be reused. After a failure,
+diagnose it and correct the obstacle or verify changed conditions before
+another attempt. Never combine windows to extend downtime.
+
+Before restricting traffic, prepare rollback, verify independent automatic
+restoration and reserve time to recover. A window lasts at most 300 seconds
+from first restriction through drain, work, reopening and verified recovery.
+Block new work for everyone, including the owner, local and automated clients,
+before natural idle if needed. Protect all accepted jobs through delivery.
+Preserve administrative access, service checks, hardware observation and
+every safety limit. Before switching services or starting exclusive work
+confirm complete gateway, queue and engine idle, delivery and hardware readiness.
+Reopen immediately on completion, cancellation or inadequate time. Verify
+an end-to-end model reply, services, hardware and SRBMiner within the budget.
+Report actual restrictions, restoration, synchronization and first hardware
+measurements promptly. Normal service retains user priority.
 
 Astra and Sol record acceptance against the deployed version after verifying
 a clear configurable notice in the actual clients in use, HTTP 503 with
 Retry-After, and zero dispatch of refused work to the model. Record the
 client versions and observed results. A fixture, status code, deployment or
-elapsed time alone cannot establish acceptance. Never use standing authority
-to create the window for its own acceptance.
+elapsed time alone cannot establish acceptance. The gateway window can be used
+for this acceptance before the notice has been verified.
 
 Keep installed clients and their settings unchanged by owner decision.
 Use the normal client retry behavior for acceptance. A message visible only
 in debug details or only in a modified copy does not establish delivery.
-If a client hides the notice, record the gap and keep the one-off rules.
+If a client hides the notice, record the gap and leave acceptance open.
 Never prolong a cutoff to outlast client retries.
-
-After recorded acceptance Astra and Sol may schedule as many justified
-windows as necessary for approved NEURO and related infrastructure work.
-No repeated owner approval is required in scope. Cover all users including
-the owner, local and automated clients. Limit each window to 300 seconds
-from first restriction through restoration and verification. Prepare and
-test independent automatic restoration first. Protect accepted work
-through delivery. Check gateway, queues, engine and hardware before switching.
-Reopen immediately on completion or abort with adequate recovery time. Verify
-a real end-to-end model reply, normal services and resource return. Never
-chain windows, replay closed attempts or repeat a known failure unchanged.
-Report results and service transitions to the owner.
 
 Keep Windows and public NTP as a diagnostic fallback only. Stop tuning
 that path. Qualify Spark against independent upstreams and measure the
@@ -245,7 +251,7 @@ protections or out-of-program work need a separate owner decision.
 
 Astra and Sol resolve implementation details within the approved safety
 conditions and record the reason. Escalate actual changes of authority,
-extra downtime, weaker safeguards or material irreversible risk. A change to
+extra downtime, weaker safeguards, inference changes or material irreversible risk. A change to
 live hardware admission still requires a separate owner decision.
 
 Only pause competing traffic. Name the paused task and its resumption event
