@@ -1,0 +1,135 @@
+{
+  "first": {
+    "accepted": false,
+    "age_ns": 507415219,
+    "center_high_ns": 850039315,
+    "center_low_ns": 834060811,
+    "checks": {
+      "c_le_d": true,
+      "d_le_hi": true,
+      "delay": true,
+      "dispersion": true,
+      "echo": true,
+      "flags": true,
+      "header": true,
+      "kernel_stamp": true,
+      "leap": true,
+      "length": true,
+      "lo_le_c": true,
+      "lower_ok": true,
+      "nonce": true,
+      "ntp_order": true,
+      "posted_age": true,
+      "posted_boot": true,
+      "posted_wall": true,
+      "read_age": true,
+      "read_boot": true,
+      "read_wall": true,
+      "receive_order": true,
+      "received": true,
+      "remote_span": true,
+      "rtt": false,
+      "sent": true,
+      "sign_known": true,
+      "source": true,
+      "stratum": true,
+      "subsecond": true,
+      "upper_ok": false,
+      "version": true
+    },
+    "hi_ns": 1103695233,
+    "includes_zero": false,
+    "lo_ns": 580434663,
+    "overlap_ns": null,
+    "overlap_ok": null,
+    "posted_ns": 59541,
+    "reserve_ns": 7974366,
+    "rtt_ns": 507331741,
+    "sample_ns": 507416068,
+    "server_span_ns": 19904,
+    "slack_ns": 507252296,
+    "uncertainty_ns": 261630285,
+    "valid": false
+  },
+  "offsets_ns": {
+    "applied": 14225521,
+    "drained": 1301659221,
+    "opened": 2009696633,
+    "health": 2140651490,
+    "request": 8311037244,
+    "confirmed": 15638898327
+  },
+  "socket_checks": {
+    "before": [
+      [
+        "paired",
+        42427273
+      ],
+      [
+        "paired",
+        82824014
+      ]
+    ],
+    "switch": [
+      [
+        [
+          "paired",
+          46954640
+        ],
+        [
+          "paired",
+          87285260
+        ]
+      ],
+      [
+        [
+          "paired",
+          40753575
+        ],
+        [
+          "paired",
+          80705340
+        ]
+      ]
+    ]
+  },
+  "idle_samples": 2,
+  "idle": {
+    "active": 0,
+    "busy": false,
+    "clients": 0,
+    "complete": true,
+    "frozen": 0,
+    "paused": false,
+    "queued": 0,
+    "unknown": 0
+  },
+  "return": {
+    "auth": [
+      200,
+      200,
+      401
+    ],
+    "tp_count": 4,
+    "miner_cards": 4,
+    "old_enabled": true,
+    "stock": true,
+    "synchronized": false,
+    "transient_files": 21,
+    "removed": true,
+    "same_units": true,
+    "model": {
+      "cached_tokens": 0,
+      "completion_tokens": 64,
+      "content_sha256": "d2c0457690d2f359209d456eb50260d812927696116c9fe1eb08b444b49329d3",
+      "content_ttft_ms": 1033.181771,
+      "done_ms": 1711.384864,
+      "http_status": 200,
+      "ok": true,
+      "prompt_tokens": 371,
+      "ttft_ms": 1033.181771
+    }
+  },
+  "timesync_stop_intent": false,
+  "rollback_pending": false
+}
