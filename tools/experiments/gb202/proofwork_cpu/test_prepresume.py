@@ -99,6 +99,31 @@ class TraceTest(unittest.TestCase):
             with self.assertRaises(AssertionError):
                 read(trace)
 
+    def test_hold_inside_fill(self):
+        _, lines = sample(False)
+        trace = ("\n".join(lines).replace("resume_hold", "resume_alloc")
+                 .replace("receipt5 24 1", "receipt5 24 0")
+                 .replace("12 0 0 14 19", "12 20 0 14 16")
+                 .replace("control 1 0 1 1", "control 1 0 1 2") + "\nallocated 16\nperm 21\n")
+
+        def read(text):
+            return parse(text, "resume_alloc", GEN, 0, 0)
+
+        metrics = read(trace)["metrics_ns"]
+        self.assertEqual((metrics["fill_window"], metrics["send_after_alloc"],
+                          metrics["write_to_perm"], metrics["ack5_received"]), (5, 1, 3, 7))
+        for bad in (
+            trace.replace("allocated 16", ""),
+            trace + "allocated 16\n",
+            trace.replace("allocated 16", "allocated 18"),
+            trace.replace("perm 21", "perm 17"),
+            trace.replace("perm 21", "perm 23"),
+            trace.replace("receipt5 24", "receipt5 19"),
+            trace.replace("receipt5 24 0", "receipt5 24 1"),
+        ):
+            with self.assertRaises(AssertionError):
+                read(bad)
+
     def test_reclaim_uses_only_matched_observations(self):
         def row(value):
             return {"metrics_ns": {"second_reclaim": value}}

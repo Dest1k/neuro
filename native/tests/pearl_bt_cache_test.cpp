@@ -75,6 +75,53 @@ void interrupted_replacement() {
     if (replay.noisy.bt != saved) throw std::runtime_error("wrong deferred Bt after retry");
 }
 
+void interrupted_fill() {
+    pearl::Request r;
+    r.shape = {1024, 2048};
+    r.header.assign(pearl::header_bytes, 0x33);
+    r.seed.assign(pearl::attempt_seed_bytes, 0x5a);
+    r.defer_a_noise = r.narrow_deferred = true;
+    r.cert_version = 3;
+    std::vector<std::int8_t> expected, saved, actual;
+    const auto full = pearl::prepare_zero_b(r);
+    pearl::copy_cached_noisy_bt(full.noisy.bt_resident_stamp, expected);
+
+    // Two common checks, one before scratch, then eight 1 MiB fills.
+    // Interrupt at first touch, at the exact old size and at the final size.
+    struct Interrupted {};
+    for (int stop : {4, 7, 11}) {
+        r.shape.cols = 1024;
+        const auto old = pearl::prepare_zero_b(r).noisy.bt_resident_stamp;
+        pearl::copy_cached_noisy_bt(old, saved);
+        r.shape.cols = 2048;
+        int checks = 0;
+        try {
+            (void)pearl::prepare_zero_b(r, [&] {
+                if (++checks == stop) throw Interrupted{};
+            });
+            throw std::runtime_error("missing control check during Bt fill");
+        } catch (const Interrupted&) {}
+        try {
+            pearl::copy_cached_noisy_bt(old, actual);
+            throw std::runtime_error("old Bt stamp survived an interrupted fill");
+        } catch (const std::invalid_argument&) {}
+
+        r.shape.cols = 1024;
+        const auto retry = pearl::prepare_zero_b(r).noisy.bt_resident_stamp;
+        pearl::copy_cached_noisy_bt(retry, actual);
+        if (retry == old || actual != saved)
+            throw std::runtime_error("wrong Bt after retry at original size");
+        r.shape.cols = 2048;
+        checks = 0;
+        const auto resized = pearl::prepare_zero_b(r, [&] { ++checks; });
+        pearl::copy_cached_noisy_bt(resized.noisy.bt_resident_stamp, actual);
+        if (checks != 13)
+            throw std::runtime_error("expected eight control checks in Bt fill");
+        if (actual != expected)
+            throw std::runtime_error("controlled Bt resize differs from reference");
+    }
+}
+
 void check_change(int from, int to) {
     pearl::Request request;
     request.shape = {128, from};
@@ -128,6 +175,7 @@ void operator delete(void* p, std::size_t) noexcept { std::free(p); }
 int main() {
     try {
         interrupted_replacement();
+        interrupted_fill();
         check_change(128, 256);
         check_change(256, 128);
         return 0;

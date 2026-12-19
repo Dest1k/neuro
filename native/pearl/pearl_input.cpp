@@ -530,10 +530,20 @@ PreparedInput prepare_zero_b(const Request& request, const std::function<void()>
         if (control) control();
         // A failed scratch allocation must leave the previous stamp's bytes intact.
         std::vector<std::uint32_t> pairs_b(static_cast<std::size_t>(fullk::inner) * 2);
-        if (noise_b.noisy_bt.size() != bt_size) noise_b.noisy_bt.assign(bt_size, 0);
-        // A control error may interrupt the in-place rebuild. The previous
-        // stamp must never expose resized or partially overwritten bytes.
+        // Keep the original single fill without a controller. During a
+        // controlled fill the old stamp must be invalid before any callback.
+        auto& bytes = noise_b.noisy_bt;
+        if (!control && bytes.size() != bt_size) bytes.assign(bt_size, 0);
         noise_b.ready = false;
+        if (bytes.size() != bt_size) {
+            bytes.clear();
+            bytes.reserve(bt_size);
+            constexpr std::size_t chunk = 1024 * 1024;
+            while (bytes.size() < bt_size) {
+                bytes.insert(bytes.end(), std::min(chunk, bt_size - bytes.size()), 0);
+                control();
+            }
+        }
         std::array<std::int8_t, fullk::rank> uniform_row{};
         std::array<std::int8_t, fullk::inner> noise_row{};
         pearl_build_perm_pairs_b(result.b_noise_seed.data(), fullk::inner, fullk::rank,

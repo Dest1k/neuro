@@ -11,6 +11,7 @@ import sys
 import tempfile
 
 
+SCENARIOS = ("resume", "resume_hold", "resume_split", "resume_alloc")
 HERE = Path(__file__).resolve().parent
 ISOLATE = HERE.parent / "gapwire_cpu" / "isolate.py"
 
@@ -20,7 +21,7 @@ def rows(output, name):
 
 
 def parse(output, scenario, generation, order, pair):
-    assert scenario in ("resume", "resume_hold", "resume_split")
+    assert scenario in SCENARIOS
     assert output.startswith("rayon 2\n")
 
     def only(name):
@@ -77,6 +78,8 @@ def parse(output, scenario, generation, order, pair):
         "read_to_admit": admit - read4,
     }
     same_read = None
+    if scenario != "resume_alloc":
+        assert not rows(output, "allocated")
     if resume:
         assert not rows(output, "receipt5")
         completed, authorized, previous = map(int, events[2][2:])
@@ -89,6 +92,14 @@ def parse(output, scenario, generation, order, pair):
         if scenario == "resume_split":
             perm = int(only("perm")[0])
             assert prepare <= perm <= second
+        if scenario == "resume_alloc":
+            (allocated,) = map(int, only("allocated"))
+            (perm,) = map(int, only("perm"))
+            # The entire write must fall after successful allocation and
+            # before permutation. No assumption about the first chunk.
+            assert prepare <= allocated <= second <= commands[4][2] <= perm <= admit
+            metrics.update(fill_window=perm - allocated, send_after_alloc=second - allocated,
+                           write_to_perm=perm - commands[4][2])
         seen5, ack5 = int(events[2][2]), int(events[2][6])
         assert not compute and not done and second <= read5 <= seen5 <= ack5 <= admit
         received5, together = map(int, only("receipt5"))
@@ -148,12 +159,11 @@ def collect(baseline, candidate=None, *, interleave=False):
         template = root / "initial"
         subprocess.run([sys.executable, "-IBS", ISOLATE, baseline, "init", template],
                        cwd=root, check=True, stdout=subprocess.DEVNULL, timeout=20)
-        for block, scenarios in enumerate((("resume", "resume_hold", "resume_split"),
-                                           ("resume_split", "resume_hold", "resume"))):
+        for block, scenarios in enumerate((SCENARIOS, SCENARIOS[::-1])):
             for pair in range(4):
                 order = (block + pair) % 2 if interleave else block
                 for scenario_index, scenario in enumerate(scenarios):
-                    generation = f"{block * 12 + pair * 3 + scenario_index + 1:032x}"
+                    generation = f"{(block * 4 + pair) * len(scenarios) + scenario_index + 1:032x}"
                     matched = []
                     for variant in ((0, 1) if order == 0 else (1, 0)):
                         binary = baseline if variant == 0 else candidate
@@ -178,7 +188,7 @@ def collect(baseline, candidate=None, *, interleave=False):
                                                  if metrics[metric] is not None
                                                  and integrated["metrics_ns"][metric] is not None}})
     summary = {}
-    for scenario in ("resume", "resume_hold", "resume_split"):
+    for scenario in SCENARIOS:
         selected = [r for r in records if r["scenario"] == scenario]
         matched_pairs = []
         by_read = collections.defaultdict(list)
