@@ -1,0 +1,67 @@
+--- a/native/cuda/mining_cuda.cu
++++ b/native/cuda/mining_cuda.cu
+@@ -219,7 +219,11 @@
+ // winner is already allocated. The caller has the CUDA mutex and has set the device.
+ int read_jackpot_index(Resident& resident, int tiles, const std::uint8_t seed[32],
+                        const std::uint8_t bound[32], SampleEvents* events = nullptr,
+-                       HostSubmission* issue = nullptr, void* pinned_index = nullptr) {
++                       HostSubmission* issue = nullptr, void* pinned_index = nullptr
++#if defined(NEURO_ROWPEND48)
++                       , void (*pending)(void*) noexcept = nullptr, void* opaque = nullptr
++#endif
++                       ) {
+     unsigned index = 0xffffffffu;
+     void* const index_destination = pinned_index ? pinned_index : &index;
+     if (issue) issue->mark(HostSubmission::scan);
+@@ -235,6 +239,10 @@
+           "download jackpot index");
+     if (issue) issue->mark(HostSubmission::sync);
+     if (events) events->record(4);
++#if defined(NEURO_ROWPEND48)
++    // Host work may overlap the pending D2H index only for the pinned slot.
++    if (pinned_index && pending) pending(opaque);
++#endif
+     check(cudaStreamSynchronize(resident.stream), "complete jackpot scan");
+     // Include the host read in sync_index. Never consume a failed transfer.
+     if (pinned_index) std::memcpy(&index, pinned_index, sizeof(index));
+@@ -556,7 +564,11 @@
+ }
+
+ static fullk::Result compute_one(const fullk::Input& input, int device, TranscriptDownload download,
+-                                 CudaSample* sample, HostSubmission* issue, bool pin_index) {
++                                 CudaSample* sample, HostSubmission* issue, bool pin_index
++#if defined(NEURO_ROWPEND48)
++                                 , void (*pending)(void*) noexcept = nullptr, void* opaque = nullptr
++#endif
++                                 ) {
+     if ((sample || issue) && download != TranscriptDownload::winner)
+         throw std::invalid_argument("CUDA attempt timing requires winning transcript mode");
+     if (download != TranscriptDownload::full &&
+@@ -615,7 +627,11 @@
+     if (input.device_jackpot) {
+         const int tiles = static_cast<int>(transcript_count / fullk::milestones);
+         const int index = read_jackpot_index(resident, tiles, input.a_noise_seed.data(),
+-                                             input.jackpot_bound.data(), events, issue, index_staging);
++                                             input.jackpot_bound.data(), events, issue, index_staging
++#if defined(NEURO_ROWPEND48)
++                                             , pending, opaque
++#endif
++                                             );
+         output.jackpot_evaluated = true;
+         if (index < 0) {
+             output.jackpot_hit = false;
+@@ -671,6 +687,14 @@
+                                              CudaSample* sample, HostSubmission* issue) {
+     return compute_one(input, device, TranscriptDownload::winner, sample, issue, true);
+ }
++#if defined(NEURO_ROWPEND48)
++fullk::Result detail::compute_pending_winner(const fullk::Input& input, int device,
++                                             CudaSample* sample, HostSubmission* issue,
++                                             void (*pending)(void*) noexcept, void* opaque) {
++    return compute_one(input, device, TranscriptDownload::winner, sample, issue, true,
++                       pending, opaque);
++}
++#endif
+ #endif
+
+ int scan_resident_jackpot(const std::uint8_t seed[32], const std::uint8_t bound[32], fullk::Shape shape,
