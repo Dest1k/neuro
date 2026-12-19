@@ -143,6 +143,21 @@ completed effects and report any required owner action. Never automatically
 replay a platform refusal. Continue independent work without a persistent GOAL.
 These roles survive context compaction and rotation.
 
+### Target-platform priority, owner directive of 2026-12-19
+
+When a candidate is ready, authorized and technically safe to run, test it on
+the target hardware first. Run additional local checks and instrumentation
+in parallel and in proportion to the actual risk. Only a direct prerequisite
+for that trial may delay it. Report concrete blockers and required owner
+decisions immediately. Keep unrelated work moving.
+
+The owner lifted the Gooxi test HOLD for the approved NEURO program, including
+new comparisons and measurements after changes. Sol alone controls hardware,
+continuous observation and safe restoration. User requests take priority.
+Keep all technical protections and closed attempts intact. This authorization
+does not extend to inference updates. Exact server ITL is required for final
+coexistence acceptance. Independent GPU benchmarks can proceed without it.
+
 ## Costs and operation
 
 The following iteration-6 provider settings apply to the historical DSH trial.

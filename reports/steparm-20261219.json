@@ -1,0 +1,541 @@
+{
+  "cases": [
+    {
+      "bad_sha_reader": "rejected",
+      "case": "control",
+      "diagnostics": {
+        "server_reader": "returned",
+        "server_supplied": true
+      },
+      "file_opens": 1,
+      "group": 1,
+      "measurement_valid": true,
+      "qualified": true,
+      "scope": "verified_server_events",
+      "slot": 0
+    },
+    {
+      "bad_sha_reader": "rejected",
+      "case": "two_chunks",
+      "diagnostics": {
+        "server_reader": "returned",
+        "server_supplied": true
+      },
+      "file_opens": 1,
+      "group": 0,
+      "measurement_valid": true,
+      "qualified": true,
+      "scope": "verified_server_events",
+      "slot": 0
+    },
+    {
+      "bad_sha_reader": "rejected",
+      "case": "two_chunks",
+      "diagnostics": {
+        "server_reader": "returned",
+        "server_supplied": true
+      },
+      "file_opens": 1,
+      "group": 1,
+      "measurement_valid": true,
+      "qualified": true,
+      "scope": "verified_server_events",
+      "slot": 0
+    },
+    {
+      "bad_sha_reader": "rejected",
+      "case": "two_chunks",
+      "diagnostics": {
+        "server_reader": "returned",
+        "server_supplied": true
+      },
+      "file_opens": 1,
+      "group": 2,
+      "measurement_valid": true,
+      "qualified": true,
+      "scope": "verified_server_events",
+      "slot": 0
+    },
+    {
+      "bad_sha_reader": "rejected",
+      "case": "two_chunks",
+      "diagnostics": {
+        "server_reader": "returned",
+        "server_supplied": true
+      },
+      "file_opens": 1,
+      "group": 3,
+      "measurement_valid": true,
+      "qualified": true,
+      "scope": "verified_server_events",
+      "slot": 0
+    },
+    {
+      "bad_sha_reader": "rejected",
+      "case": "two_chunks",
+      "diagnostics": {
+        "server_reader": "returned",
+        "server_supplied": true
+      },
+      "file_opens": 1,
+      "group": 3,
+      "measurement_valid": true,
+      "qualified": true,
+      "scope": "verified_server_events",
+      "slot": 1
+    },
+    {
+      "bad_sha_reader": "rejected",
+      "case": "two_chunks",
+      "diagnostics": {
+        "server_reader": "returned",
+        "server_supplied": true
+      },
+      "file_opens": 1,
+      "group": 4,
+      "measurement_valid": true,
+      "qualified": true,
+      "scope": "verified_server_events",
+      "slot": 0
+    },
+    {
+      "bad_sha_reader": "rejected",
+      "case": "two_chunks",
+      "diagnostics": {
+        "server_reader": "returned",
+        "server_supplied": true
+      },
+      "file_opens": 1,
+      "group": 5,
+      "measurement_valid": true,
+      "qualified": true,
+      "scope": "verified_server_events",
+      "slot": 0
+    },
+    {
+      "bad_sha_reader": "rejected",
+      "case": "two_chunks",
+      "diagnostics": {
+        "server_reader": "returned",
+        "server_supplied": true
+      },
+      "file_opens": 1,
+      "group": 6,
+      "measurement_valid": true,
+      "qualified": true,
+      "scope": "verified_server_events",
+      "slot": 0
+    },
+    {
+      "bad_sha_reader": "rejected",
+      "case": "two_chunks",
+      "diagnostics": {
+        "server_reader": "returned",
+        "server_supplied": true
+      },
+      "file_opens": 1,
+      "group": 6,
+      "measurement_valid": true,
+      "qualified": true,
+      "scope": "verified_server_events",
+      "slot": 1
+    },
+    {
+      "bad_sha_reader": "rejected",
+      "case": "two_chunks",
+      "diagnostics": {
+        "server_reader": "returned",
+        "server_supplied": true
+      },
+      "file_opens": 1,
+      "group": 7,
+      "measurement_valid": true,
+      "qualified": true,
+      "scope": "verified_server_events",
+      "slot": 0
+    },
+    {
+      "bad_sha_reader": "not_called",
+      "case": "one_chunk",
+      "diagnostics": {
+        "client_failure": {
+          "group": 0,
+          "slot": 0,
+          "stage": "timeline"
+        },
+        "server_reader": "not_called",
+        "server_supplied": true
+      },
+      "file_opens": 0,
+      "group": 0,
+      "measurement_valid": false,
+      "qualified": false,
+      "scope": "server_evidence_missing",
+      "slot": 0
+    },
+    {
+      "bad_sha_reader": "not_called",
+      "case": "one_chunk",
+      "diagnostics": {
+        "client_failure": {
+          "group": 1,
+          "slot": 0,
+          "stage": "timeline"
+        },
+        "server_reader": "not_called",
+        "server_supplied": true
+      },
+      "file_opens": 0,
+      "group": 1,
+      "measurement_valid": false,
+      "qualified": false,
+      "scope": "server_evidence_missing",
+      "slot": 0
+    },
+    {
+      "bad_sha_reader": "not_called",
+      "case": "one_chunk",
+      "diagnostics": {
+        "client_failure": {
+          "group": 2,
+          "slot": 0,
+          "stage": "timeline"
+        },
+        "server_reader": "not_called",
+        "server_supplied": true
+      },
+      "file_opens": 0,
+      "group": 2,
+      "measurement_valid": false,
+      "qualified": false,
+      "scope": "server_evidence_missing",
+      "slot": 0
+    },
+    {
+      "bad_sha_reader": "not_called",
+      "case": "one_chunk",
+      "diagnostics": {
+        "client_failure": {
+          "group": 3,
+          "slot": 0,
+          "stage": "timeline"
+        },
+        "server_reader": "not_called",
+        "server_supplied": true
+      },
+      "file_opens": 0,
+      "group": 3,
+      "measurement_valid": false,
+      "qualified": false,
+      "scope": "server_evidence_missing",
+      "slot": 0
+    },
+    {
+      "bad_sha_reader": "not_called",
+      "case": "one_chunk",
+      "diagnostics": {
+        "client_failure": {
+          "group": 3,
+          "slot": 1,
+          "stage": "timeline"
+        },
+        "server_reader": "not_called",
+        "server_supplied": true
+      },
+      "file_opens": 0,
+      "group": 3,
+      "measurement_valid": false,
+      "qualified": false,
+      "scope": "server_evidence_missing",
+      "slot": 1
+    },
+    {
+      "bad_sha_reader": "not_called",
+      "case": "one_chunk",
+      "diagnostics": {
+        "client_failure": {
+          "group": 4,
+          "slot": 0,
+          "stage": "timeline"
+        },
+        "server_reader": "not_called",
+        "server_supplied": true
+      },
+      "file_opens": 0,
+      "group": 4,
+      "measurement_valid": false,
+      "qualified": false,
+      "scope": "server_evidence_missing",
+      "slot": 0
+    },
+    {
+      "bad_sha_reader": "not_called",
+      "case": "one_chunk",
+      "diagnostics": {
+        "client_failure": {
+          "group": 5,
+          "slot": 0,
+          "stage": "timeline"
+        },
+        "server_reader": "not_called",
+        "server_supplied": true
+      },
+      "file_opens": 0,
+      "group": 5,
+      "measurement_valid": false,
+      "qualified": false,
+      "scope": "server_evidence_missing",
+      "slot": 0
+    },
+    {
+      "bad_sha_reader": "not_called",
+      "case": "one_chunk",
+      "diagnostics": {
+        "client_failure": {
+          "group": 6,
+          "slot": 0,
+          "stage": "timeline"
+        },
+        "server_reader": "not_called",
+        "server_supplied": true
+      },
+      "file_opens": 0,
+      "group": 6,
+      "measurement_valid": false,
+      "qualified": false,
+      "scope": "server_evidence_missing",
+      "slot": 0
+    },
+    {
+      "bad_sha_reader": "not_called",
+      "case": "one_chunk",
+      "diagnostics": {
+        "client_failure": {
+          "group": 6,
+          "slot": 1,
+          "stage": "timeline"
+        },
+        "server_reader": "not_called",
+        "server_supplied": true
+      },
+      "file_opens": 0,
+      "group": 6,
+      "measurement_valid": false,
+      "qualified": false,
+      "scope": "server_evidence_missing",
+      "slot": 1
+    },
+    {
+      "bad_sha_reader": "not_called",
+      "case": "one_chunk",
+      "diagnostics": {
+        "client_failure": {
+          "group": 7,
+          "slot": 0,
+          "stage": "timeline"
+        },
+        "server_reader": "not_called",
+        "server_supplied": true
+      },
+      "file_opens": 0,
+      "group": 7,
+      "measurement_valid": false,
+      "qualified": false,
+      "scope": "server_evidence_missing",
+      "slot": 0
+    },
+    {
+      "bad_sha_reader": "rejected",
+      "case": "one_token",
+      "diagnostics": {
+        "server_reader": "rejected",
+        "server_supplied": true
+      },
+      "file_opens": 1,
+      "group": 0,
+      "measurement_valid": true,
+      "qualified": false,
+      "scope": "server_evidence_invalid",
+      "slot": 0
+    },
+    {
+      "bad_sha_reader": "not_called",
+      "case": "one_token",
+      "diagnostics": {
+        "client_failure": {
+          "group": 1,
+          "slot": 0,
+          "stage": "baseline"
+        },
+        "server_reader": "not_called",
+        "server_supplied": true
+      },
+      "file_opens": 0,
+      "group": 1,
+      "measurement_valid": false,
+      "qualified": false,
+      "scope": "server_evidence_missing",
+      "slot": 0
+    },
+    {
+      "bad_sha_reader": "not_called",
+      "case": "one_token",
+      "diagnostics": {
+        "client_failure": {
+          "group": 2,
+          "slot": 0,
+          "stage": "baseline"
+        },
+        "server_reader": "not_called",
+        "server_supplied": true
+      },
+      "file_opens": 0,
+      "group": 2,
+      "measurement_valid": false,
+      "qualified": false,
+      "scope": "server_evidence_missing",
+      "slot": 0
+    },
+    {
+      "bad_sha_reader": "not_called",
+      "case": "one_token",
+      "diagnostics": {
+        "client_failure": {
+          "group": 3,
+          "slot": 0,
+          "stage": "baseline"
+        },
+        "server_reader": "not_called",
+        "server_supplied": true
+      },
+      "file_opens": 0,
+      "group": 3,
+      "measurement_valid": false,
+      "qualified": false,
+      "scope": "server_evidence_missing",
+      "slot": 0
+    },
+    {
+      "bad_sha_reader": "not_called",
+      "case": "one_token",
+      "diagnostics": {
+        "client_failure": {
+          "group": 3,
+          "slot": 1,
+          "stage": "baseline"
+        },
+        "server_reader": "not_called",
+        "server_supplied": true
+      },
+      "file_opens": 0,
+      "group": 3,
+      "measurement_valid": false,
+      "qualified": false,
+      "scope": "server_evidence_missing",
+      "slot": 1
+    },
+    {
+      "bad_sha_reader": "not_called",
+      "case": "one_token",
+      "diagnostics": {
+        "client_failure": {
+          "group": 4,
+          "slot": 0,
+          "stage": "controlled"
+        },
+        "server_reader": "not_called",
+        "server_supplied": true
+      },
+      "file_opens": 0,
+      "group": 4,
+      "measurement_valid": false,
+      "qualified": false,
+      "scope": "server_evidence_missing",
+      "slot": 0
+    },
+    {
+      "bad_sha_reader": "not_called",
+      "case": "one_token",
+      "diagnostics": {
+        "client_failure": {
+          "group": 5,
+          "slot": 0,
+          "stage": "controlled"
+        },
+        "server_reader": "not_called",
+        "server_supplied": true
+      },
+      "file_opens": 0,
+      "group": 5,
+      "measurement_valid": false,
+      "qualified": false,
+      "scope": "server_evidence_missing",
+      "slot": 0
+    },
+    {
+      "bad_sha_reader": "not_called",
+      "case": "one_token",
+      "diagnostics": {
+        "client_failure": {
+          "group": 6,
+          "slot": 0,
+          "stage": "controlled"
+        },
+        "server_reader": "not_called",
+        "server_supplied": true
+      },
+      "file_opens": 0,
+      "group": 6,
+      "measurement_valid": false,
+      "qualified": false,
+      "scope": "server_evidence_missing",
+      "slot": 0
+    },
+    {
+      "bad_sha_reader": "not_called",
+      "case": "one_token",
+      "diagnostics": {
+        "client_failure": {
+          "group": 6,
+          "slot": 1,
+          "stage": "controlled"
+        },
+        "server_reader": "not_called",
+        "server_supplied": true
+      },
+      "file_opens": 0,
+      "group": 6,
+      "measurement_valid": false,
+      "qualified": false,
+      "scope": "server_evidence_missing",
+      "slot": 1
+    },
+    {
+      "bad_sha_reader": "rejected",
+      "case": "one_token",
+      "diagnostics": {
+        "server_reader": "rejected",
+        "server_supplied": true
+      },
+      "file_opens": 1,
+      "group": 7,
+      "measurement_valid": true,
+      "qualified": false,
+      "scope": "server_evidence_invalid",
+      "slot": 0
+    }
+  ],
+  "decode": false,
+  "legacy_projection_sha256": "bf969adf551a60897a558b980c822a94762ec5f88b92d7d84f0480810af0ea86",
+  "matching_limits": [
+    {
+      "max_p95_ratio": 1.05,
+      "max_p99_ratio": 1.07
+    },
+    {
+      "max_p95_ratio": 1.05,
+      "max_p99_ratio": 1.05
+    }
+  ],
+  "synthetic": true
+}

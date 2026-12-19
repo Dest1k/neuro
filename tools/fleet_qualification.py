@@ -127,11 +127,24 @@ def _arms(data):
     return [[row for call in group for row in call["batch"]] for group in (calls[1:4], calls[4:7])]
 
 
-def _check_timeline(calls):
+def _positioned(rows, position):
+    """Expose only the ordinal currently being checked, never a request or its ID."""
+    for slot, row in enumerate(rows):
+        if position is not None:
+            position["slot"] = slot
+        yield row
+    if position is not None:
+        position.pop("slot", None)
+
+
+def _check_timeline(calls, *, position=None):
     """Include the warm-up and post-check when separating request groups."""
     previous_end = 0
-    for call in calls:
-        entries, starts, _, _, ends = zip(*(_stream_times(row) for row in call["batch"]))
+    for group, call in enumerate(calls):
+        if position is not None:
+            position["group"] = group
+        entries, starts, _, _, ends = zip(*(_stream_times(row) for row in
+                                            _positioned(call["batch"], position)))
         # Groups may touch. Within a group the HTTP intervals must overlap,
         # even though individual dispatch times can differ.
         _check(len(set(entries)) == 1 and entries[0] >= previous_end and max(starts) < min(ends))
@@ -571,7 +584,11 @@ def qualify_window(data, verified, *, limits=None, worker_evidence=None, server_
              and _integer(verified.get("verified")) and verified["verified"] == verified["receipts"]
              and _integer(verified.get("duplicate_roots")) and verified["duplicate_roots"] == 0)
     decode = data.get("decode") if isinstance(data, dict) else None
+    # The legacy scope can be set before the timeline check. Record the reader's
+    # actual control flow independently, without a second read or a new fallback.
+    diagnostics = dict(server_supplied=server_evidence is not None, server_reader="not_called")
     verdict = dict(qualified=False, proof_ok=proof, measurement_valid=False, drain_ok=False,
+                   qualification_diagnostics=diagnostics,
                    inference_slo_ok=False, sample_sufficient=False,
                    request_binding="invalid", qualification_scope="invalid_binding",
                    decode=decode if type(decode) is bool else None,
@@ -580,6 +597,7 @@ def qualify_window(data, verified, *, limits=None, worker_evidence=None, server_
     try:
         baseline, controlled = _arms(data)
     except invalid:
+        diagnostics["client_failure"] = dict(stage="call_shape")
         return verdict
     # Invalid token times must not erase the independent drain replay.
     try:
@@ -588,6 +606,7 @@ def qualify_window(data, verified, *, limits=None, worker_evidence=None, server_
         verdict.update(events, drain_ok=not isinstance(limits, Limits) or drain["p99"] <= limits.max_drain_p99_ms)
     except invalid:
         drain = _distribution([])
+    position = dict(stage="binding")
     try:
         binding = request_binding(data["calls"])
         verdict["request_binding"] = binding
@@ -597,9 +616,13 @@ def qualify_window(data, verified, *, limits=None, worker_evidence=None, server_
             verdict["qualification_scope"] = "server_evidence_missing"
         elif binding == "untracked":
             verdict["qualification_scope"] = "request_ids_missing" if not inline else "reported_metrics_only"
-        _check_timeline(data["calls"])
-        a = stream_stats(baseline, include_server_itl=inline)
-        b = stream_stats(controlled, include_server_itl=inline)
+        position = dict(stage="timeline")
+        _check_timeline(data["calls"], position=position)
+        position = dict(stage="baseline")
+        a = stream_stats(_positioned(baseline, position), include_server_itl=inline)
+        position = dict(stage="controlled")
+        b = stream_stats(_positioned(controlled, position), include_server_itl=inline)
+        position = dict(stage="measurement")
         verdict.update(baseline=a, controlled=b)
         verdict["measurement_valid"] = (
             binding != "invalid" and data.get("finished") is True
@@ -607,6 +630,18 @@ def qualify_window(data, verified, *, limits=None, worker_evidence=None, server_
             and all(_integer(w["exit"]) and w["exit"] == 0 and w["error"] is None
                     for w in data["workers"].values()))
     except invalid:
+        # _arms validated the group sizes. Convert a flattened arm ordinal back
+        # to its call and slot only on failure. Cross-row failures have no slot.
+        if position["stage"] in ("baseline", "controlled") and "slot" in position:
+            first = 1 if position["stage"] == "baseline" else 4
+            slot = position.pop("slot")
+            for group in range(first, first + 3):
+                size = len(data["calls"][group]["batch"])
+                if slot < size:
+                    position.update(group=group, slot=slot)
+                    break
+                slot -= size
+        diagnostics["client_failure"] = position
         return verdict
     if verdict["measurement_valid"]:
         try:
@@ -642,7 +677,9 @@ def qualify_window(data, verified, *, limits=None, worker_evidence=None, server_
             verdict["qualification_scope"] = "server_policy_required"
             return verdict
         try:
+            diagnostics["server_reader"] = "called"
             server, errors = read_server_evidence(data, server_evidence)
+            diagnostics["server_reader"] = "returned"
 
             def correlated(rows):
                 return stream_stats(dict(row, server_itl_ms=server[row["request_id"]][0])
@@ -654,6 +691,8 @@ def qualify_window(data, verified, *, limits=None, worker_evidence=None, server_
                 verdict.update(decode_overlap=overlap,
                                decode_overlap_ok=overlap["verified_with_progress"] > 0)
         except invalid:
+            if diagnostics["server_reader"] == "called":
+                diagnostics["server_reader"] = "rejected"
             verdict["qualification_scope"] = "server_evidence_invalid"
             return verdict
         verdict.update(baseline=a, controlled=b, qualification_scope="verified_server_events")
