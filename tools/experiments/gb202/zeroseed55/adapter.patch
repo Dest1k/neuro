@@ -1,0 +1,59 @@
+--- a/pearl_input.cpp
++++ b/pearl_input.cpp
+@@ -104,4 +104,10 @@
+
+ struct SignalCommitment {
++    struct {
++        std::array<std::uint8_t, 393344> tree;
++        Digest key{}, root{};
++        bool valid = false;
++        bool eligible = false;
++    } zero;
+     SignalState state = SignalState::invalid;
+     bool ready() const { return state == SignalState::prepared; }
+@@ -300,4 +306,6 @@
+ }
+
++#include "reset.inc"
++
+ bool valid_mutations(const SignalCommitment& cache) {
+     return cache.ready() && cache.attempt < max_attempts &&
+@@ -335,4 +343,8 @@
+         cache.rows == request.shape.rows && cache.signal.size() == bytes &&
+         (cache.state == SignalState::zero || valid_mutations(cache));
++    const bool rollover = incremental && cache.ready() && cache.zero.eligible &&
++        cache.attempt == max_attempts - 1 && request.attempt_index == 0 &&
++        request.defer_a_noise && request.narrow_deferred && request.cert_version == 3 &&
++        request.shape.rows == 1536 && request.shape.cols == 5120;
+     std::vector<std::uint64_t> dirty;
+     cache.state = SignalState::invalid;  // A failed mutation must force a cold replay.
+@@ -343,5 +355,11 @@
+                       (fullk::inner / digest_chunk));
+         clear_mutations(cache, dirty);
++        if (rollover) {
++            cache.stamp = 0;
++            finish_zero(cache, dirty, control);
++            dirty.clear();
++        }
+     } else {
++        cache.zero.valid = false;
+         if (control)
+             zero_with_control(cache.signal, bytes, control);
+@@ -447,5 +465,8 @@
+     cache.stamp = 0;
+     clear_mutations(cache, dirty);
+-    digest_signal(cache, cache.job_key, dirty.data(), dirty.size(), false);
++    if (cache.zero.eligible)
++        finish_zero(cache, dirty);
++    else
++        digest_signal(cache, cache.job_key, dirty.data(), dirty.size(), false);
+     // A donor allocation failure leaves no reusable tree. A cold replay
+     // remains safe even if clearing or hashing the old rows failed.
+@@ -503,4 +524,7 @@
+         replay_signal(signal_cache, request, result.job_key, seed, control);
+     }
++    signal_cache.zero.eligible = narrow && request.defer_a_noise && request.cert_version == 3 &&
++        request.shape.rows == 1536 && request.shape.cols == 5120;
++    if (!signal_cache.zero.eligible) signal_cache.zero.valid = false;
+     if (!narrow) {
+         result.signal_a = signal_cache.signal;
