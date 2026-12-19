@@ -1,0 +1,322 @@
+diff --git a/tools/experiments/gb202/stagefile18/defer.inc b/tools/experiments/gb202/stagefile18/defer.inc
+index 4582a93..93a1cc1 100644
+--- a/tools/experiments/gb202/stagefile18/defer.inc
++++ b/tools/experiments/gb202/stagefile18/defer.inc
+@@ -12,7 +12,11 @@
+         armed_forecast = 0;
+         if (staged) return;
+         try {
++#ifdef STAGEWRITER33
++            staged = forecast(state, path, series_id, reuse_writer ? &writer : nullptr);
++#else
+             staged = forecast(state, path, series_id);
++#endif
+         } catch (...) {
+             poisoned = true;
+             throw;
+diff --git a/tools/experiments/gb202/stagefile18/engine.cpp b/tools/experiments/gb202/stagefile18/engine.cpp
+index f81fbb3..4eb9c95 100644
+--- a/tools/experiments/gb202/stagefile18/engine.cpp
++++ b/tools/experiments/gb202/stagefile18/engine.cpp
+@@ -4,9 +4,15 @@
+ #include "miner_engine_test.cpp"
+ #undef main
+ #include <iterator>
++#ifdef STAGEWRITER33
++#include <ctime>
++#endif
+
+ namespace neuro::host {
+ extern bool predict_next;
++#ifdef STAGEWRITER33
++extern bool reuse_writer;
++#endif
+ #ifdef STAGEFLOW31
+ extern bool defer_next;
+ extern unsigned claim_starts, miss_starts;
+@@ -42,17 +48,32 @@ int main(int argc, char** argv) {
+
+         // Configure only with all worker threads joined. Each process owns
+         // exactly one active ledger. All modes see the same root and sequence.
+-        const auto run = [&](const std::string& name, bool staged) {
++#ifdef STAGEWRITER33
++        long long cpu_ns[2]{};
++#endif
++        const auto run = [&](const std::string& name, bool variant) {
+             const auto path = tmp.root / name;
+             fs::copy_file(initial, path);
++#ifdef STAGEWRITER33
++            const bool staged = true; // Both paths start after the first covered miss.
++            reuse_writer = variant;
++#else
++            const bool staged = variant;
++#endif
+             predict_next = staged;
+             matches = fallbacks = 0;
++#ifdef STAGEWRITER33
++            const auto ns = engine_run(path, cpu_ns[variant]);
++            reuse_writer = false;
++#else
+             const auto ns = engine_run(path);
++#endif
+             predict_next = false;
+             require(ns > 0, "non-positive worker interval");
+             require(matches == (staged ? 8u : 0u), "wrong rollover count");
+             require(fallbacks == (staged ? 1u : 0u), "clean close must supersede final forecast");
+             require(!fs::exists(path.string() + ".stage18"), "staging file survived");
++            require(!fs::exists(path.string() + ".next"), "temporary journal survived");
+             return ns;
+         };
+         run("warm-A", false);
+@@ -63,7 +84,11 @@ int main(int argc, char** argv) {
+             else b = run("B", true);
+         }
+         require(final_image(tmp.root / "A") == final_image(tmp.root / "B"), "journal mismatch");
+-        std::cout << order << ',' << a << ',' << b << '\n';
++        std::cout << order << ',' << a << ',' << b;
++#ifdef STAGEWRITER33
++        std::cout << ',' << cpu_ns[0] << ',' << cpu_ns[1];
++#endif
++        std::cout << '\n';
+         return 0;
+ #endif
+     } catch (const std::exception& e) {
+diff --git a/tools/experiments/gb202/stagefile18/engine.inc b/tools/experiments/gb202/stagefile18/engine.inc
+index 52fff65..943867a 100644
+--- a/tools/experiments/gb202/stagefile18/engine.inc
++++ b/tools/experiments/gb202/stagefile18/engine.inc
+@@ -1,5 +1,10 @@
+ // SPDX-License-Identifier: MIT
++#ifdef STAGEWRITER33
++long long engine_run(const fs::path& path, long long& cpu_ns) {
++    std::clock_t first_cpu{}, last_cpu{};
++#else
+ long long engine_run(const fs::path& path) {
++#endif
+     const auto notification = notify("stageengine27", miss_target());
+     const auto signal = fs::path(path.string() + ".signal");
+     ScriptPool pool;
+@@ -19,6 +24,10 @@ long long engine_run(const fs::path& path) {
+     std::chrono::steady_clock::time_point first_entry{}, last_entry{};
+     Compute one = [&](const neuro::fullk::Input& input) {
+         const auto entry = std::chrono::steady_clock::now();
++#ifdef STAGEWRITER33
++        if (calls == 0) first_cpu = std::clock();
++        if (calls == count - 1) last_cpu = std::clock();
++#endif
+         if (calls == 0) first_entry = entry;
+         if (calls == count - 1) last_entry = entry;
+         const auto expected = calls % 64;
+@@ -57,5 +66,9 @@ long long engine_run(const fs::path& path) {
+     const auto next = MinerLedger(stopped, "stageengine27").claim(job);
+     require(next.series == 9 && next.index == 1,
+             "stageengine27 lost the exact clean prefix");
++#ifdef STAGEWRITER33
++    require(first_cpu >= 0 && last_cpu > first_cpu, "invalid process CPU interval");
++    cpu_ns = (last_cpu - first_cpu) * 1'000'000'000LL / CLOCKS_PER_SEC;
++#endif
+     return std::chrono::duration_cast<std::chrono::nanoseconds>(last_entry - first_entry).count();
+ }
+diff --git a/tools/experiments/gb202/stagefile18/fixture.py b/tools/experiments/gb202/stagefile18/fixture.py
+index 621eb5f..6fd58d8 100644
+--- a/tools/experiments/gb202/stagefile18/fixture.py
++++ b/tools/experiments/gb202/stagefile18/fixture.py
+@@ -27,6 +27,10 @@ struct MinerLedger::Impl {""")
+     # Keep the ledger lock through join and unlink. A crash can leave a
+     # temporary file, but the committed checkpoint is the only input.
+     text = one(text, "    State state;\n    std::set<int> archived_requests;", """
++#ifdef STAGEWRITER33
++    // Reverse destruction: wait and unlink, join, then release the ledger lock.
++    StageWriter writer;
++#endif
+     std::unique_ptr<StageFile> staged;
+ #if defined(STAGEFLOW31) || defined(STAGEWORKER32) || (defined(STAGEDEFER30) && STAGEDEFER30)
+ #include "defer.inc"
+@@ -73,7 +77,13 @@ struct MinerLedger::Impl {""")
+ #elif defined(STAGEWORKER32) || (defined(STAGEDEFER30) && STAGEDEFER30)
+         impl_->start_forecast(series_id, index);
+ #endif""")
+-    return "#include <future>\n" + text
++    return """#include <future>
++#ifdef STAGEWRITER33
++#include <condition_variable>
++#include <thread>
++#include <system_error>
++#endif
++""" + text
+
+
+ if __name__ == "__main__":
+diff --git a/tools/experiments/gb202/stagefile18/forecast.inc b/tools/experiments/gb202/stagefile18/forecast.inc
+index 8530706..638284c 100644
+--- a/tools/experiments/gb202/stagefile18/forecast.inc
++++ b/tools/experiments/gb202/stagefile18/forecast.inc
+@@ -7,6 +7,9 @@ static constexpr bool predict_next = STAGEWORKER29 != 0;
+ // The compute and network threads share a single ledger. Its lock protects
+ // all counter updates. The harness reads them after join.
+ bool predict_next = false;
++#ifdef STAGEWRITER33
++bool reuse_writer = false;
++#endif
+ #ifdef STAGEFLOW31
+ bool defer_next = false;
+ unsigned claim_starts = 0, miss_starts = 0;
+@@ -26,7 +29,11 @@ std::int64_t second_created = 0;
+ // Predict one new series after the selected group finishes with all misses.
+ // Only the owner's byte-for-byte comparison permits publication.
+ static std::unique_ptr<StageFile> forecast(State copy, const std::filesystem::path& path,
+-                                           std::uint64_t group) {
++                                           std::uint64_t group
++#ifdef STAGEWRITER33
++                                           , StageWriter* writer = nullptr
++#endif
++                                           ) {
+     if (!group || !copy.pages.empty()) return nullptr;
+
+     std::size_t target_index = copy.open.size();
+@@ -68,7 +75,11 @@ static std::unique_ptr<StageFile> forecast(State copy, const std::filesystem::pa
+         attempt.outcome = AttemptOutcome::running;
+     }
+     copy.open.push_back(std::move(next));
+-    auto file = std::make_unique<StageFile>(path, encode_record(header_body(copy)));
++    auto file = std::make_unique<StageFile>(path, encode_record(header_body(copy))
++#ifdef STAGEWRITER33
++                                           , writer
++#endif
++                                           );
+ #ifdef STAGEDEFER30
+     if (++forecast_count == 2)
+         second_created = std::chrono::duration_cast<std::chrono::nanoseconds>(
+diff --git a/tools/experiments/gb202/stagefile18/measure.py b/tools/experiments/gb202/stagefile18/measure.py
+index e14212c..b436e28 100644
+--- a/tools/experiments/gb202/stagefile18/measure.py
++++ b/tools/experiments/gb202/stagefile18/measure.py
+@@ -7,6 +7,7 @@ from pathlib import Path
+
+
+ PAIRS = ("AB", "BA") * 6
++WRITER_PAIRS = PAIRS * 3
+ # Each block has all six orders. Reverse adjacent blocks and rotate the second pair.
+ BLOCK = ("ABC", "CBA", "BCA", "ACB", "CAB", "BAC")
+ ROTATED = BLOCK[3:] + BLOCK[:3]
+@@ -35,6 +36,26 @@ def check(rows):
+     print("median paired saving (%)", statistics.median(100 * d / a for d, a in zip(delta, base)))
+
+
++def check_writer(rows):
++    if len(rows) != len(WRITER_PAIRS):
++        raise ValueError(f"expected {len(WRITER_PAIRS)} writer pairs")
++    wall, cpu = [], []
++    for i, (order, a, b, ca, cb) in enumerate(rows):
++        if order != WRITER_PAIRS[i] or not all(
++            t.isascii() and t.isdecimal() and int(t) > 0 for t in (a, b, ca, cb)
++        ) or max(int(a), int(b)) >= 350_000_000:
++            raise ValueError(f"invalid writer pair {i}")
++        wall.append((int(a), int(b)))
++        cpu.append((int(ca), int(cb)))
++    median = statistics.median
++    for name, pairs in (("wall", wall), ("cpu", cpu)):
++        for label, group in (("all", pairs), ("AB", pairs[::2]), ("BA", pairs[1::2])):
++            delta = [a - b for a, b in group]
++            pct = [100 * (a - b) / a for a, b in group]
++            print(name, label, "median A/B/delta (ns)", *map(median, zip(*group)),
++                  median(delta), "wins", sum(d > 0 for d in delta), "median (%)", median(pct))
++
++
+ def check_flow(rows):
+     if len(rows) != len(TRIPLES):
+         raise ValueError(f"expected {len(TRIPLES)} triples")
+@@ -62,18 +83,23 @@ def check_flow(rows):
+
+ if __name__ == "__main__":
+     args = sys.argv[1:]
+-    flow = args[:1] == ["--flow"]
+-    if flow:
++    fields = ["order", "a_ns", "b_ns"]
++    orders, validate = PAIRS, check
++    if args[:1] == ["--flow"]:
++        orders, validate = TRIPLES, check_flow
++        fields.append("c_ns")
++        args = args[1:]
++    elif args[:1] == ["--writer"]:
++        orders, validate = WRITER_PAIRS, check_writer
++        fields.extend(["cpu_a_ns", "cpu_b_ns"])
+         args = args[1:]
+     if len(args) not in (1, 2):
+-        raise SystemExit("usage: measure.py [--flow] CSV [BINARY]")
++        raise SystemExit("usage: measure.py [--flow|--writer] CSV [BINARY]")
+     path = Path(args[0])
+-    fields = ["order", "a_ns", "b_ns"] + (["c_ns"] if flow else [])
+-    validate = check_flow if flow else check
+     if len(args) == 2:
+         if path.exists():
+             raise FileExistsError(path)
+-        rows = list(measure(Path(args[1]), TRIPLES if flow else PAIRS))
++        rows = list(measure(Path(args[1]), orders))
+         validate(rows)
+         with path.open("x", newline="") as out:
+             csv.writer(out, lineterminator="\n").writerows([fields, *rows])
+diff --git a/tools/experiments/gb202/stagefile18/probe.cmake b/tools/experiments/gb202/stagefile18/probe.cmake
+index a077fee..d935e05 100644
+--- a/tools/experiments/gb202/stagefile18/probe.cmake
++++ b/tools/experiments/gb202/stagefile18/probe.cmake
+@@ -6,15 +6,19 @@ function(stagefile18_tests)
+     COMMAND "${Python3_EXECUTABLE}" -IBS "${src}/fixture.py"
+       "${CMAKE_SOURCE_DIR}/native/host/miner_ledger.cpp" "${copy}"
+     DEPENDS "${src}/fixture.py" native/host/miner_ledger.cpp VERBATIM)
+-  if(NEURO_STAGEENGINE27 OR NEURO_STAGEFLOW31)
+-    if(NEURO_STAGEFLOW31)
++  if(NEURO_STAGEENGINE27 OR NEURO_STAGEFLOW31 OR NEURO_STAGEWRITER33)
++    if(NEURO_STAGEWRITER33)
++      set(probe stagewriter33)
++    elseif(NEURO_STAGEFLOW31)
+       set(probe stageflow31)
+     else()
+       set(probe stageengine27)
+     endif()
+     add_executable(${probe} EXCLUDE_FROM_ALL "${copy}" "${src}/engine.cpp")
+     target_compile_definitions(${probe} PRIVATE STAGEENGINE27=1)
+-    if(NEURO_STAGEFLOW31)
++    if(NEURO_STAGEWRITER33)
++      target_compile_definitions(${probe} PRIVATE STAGEWORKER32=1 STAGEWRITER33=1)
++    elseif(NEURO_STAGEFLOW31)
+       target_compile_definitions(${probe} PRIVATE STAGEFLOW31=1)
+     endif()
+     target_include_directories(${probe} PRIVATE "${src}" native/tests native)
+diff --git a/tools/experiments/gb202/stagefile18/stagefile18.inc b/tools/experiments/gb202/stagefile18/stagefile18.inc
+index d58fb27..04ee0f7 100644
+--- a/tools/experiments/gb202/stagefile18/stagefile18.inc
++++ b/tools/experiments/gb202/stagefile18/stagefile18.inc
+@@ -1,15 +1,28 @@
+ // SPDX-License-Identifier: MIT
+ // One owner, private fixture directory. No publication from the writer thread.
++#ifdef STAGEWRITER33
++#include "writer.inc"
++#endif
+ struct StageFile {
+-    StageFile(std::filesystem::path target, std::vector<std::uint8_t> bytes)
++    StageFile(std::filesystem::path target, std::vector<std::uint8_t> bytes
++#ifdef STAGEWRITER33
++              , StageWriter* writer = nullptr
++#endif
++              )
+         : target_(std::move(target)), staging_(target_.string() + ".stage18") {
+-        writer_ = std::async(std::launch::async,
+-                             [this, path = staging_, bytes = std::move(bytes)] {
++        auto write = [this, path = staging_, bytes = std::move(bytes)] {
+             OwnedFd marker(::open(path.c_str(), O_WRONLY | O_CLOEXEC | O_CREAT | O_EXCL, 0600));
+             require(marker.fd >= 0, "cannot create staging file");
+             owned_ = true;
+             write_new_file(path, bytes.data(), bytes.size());
+-        });
++        };
++#ifdef STAGEWRITER33
++        if (writer) {
++            writer_ = writer->submit(std::packaged_task<void()>(std::move(write)));
++            return;
++        }
++#endif
++        writer_ = std::async(std::launch::async, std::move(write));
+     }
+
+     ~StageFile() noexcept {
