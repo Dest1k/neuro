@@ -559,13 +559,29 @@ fullk::Result compute_cuda(const fullk::Input& input, int device, TranscriptDown
     ensure_resident(cache().resident, device, input.shape, a_count, bt_count, transcript_count, 0,
                     !input.signal_rows.empty());
     Resident& resident = cache().resident;
+#if defined(NEURO_ROWUPLOAD37)
+    // Only the ordinary compact worker. Do not mix the 6016 experiment
+    // into the comparison. A later batch may reuse this entire allocation.
+    const bool pinned_row = input.device_fuse_a && input.shape.rows == 1536 &&
+                            input.shape.cols == 5120 && input.signal_a.size() == fullk::inner;
+    if (pinned_row && !resident.staging) {
+        check(cudaMallocHost(reinterpret_cast<void**>(&resident.staging),
+                             batch_capacity(input.shape) * (fullk::inner + sizeof(unsigned))),
+              "allocate pinned compact row staging");
+    }
+#endif
     Uploads uploads;
     std::optional<SampleEvents> timing;
     auto* events = sample ? &timing.emplace(resident.stream) : nullptr;
     DrainOnError drain{resident.stream};
     if (events) events->start();
     if (issue) issue->mark(HostSubmission::panel);
+#if defined(NEURO_ROWUPLOAD37)
+    enqueue_panel(resident, input, uploads, pinned_row ? resident.staging : nullptr,
+                  nullptr, events);
+#else
     enqueue_panel(resident, input, uploads, nullptr, nullptr, events);
+#endif
     if (input.device_jackpot) {
         const int tiles = static_cast<int>(transcript_count / fullk::milestones);
         const int index = read_jackpot_index(resident, tiles, input.a_noise_seed.data(),
