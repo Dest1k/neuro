@@ -1,0 +1,49 @@
+{
+  "chrony_age_s": 79035,
+  "guest_synced": false,
+  "host_reads": 3,
+  "host_synced": false,
+  "host_uptime_s": 79049,
+  "journal_entries": [
+    7,
+    7,
+    7
+  ],
+  "paired_reads": [
+    {
+      "guest_ahead_high_ns": 19851868681,
+      "guest_ahead_low_ns": 17149871546,
+      "guest_elapsed_ns": 239835440,
+      "host_elapsed_ns": 2941832575
+    },
+    {
+      "guest_ahead_high_ns": 19821142844,
+      "guest_ahead_low_ns": 17028181185,
+      "guest_elapsed_ns": 109922222,
+      "host_elapsed_ns": 2902883881
+    }
+  ],
+  "previous_exchanges": [
+    {
+      "bridge_inner_ns": 417017730,
+      "external_uncertainty_ns": 215317712,
+      "guest_lower_ns": 549378990,
+      "guest_receive_minus_later_host_ns": 14641914679,
+      "guest_rtt_ns": 417252283,
+      "utc_ahead_of_later_host_at_least_ns": 15191293669
+    },
+    {
+      "bridge_inner_ns": 320554766,
+      "external_uncertainty_ns": 167074717,
+      "guest_lower_ns": 556007398,
+      "guest_receive_minus_later_host_ns": 17113326691,
+      "guest_rtt_ns": 320771948,
+      "utc_ahead_of_later_host_at_least_ns": 17669334089
+    }
+  ],
+  "reach": 0,
+  "selected": 0,
+  "unchanged_units": 6,
+  "unresolved": 8,
+  "window_ns": 194790975141
+}
