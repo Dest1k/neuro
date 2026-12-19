@@ -200,6 +200,12 @@ client versions and observed results. A fixture, status code, deployment or
 elapsed time alone cannot establish acceptance. Never use standing authority
 to create the window for its own acceptance.
 
+Keep installed clients and their settings unchanged by owner decision.
+Use the normal client retry behavior for acceptance. A message visible only
+in debug details or only in a modified copy does not establish delivery.
+If a client hides the notice, record the gap and keep the one-off rules.
+Never prolong a cutoff to outlast client retries.
+
 After recorded acceptance Astra and Sol may schedule as many justified
 windows as necessary for approved NEURO and related infrastructure work.
 No repeated owner approval is required in scope. Cover all users including
