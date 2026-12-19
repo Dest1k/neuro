@@ -459,7 +459,13 @@ void InferenceGate::refresh(Clock::time_point now, std::int64_t* read_ns) {
         poll = std::min(poll, Clock::time_point(milliseconds(heartbeat.expiry_ms())));
     const auto reclaim_if_due = [&] {
         if (grant.release && reclaim && !released) {
-            reclaim();
+            try {
+                reclaim();
+            } catch (...) {
+                // A failed release must not leave the previous grant on display.
+                status.store(-1);
+                throw;
+            }
             released = true;
         }
     };
