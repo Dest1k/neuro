@@ -184,3 +184,65 @@ class TestBounds(unittest.TestCase):
 
         with self.assertRaises(OSError):
             probe_pair(lambda r, checks: r.update(sample()), fail, self.fail)
+
+    def test_partial_failures_keep_measured_fields_and_reason(self):
+        for stage, error in (
+            ("send", OSError(101, "private destination")),
+            ("receive", TimeoutError("private endpoint")),
+            ("decode", AssertionError("private contents")),
+        ):
+            with self.subTest(stage=stage):
+                saved = []
+
+                def acquire(r, checks, stage=stage, error=error):
+                    raw = sample()
+                    r["send"] = raw["send"]
+                    checks.update(sent=False, received=False)
+                    if stage != "send":
+                        r["posted"] = raw["posted"]
+                        checks["sent"] = True
+                    if stage == "decode":
+                        r["read"] = raw["read"]
+                        checks.update(received=True, echo=False)
+                    raise error
+
+                with self.assertRaises(type(error)):
+                    probe_pair(
+                        acquire,
+                        lambda i, row, saved=saved: saved.append(row),
+                        self.fail,
+                    )
+                (row,) = saved
+                self.assertEqual(row["stage"], stage)
+                self.assertEqual(row["index"], 1)
+                self.assertEqual(row["error"], type(error).__name__)
+                self.assertGreaterEqual(row["elapsed_ns"], 0)
+                self.assertIsNone(row["lo_ns"])
+                self.assertFalse(row["accepted"])
+                self.assertNotIn("private", json.dumps(row))
+                if stage == "send":
+                    self.assertEqual(row["errno"], 101)
+                    self.assertEqual(row["failed_checks"], ["sent"])
+                    self.assertIsNone(row["posted_ns"])
+                else:
+                    self.assertEqual(row["posted_ns"], 1_000_000)
+                    key = "received" if stage == "receive" else "echo"
+                    self.assertEqual(row["failed_checks"], [key])
+                if stage == "decode":
+                    self.assertEqual(row["age_ns"], 400_000_001)
+
+    def test_multiple_numeric_causes_and_pair_failure(self):
+        a = self.rejected(sample(x=996_999_999, y=1_396_999_999, disp=1))
+        self.assertEqual(a["stage"], "limits")
+        self.assertEqual(set(a["failed_checks"]), {"upper_ok", "lo_le_c"})
+        self.assertEqual(a["root_dispersion_q16"], 1)
+        self.assertEqual(a["read_wall_gap_ns"], 0)
+        self.assertEqual(a["posted_boot_gap_ns"], 0)
+        with self.assertRaises(AssertionError):
+            self.pair(sample(450_000_000), sample(856_000_001))
+        a, b = self.saved
+        self.assertEqual((a["stage"], b["stage"]), ("complete", "overlap"))
+        self.assertTrue(b["accepted"])
+        self.assertEqual(b["index"], 2)
+        self.assertEqual(b["overlap_ns"], 0)
+        self.assertEqual(b["failed_checks"], ["overlap_ok"])

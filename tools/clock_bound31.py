@@ -1,8 +1,10 @@
 """Audit the two existing preflight observations before enforcing their limits.
 
 Callbacks supply decoded data and durable storage. This module has no transport,
-source configuration, clock control or access to the operating environment.
+source configuration or clock control. A monotonic timer measures failed calls.
 """
+
+from time import monotonic_ns
 
 NS = 10**9
 BOUND_FIELDS = (
@@ -40,6 +42,8 @@ def limits(r, audit):
     for key in ("posted", "read"):
         wall, mono, boot = r[key]
         a, t, u = wall - z, mono - m, boot - q
+        audit[key + "_wall_gap_ns"] = a - t
+        audit[key + "_boot_gap_ns"] = u - t
         checks[key + "_age"] = 0 < min(a, t, u) and max(a, t, u) < 1_300_000_000
         checks[key + "_boot"] = abs(u - t) < 1_000_000
         checks[key + "_wall"] = abs(a - t) < 3_000_000
@@ -65,6 +69,9 @@ def limits(r, audit):
         posted_ns=b,
         server_span_ns=y - x,
         slack_ns=v - (y - x) - b,
+        stratum=r["stratum"],
+        root_delay_q16=r["delay"],
+        root_dispersion_q16=r["disp"],
     )
     # Preserve diagnostic numbers for stale/slow samples. Never infer an
     # interval from an untrusted reply, invalid ordering or a discontinuity.
@@ -108,8 +115,11 @@ def probe_pair(acquire, persist, pause):
         if index == 2:
             pause(2.15)
         audit, r = _empty_bound(), {}
+        started = monotonic_ns()
+        stage = "acquire"
         try:
             acquire(r, audit["checks"])
+            stage = "limits"
             limits(r, audit)
             if rows and audit["valid"]:
                 prev = rows[0]
@@ -117,7 +127,35 @@ def probe_pair(acquire, persist, pause):
                     prev["lo_ns"], audit["lo_ns"]
                 )
                 audit.update(overlap_ns=overlap, overlap_ok=overlap > 0)
+        except Exception as exc:
+            if stage == "acquire":
+                if "read" in r:
+                    stage = "decode"
+                elif audit["checks"].get("sent"):
+                    stage = "receive"
+                elif "send" in r:
+                    stage = "send"
+            # Never include exception text, addresses or packet data.
+            audit["error"] = type(exc).__name__
+            audit["elapsed_ns"] = monotonic_ns() - started
+            if isinstance(exc, OSError):
+                audit["errno"] = exc.errno
+            raise
         finally:
+            audit["index"] = index
+            failures = [k for k, ok in audit["checks"].items() if not ok]
+            if "error" in audit and stage == "send" and "received" in failures:
+                failures.remove("received")  # Receive was never attempted.
+            if audit["overlap_ok"] is False:
+                failures.append("overlap_ok")
+            audit["failed_checks"] = failures
+            audit["stage"] = (
+                stage
+                if "error" in audit or not audit["accepted"]
+                else ("overlap" if audit["overlap_ok"] is False else "complete")
+            )
+            if "send" in r and "posted" in r:
+                audit["posted_ns"] = r["posted"][0] - r["send"][0]
             if "send" in r and "read" in r:
                 audit["age_ns"] = r["read"][1] - r["send"][1]
                 audit["sample_ns"] = r["read"][0] - r["send"][0]
