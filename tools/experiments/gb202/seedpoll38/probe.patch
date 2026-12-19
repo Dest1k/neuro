@@ -1,0 +1,83 @@
+--- a/probe.cpp
++++ b/probe.cpp
+@@ -31,7 +31,13 @@
+ }
+
+
++struct Reads { int data = 0, empty = 0; };
++thread_local Reads* watching = nullptr;
++
+ struct Edge {
++    Reads early, fresh, final_check, retry;
++    I fresh_in = 0, fresh_out = 0, final_in = 0;
++    int early_grant = 0, fresh_grant = -1;
+     I last = 0, file_in = 0, file_out = 0, dir_in = 0, dir_out = 0;
+     I poll_in = 0, poll_out = 0, cleared = 0, released = 0, ready = 0;
+     I denied = 0, admitted = 0, next = 0;
+@@ -105,7 +111,13 @@
+
+ void observe_read(int fd, const void* bytes, ssize_t size) {
+     if (!test) return;
+-    if (fd != test->tap[0] || size <= 0) return;
++    if (fd != test->tap[0]) return;
++    if (watching) {
++        if (size > 0) ++watching->data;
++        else if (size < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) ++watching->empty;
++        else check(false, "unexpected control read");
++    }
++    if (size <= 0) return;
+     const std::string_view text(static_cast<const char*>(bytes), static_cast<std::size_t>(size));
+     if (text.find(" 3 0 ") != std::string::npos && !test->read3) test->read3 = stamp();
+     if (text.find(" 4 1000 ") != std::string::npos && !test->read4) test->read4 = stamp();
+@@ -138,6 +150,13 @@
+         first = false;
+         out << "{\"success\":" << e.success;
+         field("rewrites", e.rewrites);
++        field("fresh_in", e.fresh_in); field("fresh_out", e.fresh_out);
++        field("final_in", e.final_in);
++        field("early_grant", e.early_grant); field("fresh_grant", e.fresh_grant);
++        field("early_empty", e.early.empty); field("early_data", e.early.data);
++        field("fresh_empty", e.fresh.empty); field("fresh_data", e.fresh.data);
++        field("final_empty", e.final_check.empty); field("final_data", e.final_check.data);
++        field("retry_empty", e.retry.empty); field("retry_data", e.retry.data);
+         field("cancel_in", e.cancel_in); field("cancel_out", e.cancel_out);
+         field("retry_in", e.retry_in); field("retry_out", e.retry_out);
+         field("last", e.last); field("file_in", e.file_in); field("file_out", e.file_out);
+@@ -345,15 +364,37 @@
+     if (!force) return __real__ZN5neuro4host13InferenceGate9permittedEb(gate, force);
+     check(test && armed, "forced check outside transition");
+     auto& e = test->edges.back();
++    check(!watching, "nested poll");
++    if (e.released && !e.ready) {
++        check(e.poll_out && !e.fresh_in && !e.success, "unexpected rollover poll");
++        watching = &e.fresh;
++        e.fresh_in = stamp();
++        const bool granted = __real__ZN5neuro4host13InferenceGate9permittedEb(gate, force);
++        e.fresh_out = stamp();
++        watching = nullptr;
++        e.fresh_grant = granted;
++        return granted;
++    }
++    check(!e.poll_in && !e.cleared, "repeated early check");
++    watching = &e.early;
+     ++test->forced_calls;
+     e.poll_in = stamp();
+     const bool result = __real__ZN5neuro4host13InferenceGate9permittedEb(gate, force);
+     e.poll_out = stamp();
++    watching = nullptr;
++    e.early_grant = result;
+     check(result, "unexpected grant loss");
+     return result;
+ }
+ extern "C" bool __wrap__ZN5neuro4host13InferenceGate14admit_preparedEPl(void* gate, std::int64_t* read_ns) {
++    if (test && armed) {
++        auto& e = test->edges.back();
++        check(!watching && e.ready && !e.admitted, "admission phase");
++        watching = e.denied ? &e.retry : &e.final_check;
++        if (!e.denied) e.final_in = stamp();
++    }
+     const bool result = __real__ZN5neuro4host13InferenceGate14admit_preparedEPl(gate, read_ns);
++    watching = nullptr;
+     if (test) ++test->admit_calls;
+     if (test && armed) {
+         auto& e = test->edges.back();

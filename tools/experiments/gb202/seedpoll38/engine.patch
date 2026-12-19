@@ -1,0 +1,113 @@
+diff --git a/native/host/miner_engine.cpp b/native/host/miner_engine.cpp
+index fecbd17..d41b1c0 100644
+--- a/native/host/miner_engine.cpp
++++ b/native/host/miner_engine.cpp
+@@ -367,13 +367,22 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
+                 for (std::uint32_t i = 0; i < count; ++i)
+                     ledger.reserve_attempt(plan.series, plan.index + i, options.reserve_group);
+                 if (!options.scan_batch) {
++                    std::function<void()> before_zero;
++                    if (rollover && options.gate && (proofs || direct_gate_control)) {
++                        before_zero = [gate = options.gate] {
++                            // Service a revocation promptly. Only allow_launch decides
++                            // admission after preparation, including a denied attempt.
++                            (void)gate->permitted(true);
++                        };
++                    }
+                     if (profile) profile->begin(plan.index == 0);
+                     // Both modes have a single issuer. An empty proofs pointer
+                     // keeps verification synchronous while servicing preparation.
+                     const auto result = (proofs || direct_gate_control)
+                         ? coordinator.run_with_worker(ticket, plan.seed, plan.index, arithmetic, proof_timing,
+                                                       options.defer_a_noise, allow_launch, proofs.get(),
+-                                                      [gate = options.gate] { if (gate) gate->service_control(); })
++                                                      [gate = options.gate] { if (gate) gate->service_control(); },
++                                                      before_zero)
+                         : coordinator.run_attempt(ticket, plan.seed, plan.index, arithmetic, proof_timing,
+                                                   options.defer_a_noise, allow_launch);
+                     if (profile) profile->mark(AttemptProfile::verified);
+diff --git a/native/host/mining_job.cpp b/native/host/mining_job.cpp
+index 04d86dc..b2bbc06 100644
+--- a/native/host/mining_job.cpp
++++ b/native/host/mining_job.cpp
+@@ -195,7 +195,8 @@ Result Coordinator::run_attempt(const Ticket& job_ticket, const Seed& seed, std:
+ Result Coordinator::run_with_worker(const Ticket& job_ticket, const Seed& seed, std::uint32_t index,
+                                     const Compute& compute, const Checkpoint& checkpoint,
+                                     bool defer_a_noise, const std::function<bool()>& allow_launch,
+-                                    ProofWorker* worker, const std::function<void()>& prepare_control) {
++                                    ProofWorker* worker, const std::function<void()>& prepare_control,
++                                    const std::function<void()>& before_zero) {
+     if (!allow_launch) await_compute_slot();
+     Ticket ticket = job_ticket;
+     bool claimed = false;
+@@ -221,7 +222,7 @@ Result Coordinator::run_with_worker(const Ticket& job_ticket, const Seed& seed,
+         return result;
+     }
+     ticket.attempt = std::make_shared<const AttemptIdentity>(AttemptIdentity{seed, index});
+-    return evaluate_claimed(ticket, compute, checkpoint, defer_a_noise, allow_launch, worker, prepare_control);
++    return evaluate_claimed(ticket, compute, checkpoint, defer_a_noise, allow_launch, worker, prepare_control, before_zero);
+ }
+
+ namespace {
+@@ -358,7 +359,8 @@ std::vector<Result> Coordinator::run_batch(const Ticket& ticket, const Seed& see
+
+ Result Coordinator::evaluate_claimed(const Ticket& ticket, const Compute& compute, const Checkpoint& checkpoint,
+                                      bool defer_a_noise, const std::function<bool()>& allow_launch,
+-                                     ProofWorker* worker, const std::function<void()>& prepare_control) {
++                                     ProofWorker* worker, const std::function<void()>& prepare_control,
++                                    const std::function<void()>& before_zero) {
+     Result result;
+     result.ticket = ticket;
+     bool checking_hit = false;
+@@ -377,7 +379,13 @@ Result Coordinator::evaluate_claimed(const Ticket& ticket, const Compute& comput
+     try {
+         if (!step(Stage::before_prepare)) return result;
+         if (!compute) throw std::invalid_argument("missing arithmetic backend");
+-        const auto request = request_for(ticket, defer_a_noise);
++        auto request = request_for(ticket, defer_a_noise);
++        if (before_zero) {
++            request.before_zero = [&] {
++                try { before_zero(); }
++                catch (...) { control_failed = true; throw; }
++            };
++        }
+         // Job replacement may cancel preparation, but it must not hide a
+         // failed reclaim or control acknowledgement from the issuer.
+         auto prepared = !prepare_control ? pearl::prepare_zero_b(request)
+diff --git a/native/include/neuro/mining_job.hpp b/native/include/neuro/mining_job.hpp
+index 3377eb0..0d788c9 100644
+--- a/native/include/neuro/mining_job.hpp
++++ b/native/include/neuro/mining_job.hpp
+@@ -140,7 +140,8 @@ public:
+     // proof stages move. Checkpoints and admission remain on the issuer.
+     Result run_with_worker(const Ticket&, const Seed&, std::uint32_t, const Compute&,
+                            const Checkpoint&, bool, const std::function<bool()>&, ProofWorker*,
+-                           const std::function<void()>& prepare_control = {});
++                           const std::function<void()>& prepare_control = {},
++                           const std::function<void()>& before_zero = {});
+
+     // A single, pre-reserved prefix of a series. Misses require no further
+     // work. Rebuild and independently check every reported hit before commit.
+@@ -165,7 +166,8 @@ private:
+     Result evaluate_claimed(const Ticket& ticket, const Compute& compute, const Checkpoint& checkpoint,
+                             bool defer_a_noise, const std::function<bool()>& allow_launch,
+                             ProofWorker* worker = nullptr,
+-                            const std::function<void()>& prepare_control = {});
++                            const std::function<void()>& prepare_control = {},
++                           const std::function<void()>& before_zero = {});
+     bool current_locked(const Ticket& ticket) const;
+     void advance_locked();
+     mutable std::mutex mutex_;
+diff --git a/native/include/neuro/pearl_input.hpp b/native/include/neuro/pearl_input.hpp
+index 19df6c5..244df43 100644
+--- a/native/include/neuro/pearl_input.hpp
++++ b/native/include/neuro/pearl_input.hpp
+@@ -37,6 +37,8 @@ struct Request {
+     // empty. Stamps and commitments are still set. fuse_noisy_a restores the
+     // full matrices from the process cache before it fuses. Illegal alone.
+     bool narrow_deferred = false;
++    // Issuer only, during synchronous 63 -> 0 preparation. Never grants admission.
++    std::function<void()> before_zero{};
+ };
+
+ struct PreparedInput {
