@@ -1,0 +1,86 @@
+--- a/mining_job.cpp
++++ b/mining_job.cpp
+@@ -4,4 +4,5 @@
+ #include "neuro/compute_suspend.hpp"
+ #include "neuro/selected_tile.hpp"
++#include "row_owner.hpp"
+
+ #include <cp_noise.h>
+@@ -31,4 +32,15 @@
+ };
+
++struct ResetRowOwner {
++    explicit ResetRowOwner(pearl::RowOwner* value) noexcept : owner(value) {}
++    ResetRowOwner(const ResetRowOwner&) = delete;
++    ResetRowOwner& operator=(const ResetRowOwner&) = delete;
++    pearl::RowOwner* owner;
++    bool retained = false;
++    ~ResetRowOwner() noexcept {
++        if (owner && !retained) owner->reset();
++    }
++};
++
+ void validate(const Job& job) {
+     if (job.job_id.empty() || job.job_id.size() > 127 ||
+@@ -196,5 +208,7 @@
+                                     const Compute& compute, const Checkpoint& checkpoint,
+                                     bool defer_a_noise, const std::function<bool()>& allow_launch,
+-                                    ProofWorker* worker, const std::function<void()>& prepare_control) {
++                                    ProofWorker* worker, const std::function<void()>& prepare_control,
++                                    pearl::RowOwner* owner) {
++    ResetRowOwner owner_handoff{owner};
+     if (!allow_launch) await_compute_slot();
+     Ticket ticket = job_ticket;
+@@ -222,5 +236,7 @@
+     }
+     ticket.attempt = std::make_shared<const AttemptIdentity>(AttemptIdentity{seed, index});
+-    return evaluate_claimed(ticket, compute, checkpoint, defer_a_noise, allow_launch, worker, prepare_control);
++    owner_handoff.retained = true;
++    return evaluate_claimed(ticket, compute, checkpoint, defer_a_noise, allow_launch, worker, prepare_control,
++                            owner);
+ }
+
+@@ -359,5 +375,8 @@
+ Result Coordinator::evaluate_claimed(const Ticket& ticket, const Compute& compute, const Checkpoint& checkpoint,
+                                      bool defer_a_noise, const std::function<bool()>& allow_launch,
+-                                     ProofWorker* worker, const std::function<void()>& prepare_control) {
++                                     ProofWorker* worker, const std::function<void()>& prepare_control,
++                                     pearl::RowOwner* owner) {
++    const bool row_path = owner && defer_a_noise && static_cast<bool>(allow_launch);
++    ResetRowOwner row_reset{owner};
+     Result result;
+     result.ticket = ticket;
+@@ -381,9 +400,13 @@
+         // Job replacement may cancel preparation, but it must not hide a
+         // failed reclaim or control acknowledgement from the issuer.
+-        auto prepared = !prepare_control ? pearl::prepare_zero_b(request)
+-            : pearl::prepare_zero_b(request, [&] {
++        std::function<void()> control;
++        if (prepare_control)
++            control = [&] {
+                 try { prepare_control(); }
+                 catch (...) { control_failed = true; throw; }
+-            });
++            };
++        auto prepared = row_path
++            ? owner->prepare_next(request, control, ticket.generation)
++            : pearl::prepare_zero_b(request, control);
+         if (!step(Stage::after_prepare) || !step(Stage::before_compute)) return result;
+         fullk::Input arithmetic_input = defer_a_noise ? panel_for(ticket, prepared) : prepared.noisy;
+@@ -411,4 +434,7 @@
+             }
+         }
++        std::optional<pearl::RowOwner::Attempt> row_attempt;
++        if (row_path)
++            row_attempt.emplace(owner->arm(request, prepared.signal_stamp, ticket.generation));
+         fullk::Result arithmetic;
+         try {
+@@ -443,4 +469,8 @@
+             result.tiles_scanned = fullk::tile_count(request.shape);
+             result.status = Status::miss;
++            if (row_attempt && !compute_suspended()) {
++                row_attempt->keep_miss(ticket.generation, true);
++                row_reset.retained = true;
++            }
+             return result;
+         }

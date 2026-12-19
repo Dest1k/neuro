@@ -1,0 +1,27 @@
+--- a/mining_job.hpp
++++ b/mining_job.hpp
+@@ -13,4 +13,8 @@
+ #include <vector>
+
++namespace neuro::pearl {
++class RowOwner;
++}
++
+ namespace neuro::host {
+
+@@ -141,5 +145,6 @@
+     Result run_with_worker(const Ticket&, const Seed&, std::uint32_t, const Compute&,
+                            const Checkpoint&, bool, const std::function<bool()>&, ProofWorker*,
+-                           const std::function<void()>& prepare_control = {});
++                           const std::function<void()>& prepare_control = {},
++                           pearl::RowOwner* owner = nullptr);
+
+     // A single, pre-reserved prefix of a series. Misses require no further
+@@ -166,5 +171,6 @@
+                             bool defer_a_noise, const std::function<bool()>& allow_launch,
+                             ProofWorker* worker = nullptr,
+-                            const std::function<void()>& prepare_control = {});
++                            const std::function<void()>& prepare_control = {},
++                            pearl::RowOwner* owner = nullptr);
+     bool current_locked(const Ticket& ticket) const;
+     void advance_locked();
