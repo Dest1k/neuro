@@ -1,0 +1,101 @@
+diff --git a/native/cuda/fullk_lane.cuh b/native/cuda/fullk_lane.cuh
+index ac3e9fb..6495d7c 100644
+--- a/native/cuda/fullk_lane.cuh
++++ b/native/cuda/fullk_lane.cuh
+@@ -5,6 +5,10 @@
+ // Group=1 or 2 K32 fragments in registers. Tree selects a local XOR tree.
+ // Each lane owns an entire logical 8x16 transcript tile in its 128 accumulators.
+
++#if defined(NEURO_FRAGPAIR68) && (defined(NEURO_AFRAG46) || defined(NEURO_BTFRAG45))
++#error "NEURO_FRAGPAIR68 is mutually exclusive with NEURO_AFRAG46 and NEURO_BTFRAG45"
++#endif
++
+ #if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
+ template<int Rows, int Cols>
+ __device__ __forceinline__ void lanek_stage(
+@@ -213,13 +217,39 @@ void fullk_kernel_lane(const std::int8_t* a, const std::int8_t* bt,
+             const unsigned cur = base + half_k * panel;
+             #pragma unroll
+             for (int first = 0; first < 2; first += Group) {
+-#if defined(NEURO_BTFRAG45) || defined(NEURO_AFRAG46)
++#if defined(NEURO_BTFRAG45) || defined(NEURO_AFRAG46) || defined(NEURO_FRAGPAIR68)
+                 if constexpr (Packed && Group == 1 && Transcript && Stripe == 2 &&
+                               Rows == 128 && Cols == 128) {
+                     const int k = first * 32;
+                     const unsigned ap = cur + (ao ^ k);
+                     const unsigned bp = cur + (bo ^ k);
+-#ifdef NEURO_BTFRAG45
++#if defined(NEURO_FRAGPAIR68)
++                    // Keep each Bt fragment loaded once. Each A-row pair shares
++                    // a Bt column operand in two adjacent MMAs, giving the
++                    // scheduler two independent accumulators before the next
++                    // column, without duplicating A or Bt loads.
++                    std::uint32_t bf[4][4];
++                    #pragma unroll
++                    for (int p = 0; p < 4; ++p)
++                        ldmatrix_x4(bf[p], bp + p * 16 * 64);
++                    #pragma unroll
++                    for (int pair = 0; pair < 2; ++pair) {
++                        std::uint32_t af[2][4];
++                        #pragma unroll
++                        for (int q = 0; q < 2; ++q) {
++                            const int i = 2 * pair + q;
++                            ldmatrix_x4(af[q], ap + i * 16 * 64);
++                        }
++                        #pragma unroll
++                        for (int j = 0; j < 8; ++j) {
++                            const int pos = 2 * (j & 1);
++                            const std::uint32_t b[2] = {bf[j >> 1][pos], bf[j >> 1][pos + 1]};
++                            #pragma unroll
++                            for (int q = 0; q < 2; ++q)
++                                mma_16832(d[8 * (2 * pair + q) + j], af[q], b);
++                        }
++                    }
++#elif defined(NEURO_BTFRAG45)
+                     // Consume both column pairs of each Bt fragment before loading
+                     // the next. The four A fragments serve all eight pairs.
+                     std::uint32_t af[4][4];
+diff --git a/tools/experiments/gb202/check_btfrag45.sh b/tools/experiments/gb202/check_btfrag45.sh
+index 83afe6a..7eb17c5 100644
+--- a/tools/experiments/gb202/check_btfrag45.sh
++++ b/tools/experiments/gb202/check_btfrag45.sh
+@@ -10,6 +10,7 @@ sed -n '/^    const int wm = /,/^    const int bo = /p' "$lane" >"$tmp/offsets.i
+ sed -n '/^            for (int first = /,/^            }$/p' "$lane" >"$tmp/loop.inc"
+ grep -q NEURO_BTFRAG45 "$tmp/loop.inc"
+ grep -q NEURO_AFRAG46 "$tmp/loop.inc"
++grep -q NEURO_FRAGPAIR68 "$tmp/loop.inc"
+ cat >"$tmp/check.cpp" <<'CPP'
+ #include <cassert>
+ #include <cstdint>
+@@ -28,12 +29,21 @@ int main() {
+                 const unsigned cur = half * (Rows + Cols) * 64;
+                 unsigned loads = 0, ops = 0;
+                 const auto ldmatrix_x4 = [&](std::uint32_t (&out)[4], unsigned address) {
++#ifdef NEURO_FRAGPAIR68
++                    // Each K32 starts with Bt0..3 and A0..1. A2..3 follow 16 MMA.
++                    const unsigned slot = loads % 8, k = (loads / 8) * 32;
++                    assert(ops == k + (slot < 6 ? 0u : 16u));
++                    assert(address == cur + ((slot < 4 ? bo : ao) ^ k) + (slot % 4) * 1024);
++#endif
+                     ++loads;
+                     for (int x = 0; x < 4; ++x) out[x] = address + 4 * x;
+                 };
+                 const auto mma_16832 = [&](auto& dest, const auto& a, const auto& b) {
+                     const unsigned k = (ops / 32) * 32;
+-#ifdef NEURO_AFRAG46
++#if defined(NEURO_FRAGPAIR68)
++                    const unsigned i = (ops % 32) / 16 * 2 + ops % 2, j = (ops / 2) % 8;
++                    assert(loads == (ops / 32) * 8 + (i < 2 ? 6u : 8u));
++#elif defined(NEURO_AFRAG46)
+                     const unsigned i = (ops % 32) / 8, j = ops % 8;
+ #else
+                     const unsigned i = ops % 4, j = (ops % 32) / 4;
+@@ -57,7 +67,7 @@ int main() {
+     std::printf("verified %u MMA operand selections\n", calls);
+ }
+ CPP
+-for flag in '' '-DNEURO_BTFRAG45=1' '-DNEURO_AFRAG46=1'; do
++for flag in '' '-DNEURO_BTFRAG45=1' '-DNEURO_AFRAG46=1' '-DNEURO_FRAGPAIR68=1'; do
+     printf '%s ' "${flag:-control}"
+     "${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror -Wno-unknown-pragmas $flag \
+         "$tmp/check.cpp" -o "$tmp/check"
