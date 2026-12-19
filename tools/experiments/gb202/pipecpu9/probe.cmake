@@ -1,0 +1,13 @@
+include("${CMAKE_CURRENT_LIST_DIR}/../gapengine_cpu/probe.cmake")
+function(pipecpu9_probe)
+  if(NOT CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64" OR
+     NOT CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang)$" OR CMAKE_INTERPROCEDURAL_OPTIMIZATION)
+    message(FATAL_ERROR "PIPECPU9 requires Linux x86-64, GNU-compatible wrappers and no LTO")
+  endif()
+  add_executable(pipecpu9_probe EXCLUDE_FROM_ALL "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/probe.cpp")
+  add_dependencies(pipecpu9_probe gap_engine)
+  target_include_directories(pipecpu9_probe PRIVATE native/host "${CMAKE_CURRENT_BINARY_DIR}/gapengine")
+  target_link_libraries(pipecpu9_probe PRIVATE neuro_miner_engine)
+  target_link_options(pipecpu9_probe PRIVATE -Wl,--wrap=read,--wrap=__read_chk)
+endfunction()
+cmake_language(DEFER CALL pipecpu9_probe)
