@@ -40,7 +40,10 @@ def _record_bytes(output, commands, *, shutdown_ns=None, generation=None):
     result = {}
     last_seq = last_clock = last_done = 0
     closed = False
-    for line in output.splitlines():
+    for line in output.splitlines(keepends=True):
+        if not line.endswith(b"\n"):
+            _check(not (b"NPIPE" in line or b"NDRAIN" in line or b"NRESUME" in line))
+            continue
         if b"NPIPE" in line:
             fields = line.split()
             _check(not closed and len(fields) == 3 and fields[:2] == [b"NPIPE1", b"CLOSED"]
