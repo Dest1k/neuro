@@ -1,0 +1,680 @@
+{
+  "cases": 91,
+  "imports": [
+    "_ITM_deregisterTMCloneTable",
+    "_ITM_registerTMCloneTable",
+    "__assert_fail",
+    "__cxa_finalize",
+    "__errno_location",
+    "__fprintf_chk",
+    "__gmon_start__",
+    "__libc_start_main",
+    "__printf_chk",
+    "__stack_chk_fail",
+    "fprintf",
+    "htonl",
+    "htons",
+    "memcpy",
+    "memset",
+    "pow",
+    "printf",
+    "sqrt",
+    "strcmp",
+    "strlen"
+  ],
+  "live": false,
+  "rows": [
+    {
+      "case": "forward",
+      "counted": 1,
+      "reason": "ok",
+      "spent": 1,
+      "trace": "JMB"
+    },
+    {
+      "case": "same_nonce",
+      "counted": 0,
+      "reason": "closed",
+      "spent": 1,
+      "trace": "-"
+    },
+    {
+      "case": "fresh_nonce_after_restart",
+      "counted": 0,
+      "reason": "closed",
+      "spent": 1,
+      "trace": "-"
+    },
+    {
+      "case": "kernel_refusal",
+      "counted": 0,
+      "reason": "effect_error",
+      "spent": 1,
+      "trace": "J"
+    },
+    {
+      "case": "retry_after_refusal",
+      "counted": 0,
+      "reason": "closed",
+      "spent": 1,
+      "trace": "-"
+    },
+    {
+      "case": "lost_ack_or_inflight",
+      "counted": 0,
+      "reason": "closed",
+      "spent": 1,
+      "trace": "-"
+    },
+    {
+      "case": "reject_before_retry",
+      "counted": 0,
+      "reason": "native",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "retry_after_discard",
+      "counted": 0,
+      "reason": "closed",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "all_witnesses_replaced",
+      "counted": 0,
+      "reason": "registration",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "activation_replaced",
+      "counted": 0,
+      "reason": "registration",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "unknown_journal",
+      "counted": 0,
+      "reason": "closed",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "other_window",
+      "counted": 0,
+      "reason": "registration",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "left_unconfirmed",
+      "counted": 0,
+      "reason": "activation",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "right_unconfirmed",
+      "counted": 0,
+      "reason": "activation",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "ack_lost_at_send",
+      "counted": 0,
+      "reason": "activation",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "early",
+      "counted": 0,
+      "reason": "activation",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "at_barrier",
+      "counted": 0,
+      "reason": "activation",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "restart",
+      "counted": 0,
+      "reason": "generation_or_time",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "epoch_lost",
+      "counted": 0,
+      "reason": "generation_or_time",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "guest_changed",
+      "counted": 0,
+      "reason": "generation_or_time",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "peer_changed",
+      "counted": 0,
+      "reason": "generation_or_time",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "source_changed",
+      "counted": 0,
+      "reason": "generation_or_time",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "ack_lost_final",
+      "counted": 0,
+      "reason": "generation_or_time",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "wrong_server",
+      "counted": 0,
+      "reason": "native",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "foreign_nonce",
+      "counted": 0,
+      "reason": "native",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "no_outstanding",
+      "counted": 0,
+      "reason": "native",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "no_kernel_stamp",
+      "counted": 0,
+      "reason": "native",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "no_nonce_binding",
+      "counted": 0,
+      "reason": "registration",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "wrong_send",
+      "counted": 0,
+      "reason": "exchange",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "uncertain_send",
+      "counted": 0,
+      "reason": "uncertainty",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "uncertain_recv",
+      "counted": 0,
+      "reason": "uncertainty",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "leap_pending",
+      "counted": 0,
+      "reason": "source",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "stratum_invalid",
+      "counted": 0,
+      "reason": "native",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "root_distance",
+      "counted": 0,
+      "reason": "native",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "negative_delay",
+      "counted": 0,
+      "reason": "native",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "server_reversed",
+      "counted": 0,
+      "reason": "server_order",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "server_too_long",
+      "counted": 0,
+      "reason": "server_order",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "nonpositive_span",
+      "counted": 0,
+      "reason": "arrival",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "future_arrival",
+      "counted": 0,
+      "reason": "arrival",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "unknown_errors",
+      "counted": 0,
+      "reason": "uncertainty",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "unproved_initial",
+      "counted": 0,
+      "reason": "unknown_bound",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "unproved_final",
+      "counted": 0,
+      "reason": "unknown_bound",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "unknown_horizon",
+      "counted": 0,
+      "reason": "unknown_bound",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "unknown_at_effect",
+      "counted": 0,
+      "reason": "unknown_bound",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "horizon_overrun",
+      "counted": 0,
+      "reason": "bound_changed",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "overflow",
+      "counted": 0,
+      "reason": "expired",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "no_continuity",
+      "counted": 0,
+      "reason": "generation_or_time",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "realtime_jump",
+      "counted": 0,
+      "reason": "discontinuity",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "suspend",
+      "counted": 0,
+      "reason": "discontinuity",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "late_arrival",
+      "counted": 0,
+      "reason": "expired",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "late_processing",
+      "counted": 0,
+      "reason": "expired",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "late_final",
+      "counted": 0,
+      "reason": "expired",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "at_expiry",
+      "counted": 0,
+      "reason": "expired",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "past_expiry",
+      "counted": 0,
+      "reason": "expired",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "just_in_time",
+      "counted": 1,
+      "reason": "ok",
+      "spent": 1,
+      "trace": "JMB"
+    },
+    {
+      "case": "at_return_cutoff",
+      "counted": 0,
+      "reason": "expired",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "window_overrun",
+      "counted": 0,
+      "reason": "return_window",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "missing_first_restriction",
+      "counted": 0,
+      "reason": "return_window",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "return_unverified",
+      "counted": 0,
+      "reason": "return_window",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "no_return_reserve",
+      "counted": 0,
+      "reason": "return_window",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "earlier_restriction",
+      "counted": 0,
+      "reason": "return_window",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "uncertain_activation",
+      "counted": 0,
+      "reason": "activation",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "span_unproven",
+      "counted": 0,
+      "reason": "arrival",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "unknown_boot",
+      "counted": 0,
+      "reason": "generation_or_time",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "reversed_final",
+      "counted": 0,
+      "reason": "discontinuity",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "negative",
+      "counted": 0,
+      "reason": "range",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "zero",
+      "counted": 0,
+      "reason": "range",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "center_positive_low_negative",
+      "counted": 0,
+      "reason": "range",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "center_inside_high_above",
+      "counted": 0,
+      "reason": "range",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "above_one_second",
+      "counted": 0,
+      "reason": "range",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "dispersion_above",
+      "counted": 0,
+      "reason": "range",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "upper_inclusive",
+      "counted": 1,
+      "reason": "ok",
+      "spent": 1,
+      "trace": "JMB"
+    },
+    {
+      "case": "upper_plus_one_ns",
+      "counted": 0,
+      "reason": "range",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "lower_boundary_zero",
+      "counted": 0,
+      "reason": "range",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "negative_command",
+      "counted": 0,
+      "reason": "range",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "negative_stamp",
+      "counted": 0,
+      "reason": "arrival",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "non_normalized_stamp",
+      "counted": 0,
+      "reason": "arrival",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "slew_no_completion",
+      "counted": 0,
+      "reason": "unbounded_slew",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "synthetic_slew",
+      "counted": 1,
+      "reason": "ok",
+      "spent": 1,
+      "trace": "SMB"
+    },
+    {
+      "case": "below_step",
+      "counted": 1,
+      "reason": "ok",
+      "spent": 1,
+      "trace": "SMB"
+    },
+    {
+      "case": "above_step",
+      "counted": 1,
+      "reason": "ok",
+      "spent": 1,
+      "trace": "JMB"
+    },
+    {
+      "case": "mutated_status",
+      "counted": 0,
+      "reason": "status",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "mutated_value",
+      "counted": 0,
+      "reason": "encoded_range",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "mutated_encoding",
+      "counted": 0,
+      "reason": "encoding",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "mutated_branch",
+      "counted": 0,
+      "reason": "branch",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "mutated_mode",
+      "counted": 0,
+      "reason": "mode",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "lost_ledger",
+      "counted": 0,
+      "reason": "closed",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "mutated_high",
+      "counted": 0,
+      "reason": "encoded_range",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "mutated_negative",
+      "counted": 0,
+      "reason": "encoded_range",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "mutated_slew_constant",
+      "counted": 0,
+      "reason": "status",
+      "spent": 0,
+      "trace": "-"
+    },
+    {
+      "case": "spike",
+      "counted": 0,
+      "reason": "spike",
+      "spent": 0,
+      "trace": "-"
+    }
+  ],
+  "runs": [
+    [
+      "-O0"
+    ],
+    [
+      "-O2"
+    ],
+    [
+      "-O2",
+      "-fsanitize=undefined",
+      "-fsanitize-undefined-trap-on-error"
+    ]
+  ],
+  "source_sha256": "ea9060f714115064ed670f1b85205699534844e78a281b0846b3c6fce3d5469b",
+  "stage": "CLOCKGUARD18"
+}
