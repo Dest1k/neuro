@@ -189,6 +189,9 @@ and Sol's actual entry and release records. The standing authority is
 conditional. Until positive acceptance is recorded, only the previously
 approved single-purpose windows and their original conditions apply.
 DRAIN49 spent the primary chrony window and the first-entry exception.
+CLOCKRES56 spent the reserve on 20 December before the service switch.
+No one-off chrony window remains. Neither the gateway nor the hardware
+trial window may be repurposed for clock maintenance.
 Verify the remaining ledger, including the separately approved gateway
 fix. A real cutoff consumes a one-off slot even on failure. No fresh
 allowance follows from a new session, code change, event or restart.
@@ -218,9 +221,9 @@ a real end-to-end model reply, normal services and resource return. Never
 chain windows, replay closed attempts or repeat a known failure unchanged.
 Report results and service transitions to the owner.
 
-Prioritize PUBLIC50 on the approved real route with service open. Test
-every feasible prerequisite before any cutoff. Confirm the cause of the
-DRAIN49 failure and its correction before using the existing chrony reserve.
+After PUBLICLIVE54 and CLOCKRES56, diagnose the remaining delay after
+connection setup with user access open. Verify all feasible prerequisites
+before any cutoff. Keep the existing clock limits and hardware admission.
 Proceed to T → C upon existing admission, independently of notification
 upgrades or other research. Changes to inference configuration, weaker
 protections or out-of-program work need a separate owner decision.
