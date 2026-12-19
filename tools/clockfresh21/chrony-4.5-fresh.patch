@@ -1,0 +1,473 @@
+--- /dev/null
++++ b/fresh21.inc
+@@ -0,0 +1,171 @@
++/* SPDX-License-Identifier: GPL-2.0-only
++ * CLOCKFRESH21, Sol, 2026-12-19. Lab only: one SOCK, filter 1, poll -1.
++ * Time units are ns. A dedicated probe never enters the sample filter.
++ */
++#define MS21 INT64_C(1000000)
++#define SEC21 (1000 * MS21)
++struct stamp21 {
++  int64_t boot, mono, real;
++};
++struct exchange21 {
++  struct stamp21 tx;
++  int64_t span, map;
++  double offset;
++};
++static struct {
++  RCL_Instance clock;
++  struct stamp21 tick, floor, proof;
++  struct exchange21 anchor, sample;
++  int pending, failed, steady, qualifying, committing, missed;
++} guard;
++
++static int64_t
++read21(clockid_t id)
++{
++  struct timespec t;
++  if (clock_gettime(id, &t) < 0 || t.tv_sec < 0 || t.tv_sec > 4102444800LL)
++    LOG_FATAL("CLOCKFRESH21 unavailable clock");
++  return t.tv_sec * SEC21 + t.tv_nsec;
++}
++
++static struct stamp21
++stamp21(void)
++{
++  struct stamp21 s;
++  s.mono = read21(CLOCK_MONOTONIC);
++  s.real = read21(CLOCK_REALTIME);
++  s.boot = read21(CLOCK_BOOTTIME);
++  return s;
++}
++
++static int
++within21(struct stamp21 a, struct stamp21 b, int64_t limit)
++{
++  int64_t dm = b.mono - a.mono, db = b.boot - a.boot;
++  return a.boot >= a.mono && b.boot >= b.mono && b.real >= a.real &&
++         dm >= 0 && db >= 0 && dm < limit && db < limit &&
++         llabs(db - dm) < MS21 && llabs(b.real - a.real - dm) < 3 * MS21;
++}
++
++static void
++invalidate21(void)
++{
++  RCL_Instance i = guard.clock;
++  guard.steady |= guard.committing;
++  guard.committing = guard.pending = guard.qualifying = 0;
++  guard.failed = 1;
++  guard.missed = 0;
++  guard.anchor.tx.boot = 0;
++  guard.tick = guard.floor = stamp21();
++  SPF_DropSamples(i->filter);
++  SRC_ResetInstance(i->source);
++  REF_SetUnsynchronised();
++  LOG(LOGS_INFO, "F21 closed");
++}
++
++/* Allow a full 100 ms of tail within the 1300 ms budget. */
++static void
++check_gap21(struct stamp21 now)
++{
++  if (!within21(guard.tick, now, 600 * MS21) ||
++      (guard.qualifying && !within21(guard.proof, now, 90 * SEC21)) ||
++      (guard.anchor.tx.boot && !within21(guard.anchor.tx, now, 2400 * SEC21)) ||
++      (guard.pending && !within21(guard.sample.tx, now, 1200 * MS21)))
++    invalidate21();
++}
++
++void
++RCL_CheckGap(void)
++{
++  if (guard.clock)
++    check_gap21(stamp21());
++}
++
++/* T1 and T4 are bounded by the local measurement provider. The supplied
++   midpoint is raw, never chrony's cooked time. Use the full fixed worst
++   case (216 ms half span + 8 ms bound + 3 ms drift and rounding margin). */
++static int
++envelope21(double offset, double radius)
++{
++  double v = fabs(offset) + radius + 0.003000001;
++  return isfinite(v) && radius >= 0.0 &&
++         (v < 0.250 || (!guard.steady && v <= 1.0 && fabs(offset) > radius + 0.003));
++}
++
++int
++RCL_Fresh(void)
++{
++  struct stamp21 now = stamp21();
++  if (!guard.pending || !guard.anchor.tx.boot ||
++      !within21(guard.tick, now, 600 * MS21) ||
++      !within21(guard.sample.tx, now, 1200 * MS21) ||
++      (guard.qualifying && !within21(guard.proof, now, 90 * SEC21)) ||
++      !within21(guard.anchor.tx, now, 2400 * SEC21) ||
++      !envelope21(guard.sample.offset, 0.224))
++    guard.failed = 1;
++  return !guard.failed;
++}
++
++int
++RCL_FreshEstimate(double correction, double radius)
++{
++  /* Chrony reports the error with the opposite sign to the raw offset. */
++  if (!isfinite(radius) || radius < 0.0 ||
++      !envelope21(correction, MAX(radius, 0.224)) ||
++      fabs(correction + guard.sample.offset) > 0.224)
++    guard.failed = 1;
++  if (!RCL_Fresh())
++    return 0;
++  guard.committing = 1;
++  return 1;
++}
++
++void
++RCL_Submit(RCL_Instance i, struct timespec *midpoint, double offset,
++           int64_t boot, int64_t mono, unsigned int span, unsigned int reserve, int kind)
++{
++  struct stamp21 now;
++  struct timespec ref;
++  struct exchange21 e, *a = &guard.anchor;
++  RCL_CheckGap();
++  now = stamp21();
++  if (!midpoint || i != guard.clock || guard.pending || boot < mono ||
++      boot <= guard.floor.boot || mono <= guard.floor.mono ||
++      boot > now.boot || mono > now.mono || !span || span > 432 * MS21 ||
++      reserve < 3 * MS21 || reserve > 8 * MS21 || !envelope21(offset, 0.224))
++    goto reject;
++  e.tx.boot = boot;
++  e.tx.mono = mono;
++  e.tx.real = midpoint->tv_sec * SEC21 + midpoint->tv_nsec - span / 2;
++  e.span = span;
++  e.offset = offset;
++  e.map = e.tx.real - mono + llround(offset * SEC21);
++  if (!within21(e.tx, now, 1200 * MS21) ||
++      now.boot - boot < span || now.mono - mono < span)
++    goto reject;
++  if (kind == 1 && !a->tx.boot) {
++    guard.proof = e.tx;
++    guard.qualifying = 1;
++    guard.missed = 0;
++    guard.failed = 0;
++    *a = e;
++    LOG(LOGS_INFO, "F21 new probe");
++    return;
++  }
++  /* 8 ms per sample with 1 ms local timestamp margin on each side.
++     The provider must also enforce the actual CLOCKSTEADY1 bounds. */
++  if (kind != 2 || !a->tx.boot || boot - a->tx.boot <= a->span ||
++      mono - a->tx.mono <= a->span ||
++      !within21(a->tx, e.tx, 2400 * SEC21) ||
++      llabs(e.map - a->map) + 18 * MS21 >= 345 * MS21)
++    goto reject;
++  if (fabs(offset) + 0.227000001 < 0.250)
++    guard.steady = 1;
++  guard.sample = e;
++  guard.pending = 1;
++  UTI_AddDoubleToTimespec(midpoint, offset, &ref);
++  if (RCL_Fresh() && RCL_AddSample(i, midpoint, &ref, LEAP_Normal))
++    return;
++reject:
++  invalidate21();
++}
+--- a/refclock.h
++++ b/refclock.h
+@@ -1,2 +1,3 @@
++/* Modified 2026-12-19 by Sol: CLOCKFRESH21 isolated SOCK experiment, GPL-2.0-only. */
+ /*
+   chronyd/chronyc - Programs for keeping computer clocks accurate.
+@@ -76,4 +77,9 @@
+ extern void RCL_CheckDriverOptions(RCL_Instance instance, const char **options);
+ extern char *RCL_GetDriverOption(RCL_Instance instance, char *name);
++extern void RCL_CheckGap(void);
++extern int RCL_Fresh(void);
++extern int RCL_FreshEstimate(double correction, double radius);
++extern void RCL_Submit(RCL_Instance, struct timespec *, double,
++                       int64_t, int64_t, unsigned int, unsigned int, int);
+ extern int RCL_AddSample(RCL_Instance instance, struct timespec *sample_time,
+                          struct timespec *ref_time, int leap);
+--- a/refclock_sock.c
++++ b/refclock_sock.c
+@@ -1,2 +1,3 @@
++/* Modified 2026-12-19 by Sol: CLOCKFRESH21 isolated SOCK experiment, GPL-2.0-only. */
+ /*
+   chronyd/chronyc - Programs for keeping computer clocks accurate.
+@@ -59,85 +60,26 @@
+ };
+
+-/* On 32-bit glibc-based systems enable conversion between timevals using
+-   32-bit and 64-bit time_t to support SOCK clients compiled with different
+-   time_t size than chrony */
+-#ifdef __GLIBC_PREREQ
+-#if __GLIBC_PREREQ(2, 34) && __TIMESIZE == 32
+-#define CONVERT_TIMEVAL 1
+-#if defined(_TIME_BITS) && _TIME_BITS == 64
+-typedef int32_t alt_time_t;
+-typedef int32_t alt_suseconds_t;
+-#else
+-typedef int64_t alt_time_t;
+-typedef int64_t alt_suseconds_t;
+-#endif
+-struct alt_timeval {
+-  alt_time_t tv_sec;
+-  alt_suseconds_t tv_usec;
+-};
+-#endif
+-#endif
++/* Lab-only Linux amd64 ABI. Probes and measurements have distinct tags. */
++static void
++read_sample(int sockfd, int event, void *anything)
++{
++  struct {
++    struct sock_sample v;
++    int64_t boot, mono;
++    uint32_t span, reserve;
++  } msg;
++  struct timespec ts;
++  int n = recv(sockfd, &msg, sizeof(msg), MSG_TRUNC);
+
+-static void read_sample(int sockfd, int event, void *anything)
+-{
+-  char buf[sizeof (struct sock_sample) + 16];
+-  struct timespec sys_ts, ref_ts;
+-  struct sock_sample sample;
+-  RCL_Instance instance;
+-  int s;
+-
+-  instance = (RCL_Instance)anything;
+-
+-  s = recv(sockfd, buf, sizeof (buf), 0);
+-
+-  if (s < 0) {
+-    DEBUG_LOG("Could not read SOCK sample : %s", strerror(errno));
++  if (n != sizeof(msg) || msg.v.magic != SOCK_MAGIC || msg.v.pulse ||
++      msg.v.leap || (msg.v._pad != 1 && msg.v._pad != 2) ||
++      msg.v.tv.tv_sec < 1 || msg.v.tv.tv_sec > 4102444800LL ||
++      msg.v.tv.tv_usec < 0 || msg.v.tv.tv_usec >= 1000000) {
++    RCL_Submit(anything, NULL, 0, 0, 0, 0, 0, 0);
+     return;
+   }
+-
+-  if (s == sizeof (sample)) {
+-    memcpy(&sample, buf, sizeof (sample));
+-#ifdef CONVERT_TIMEVAL
+-  } else if (s == sizeof (sample) - sizeof (struct timeval) + sizeof (struct alt_timeval)) {
+-    struct alt_timeval atv;
+-    memcpy(&atv, buf, sizeof (atv));
+-#ifndef HAVE_LONG_TIME_T
+-    if (atv.tv_sec > INT32_MAX || atv.tv_sec < INT32_MIN ||
+-        atv.tv_usec > INT32_MAX || atv.tv_usec < INT32_MIN) {
+-      DEBUG_LOG("Could not convert 64-bit timeval");
+-      return;
+-    }
+-#endif
+-    sample.tv.tv_sec = atv.tv_sec;
+-    sample.tv.tv_usec = atv.tv_usec;
+-    DEBUG_LOG("Converted %d-bit timeval", 8 * (int)sizeof (alt_time_t));
+-    memcpy((char *)&sample + sizeof (struct timeval), buf + sizeof (struct alt_timeval),
+-           sizeof (sample) - sizeof (struct timeval));
+-#endif
+-  } else {
+-    DEBUG_LOG("Unexpected length of SOCK sample : %d != %ld",
+-              s, (long)sizeof (sample));
+-    return;
+-  }
+-
+-  if (sample.magic != SOCK_MAGIC) {
+-    DEBUG_LOG("Unexpected magic number in SOCK sample : %x != %x",
+-              (unsigned int)sample.magic, (unsigned int)SOCK_MAGIC);
+-    return;
+-  }
+-
+-  UTI_TimevalToTimespec(&sample.tv, &sys_ts);
+-  UTI_NormaliseTimespec(&sys_ts);
+-
+-  if (!UTI_IsTimeOffsetSane(&sys_ts, sample.offset))
+-    return;
+-
+-  UTI_AddDoubleToTimespec(&sys_ts, sample.offset, &ref_ts);
+-
+-  if (sample.pulse) {
+-    RCL_AddPulse(instance, &sys_ts, sample.offset);
+-  } else {
+-    RCL_AddSample(instance, &sys_ts, &ref_ts, sample.leap);
+-  }
++  UTI_TimevalToTimespec(&msg.v.tv, &ts);
++  RCL_Submit(anything, &ts, msg.v.offset, msg.boot, msg.mono,
++             msg.span, msg.reserve, msg.v._pad);
+ }
+
+--- a/refclock.c
++++ b/refclock.c
+@@ -1,2 +1,3 @@
++/* Modified 2026-12-19 by Sol: CLOCKFRESH21 isolated SOCK experiment, GPL-2.0-only. */
+ /*
+   chronyd/chronyc - Programs for keeping computer clocks accurate.
+@@ -85,4 +86,5 @@
+ /* Array of pointers to RCL_Instance_Record */
+ static ARR_Instance refclocks;
++#include "fresh21.inc"
+
+ static LOG_FileID logfileid;
+@@ -242,4 +244,10 @@
+   }
+
++  if (ARR_GetSize(refclocks) != 1 || inst->driver != &RCL_SOCK_driver ||
++      params->filter_length != 1 || inst->poll != -1 || inst->local ||
++      inst->pps_forced || inst->tai || inst->offset != 0.0 ||
++      inst->delay != 0.432 || inst->precision != 0.008)
++    LOG_FATAL("CLOCKFRESH21 requires the single fixed lab profile");
++
+   if (inst->driver->init && !inst->driver->init(inst))
+     LOG_FATAL("refclock %s initialisation failed", params->driver_name);
+@@ -272,4 +280,6 @@
+     RCL_Instance inst = get_refclock(i);
+
++    guard.clock = inst;
++    guard.tick = guard.floor = stamp21();
+     SRC_SetActive(inst->source);
+     inst->timeout_id = SCH_AddTimeoutByDelay(0.0, poll_timeout, (void *)inst);
+@@ -431,5 +441,5 @@
+   sample.root_dispersion = dispersion;
+
+-  return SPF_AccumulateSample(instance->filter, &sample);
++  return RCL_Fresh() && SPF_AccumulateSample(instance->filter, &sample);
+ }
+
+@@ -766,4 +776,8 @@
+   RCL_Instance inst = (RCL_Instance)arg;
+
++  struct stamp21 tick = stamp21();
++
++  check_gap21(tick);
++  guard.tick = tick;
+   poll = inst->poll;
+
+@@ -792,8 +806,22 @@
+       }
+
++      if (!RCL_Fresh())
++        goto reject;
+       SRC_UpdateReachability(inst->source, 1);
+       SRC_UpdateStatus(inst->source, stratum, inst->leap_status);
++      if (!RCL_Fresh() || REF_IsLeapSecondClose(&sample.time, sample.offset))
++        goto reject;
+       SRC_AccumulateSample(inst->source, &sample);
++      if (!RCL_Fresh())
++        goto reject;
+       SRC_SelectSource(inst->source);
++      if (guard.failed || !RCL_Fresh())
++        goto reject;
++      guard.anchor = guard.sample;
++      guard.steady |= guard.committing;
++      if (guard.committing)
++        guard.qualifying = 0;
++      guard.committing = guard.missed = 0;
++      guard.pending = 0;
+
+       if (inst->local)
+@@ -802,8 +830,16 @@
+       log_sample(inst, &sample.time, 1, 0, 0.0, sample.offset, sample.peer_dispersion);
+     } else {
++      /* Do not reuse regression history after losing all reach bits. */
++      if (guard.anchor.tx.boot && ++guard.missed >= SOURCE_REACH_BITS)
++        goto reject;
+       SRC_UpdateReachability(inst->source, 0);
+     }
+   }
+
++  if (!guard.pending)
++    goto schedule;
++reject:
++  invalidate21();
++schedule:
+   inst->timeout_id = SCH_AddTimeoutByDelay(UTI_Log2ToDouble(poll), poll_timeout, arg);
+ }
+--- a/sched.c
++++ b/sched.c
+@@ -1,2 +1,3 @@
++/* Modified 2026-12-19 by Sol: CLOCKFRESH21 isolated SOCK experiment, GPL-2.0-only. */
+ /*
+   chronyd/chronyc - Programs for keeping computer clocks accurate.
+@@ -30,4 +31,5 @@
+
+ #include "sysincl.h"
++#include "refclock.h"
+
+ #include "array.h"
+@@ -835,4 +837,5 @@
+     last_select_ts_err = err;
+
++    RCL_CheckGap();  /* Before a ready command or a queued sample can run. */
+     if (status < 0) {
+       if (!need_to_exit && errsv != EINTR) {
+--- a/sources.c
++++ b/sources.c
+@@ -1,2 +1,3 @@
++/* Modified 2026-12-19 by Sol: CLOCKFRESH21 isolated SOCK experiment, GPL-2.0-only. */
+ /*
+   chronyd/chronyc - Programs for keeping computer clocks accurate.
+@@ -32,4 +33,5 @@
+
+ #include "sysincl.h"
++#include "refclock.h"
+
+ #include "sources.h"
+@@ -1323,4 +1325,6 @@
+     }
+
++    if (!RCL_Fresh())
++      return;
+     selected_source_index = max_score_index;
+     log_selection_source(LOGS_INFO, "Selected source %s", sources[selected_source_index]);
+@@ -1368,4 +1372,6 @@
+                              &src_frequency, &src_frequency_sd, &src_skew);
+
++  if (!RCL_Fresh())
++    return;
+   REF_SetReference(sources[selected_source_index]->stratum,
+                    leap_status, combined,
+--- a/reference.c
++++ b/reference.c
+@@ -1,2 +1,3 @@
++/* Modified 2026-12-19 by Sol: CLOCKFRESH21 isolated SOCK experiment, GPL-2.0-only. */
+ /*
+   chronyd/chronyc - Programs for keeping computer clocks accurate.
+@@ -29,4 +30,5 @@
+
+ #include "sysincl.h"
++#include "refclock.h"
+
+ #include "memory.h"
+@@ -1028,4 +1030,6 @@
+                       &frequency, &skew, &residual_frequency);
+
++  if (!RCL_FreshEstimate(offset - uncorrected_offset, 0.5 * root_delay + root_dispersion))
++    return;
+   if (!is_offset_ok(offset))
+     return;
+@@ -1061,4 +1065,7 @@
+   }
+
++  /* Last decision in the simulated (-x) path. */
++  if (!RCL_Fresh())
++    return;
+   /* Adjust the clock */
+   LCL_AccumulateFrequencyAndOffset(frequency, accumulate_offset,
+--- a/main.c
++++ b/main.c
+@@ -1,2 +1,3 @@
++/* Modified 2026-12-19 by Sol: CLOCKFRESH21 isolated SOCK experiment, GPL-2.0-only. */
+ /*
+   chronyd/chronyc - Programs for keeping computer clocks accurate.
+@@ -558,4 +559,8 @@
+   }
+
++  if (!print_config && (clock_control || getuid() == 0 || !nofork || do_init_rtc ||
++                        reload || ref_mode != REF_ModeNormal))
++    LOG_FATAL("CLOCKFRESH21 requires a non-root lab with -d -x and no RTC init");
++
+   if (user_check && getuid() != 0)
+     LOG_FATAL("Not superuser");
