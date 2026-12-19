@@ -1,0 +1,49 @@
+{
+  "clock_plus_read_estimate_ns_per_admit": 28621.763025,
+  "clock_source_sha256": "ead0ade623e6ccb7c366e9d313af74569a735b70685fe4607842058c5eb63a1d",
+  "counted_overhead_ns_per_admit": -232.878553125,
+  "empty_read_ns_per_call": 6268.068025,
+  "estimate_share_of_pipecpu9_quiet_minus_lease": 0.8501934657656319,
+  "estimate_share_of_plain_admit": 0.948560854541255,
+  "iterations_per_run": 20000,
+  "measure_source_sha256": "baba53c63a97dee85d6aeebdee350758cca8b715878a0acad35beb7563b3b639",
+  "notes": [
+    "No per-attempt nested timing is used inside admit_prepared; only counters and outer series times are measured.",
+    "The estimate uses the observed steady and wall counts plus one EAGAIN per call. Costs are measured separately.",
+    "Local call costs are not server measurements and do not decompose the whole control path."
+  ],
+  "pairs_per_mode": 8,
+  "per_mode": {
+    "counted": {
+      "elapsed_ns_mean": 598820063.25,
+      "elapsed_ns_median": 604085067.5,
+      "empty_reads_mean": 20000.0,
+      "reads_mean": 20000.0,
+      "steady_calls_mean": 60000.0,
+      "wall_calls_mean": 20000.0
+    },
+    "plain": {
+      "elapsed_ns_mean": 603477634.3125,
+      "elapsed_ns_median": 602540562.5
+    },
+    "read": {
+      "elapsed_ns_mean": 125361360.5,
+      "elapsed_ns_median": 125662249.0
+    },
+    "steady": {
+      "elapsed_ns_mean": 111856536.1875,
+      "elapsed_ns_median": 112276056.0
+    },
+    "wall": {
+      "elapsed_ns_mean": 111504291.4375,
+      "elapsed_ns_median": 114528663.5
+    }
+  },
+  "plain_admit_ns": 30173.881715625,
+  "probe_sha256": "58c177ec00ab3380cb574ff52c655f327e10a6f2bbf6fa4b0ef28da7986523c5",
+  "schema": "neuro.pipeclock22.measurement.v1",
+  "steady_calls_per_admit": 3.0,
+  "steady_now_ns_per_call": 5592.826809375,
+  "wall_calls_per_admit": 1.0,
+  "wall_now_ns_per_call": 5575.214571875
+}
