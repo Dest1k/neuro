@@ -46,6 +46,12 @@ class ThawTests(unittest.TestCase):
             obj.poll.assert_called_once_with(200)
         return record
 
+    def test_late_refusal_does_not_publish(self):
+        record = {}
+        with self.assertRaises(AssertionError):
+            observe_once(self.group, record, 0)
+        self.assertEqual(record, {})
+
     def test_one_change(self):
         r = self.notify(lambda: self.state(0))
         self.assertEqual(
