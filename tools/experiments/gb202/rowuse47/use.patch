@@ -1,0 +1,91 @@
+--- a/native/pearl/pearl_input.cpp
++++ b/native/pearl/pearl_input.cpp
+@@ -19,6 +19,9 @@
+ #include <vector>
+
+ namespace neuro::pearl {
++#ifdef NEURO_ROWUSE47
++#include "row.inc"
++#endif
+ namespace {
+
+ // The donor's mining-config selectors are process globals. This lock serializes
+@@ -366,12 +369,28 @@
+ }
+
+ void resume_signal(SignalCommitment& cache, const Request& request, const Digest& job_key,
+-                   const std::function<void()>& control = {}) {
++                   const std::function<void()>& control = {}
++#ifdef NEURO_ROWUSE47
++                   , RowForecast* forecast = nullptr, std::uint64_t ticket = 0
++#endif
++                   ) {
+     if (request.attempt_index == cache.attempt) return;
+     std::vector<std::uint64_t> dirty;
+     dirty.reserve(static_cast<std::size_t>(request.attempt_index - cache.attempt) *
+                   (fullk::inner / digest_chunk));
+     cache.state = SignalState::invalid;
++#ifdef NEURO_ROWUSE47
++    if (forecast && request.attempt_index == cache.attempt + 1 &&
++        row_forecast_matches(*forecast, request, cache.stamp, ticket)) {
++        cache.row_seed = forecast->row_seed;
++        cache.changed_row = forecast->row;
++        std::copy(forecast->row_bytes.begin(), forecast->row_bytes.end(),
++                  cache.signal.data() + static_cast<std::size_t>(cache.changed_row) * fullk::inner);
++        cache.mutation_rows.push_back(cache.changed_row);
++        mark_changed_row(dirty, cache.changed_row);
++        forecast->valid = false;
++    } else
++#endif
+     for (std::uint32_t index = cache.attempt + 1; index <= request.attempt_index; ++index) {
+         mutate_cached_row(cache, request, index);
+         mark_changed_row(dirty, cache.changed_row);
+@@ -453,7 +472,13 @@
+     return true;
+ }
+
++#ifdef NEURO_ROWUSE47
++static PreparedInput prepare_zero_b_impl(const Request& request,
++                                         const std::function<void()>& control,
++                                         RowForecast* forecast, std::uint64_t ticket) {
++#else
+ PreparedInput prepare_zero_b(const Request& request, const std::function<void()>& control) {
++#endif
+     // All untrusted dimensions/configuration are rejected before any donor call.
+     validate_request(request);
+     // cp_noise's get_random_hash copies a native int32 into a byte message.
+@@ -498,7 +523,11 @@
+                            request.attempt_index >= signal_cache.attempt;
+     const std::uint32_t prior_attempt = resumable ? signal_cache.attempt : 0;
+     if (resumable) {
++#ifdef NEURO_ROWUSE47
++        resume_signal(signal_cache, request, result.job_key, control, forecast, ticket);
++#else
+         resume_signal(signal_cache, request, result.job_key, control);
++#endif
+     } else {
+         replay_signal(signal_cache, request, result.job_key, seed, control);
+     }
+@@ -622,6 +651,22 @@
+     return result;
+ }
+
++#ifdef NEURO_ROWUSE47
++PreparedInput prepare_zero_b(const Request& request, const std::function<void()>& control) {
++    return prepare_zero_b_impl(request, control, nullptr, 0);
++}
++
++PreparedInput prepare_zero_b_forecast(const Request& request,
++                                      const std::function<void()>& control,
++                                      RowForecast& forecast, std::uint64_t ticket) {
++    struct ResetForecast {
++        RowForecast& forecast;
++        ~ResetForecast() noexcept { forecast = RowForecast{}; }
++    } reset{forecast};
++    return prepare_zero_b_impl(request, control, &forecast, ticket);
++}
++#endif
++
+ namespace {
+
+ void materialize_locked(PreparedInput& prepared) {
