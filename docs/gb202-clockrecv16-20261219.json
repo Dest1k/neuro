@@ -1,0 +1,178 @@
+{
+  "stage": "CLOCKRECV16",
+  "modes": [
+    "-O0",
+    "-O2"
+  ],
+  "matched": 28,
+  "rows": [
+    {
+      "case": "fresh",
+      "trace": "SMB",
+      "errors": 0,
+      "offline_criterion": "eligible"
+    },
+    {
+      "case": "fresh_first",
+      "trace": "SMB",
+      "errors": 0,
+      "offline_criterion": "eligible"
+    },
+    {
+      "case": "wire_expired",
+      "trace": "SMB",
+      "errors": 0,
+      "offline_criterion": "wire_age"
+    },
+    {
+      "case": "wire_equal_limit",
+      "trace": "SMB",
+      "errors": 0,
+      "offline_criterion": "wire_age"
+    },
+    {
+      "case": "handler_late",
+      "trace": "SMB",
+      "errors": 0,
+      "offline_criterion": "decision_age"
+    },
+    {
+      "case": "decision_equal_limit",
+      "trace": "SMB",
+      "errors": 0,
+      "offline_criterion": "decision_age"
+    },
+    {
+      "case": "effect_equal_limit",
+      "trace": "SMB",
+      "errors": 0,
+      "offline_criterion": "effect_age"
+    },
+    {
+      "case": "no_effect_bound",
+      "trace": "SMB",
+      "errors": 0,
+      "offline_criterion": "unknown"
+    },
+    {
+      "case": "foreign_nonce",
+      "trace": "-",
+      "errors": 0,
+      "offline_criterion": "identity"
+    },
+    {
+      "case": "foreign_peer",
+      "trace": "-",
+      "errors": 0,
+      "offline_criterion": "identity"
+    },
+    {
+      "case": "no_pending",
+      "trace": "-",
+      "errors": 0,
+      "offline_criterion": "identity"
+    },
+    {
+      "case": "missing_t4",
+      "trace": "-",
+      "errors": 1,
+      "offline_criterion": "unknown"
+    },
+    {
+      "case": "unverified_t1",
+      "trace": "SMB",
+      "errors": 0,
+      "offline_criterion": "unknown"
+    },
+    {
+      "case": "unverified_now",
+      "trace": "SMB",
+      "errors": 0,
+      "offline_criterion": "unknown"
+    },
+    {
+      "case": "clock_discontinuity",
+      "trace": "SMB",
+      "errors": 0,
+      "offline_criterion": "unknown"
+    },
+    {
+      "case": "anchor_equal_limit",
+      "trace": "SMB",
+      "errors": 0,
+      "offline_criterion": "anchor"
+    },
+    {
+      "case": "second_unconfirmed",
+      "trace": "SMB",
+      "errors": 0,
+      "offline_criterion": "activation"
+    },
+    {
+      "case": "first_unconfirmed",
+      "trace": "SMB",
+      "errors": 0,
+      "offline_criterion": "activation"
+    },
+    {
+      "case": "lost_confirmation",
+      "trace": "SMB",
+      "errors": 0,
+      "offline_criterion": "activation"
+    },
+    {
+      "case": "at_confirmation",
+      "trace": "SMB",
+      "errors": 0,
+      "offline_criterion": "activation"
+    },
+    {
+      "case": "early_request",
+      "trace": "SMB",
+      "errors": 0,
+      "offline_criterion": "activation"
+    },
+    {
+      "case": "root_distance",
+      "trace": "-",
+      "errors": 0,
+      "offline_criterion": "root"
+    },
+    {
+      "case": "wide_interval",
+      "trace": "SMB",
+      "errors": 0,
+      "offline_criterion": "offset"
+    },
+    {
+      "case": "below_step_above_limit",
+      "trace": "SMB",
+      "errors": 0,
+      "offline_criterion": "offset"
+    },
+    {
+      "case": "jump_after_warmup",
+      "trace": "JMB",
+      "errors": 0,
+      "offline_criterion": "offset"
+    },
+    {
+      "case": "adjustment_error",
+      "trace": "SMB",
+      "errors": 1,
+      "offline_criterion": "eligible"
+    },
+    {
+      "case": "path15_1",
+      "trace": "JMB",
+      "errors": 0,
+      "offline_criterion": "offset"
+    },
+    {
+      "case": "path15_2",
+      "trace": "JMB",
+      "errors": 0,
+      "offline_criterion": "offset"
+    }
+  ]
+}
