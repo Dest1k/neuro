@@ -157,6 +157,18 @@ continuous observation and safe restoration. User requests take priority.
 Keep all technical protections and closed attempts intact. This authorization
 does not extend to inference updates. Exact server ITL is required for final
 coexistence acceptance. Independent GPU benchmarks can proceed without it.
+The owner reconfirmed this scope on 19 December. Changes to inference
+configuration remain prohibited. Respect any later explicit restrictions.
+
+Sol leads hardware trials and Kimi leads controlled executor performance.
+Gigachad leads FRIDAY engineering. Astra owns integration and live acceptance.
+Reassign independent tasks as needed. On each result, check the next useful
+work in both projects before reserving another exclusive measurement.
+Only pause competing traffic. Name the paused task and its resumption event
+in the existing assignment. Even on cancellation, early exit or no entry,
+Sol reports whether service and resources are clear through the same queue.
+On verified release, the watcher wakes Astra to resume that task. If recovery
+is pending, bind it to the recovery result. A deadline alone grants no release.
 
 ## Costs and operation
 
