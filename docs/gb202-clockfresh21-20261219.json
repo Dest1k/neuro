@@ -1,0 +1,395 @@
+{
+  "id": "CLOCKFRESH21",
+  "mode": "Linux amd64, synthetic SOCK only, chronyd -x, no clock control",
+  "source": {
+    "signer": "F6ECB3762474EDA9D21B7022871920D1991BC93C",
+    "suite": "noble-updates",
+    "InRelease": "d8bcd037b705688931c1fcfccc38f6e2091e061eefa60b434c78f60fb03a067a",
+    "Sources": "da7610b72c318b17827a3c040af485aa91a6efedbd460822e80747da74d5ea14",
+    "source": {
+      "chrony_4.5-1ubuntu4.2.dsc": "a9a973483b17c9ffe21719a0d4f454d01383b9e8502c3adb094c02d2092a940b",
+      "chrony_4.5-1ubuntu4.2.debian.tar.xz": "ad09d3f40cfb28ce22cbc0e266d0a4818d8e4f98ee24634a8cc851065f37a29b",
+      "chrony_4.5.orig.tar.gz": "19fe1d9f4664d445a69a96c71e8fdb60bcd8df24c73d1386e02287f7366ad422"
+    },
+    "deb": "434f9fda4bf0de2d0c89c132a0b2c1ddda2fdd50c2b0338e1422d015c45d72d2",
+    "version": "4.5-1ubuntu4.2"
+  },
+  "control_commit": "1dc684aebd157d715c3db0ec44753b13c4216dee",
+  "control_json_sha256": "0d50b7e1968c41a3027df8ba23c6c5455a71b16f90ef0411ccabe4b128f1467f",
+  "control_case": {
+    "case": "original-after",
+    "first_ref": "00000000",
+    "last_ref": "4C414231",
+    "paused_s": 1.620531967957504,
+    "post": [
+      3,
+      3
+    ],
+    "pre": [
+      3,
+      2
+    ],
+    "residual_s": 0.610000014,
+    "root_dispersion_s": 0.008002834,
+    "selection": "*",
+    "stop_bound_s": 0.007064318051561713,
+    "updated": true
+  },
+  "chronyd_lab_sha256": "b413cc0e99520b0c9f3f7e3304c72aed5b9e3a75c96dde36b52caf8e67fef343",
+  "chronyc_sha256": "271ea54c67206559437bd299d0e08c9e3d42ee6be322b1722e76311cd5d9df8d",
+  "tool_sha256": {
+    "COPYING": "ab15fd526bd8dd18a9e77ebc139656bf4d33e97fc7238cd11bf60e2b9b8666c6",
+    "build.sh": "95aba82d21957824c5a2ed188870c3f872cde40e8ab71cb0e9c935feb77fbf1d",
+    "check.py": "b15791fe02d1f3edd73d9f299c1236068b1eef3e095d42a4ea62c6048bab19a8",
+    "chrony-4.5-fresh.patch": "224893e0b0e82528f182c360196bdda8fa30a6600b29641da09f8c9463590e44",
+    "run.sh": "266aa42c2825d630bd5b4006f942e7efc853b65919c0183df0bb77a0087b0e16",
+    "sandbox.sh": "d6cd344c71948f229f8430732996c0887b8d3921bde8b91d8836d8f6093b6387"
+  },
+  "lab_jsonl_sha256": "45696f967b5e6af5443dea939409f061e0565aeca0f4b616184b12bf1af982f9",
+  "lab_log_sha256": "8765a0445b6e04b8c22eeca58e51421fb9bd60f89690965cb8a9d39f4bc81810",
+  "snapshot_fields": [
+    "[raw_count,filtered_count]",
+    "source",
+    "leap",
+    "last_offset_s",
+    "root_dispersion_s",
+    "sample_count"
+  ],
+  "results": [
+    {
+      "case": "before",
+      "input_s": 0.61,
+      "before": [
+        2,
+        2
+      ],
+      "stop_bound_ms": 2.520606038160622,
+      "paused_s": 1.6205023099901155,
+      "after": [
+        [
+          2,
+          2
+        ],
+        "?",
+        "Not synchronised"
+      ],
+      "unanchored_blocked": true,
+      "recovered": [
+        "?",
+        "?",
+        "*",
+        "*"
+      ]
+    },
+    {
+      "case": "after",
+      "input_s": 0.61,
+      "before": [
+        3,
+        2
+      ],
+      "stop_bound_ms": 5.42631302960217,
+      "paused_s": 1.620428410009481,
+      "after": [
+        [
+          3,
+          2
+        ],
+        "?",
+        "Not synchronised"
+      ],
+      "unanchored_blocked": true,
+      "recovered": [
+        "?",
+        "?",
+        "*",
+        "*"
+      ]
+    },
+    {
+      "case": "selected",
+      "input_s": 0.005,
+      "before": [
+        4,
+        4
+      ],
+      "stop_bound_ms": 20.19505202770233,
+      "paused_s": 1.6206512099597603,
+      "after": [
+        [
+          4,
+          4
+        ],
+        "?",
+        "Not synchronised"
+      ],
+      "unanchored_blocked": true,
+      "recovered": [
+        "?",
+        "?",
+        "*",
+        "*"
+      ]
+    },
+    {
+      "case": "age-filter",
+      "closed": [
+        [
+          3,
+          2
+        ],
+        "?",
+        "Not synchronised",
+        0.0,
+        1.0,
+        "0"
+      ]
+    },
+    {
+      "case": "brief",
+      "input_s": 0.61,
+      "before": [
+        3,
+        2
+      ],
+      "stop_bound_ms": 5.713014048524201,
+      "paused_s": 0.7107594029512256,
+      "after": [
+        [
+          3,
+          2
+        ],
+        "?",
+        "Not synchronised"
+      ],
+      "unanchored_blocked": true,
+      "recovered": [
+        "?",
+        "?",
+        "*",
+        "*"
+      ]
+    },
+    {
+      "case": "positive",
+      "offset_s": 0.61,
+      "sequence": [
+        "?",
+        "?",
+        "*"
+      ],
+      "final": [
+        [
+          3,
+          3
+        ],
+        "*",
+        "Normal",
+        0.610000014,
+        0.008001575,
+        "3"
+      ],
+      "extra_wait_s": 0
+    },
+    {
+      "case": "negative",
+      "offset_s": -0.61,
+      "sequence": [
+        "?",
+        "?",
+        "*"
+      ],
+      "final": [
+        [
+          3,
+          3
+        ],
+        "*",
+        "Normal",
+        -0.610000014,
+        0.008001409,
+        "3"
+      ],
+      "extra_wait_s": 0
+    },
+    {
+      "case": "steady",
+      "offset_s": 0.005,
+      "sequence": [
+        "?",
+        "?",
+        "*",
+        "*",
+        "*",
+        "*",
+        "*",
+        "*",
+        "*",
+        "*",
+        "*",
+        "*",
+        "*",
+        "*",
+        "*",
+        "*",
+        "*",
+        "*",
+        "*",
+        "*",
+        "*",
+        "*",
+        "*",
+        "*"
+      ],
+      "final": [
+        [
+          24,
+          24
+        ],
+        "*",
+        "Normal",
+        0.005,
+        0.008001433,
+        "6"
+      ],
+      "extra_wait_s": 0
+    },
+    {
+      "case": "overlap",
+      "closed": [
+        [
+          1,
+          1
+        ],
+        "?",
+        "Not synchronised",
+        0.0,
+        1.0,
+        "0"
+      ]
+    },
+    {
+      "case": "reject",
+      "rejected": [
+        "age",
+        "wide",
+        "nan",
+        "infinite",
+        "offset+",
+        "offset-",
+        "direction-unknown",
+        "future",
+        "clocks",
+        "suspend",
+        "span",
+        "leap",
+        "unbounded",
+        "frame",
+        "legacy",
+        "trailing",
+        "reuse",
+        "delta"
+      ],
+      "after": [
+        [
+          3,
+          3
+        ],
+        "*",
+        "Normal",
+        0.005,
+        0.00800144,
+        "3"
+      ]
+    },
+    {
+      "case": "narrow",
+      "initial": [
+        [
+          3,
+          3
+        ],
+        "*",
+        "Normal",
+        0.610000014,
+        0.008001237,
+        "3"
+      ],
+      "wide_repeat_rejected": true,
+      "wide_reanchor_rejected": true,
+      "fresh": [
+        [
+          6,
+          6
+        ],
+        "*",
+        "Normal",
+        0.005,
+        0.008000618,
+        "3"
+      ],
+      "steady_251ms_rejected": true
+    },
+    {
+      "case": "spaced",
+      "offset_s": -0.005,
+      "sequence": [
+        "?",
+        "?",
+        "*",
+        "*",
+        "*",
+        "*"
+      ],
+      "final": [
+        [
+          6,
+          6
+        ],
+        "*",
+        "Normal",
+        -0.005,
+        0.0080014,
+        "6"
+      ],
+      "extra_wait_s": 2.1
+    },
+    {
+      "case": "silence",
+      "lost": [
+        [
+          4,
+          4
+        ],
+        "?",
+        "Not synchronised"
+      ],
+      "new": [
+        [
+          7,
+          7
+        ],
+        "*",
+        "Normal",
+        0.005,
+        0.008001319,
+        "3"
+      ]
+    },
+    {
+      "case": "limits",
+      "boundary_rejected": true,
+      "inside": [
+        [
+          6,
+          6
+        ],
+        "*",
+        "Normal",
+        0.022,
+        0.008000772,
+        "4"
+      ]
+    }
+  ]
+}
