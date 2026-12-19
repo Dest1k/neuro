@@ -478,7 +478,8 @@ void InferenceGate::refresh(Clock::time_point now, std::int64_t* read_ns) {
             // Reclaim or contention on the output lock may outlast this HOLD.
             // Recheck the same frame at the ACK stamp, preserving its original
             // monotonic expiry and any later commands already in the pipe.
-            if (proof_mode && !pipe->still_open()) {
+            // A Linux writer can vanish during reclaim even without a proof worker.
+            if (pipe && !pipe->still_open()) {
                 grant = {};
                 status.store(-1);
                 lock.unlock();

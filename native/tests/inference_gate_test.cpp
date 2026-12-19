@@ -52,12 +52,48 @@ struct ControlPair {
 };
 
 void check_pipe(bool emit_snapshots = false) {
-    const auto frame = [](int seq, int rate, int age = 0) {
+    const auto frame = [](int seq, int rate, int age = 0, bool trim = false) {
         const auto now = duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count();
         return "NIF1 " + std::to_string(now - age) + " " + std::to_string(seq)
-             + " " + std::to_string(rate) + (seq == 1 ? " 1\n" : " 0\n");
+             + " " + std::to_string(rate) + (seq == 1 || trim ? " 1\n" : " 0\n");
     };
     std::atomic<int> state{-2};
+#if defined(__linux__)
+    // The writer can disappear after reading HOLD, including inside the
+    // synchronous reclaim callback. Test both sides of that callback.
+    for (bool during_reclaim : {true, false}) {
+        ControlPair pair;
+        std::ostringstream events;
+        std::atomic<std::uint64_t> tiles{0};
+        static int* close_on_release = nullptr;
+        const auto drop = [] {
+            if (close_on_release) ControlPair::close_end(*close_on_release);
+            release();
+        };
+        InferenceGate gate({}, state, drop, &events, pair.fds[0], &tiles, std::string(32, 'c'));
+        pair.send(frame(1, 0));
+        pair.send(frame(2, 1000));
+        require(!gate.admit_prepared() && gate.admit_prepared(), "initial HOLD and GRANT");
+        const auto before = trims;
+        gate.finish(gate.begin_compute());
+        pair.send(frame(3, 0, 0, true));
+        const auto initial = events.str();
+        bool refused = false;
+        try { gate.admit_prepared(); } catch (const std::logic_error&) { refused = true; }
+        require(refused && initial == events.str() && trims == before, "ACK before confirmation");
+        if (during_reclaim) close_on_release = &pair.fds[1];
+        else ControlPair::close_end(pair.fds[1]);
+        tiles = 128;
+        gate.confirm_attempt(true);
+        close_on_release = nullptr;
+        const auto log = events.str();
+        require(state == -1 && log.find("NRESUME1 2 ") != std::string::npos &&
+                log.find("NDRAIN2 3 ") == std::string::npos &&
+                log.find("NPIPE1 CLOSED ") != std::string::npos &&
+                !gate.admit_prepared() && events.str() == log && trims == before + 1,
+                during_reclaim ? "lost pipe during reclaim" : "lost pipe after HOLD");
+    }
+#endif
     for (bool hit : {false, true}) {
         ControlPair pair;
         std::ostringstream events;
