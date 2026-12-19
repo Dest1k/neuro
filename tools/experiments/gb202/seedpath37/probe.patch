@@ -1,0 +1,364 @@
+--- a/probe.cpp
++++ b/probe.cpp
+@@ -1,4 +1,4 @@
+ // SPDX-License-Identifier: MIT
+-// Paired CPU measurement of permitted(bool) with rollover refresh on or off.
++// SEEDPATH37: keep forced refresh and observe every controlled series boundary.
+ #include "fixture.hpp"
+
+@@ -11,7 +11,7 @@
+ using Clock = std::chrono::steady_clock;
+ using I = std::int64_t;
+-constexpr char scope[] = "ROLLCOST14-closed";
++constexpr char scope[] = "SEEDPATH37-closed";
+ thread_local bool armed = false;
+-thread_local bool in_poll = false;
++
+
+ I stamp() {
+@@ -31,18 +31,24 @@
+ }
+
++
++struct Edge {
++    I last = 0, file_in = 0, file_out = 0, dir_in = 0, dir_out = 0;
++    I poll_in = 0, poll_out = 0, cleared = 0, released = 0, ready = 0;
++    I denied = 0, admitted = 0, next = 0;
++    int success = 0, rewrites = 0;
++    I cancel_in = 0, cancel_out = 0, retry_in = 0, retry_out = 0;
++};
++
+ struct Trial {
+-    std::string scenario, variant, generation = "0123456789abcdef0123456789abcdef";
++    std::string scenario, generation = "0123456789abcdef0123456789abcdef";
+     int tap[2]{-1, -1}, ack[2]{-1, -1};
+     std::atomic<bool> stop{false};
+-    std::atomic<int> calls{0}, admit_calls{0}, requested_calls{0}, forced_calls{0};
+-    std::atomic<int> poll_reads{0}, poll_read_data{0};
+-    int permit_result = -1, drops = 0, calls_at_ack = -1, resume_index = -1;
+-    bool refresh = false;
++    std::atomic<int> calls{0}, admit_calls{0}, forced_calls{0};
++    int drops = 0, calls_at_ack = -1;
++    I first_call = 0, last_call = 0;
++    std::vector<Edge> edges;
+     std::mutex mu;
+     std::condition_variable cv;
+     bool entered = false, released = false;
+-    I compute64_end = 0, compute65 = 0;
+-    I file_entry = 0, file_return = 0, dir_entry = 0, dir_return = 0;
+-    I poll_begin = 0, poll_end = 0;
+     I hold_start = 0, read3 = 0, drop3 = 0, ack3 = 0, received3 = 0, grant4 = 0, read4 = 0;
+     EngineStats stats;
+@@ -100,8 +106,4 @@
+ void observe_read(int fd, const void* bytes, ssize_t size) {
+     if (!test) return;
+-    if (in_poll && fd == test->tap[0]) {
+-        ++test->poll_reads;
+-        if (size > 0) ++test->poll_read_data;
+-    }
+     if (fd != test->tap[0] || size <= 0) return;
+     const std::string_view text(static_cast<const char*>(bytes), static_cast<std::size_t>(size));
+@@ -119,22 +121,32 @@
+     std::ofstream out(root / "result.json");
+     check(static_cast<bool>(out), "result JSON");
+-    out << "{\"schema\":\"neuro.rollcost14.result.v1\",\"scenario\":\"" << t.scenario
+-        << "\",\"variant\":\"" << t.variant << '"';
++    out << "{\"schema\":\"neuro.seedpath37.v1\",\"scenario\":\"" << t.scenario << '"';
+     const auto field = [&](const char* name, I value) { out << ",\"" << name << "\":" << value; };
+     for (const auto& [name, value] : std::vector<std::pair<const char*, I>>{
+-        {"compute64_end", t.compute64_end}, {"compute65", t.compute65},
+-        {"file_entry", t.file_entry}, {"file_return", t.file_return},
+-        {"dir_entry", t.dir_entry}, {"dir_return", t.dir_return},
+-        {"poll_begin", t.poll_begin}, {"poll_end", t.poll_end},
+-        {"poll_reads", t.poll_reads.load()}, {"poll_read_data", t.poll_read_data.load()},
+-        {"requested_calls", t.requested_calls.load()}, {"forced_calls", t.forced_calls.load()},
+-        {"permit_result", t.permit_result}, {"admit_calls", t.admit_calls.load()},
++        {"forced_calls", t.forced_calls.load()}, {"admit_calls", t.admit_calls.load()},
++        {"first_call", t.first_call}, {"last_call", t.last_call},
+         {"hold_start", t.hold_start}, {"read3", t.read3}, {"drop3", t.drop3}, {"ack3", t.ack3},
+         {"received3", t.received3}, {"grant4", t.grant4}, {"read4", t.read4},
+         {"calls", t.calls.load()}, {"calls_at_ack", t.calls_at_ack},
+         {"attempts", t.stats.attempts.load()}, {"cancelled", t.stats.cancelled.load()},
+-        {"drops", t.drops}, {"resume_index", t.resume_index},
++        {"drops", t.drops}, {"tiles", static_cast<I>(t.stats.tiles.load())},
+         {"series", static_cast<I>(series)}, {"next_index", next}}) field(name, value);
+-    out << "}\n";
++    out << ",\"edges\":[";
++    bool first = true;
++    for (const auto& e : t.edges) {
++        if (!first) out << ',';
++        first = false;
++        out << "{\"success\":" << e.success;
++        field("rewrites", e.rewrites);
++        field("cancel_in", e.cancel_in); field("cancel_out", e.cancel_out);
++        field("retry_in", e.retry_in); field("retry_out", e.retry_out);
++        field("last", e.last); field("file_in", e.file_in); field("file_out", e.file_out);
++        field("dir_in", e.dir_in); field("dir_out", e.dir_out);
++        field("poll_in", e.poll_in); field("poll_out", e.poll_out);
++        field("cleared", e.cleared); field("released", e.released); field("ready", e.ready);
++        field("denied", e.denied); field("admitted", e.admitted); field("next", e.next);
++        out << '}';
++    }
++    out << "]}\n";
+     std::ofstream events(root / "events.log");
+     events << t.events.str();
+@@ -142,11 +154,20 @@
+ }
+
+-void exercise(const fs::path& root, const std::string& scenario, const std::string& variant) {
++void exercise(const fs::path& root, const std::string& scenario, const fs::path& initial) {
+     if (!fs::exists(root)) fs::create_directories(root);
+     check(fs::is_directory(root) && fs::is_empty(root), "experiment directory is not empty");
++    if (scenario == "init") {
++        MinerLedger fresh(root / "ledger.bin", scope);
++        check(fresh.healthy(), "initial ledger");
++        return;
++    }
++    check(fs::copy_file(initial, root / "ledger.bin"), "copy common starting ledger");
++    const bool hold = scenario != "continuous";
++    const int count = hold ? (scenario == "first" ? 1 : 2) : 12;
+     Trial t;
++    t.edges.reserve(count);
+     t.scenario = scenario;
+-    t.variant = variant;
+-    t.refresh = variant == "refresh";
++
++
+     test = &t;
+     check(::pipe(t.tap) == 0 && ::pipe(t.ack) == 0, "fixture pipes");
+@@ -160,5 +181,5 @@
+     opt.gate = &gate;
+     opt.defer_a_noise = opt.reserve_group = true;
+-    opt.max_attempts = scenario == "continuous" ? 66 : 65;
++    opt.max_attempts = count * 64 + (hold ? 1 : 2);
+     opt.result_queue_cap = 1;
+     opt.shape = {1536, 5120};
+@@ -168,11 +189,14 @@
+         t.indices.push_back(input.signal_attempt);
+         check(number < opt.max_attempts, "too many compute calls");
+-        if (number == 63) {
++        if (!number) t.first_call = stamp();
++        if (number + 1 == opt.max_attempts) t.last_call = stamp();
++        if (input.signal_attempt == 63) {
++            check(!armed && t.edges.size() < static_cast<unsigned>(count), "unexpected edge");
+             armed = true;
+-            t.compute64_end = stamp();
+-        } else if (number == 64) {
++            t.edges.emplace_back();
++            t.edges.back().last = stamp();
++        } else if (armed) {
++            t.edges.back().next = stamp();
+             armed = false;
+-            t.resume_index = static_cast<int>(input.signal_attempt);
+-            t.compute65 = stamp();
+         }
+         neuro::fullk::Result result;
+@@ -188,9 +212,9 @@
+     until([&] { return t.stats.jobs == 1; }, "initial job");
+     t.send(2, 1000, false);
+-    if (scenario == "hold") {
++    if (hold) {
+         {
+             std::unique_lock<std::mutex> lock(t.mu);
+             check(t.cv.wait_for(lock, std::chrono::seconds(15), [&] { return t.entered; }),
+-                  "rollover fsync entry");
++                  "rollover preparation entry");
+         }
+         t.send(3, 0, true);
+@@ -202,5 +226,7 @@
+         t.received3 = t.receive_ack(3, line);
+         t.calls_at_ack = t.calls.load();
+-        // Do not wait for permitted() to return before resuming.
++        // ACK may arrive from service_control during preparation. Wait for
++        // settlement so the controller never regrants the reserved zero.
++        until([&] { return t.stats.cancelled == 1; }, "settled cancellation");
+         t.send(4, 1000, false);
+     }
+@@ -213,33 +239,19 @@
+
+     check(t.indices.size() == static_cast<std::size_t>(t.calls), "index trace size");
+-    for (std::size_t i = 0; i < 64; ++i) check(t.indices[i] == i, "first series index");
+-    check(t.poll_begin && t.poll_end >= t.poll_begin && t.file_entry && t.file_return >= t.file_entry &&
+-          t.dir_entry && t.dir_return >= t.dir_entry && t.requested_calls >= 1,
+-          "missing rollover observations");
+-    check(!t.stats.fatal && !t.stats.errors && !t.stats.unknown && ledger.healthy(), "healthy settlement");
+-    if (scenario == "continuous") {
+-        check(t.calls == 66 && t.stats.misses == 66 && t.stats.cancelled == 0 &&
+-              t.indices[64] == 0 && t.indices[65] == 1 && t.admit_calls == 66 &&
+-              t.requested_calls == 1 && t.permit_result == 1,
+-              "continuous GRANT");
+-    } else {
+-        const int lost = t.permit_result;
+-        check(t.calls == 65 && t.stats.misses == 65 && t.calls_at_ack == 64 && t.drops == 2 &&
+-              (lost == 0 || lost == 1) && t.stats.cancelled == lost && t.resume_index == lost &&
+-              t.indices[64] == static_cast<std::uint32_t>(lost) && t.admit_calls == 65 + lost &&
+-              t.hold_start <= t.read3 && t.read3 <= t.drop3 && t.drop3 <= t.ack3 &&
+-              t.dir_return <= t.ack3 && t.ack3 <= t.received3 && t.received3 <= t.grant4 &&
+-              t.grant4 <= t.read4 && t.read4 <= t.compute65,
+-              "HOLD/ACK/resume ordering");
+-        check(t.events.str().find(" 3932160 ") != std::string::npos &&
+-              t.events.str().find("NRESUME1 4 ") != std::string::npos,
+-              "HOLD snapshot or resume marker");
+-    }
+-    if (variant == "refresh") {
+-        const int expected = scenario == "continuous" ? 1 : 2;
+-        check(t.forced_calls == expected, "forced refresh count");
+-        if (scenario == "hold") check(t.permit_result == 0 && t.stats.cancelled == 0, "refresh lost index zero");
+-    } else {
+-        check(t.forced_calls == 0, "cached variant used forced refresh");
++    check(t.calls == opt.max_attempts && t.stats.misses == t.calls &&
++          t.stats.attempts == t.calls && t.stats.cancelled == int(hold) &&
++          t.stats.tiles == std::uint64_t(t.calls) * 61440 && t.admit_calls == t.calls + int(hold) &&
++          t.forced_calls == count && t.edges.size() == static_cast<unsigned>(count) &&
++          !t.stats.fatal && !t.stats.errors && !t.stats.unknown && ledger.healthy(), "accounting");
++    for (int i = 0; i < t.calls; ++i)
++        check(t.indices[i] == static_cast<unsigned>(hold && i == count * 64 ? 1 : i % 64), "index trace");
++    if (hold) {
++        const auto& edge = t.edges.back();
++        check(t.calls_at_ack == count * 64 && t.drops == 2 &&
++              edge.cleared <= t.hold_start && t.hold_start <= edge.released &&
++              edge.released <= t.read3 && t.read3 <= t.drop3 && t.drop3 <= t.ack3 &&
++              t.ack3 <= t.received3 && t.received3 <= t.grant4 && edge.denied <= t.grant4 &&
++              t.grant4 <= t.read4 && t.read4 <= edge.admitted && edge.admitted <= edge.next,
++              "HOLD settlement and resume");
+     }
+     const auto copy = root / "reopened.bin";
+@@ -250,6 +262,6 @@
+     parsed.connection = 1;
+     const auto plan = reopened.claim(parsed, true, false);
+-    const auto expected = scenario == "continuous" ? 2 : 1 + t.stats.cancelled.load();
+-    check(plan.series == 2 && plan.index == static_cast<std::uint32_t>(expected) && reopened.healthy() &&
++    const auto expected = 2;
++    check(plan.series == static_cast<unsigned>(count + 1) && plan.index == static_cast<std::uint32_t>(expected) && reopened.healthy() &&
+           reopened.report_json().find("\"uncertain\":0") != std::string::npos,
+           "reopened prefix");
+@@ -278,48 +290,65 @@
+     return result;
+ }
++extern "C" void seedpath37_clear(bool eligible) {
++    check(test && armed && eligible, "missed controlled v3 replay");
++    auto& e = test->edges.back();
++    check(!e.cleared, "second replay");
++    e.cleared = stamp();
++    if ((test->scenario == "first" && test->calls == 64) ||
++        (test->scenario == "repeat" && test->calls == 128)) {
++        std::unique_lock<std::mutex> lock(test->mu);
++        test->entered = true;
++        test->cv.notify_all();
++        check(test->cv.wait_for(lock, std::chrono::seconds(15), [] { return test->released; }),
++              "release preparation");
++    }
++    e.released = stamp();
++}
++extern "C" void seedpath37_success(int code) {
++    check(test && armed, "success outside replay");
++    auto& e = test->edges.back();
++    check(!e.success && e.released && !e.ready, "unexpected seed path");
++    e.success = code;
++}
++extern "C" void seedpath37_ready() {
++    check(test && armed, "unexpected replay");
++    auto& e = test->edges.back();
++    check(e.released && !e.ready, "missing clear");
++    e.ready = stamp();
++}
+ extern "C" int __wrap_fsync(int fd) {
+-    if (!test || !armed || test->stats.attempts != 64) return __real_fsync(fd);
++    if (!test || !armed) return __real_fsync(fd);
+     struct stat info {};
+     check(::fstat(fd, &info) == 0, "identify fsync descriptor");
+-    const bool directory = S_ISDIR(info.st_mode);
+-    if (!directory && !test->file_entry) {
+-        test->file_entry = stamp();
+-        if (test->scenario == "hold") {
+-            {
+-                std::lock_guard<std::mutex> lock(test->mu);
+-                test->entered = true;
+-                test->cv.notify_all();
+-            }
+-            {
+-                std::unique_lock<std::mutex> lock(test->mu);
+-                check(test->cv.wait_for(lock, std::chrono::seconds(15), [&] { return test->released; }),
+-                      "release fsync");
+-            }
+-        }
+-        const int result = __real_fsync(fd);
+-        test->file_return = stamp();
+-        return result;
+-    }
+-    if (directory && !test->dir_entry) test->dir_entry = stamp();
+-    const int result = __real_fsync(fd);
+-    if (directory && !test->dir_return) test->dir_return = stamp();
+-    return result;
++    auto& e = test->edges.back();
++    const bool dir = S_ISDIR(info.st_mode);
++    // Settling a cancelled reservation drops grouping. Re-cover the suffix
++    // on retry. Account for both durable writes separately from claim().
++    if (e.denied) {
++        auto& begin = e.rewrites == 0 ? e.cancel_in : e.retry_in;
++        auto& end = e.rewrites == 0 ? e.cancel_out : e.retry_out;
++        check(e.rewrites < 2 && (dir ? begin != 0 : begin == 0), "rewrite sequence");
++        if (!dir) begin = stamp();
++        const int rc = __real_fsync(fd);
++        if (dir) { end = stamp(); ++e.rewrites; }
++        return rc;
++    }
++    auto& begin = dir ? e.dir_in : e.file_in;
++    auto& end = dir ? e.dir_out : e.file_out;
++    check(!begin, "extra fsync");
++    begin = stamp();
++    const int rc = __real_fsync(fd);
++    end = stamp();
++    return rc;
+ }
+ extern "C" bool __wrap__ZN5neuro4host13InferenceGate9permittedEb(void* gate, bool force) {
+-    if (test && force) {
+-        ++test->requested_calls;
+-        if (!test->poll_begin) test->poll_begin = stamp();
+-        in_poll = true;
+-    }
+-    const bool effective = force && test && test->refresh;
+-    const bool result = __real__ZN5neuro4host13InferenceGate9permittedEb(gate, effective);
+-    if (test && force) {
+-        in_poll = false;
+-        if (effective) ++test->forced_calls;
+-        if (!test->poll_end) {
+-            test->poll_end = stamp();
+-            test->permit_result = result ? 1 : 0;
+-        }
+-    }
++    if (!force) return __real__ZN5neuro4host13InferenceGate9permittedEb(gate, force);
++    check(test && armed, "forced check outside transition");
++    auto& e = test->edges.back();
++    ++test->forced_calls;
++    e.poll_in = stamp();
++    const bool result = __real__ZN5neuro4host13InferenceGate9permittedEb(gate, force);
++    e.poll_out = stamp();
++    check(result, "unexpected grant loss");
+     return result;
+ }
+@@ -327,4 +356,8 @@
+     const bool result = __real__ZN5neuro4host13InferenceGate14admit_preparedEPl(gate, read_ns);
+     if (test) ++test->admit_calls;
++    if (test && armed) {
++        auto& e = test->edges.back();
++        (result ? e.admitted : e.denied) = stamp();
++    }
+     return result;
+ }
+@@ -332,10 +365,10 @@
+ int main(int argc, char** argv) {
+     alarm(40);
+-    check(argc == 4, "usage: rollcost14_probe continuous|hold refresh|cached DIR");
+-    const std::string scenario = argv[1], variant = argv[2];
+-    check((scenario == "continuous" || scenario == "hold") &&
+-          (variant == "refresh" || variant == "cached"), "unknown scenario or variant");
++    check(argc == 4, "usage: seedpath37 init|continuous|first|repeat LEDGER DIR");
++    const std::string scenario = argv[1];
++    check(scenario == "init" || scenario == "continuous" || scenario == "first" ||
++          scenario == "repeat", "unknown scenario");
+     check(::setenv("RAYON_NUM_THREADS", "2", 1) == 0, "Rayon configuration");
+-    exercise(argv[3], scenario, variant);
++    exercise(argv[3], scenario, argv[2]);
+     return 0;
+ }

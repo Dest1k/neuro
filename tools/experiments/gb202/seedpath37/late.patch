@@ -1,0 +1,27 @@
+--- a/probe.cpp
++++ b/probe.cpp
+@@ -164,5 +164,5 @@
+     check(fs::copy_file(initial, root / "ledger.bin"), "copy common starting ledger");
+     const bool hold = scenario != "continuous";
+-    const int count = hold ? (scenario == "first" ? 1 : 2) : 12;
++    const int count = hold ? (scenario == "first" ? 1 : 12) : 12;
+     Trial t;
+     t.edges.reserve(count);
+@@ -296,5 +296,5 @@
+     e.cleared = stamp();
+     if ((test->scenario == "first" && test->calls == 64) ||
+-        (test->scenario == "repeat" && test->calls == 128)) {
++        (test->scenario == "late" && test->calls == 768)) {
+         std::unique_lock<std::mutex> lock(test->mu);
+         test->entered = true;
+@@ -365,8 +365,8 @@
+ int main(int argc, char** argv) {
+     alarm(40);
+-    check(argc == 4, "usage: seedpath37 init|continuous|first|repeat LEDGER DIR");
++    check(argc == 4, "usage: seedpath37 init|continuous|first|late LEDGER DIR");
+     const std::string scenario = argv[1];
+     check(scenario == "init" || scenario == "continuous" || scenario == "first" ||
+-          scenario == "repeat", "unknown scenario");
++          scenario == "late", "unknown scenario");
+     check(::setenv("RAYON_NUM_THREADS", "2", 1) == 0, "Rayon configuration");
+     exercise(argv[3], scenario, argv[2]);
