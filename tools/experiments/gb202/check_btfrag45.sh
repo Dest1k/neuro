@@ -9,6 +9,7 @@ lane=../../../native/cuda/fullk_lane.cuh
 sed -n '/^    const int wm = /,/^    const int bo = /p' "$lane" >"$tmp/offsets.inc"
 sed -n '/^            for (int first = /,/^            }$/p' "$lane" >"$tmp/loop.inc"
 grep -q NEURO_BTFRAG45 "$tmp/loop.inc"
+grep -q NEURO_AFRAG46 "$tmp/loop.inc"
 cat >"$tmp/check.cpp" <<'CPP'
 #include <cassert>
 #include <cstdint>
@@ -32,7 +33,11 @@ int main() {
                 };
                 const auto mma_16832 = [&](auto& dest, const auto& a, const auto& b) {
                     const unsigned k = (ops / 32) * 32;
+#ifdef NEURO_AFRAG46
+                    const unsigned i = (ops % 32) / 8, j = ops % 8;
+#else
                     const unsigned i = ops % 4, j = (ops % 32) / 4;
+#endif
                     assert(&dest == &d[8 * i + j]);
                     assert(dest[0] == 4 * unsigned(m) + 2 * unsigned(half) + ops / 32);
                     for (int x = 0; x < 4; ++x)
@@ -52,7 +57,8 @@ int main() {
     std::printf("verified %u MMA operand selections\n", calls);
 }
 CPP
-for flag in '' '-DNEURO_BTFRAG45=1'; do
+for flag in '' '-DNEURO_BTFRAG45=1' '-DNEURO_AFRAG46=1'; do
+    printf '%s ' "${flag:-control}"
     "${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror -Wno-unknown-pragmas $flag \
         "$tmp/check.cpp" -o "$tmp/check"
     "$tmp/check"

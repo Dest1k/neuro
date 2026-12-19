@@ -213,15 +213,16 @@ void fullk_kernel_lane(const std::int8_t* a, const std::int8_t* bt,
             const unsigned cur = base + half_k * panel;
             #pragma unroll
             for (int first = 0; first < 2; first += Group) {
-#ifdef NEURO_BTFRAG45
+#if defined(NEURO_BTFRAG45) || defined(NEURO_AFRAG46)
                 if constexpr (Packed && Group == 1 && Transcript && Stripe == 2 &&
                               Rows == 128 && Cols == 128) {
-                    // Consume both column pairs of each Bt fragment before loading
-                    // the next. The four A fragments serve all eight pairs.
-                    std::uint32_t af[4][4];
                     const int k = first * 32;
                     const unsigned ap = cur + (ao ^ k);
                     const unsigned bp = cur + (bo ^ k);
+#ifdef NEURO_BTFRAG45
+                    // Consume both column pairs of each Bt fragment before loading
+                    // the next. The four A fragments serve all eight pairs.
+                    std::uint32_t af[4][4];
                     #pragma unroll
                     for (int i = 0; i < 4; ++i)
                         ldmatrix_x4(af[i], ap + i * 16 * 64);
@@ -237,30 +238,50 @@ void fullk_kernel_lane(const std::int8_t* a, const std::int8_t* bt,
                                 mma_16832(d[8 * i + 2 * p + q], af[i], b);
                         }
                     }
-                    continue;
-                }
-#endif
-                std::uint32_t af[Group][4][4], bf[Group][4][4];
-                #pragma unroll
-                for (int s = 0; s < Group; ++s) {
-                    const int k = (first + s) * 32;
-                    const unsigned ap = cur + (ao ^ k);
-                    const unsigned bp = cur + (bo ^ k);
+#else
+                    // Keep all four Bt fragments. Reuse each A immediately
+                    // across the eight column pairs of one accumulator row.
+                    std::uint32_t bf[4][4];
+                    #pragma unroll
+                    for (int p = 0; p < 4; ++p)
+                        ldmatrix_x4(bf[p], bp + p * 16 * 64);
                     #pragma unroll
                     for (int i = 0; i < 4; ++i) {
-                        ldmatrix_x4(af[s][i], ap + i * 16 * 64);
-                        ldmatrix_x4(bf[s][i], bp + i * 16 * 64);
-                    }
-                }
-                #pragma unroll
-                for (int s = 0; s < Group; ++s) {
-                    #pragma unroll
-                    for (int j = 0; j < 8; ++j) {
-                        const int pos = 2 * (j & 1);
-                        const std::uint32_t b[2] = {bf[s][j >> 1][pos], bf[s][j >> 1][pos + 1]};
+                        std::uint32_t af[4];
+                        ldmatrix_x4(af, ap + i * 16 * 64);
                         #pragma unroll
-                        for (int i = 0; i < 4; ++i)
-                            mma_16832(d[8 * i + j], af[s][i], b);
+                        for (int j = 0; j < 8; ++j) {
+                            const int pos = 2 * (j & 1);
+                            const std::uint32_t b[2] = {bf[j >> 1][pos], bf[j >> 1][pos + 1]};
+                            mma_16832(d[8 * i + j], af, b);
+                        }
+                    }
+#endif
+                } else
+#endif
+                {
+                    std::uint32_t af[Group][4][4], bf[Group][4][4];
+                    #pragma unroll
+                    for (int s = 0; s < Group; ++s) {
+                        const int k = (first + s) * 32;
+                        const unsigned ap = cur + (ao ^ k);
+                        const unsigned bp = cur + (bo ^ k);
+                        #pragma unroll
+                        for (int i = 0; i < 4; ++i) {
+                            ldmatrix_x4(af[s][i], ap + i * 16 * 64);
+                            ldmatrix_x4(bf[s][i], bp + i * 16 * 64);
+                        }
+                    }
+                    #pragma unroll
+                    for (int s = 0; s < Group; ++s) {
+                        #pragma unroll
+                        for (int j = 0; j < 8; ++j) {
+                            const int pos = 2 * (j & 1);
+                            const std::uint32_t b[2] = {bf[s][j >> 1][pos], bf[s][j >> 1][pos + 1]};
+                            #pragma unroll
+                            for (int i = 0; i < 4; ++i)
+                                mma_16832(d[8 * i + j], af[s][i], b);
+                        }
                     }
                 }
             }
