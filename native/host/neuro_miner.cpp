@@ -265,6 +265,9 @@ void print_usage() {
         << "--release-context        Выгружать контекст CUDA при длительной паузе инференса.\n"
         << "--journal-per-device     Отдельный журнал для каждого номера GPU.\n"
         << "--stop-file FILE         Завершить работу при появлении файла.\n"
+#ifdef NEURO_EXPERIMENTAL_PROOF_WORKER
+        << "--proof-worker           Проверять находки отдельно при синхронной работе под управлением канала.\n"
+#endif
         << "Дополнительно: --device N выбирает GPU, --cpu считает на процессоре.\n";
 }
 
@@ -281,6 +284,7 @@ int run(int argc, char** argv) {
     std::string config_path, inference_path, stop_path;
     bool per_device = false, release_context = false, progress = false, wide = false;
     bool compact = false, batch = false, drain_events = false, timing = false, pipe = false;
+    neuro::host::EngineOptions options;
 #if defined(NEURO_GB202GEO1)
     bool shape_report = false;
 #endif
@@ -308,6 +312,12 @@ int run(int argc, char** argv) {
         else if (arg == "--progress") progress = true;
         else if (arg == "--inference-pipe") pipe = true;
         else if (arg == "--attempt-timing") timing = true;
+#ifdef NEURO_EXPERIMENTAL_PROOF_WORKER
+        else if (arg == "--proof-worker") {
+            if (options.proof_worker) fail("Повтор --proof-worker.");
+            options.proof_worker = true;
+        }
+#endif
 #if defined(NEURO_GB202GEO1)
         else if (arg == "--shape-report") shape_report = true;
 #endif
@@ -350,6 +360,15 @@ int run(int argc, char** argv) {
     if (pipe && (!inference_path.empty() || !drain_events || !progress))
         fail("--inference-pipe требует --progress, --drain-events и отдельный stdin без --inference-state.");
     const bool controlled = pipe || !inference_path.empty();
+#ifdef NEURO_EXPERIMENTAL_PROOF_WORKER
+    if (options.proof_worker) {
+        if (batch) fail("--proof-worker несовместим с --batch.");
+        if (config.backend != "cuda") fail("--proof-worker требует CUDA.");
+        if (!pipe || !progress || !drain_events || drain_generation.empty())
+            fail("--proof-worker требует --inference-pipe, --progress, --drain-events и --drain-tiles.");
+        if (timing) fail("--proof-worker не сочетается с --attempt-timing.");
+    }
+#endif
     if (compact) {
         if (wide || (!batch && !controlled) || config.backend != "cuda" ||
             config.rows != 1024 || config.cols != 1024)
@@ -413,7 +432,33 @@ int run(int argc, char** argv) {
 #endif
     if (release_context && (!use_cuda || !controlled))
         fail("--release-context требует CUDA и контроллер.");
+    neuro::host::EngineStats stats;
+    std::unique_ptr<neuro::host::InferenceGate> gate;
+    const auto open_gate = [&] {
+        neuro::host::InferenceGate::Reclaim reclaim = nullptr;
+#ifdef NEURO_MINER_CUDA
+        if (release_context) reclaim = &neuro::host::reclaim_idle_cuda_context;
+#endif
+        gate = std::make_unique<neuro::host::InferenceGate>(
+            inference_path, stats.inference_duty, reclaim, drain_events ? &std::cout : nullptr, pipe ? 0 : -1,
+            drain_generation.empty() ? nullptr : &stats.tiles, drain_generation);
+        options.gate = gate.get();
+    };
+#ifdef NEURO_EXPERIMENTAL_PROOF_WORKER
+    // Validate the actual stdin descriptor before device discovery and ledger creation.
+    // Keep this same gate for the sole issuer. Do not consume a grant here.
+    if (options.proof_worker) {
+        try {
+            open_gate();
+        } catch (const std::invalid_argument&) {
+            fail("--proof-worker требует отдельный канал чтения на stdin.");
+        }
+    }
+#endif
 #ifndef NEURO_MINER_CUDA
+#ifdef NEURO_EXPERIMENTAL_PROOF_WORKER
+    if (options.proof_worker) fail("В этой сборке нет CUDA для --proof-worker.");
+#endif
     if (use_cuda) fail("В этой сборке нет CUDA. Запустите с --cpu или соберите Windows-пакет с CUDA.");
 #endif
     if (config.tls && !neuro::wire::PoolSession::tls_linked())
@@ -437,7 +482,6 @@ int run(int argc, char** argv) {
     (void)use_cuda;
 #endif
 
-    neuro::host::EngineOptions options;
     neuro::host::AttemptProfile profile;
     if (timing) options.timing = &profile;
     options.shape = {config.rows, config.cols};
@@ -480,18 +524,7 @@ int run(int argc, char** argv) {
     neuro::host::Coordinator coordinator;
     neuro::host::MinerLedger ledger(config.journal, config.pool_host);
     neuro::wire::PoolSession pool(session);
-    neuro::host::EngineStats stats;
-    std::unique_ptr<neuro::host::InferenceGate> gate;
-    if (controlled) {
-        neuro::host::InferenceGate::Reclaim reclaim = nullptr;
-#ifdef NEURO_MINER_CUDA
-        if (release_context) reclaim = &neuro::host::reclaim_idle_cuda_context;
-#endif
-        gate = std::make_unique<neuro::host::InferenceGate>(
-            inference_path, stats.inference_duty, reclaim, drain_events ? &std::cout : nullptr, pipe ? 0 : -1,
-            drain_generation.empty() ? nullptr : &stats.tiles, drain_generation);
-        options.gate = gate.get();
-    }
+    if (controlled && !gate) open_gate();
     const auto compute = [&](const neuro::fullk::Input& input) {
 #ifdef NEURO_MINER_CUDA
         if (use_cuda) {
