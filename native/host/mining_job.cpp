@@ -472,14 +472,20 @@ Result Coordinator::evaluate_claimed(const Ticket& ticket, const Compute& comput
         // A replacement may cancel work at a checkpoint. Once checking a
         // hit, a failure must survive that cancellation and prevent an ACK.
         checking_hit = true;
-        const auto panel = defer_a_noise
-            ? pearl::materialize_proof_panel(prepared, tile.row, tile.col)
-            : extract_panel(prepared.noisy, tile);
+        // The worker exclusively borrows this attempt's prepared input until
+        // call returns. Deferred materialization can fill signal_a under the
+        // donor lock. Only the issuer services the gate during this interval.
+        const auto make_panel = [&prepared, tile, defer_a_noise] {
+            return defer_a_noise
+                ? pearl::materialize_proof_panel(prepared, tile.row, tile.col)
+                : extract_panel(prepared.noisy, tile);
+        };
+        const auto panel = worker ? worker->call(make_panel) : make_panel();
         if (!step(Stage::before_proof)) return result;
         check_selected_tile(panel, request.shape, arithmetic, tile);
         if (stale()) return result;
         // The narrow input has already been materialized and independently
-        // checked. No worker reads the process cache or touches the gate.
+        // checked. Build and verify need neither the process cache nor the gate.
         const auto build = [&request, &input = std::as_const(prepared), tile, defer_a_noise] {
             return defer_a_noise ? proof::build_deferred_plain(request, input, tile)
                                  : proof::build_plain(request, input, tile);

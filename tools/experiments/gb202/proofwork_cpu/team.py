@@ -19,9 +19,9 @@ ORDERS = ((0, 1, 1, 0), (1, 0, 0, 1))
 METRICS = ("read_hold", "dropped", "verdict", "ack", "flush")
 
 
-def parse(output, ledger, mode, generation):
-    stats, _ = check.validate(output, SCENARIO, 0, mode, generation)
-    check.evidence(output, SCENARIO, generation)  # includes the fleet reader
+def parse(output, ledger, mode, generation, *, scenario=SCENARIO):
+    stats, _ = check.validate(output, scenario, 0, mode, generation)
+    check.evidence(output, scenario, generation)  # includes the fleet reader
     lines = [line.split() for line in output.splitlines() if line]
 
     def one(name, index=0, tag=None):

@@ -419,8 +419,8 @@ void InferenceGate::service_proof() {
         held_seen = ns(Clock::now());
         held_frame = std::move(frame);
     }
-    // Compute is synchronized, the lease is gone and the proof sees only
-    // immutable host data. A warm HOLD can be followed by urgent trim
+    // Compute is synchronized and the lease is gone. Panel preparation uses
+    // host data disjoint from reclaim. A warm HOLD can be followed by trim
     // in the same read or on a later tick. Only reclaim may run ahead.
     if (reclaim && !released && (sample.release || pipe->following_release())) {
         reclaim();

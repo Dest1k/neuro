@@ -48,6 +48,9 @@ def schedule():
             "reject_swap",
         }:
             yield case, 1, 1
+    for case in ("early_build", "drop_early", "early_eof",
+                 "panel_hold", "drop_panel", "panel_eof", "panel_fail_swap"):
+        yield case, 0, 1
 
 
 def validate(text, case, index, mode, generation):
@@ -64,9 +67,13 @@ def validate(text, case, index, mode, generation):
     assert stats[2] == stats[3] == stats[5] == stats[6]
     assert int(stats[4]) == int(stats[6]) * int(group[5])
     assert all(e[2] == calls[0][2] for e in events)
-    assert all((c[2] != c[3]) == (mode == 1) for c in calls)
+    if case == "panel_fail_swap":
+        assert mode == 1 and index == 0 and calls[0][3:5] == ["0", "0"]
+        assert calls[0][8:] == ["0"] * 4 + ["-1", "0"]
+    else:
+        assert all((c[2] != c[3]) == (mode == 1) for c in calls)
     expected = ["NDRAIN2 1"]
-    if case.startswith(("drop_", "reject")) or case == "build_exception":
+    if case.startswith(("drop_", "reject")) or case in ("build_exception", "panel_fail_swap"):
         assert stats[8:10] == ["1", "1"]
         assert int(stats[6]) == index + case.startswith("drop_")
         if index:
@@ -79,12 +86,12 @@ def validate(text, case, index, mode, generation):
             if case.startswith("reject")
             else "reclaim"
             if case.startswith("drop_")
-            else "builder"
+            else "panel" if case == "panel_fail_swap" else "builder"
         )
     else:
         assert stats[8:10] == ["0", "0"]
         expected.append("NRESUME1 2")
-        if case in ("eof", "held_eof"):
+        if case in ("eof", "held_eof", "early_eof", "panel_eof"):
             expected.append("NPIPE1 CLOSED")
         elif case == "ttl":
             expected.append("NDRAIN2 4")
@@ -108,6 +115,19 @@ def validate(text, case, index, mode, generation):
             assert max(int(c[9]), int(c[11])) <= ack
     if mode == 1 and case in {"slow_verify", "build_stall", "stop"}:
         assert int(times[5]) <= int(times[8]) <= int(times[10]) <= int(calls[index][11])
+    if case in {"panel_hold", "drop_panel", "panel_eof", "panel_fail_swap"}:
+        read = int(times[6 if case == "panel_eof" else 5])
+        entered, dropped, replaced, released = map(int, times[7:11])
+        assert int(calls[0][7]) <= int(times[1]) <= int(times[3]) <= read <= entered <= released
+        if case == "drop_panel":
+            assert dropped == 0
+        else:
+            assert entered <= dropped <= released
+        if case == "panel_fail_swap":
+            assert dropped <= replaced <= released
+        else:
+            hit, = rows("hit")
+            assert released <= int(hit[2]) <= int(calls[0][8])
     return stats[1:], actual
 
 

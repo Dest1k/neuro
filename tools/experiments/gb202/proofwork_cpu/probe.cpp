@@ -40,7 +40,8 @@ struct Event {
 struct Trial {
     std::string which;
     int index=0,mode=0;
-    bool build=false,natural=false,invalid=false,replace=false,after=false,fatal=false;
+    bool panel_pause=false;
+    bool build=false,natural=false,invalid=false,replace=false,after=false,fatal=false,early=false;
     int tap[2]{-1,-1};
     EngineStats stats;
     ScriptPool pool;
@@ -98,16 +99,18 @@ struct Trial {
     }
     void configure(std::string test,int k,int mode_){
         which=std::move(test); index=k; mode=mode_;
-        natural=which=="natural_build" || which=="natural_verify";
-        build=which=="natural_build" || which=="build_stall" || which=="stale_build" ||
+        panel_pause=which=="panel_hold" || which=="drop_panel" || which=="panel_eof" || which=="panel_fail_swap";
+        early=which=="early_build" || which=="drop_early" || which=="early_eof";
+        natural=which=="natural_build" || which=="natural_verify" || early;
+        build=which=="early_build" || which=="natural_build" || which=="build_stall" || which=="stale_build" ||
               which=="build_exception" || which=="drop_build" || which=="trim_build";
         invalid=which=="reject" || which=="reject_swap" || which=="reject_eof" ||
                 which=="reject_drop" || which=="reject_trim";
-        replace=which=="stale_build" || which=="stale_verified" || which=="reject_swap" || which=="build_exception";
+        replace=which=="panel_fail_swap" || which=="stale_build" || which=="stale_verified" || which=="reject_swap" || which=="build_exception";
         after=replace;
         const bool valid_drop=which=="drop_exception" || which=="drop_build" ||
-                              which=="drop_pending" || which=="drop_trim";
-        fatal=invalid || which=="build_exception" || valid_drop;
+                              which=="drop_pending" || which=="drop_trim" || which=="drop_early" || which=="drop_panel";
+        fatal=invalid || which=="panel_fail_swap" || which=="build_exception" || valid_drop;
         expected=index+int((!fatal || valid_drop) && !replace);
         check(k>=0 && k<=1 && ::pipe(tap)==0,"fixture init");
     }
@@ -137,7 +140,7 @@ void drop() {
     t.drop_owner=tid();
     ++t.releases;
     if(t.which=="drop_exception" || t.which=="reject_drop" || t.which=="drop_build" ||
-       t.which=="drop_pending" || t.which=="drop_trim" || t.which=="reject_trim")
+       t.which=="drop_early" || t.which=="drop_panel" || t.which=="drop_pending" || t.which=="drop_trim" || t.which=="reject_trim")
         throw std::runtime_error("controlled reclaim failure");
     t.dropped=ns(); // no CUDA: only the end of a synthetic reclaim
 }
@@ -167,8 +170,27 @@ extern "C" void __wrap__ZN5neuro4host12ComputeLeaseD1Ev(void* p) {
     __real__ZN5neuro4host12ComputeLeaseD1Ev(p);
     if(test && test->calls) {
         auto& r=test->rec.at(test->calls-1);
-        if(!r.lease && r.issuer==tid())r.lease=ns();
+        if(!r.lease && r.issuer==tid()) {
+            r.lease=ns();
+            if(test->early && test->calls-1==test->index)test->signal();
+        }
     }
+}
+// Only the controlled panel cases wait here. Timed runs go straight through.
+// The controller sends HOLD/EOF while this call is outstanding, then allows
+// the real panel to complete. Failure injection tests job replacement too.
+extern "C" decltype(neuro::pearl::materialize_proof_panel) __real__ZN5neuro5pearl23materialize_proof_panelERNS0_13PreparedInputEii;
+extern "C" neuro::fullk::Input __wrap__ZN5neuro5pearl23materialize_proof_panelERNS0_13PreparedInputEii(
+        neuro::pearl::PreparedInput& input,int row,int col) {
+    auto* t=test;
+    if(t && t->panel_pause) {
+        const auto& r=t->rec.at(t->index);
+        check(r.lease && r.issuer!=tid(),"panel must run on worker after lease");
+        t->signal();
+    }
+    auto panel=__real__ZN5neuro5pearl23materialize_proof_panelERNS0_13PreparedInputEii(input,row,col);
+    if(t && t->which=="panel_fail_swap")throw std::runtime_error("controlled panel failure");
+    return panel;
 }
 extern "C" decltype(cp_proof_build) __real_cp_proof_build;
 extern "C" int __wrap_cp_proof_build(const uint8_t* h,size_t hl,const uint8_t* config,size_t cl,
@@ -186,7 +208,7 @@ extern "C" int __wrap_cp_proof_build(const uint8_t* h,size_t hl,const uint8_t* c
         char go{};
         check(::read(STDIN_FILENO,&go,1)==1 && go=='G',"team start");
     }
-    if(target && !t.after)t.signal();
+    if(target && !t.after && !t.early)t.signal();
     r.built_in=ns();
     int rc=__real_cp_proof_build(h,hl,config,cl,a,bt,m,n,k,rank,tr,tc,layout,out,cap,err,errcap);
     r.built_out=ns();
@@ -214,7 +236,7 @@ extern "C" int __wrap_cp_proof_verify(const uint8_t* h,size_t hl,const uint8_t* 
         b=b=='A'?'B':'A'; // change a private copy only, retain real verdict
         proof=reinterpret_cast<const uint8_t*>(damaged.data());
     }
-    if(selected && !t.after)t.signal();
+    if(selected && !t.after && !t.early && !t.panel_pause)t.signal();
     r.verify_in=ns();
     int rc=__real_cp_proof_verify(h,hl,proof,len,target,version,err,errcap);
     r.verify_out=ns();
@@ -257,7 +279,7 @@ void exercise(const fs::path& path,const std::string& gen,const std::string& sce
     auto& profile=t.timing;
     const bool forked=mode==1;
     const bool warm=scenario=="warm";
-    const bool eof=scenario=="eof" || scenario=="reject_eof";
+    const bool eof=scenario=="eof" || scenario=="reject_eof" || scenario=="early_eof" || scenario=="panel_eof";
     const bool late_close=scenario=="held_eof";
     const bool ttl=scenario=="ttl";
     const bool split_trim=scenario=="trim_split" || scenario=="trim_build" ||
@@ -272,7 +294,8 @@ void exercise(const fs::path& path,const std::string& gen,const std::string& sce
     const bool compact=t.natural || scenario=="slow_verify" || scenario=="unprofiled";
     const bool pending=scenario=="drop_pending";
     const bool drop_error=scenario=="drop_exception" || scenario=="reject_drop" ||
-                          scenario=="drop_build" || pending || scenario=="drop_trim" || scenario=="reject_trim";
+                          scenario=="drop_build" || scenario=="drop_early" || scenario=="drop_panel" || pending ||
+                          scenario=="drop_trim" || scenario=="reject_trim";
     const auto job=notify("proof",easy_target());
     if(!pending)pool.acknowledge_submits(SubmitBurst::normal);
     else check(index==1 && forked,"need two claims");
@@ -405,6 +428,10 @@ void exercise(const fs::path& path,const std::string& gen,const std::string& sce
           pool.count_method("mining.submit")==t.expected && pool.count_method("mining.authorize")==1 &&
           profile.hits.size()==(timed?unsigned(t.expected):0) && !profile.overflow,"settlement mismatch");
     if(t.invalid)check(stats.last_error.find("real proof verification failed:")!=std::string::npos,"masked rejection");
+    if(scenario=="panel_fail_swap"){
+        check(stats.last_error.find("controlled panel failure")!=std::string::npos,"masked panel failure");
+        check(t.output==1 && t.replaced && !target.builder && !target.verifier,"unexpected proof or ACK");
+    }
     if(scenario=="build_exception")check(stats.last_error.find("controlled builder failure")!=std::string::npos,"masked builder failure");
     if(drop_error && !t.invalid){
         check(stats.last_error.find("controlled reclaim failure")!=std::string::npos,"masked control failure");
@@ -433,14 +460,19 @@ void exercise(const fs::path& path,const std::string& gen,const std::string& sce
     if(escalate)std::cout<<"trim_read "<<t.read_renewal<<'\n';
     for(int i=0;i<t.calls;++i){
         auto& r=t.rec[i];
-        check(r.issuer==target.issuer && r.builder==target.builder && (r.issuer!=r.builder)==forked,"proof ownership");
-        check(r.when<=r.done && r.done<=r.lease && r.lease<=r.built_in && r.built_in<=r.built_out,"lease timing");
-        const bool verify_skipped=(scenario=="stale_build" || scenario=="build_exception") && i==index;
-        if(verify_skipped)check(!r.verifier && !r.verify_in && !r.verify_out && r.verdict==-1,"unwanted verification");
-        else check(r.builder==r.verifier && r.built_out<=r.verify_in && r.verify_in<r.verify_out &&
-                   (r.verdict!=0)==(t.invalid && i==index),"verification timing");
+        if(scenario=="panel_fail_swap"){
+            check(!i && r.when<=r.done && r.done<=r.lease && r.lease<=t.trigger,"failed panel ordering");
+        }else{
+            check(r.issuer==target.issuer && r.builder==target.builder && (r.issuer!=r.builder)==forked,"proof ownership");
+            check(r.when<=r.done && r.done<=r.lease && r.lease<=r.built_in && r.built_in<=r.built_out,"lease timing");
+            const bool verify_skipped=(scenario=="stale_build" || scenario=="build_exception") && i==index;
+            if(verify_skipped)check(!r.verifier && !r.verify_in && !r.verify_out && r.verdict==-1,"unwanted verification");
+            else check(r.builder==r.verifier && r.built_out<=r.verify_in && r.verify_in<r.verify_out &&
+                       (r.verdict!=0)==(t.invalid && i==index),"verification timing");
+        }
         std::cout<<"call "<<i<<' '<<r.issuer<<' '<<r.builder<<' '<<r.verifier<<' '<<r.when<<' '<<r.done<<' '<<r.lease
                  <<' '<<r.built_in<<' '<<r.built_out<<' '<<r.verify_in<<' '<<r.verify_out<<' '<<r.verdict<<' '<<r.bytes<<'\n';
+        if(!r.builder)continue;
         // Local synthetic proof bytes allow exact paired identity checks.
         std::ofstream out(path.string()+"."+std::to_string(i)+".proof",std::ios::binary);
         out<<r.proof;out.close();check(bool(out),"proof archive");
@@ -459,7 +491,7 @@ void exercise(const fs::path& path,const std::string& gen,const std::string& sce
              <<stats.accepted<<' '<<stats.cancelled<<' '<<stats.fatal<<' '<<stats.errors<<' '<<stats.jobs<<' '
              <<stats.inference_duty<<' '<<stats.unknown<<' '<<plan.index<<'\n'
              <<"ledger "<<ledger.report_json()<<"\nreopened "<<reopened.report_json()<<'\n';
-    if(t.fatal)std::cout<<"failure "<<(t.invalid?"verification":drop_error?"reclaim":"builder")<<'\n';
+    if(t.fatal)std::cout<<"failure "<<(t.invalid?"verification":drop_error?"reclaim":scenario=="panel_fail_swap"?"panel":"builder")<<'\n';
     check(bool(std::cout),"trace export");
 }
 }
@@ -475,7 +507,8 @@ int main(int argc,char** argv){
         const bool team=align || (argc==8 && std::string(argv[7])=="--rayon-two");
         check((argc==7 || team) && std::string(argv[1])=="run","arguments");
         if(team){
-            check(std::string(argv[4])=="natural_build" && std::string(argv[5])=="0","team case");
+            check((std::string(argv[4])=="natural_build" || std::string(argv[4])=="early_build") &&
+                  std::string(argv[5])=="0","team case");
             // The test launcher clears the inherited environment before exec.
             check(::setenv("RAYON_NUM_THREADS","2",1)==0,"Rayon configuration");
             const auto* threads=std::getenv("RAYON_NUM_THREADS");

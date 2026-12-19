@@ -12,9 +12,9 @@
 #include <utility>
 
 namespace neuro::host {
-// A single issuer owns the lifetime of this worker and of the immutable
-// inputs in its call frame. It services control only, never starts a second
-// attempt while a proof stage is outstanding. No detached tasks.
+// A single issuer owns the worker and keeps borrowed inputs alive until
+// call returns. Mutable attempt data is exclusive to the stage during that
+// time. The issuer services control only. No detached tasks or next attempt.
 class ProofWorker final {
     const std::thread::id issuer = std::this_thread::get_id();
     const std::function<void()> service;
