@@ -43,7 +43,7 @@ struct MinerLedger::Impl {""")
                 replace_file(temp, path);
             }
             if (predict_next && group && !from && !precover_window)
-                staged = forecast(state, path);""")
+                staged = forecast(state, path, group);""")
     return "#include <future>\n" + text
 
 

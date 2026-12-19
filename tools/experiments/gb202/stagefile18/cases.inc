@@ -5,6 +5,32 @@ void check_stage(const std::filesystem::path& root) {
     require(std::filesystem::is_directory(root) && std::filesystem::is_empty(root),
             "stage test directory must be a new private directory");
 
+    // Unsupported snapshots must skip staging before any publication.
+    {
+        const auto path = root / "unsupported";
+        State state;
+        state.next_id = 2;
+        state.open.emplace_back().id = 1;
+        state.jobs.emplace_back().next_series = 1;
+        require(!forecast(state, path, 2), "missing group staged");
+        state.open.push_back(state.open.front());
+        require(!forecast(state, path, 1), "duplicate group staged");
+        state.open.pop_back();
+        state.jobs.push_back(state.jobs.front());
+        require(!forecast(state, path, 1), "duplicate counter staged");
+        state.jobs.pop_back();
+        state.pages.emplace(0, PageRef{});
+        require(!forecast(state, path, 1), "archived state staged");
+        state.pages.clear();
+        state.next_id = std::numeric_limits<std::uint64_t>::max();
+        require(!forecast(state, path, 1), "exhausted series counter staged");
+        state.next_id = 2;
+        state.jobs.front().next_series = 2;
+        require(!forecast(state, path, 1), "out-of-range job counter staged");
+        state.jobs.clear();
+        require(!forecast(state, path, 1), "missing counter staged");
+    }
+
     const auto staged_path = [](const std::filesystem::path& target) {
         auto path = target;
         path += ".stage18";

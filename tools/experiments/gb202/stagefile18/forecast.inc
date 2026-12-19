@@ -1,22 +1,53 @@
 // SPDX-License-Identifier: MIT
-// Test-only, one synthetic job and one live series. Never advance the writer.
+// Only forecasts from fully grouped, single-series reservations.
 thread_local bool predict_next = false;
 thread_local unsigned matches = 0, fallbacks = 0;
 
-static std::unique_ptr<StageFile> forecast(State copy, const std::filesystem::path& path) {
-    require(copy.jobs.size() == 1 && copy.open.size() == 1 && copy.pages.empty(), "test scope");
-    auto& series = copy.open.front();
-    auto& job = copy.jobs.front();
-    require(series.fingerprint == job.fingerprint && job.next_series < copy.next_id &&
-            copy.next_id < std::numeric_limits<std::uint64_t>::max(), "test counter");
-    series.id = copy.next_id++;
-    series.job_series = job.next_series++;
-    series.seed = derive_seed(copy.root, series.fingerprint, series.job_series);
-    for (auto& a : series.attempts) {
-        a = {};
-        a.reserved = true;
-        a.outcome = AttemptOutcome::running;
+// Predict one new series after the selected group finishes with all misses.
+// Only the owner's byte-for-byte comparison permits publication.
+static std::unique_ptr<StageFile> forecast(State copy, const std::filesystem::path& path,
+                                           std::uint64_t group) {
+    if (!group || !copy.pages.empty()) return nullptr;
+
+    std::size_t target_index = copy.open.size();
+    for (std::size_t i = 0; i < copy.open.size(); ++i) {
+        if (copy.open[i].id != group) continue;
+        if (target_index != copy.open.size()) return nullptr;  // ambiguous group
+        target_index = i;
     }
+    if (target_index == copy.open.size()) return nullptr;
+
+    const Hash fingerprint = copy.open[target_index].fingerprint;
+
+    std::size_t progress_index = copy.jobs.size();
+    for (std::size_t i = 0; i < copy.jobs.size(); ++i) {
+        if (copy.jobs[i].fingerprint != fingerprint) continue;
+        if (progress_index != copy.jobs.size()) return nullptr;  // ambiguous counter
+        progress_index = i;
+    }
+    if (progress_index == copy.jobs.size()) return nullptr;
+
+    // rewrite() already dropped settled series. A sibling may still have
+    // a find or an unanswered send even when no computation is running.
+    for (std::size_t i = 0; i < copy.open.size(); ++i)
+        if (i != target_index && copy.open[i].fingerprint == fingerprint) return nullptr;
+
+    auto& progress = copy.jobs[progress_index];
+    if (progress.next_series >= copy.next_id ||
+        copy.next_id >= std::numeric_limits<std::uint64_t>::max()) return nullptr;
+
+    Series next;
+    next.job_id = std::move(copy.open[target_index].job_id);
+    copy.open.erase(copy.open.begin() + target_index);
+    next.id = copy.next_id++;
+    next.job_series = progress.next_series++;
+    next.fingerprint = fingerprint;
+    next.seed = derive_seed(copy.root, fingerprint, next.job_series);
+    for (auto& attempt : next.attempts) {
+        attempt.reserved = true;
+        attempt.outcome = AttemptOutcome::running;
+    }
+    copy.open.push_back(std::move(next));
     return std::make_unique<StageFile>(path, encode_record(header_body(copy)));
 }
 

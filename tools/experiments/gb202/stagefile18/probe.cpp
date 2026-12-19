@@ -72,6 +72,7 @@ void recovery(const fs::path& root, const Job& input, const Plans& plans) {
 }
 
 #include "switch.inc"
+#include "hot-case.inc"
 }
 
 int main(int argc, char** argv) {
@@ -110,6 +111,8 @@ int main(int argc, char** argv) {
         }
         recovery(tmp.root, input, a);
         check_switch(tmp.root, input);
+        check_hot(tmp.root, input);
+        check_unresolved(tmp.root, input);
         fs::create_directory(tmp.root / "cases");
         exercise_stage(tmp.root / "cases");
         std::cout << order << ',' << time_a << ',' << time_b << '\n';
