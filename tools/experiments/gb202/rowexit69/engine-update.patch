@@ -1,0 +1,25 @@
+--- a/engine.patch
++++ b/engine.patch
+@@ -89,17 +89,17 @@
+ +                    }
+                      throw;
+                  }
+-@@ -363,10 +398,20 @@
+-                 if (!options.scan_batch) {
+-                     if (profile) profile->begin(plan.index == 0);
+--                    const auto result = proofs
++@@ -371,10 +406,20 @@
++                     // Both modes have a single issuer. An empty proofs pointer
++                     // keeps verification synchronous while servicing preparation.
++-                    const auto result = (proofs || direct_gate_control)
+ -                        ? coordinator.run_with_worker(ticket, plan.seed, plan.index, arithmetic, proof_timing,
+ -                                                      options.defer_a_noise, allow_launch, proofs.get(),
+ -                                                      [gate = options.gate] { if (gate) gate->service_control(); })
+ -                        : coordinator.run_attempt(ticket, plan.seed, plan.index, arithmetic, proof_timing,
+ -                                                  options.defer_a_noise, allow_launch);
+ +                    Result result;
+-+                    if (proofs) {
+++                    if (proofs || direct_gate_control) {
+ +                        result = coordinator.run_with_worker(
+ +                            ticket, plan.seed, plan.index, arithmetic, proof_timing,
+ +                            options.defer_a_noise, allow_launch, proofs.get(),

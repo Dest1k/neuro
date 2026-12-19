@@ -5,10 +5,24 @@ cd "$(dirname "$0")/../../../.."
 p=tools/experiments/gb202/rowengine52
 src=tools/experiments/gb202/rowcall53
 pend="$src/../rowpend48"
-b=build/rowcall53
+case "${1-}" in
+    --rowexit69-build) b=build/rowexit69; shift ;;
+    "") b=build/rowcall53 ;;
+    *) echo "Unexpected argument: $1" >&2; exit 2 ;;
+esac
+test "$#" -eq 0
 nv=${CUDA_HOME:-/usr/local/cuda}
 . "$p/build.sh"
-patch --batch --fuzz=0 -o "$b/neuro_miner.cpp" native/host/neuro_miner.cpp <"$src/call.patch"
+cli=native/host/neuro_miner.cpp
+if [ "$b" = build/rowexit69 ]; then
+    mkdir -p "$b/native/host" "$b/tools"
+    cp "$cli" "$b/$cli"
+    cp tools/bench_panel_rate.py "$b/tools/"
+    patch --batch --fuzz=0 -d "$b" -p1 <"$src/../gpu0-2186d89/exit.patch"
+    cp "$src/../bcexit7/exit_barrier.hpp" "$b/"
+    cli="$b/$cli"
+fi
+patch --batch --fuzz=0 -o "$b/neuro_miner.cpp" "$cli" <"$src/call.patch"
 patch --batch --fuzz=0 -o "$b/mining_cuda.cu" native/cuda/mining_cuda.cu <"$pend/pending.patch"
 compile_engine -c native/host/miner_console.cpp -o "$b/console.o"
 compile_engine -c native/host/miner_telemetry.cpp -o "$b/telemetry.o"
@@ -54,4 +68,8 @@ for variant in control forecast; do
     compile_engine "$b/$variant.o" "$b/host.o" "$@" -Wl,--wrap=pearl_fill_random_a_row \
         -Wl,--wrap=main -o "$b/$variant-offline"
 done
+if [ "$b" = build/rowexit69 ]; then
+    (cd "$b" && sha256sum control forecast control-offline forecast-offline)
+    exit 0
+fi
 timeout 75s python3 -IB "$src/check.py" "$b"

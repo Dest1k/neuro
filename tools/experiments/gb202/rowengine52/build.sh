@@ -18,7 +18,12 @@ compile_engine() {
 compile_engine -c "$b/pearl_input.cpp" -o "$b/input.o"
 compile_engine -c "$b/mining_job.cpp" -o "$b/job.o"
 patch --batch --fuzz=0 -o "$b/neuro/miner_engine.hpp" native/include/neuro/miner_engine.hpp <"$p/header.patch"
-patch --batch --fuzz=0 -o "$b/miner_engine.cpp" native/host/miner_engine.cpp <"$p/engine.patch"
+engine_patch="$p/engine.patch"
+if [ "$b" = build/rowexit69 ]; then
+    patch --batch --fuzz=0 -o "$b/engine.patch" "$engine_patch" <"$p/../rowexit69/engine-update.patch"
+    engine_patch="$b/engine.patch"
+fi
+patch --batch --fuzz=0 -o "$b/miner_engine.cpp" native/host/miner_engine.cpp <"$engine_patch"
 patch --batch --fuzz=0 -o "$b/neuro/inference_gate.hpp" native/include/neuro/inference_gate.hpp <"$p/control-header.patch"
 patch --batch --fuzz=0 -o "$b/inference_gate.cpp" native/host/inference_gate.cpp <"$p/control.patch"
 compile_engine -c "$b/miner_engine.cpp" -o "$b/engine.o"
