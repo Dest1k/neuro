@@ -13,6 +13,9 @@ With --ptxas-pair (O3 vs O1) or --stripe-pair (stripe2 vs stripe3) both
 kernels write the full transcript. The second kernel's speedup in percent
 is 100 * (time_first / time_second - 1) within each mirrored pair.
 Device identity, process exit and external test conditions need separate checks.
+The device record selects one sample clock for the entire stream. Untagged
+archives use Unix nanoseconds. Linux CLOCK_MONOTONIC stamps are local to the
+same boot and time namespace. CUDA event durations drive all comparisons.
 """
 import argparse
 import json
@@ -48,11 +51,11 @@ def _object(items):
     return obj
 
 
-def _read(stream, expected, *fields):
+def _read(stream, expected, *fields, optional=()):
     line = stream.readline(4097)
     _require(len(line) <= 4096 and line.endswith(b"\n"), "missing or incomplete record")
     row = json.loads(line.decode("utf-8"), object_pairs_hook=_object)
-    _require(isinstance(row, dict) and row.keys() == expected.keys() | set(fields),
+    _require(isinstance(row, dict) and row.keys() - set(optional) == expected.keys() | set(fields),
              "unexpected record or fields")
     for key, value in expected.items():
         _require(type(row[key]) is type(value) and row[key] == value, f"invalid {expected['type']} {key}")
@@ -70,7 +73,12 @@ def _positive(value):
 
 def _device(stream, sms, variants):
     device = _read(stream, dict(type="device", sm_count=sms),
-                   "ordinal", "name", "pci_bus_id", "cuda_driver_api", "cuda_runtime")
+                   "ordinal", "name", "pci_bus_id", "cuda_driver_api", "cuda_runtime",
+                   optional=("sample_clock",))
+    bounds = ("start_unix_ns", "end_unix_ns")
+    if "sample_clock" in device:
+        _require(device["sample_clock"] == "CLOCK_MONOTONIC", "unknown sample clock")
+        bounds = ("start_monotonic_ns", "end_monotonic_ns")
     _integer(device["ordinal"], 0, 65535)
     _integer(device["cuda_driver_api"])
     _integer(device["cuda_runtime"])
@@ -90,7 +98,7 @@ def _device(stream, sms, variants):
         _integer(row["capacity_ctas"])
         _require(row["capacity_ctas"] == row["max_cta_per_sm"] * sms, "inconsistent capacity")
         kernels[variant] = {k: v for k, v in row.items() if k not in ("type", "variant")}
-    return kernels
+    return kernels, bounds
 
 
 def _spread(values):
@@ -121,7 +129,7 @@ def analyze(stream, *, pairs, reps, sms, ptxas_pair=False, stripe_pair=False, sh
         panel = dict(m=m, n=n, ctas=(m // 128) * (n // 128), mac_per_panel=m * n * K)
         _read(stream, dict(type="cpu", fingerprint=fingerprint, **panel))
         panels.append(panel)
-    kernels = _device(stream, sms, (first, second))
+    kernels, (start_key, end_key) = _device(stream, sms, (first, second))
     for panel in panels:
         m, n = panel["m"], panel["n"]
         tiles = (m // 8) * (n // 16)
@@ -145,8 +153,8 @@ def analyze(stream, *, pairs, reps, sms, ptxas_pair=False, stripe_pair=False, sh
             waves, tail = divmod(panel["ctas"] - 1, capacity)
             row = _read(stream, dict(type="sample", pair=pair, position=position, variant=variant,
                                      k=K, reps=reps, waves=waves + 1, last_wave_ctas=tail + 1, **panel),
-                        "start_unix_ns", "end_unix_ns", "event_ms", "us_per_panel", "nominal_tmac_s")
-            start, end = row["start_unix_ns"], row["end_unix_ns"]
+                        start_key, end_key, "event_ms", "us_per_panel", "nominal_tmac_s")
+            start, end = row[start_key], row[end_key]
             _integer(start, max(previous_end, 1), 2**63 - 1)
             _integer(end, start + 1, 2**63 - 1)
             previous_end = end

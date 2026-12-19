@@ -50,6 +50,30 @@ def local(seconds):
     return datetime.datetime.fromtimestamp(seconds, MSK).isoformat(timespec="microseconds")
 
 
+def sample_bounds(device, samples, probe_start, capture_end_ns):
+    """CLOCK_MONOTONIC bounds within one capture, boot and time namespace."""
+    wall, base = probe_start
+    if "sample_clock" in device:
+        check(device["sample_clock"] == "CLOCK_MONOTONIC")
+        check(type(base) is int and type(capture_end_ns) is int)
+        start, end = "start_monotonic_ns", "end_monotonic_ns"
+        offset = 0
+    else:
+        # The pinned GEOMETRY1 archive predates local sample stamps.
+        start, end = "start_unix_ns", "end_unix_ns"
+        offset = round(wall * 1e9) - base
+    lo, hi = [], []
+    for row in samples:
+        check("sample_clock" not in row and {k for k in row if k.endswith("_ns")} == {start, end})
+        check(all(type(row[k]) is int and 0 < row[k] < 2**63 for k in (start, end)))
+        lo.append(row[start] - offset)
+        hi.append(row[end] - offset)
+    check(lo and all(a < b for a, b in zip(lo, hi)) and all(a < b for a, b in zip(hi, lo[1:])))
+    if "sample_clock" in device:
+        check(base <= lo[0] and hi[-1] <= capture_end_ns)
+    return lo, hi
+
+
 def analyse(data):
     tags, lines = load(data)
     rows, nv, freq, ctx = (lines[key] for key in ("-probe.stdout", ".nv", ".freq", ".ctx"))
@@ -73,15 +97,13 @@ def analyse(data):
               not any(r[2][1:]) for r in occupied))
     check(freq[-2][1] <= ctx[-1][0] <= ctx[-1][1] < nv[-1][0] <= freq[-1][1] < abort["t"][1])
 
-    # Интервалы пробы заданы по Unix, опросы по CLOCK_MONOTONIC.
+    # Retain the archived wall-clock diagnostic independently of sample timing.
     wall, base = tags["-probe.start"]
     offset = round(wall * 1e9) - base
     offsets = [round(v["t"][0] * 1e9) - v["t"][1] - offset
                for v in tags.values() if isinstance(v, dict)]
     samples = [s for s in rows if s["type"] == "sample"]
-    lo = [s["start_unix_ns"] - offset for s in samples]
-    hi = [s["end_unix_ns"] - offset for s in samples]
-    check(all(a < b for a, b in zip(lo, hi)) and all(a < b for a, b in zip(hi, lo[1:])))
+    lo, hi = sample_bounds(dev, samples, tags["-probe.start"], abort["t"][1])
     begin, end = lo[0], hi[-1]
     measured = [(f, n) for f, n in zip(freq, nv) if begin <= n[0] and f[1] <= end]
     clocks = [f for f, _ in measured]

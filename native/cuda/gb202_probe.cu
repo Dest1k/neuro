@@ -14,6 +14,9 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+#ifdef __linux__
+#include <time.h>
+#endif
 
 namespace neuro::fullk {
 #ifdef NEURO_GB202_PTXAS_PAIR
@@ -321,9 +324,17 @@ void verify(const Panel& panel, Inputs inputs, std::int32_t* final_c) {
     }
 }
 
-std::int64_t unix_ns() {
+// Match the Linux telemetry collector's clock. Other platforms retain the
+// original Unix schema since steady_clock does not specify a shared epoch.
+std::int64_t sample_ns() {
+#ifdef __linux__
+    timespec stamp{};
+    require(clock_gettime(CLOCK_MONOTONIC, &stamp) == 0, "CLOCK_MONOTONIC failed");
+    return std::int64_t(stamp.tv_sec) * 1000000000 + stamp.tv_nsec;
+#else
     using namespace std::chrono;
     return duration_cast<nanoseconds>(system_clock::now().time_since_epoch()).count();
+#endif
 }
 
 template<bool Primary>
@@ -332,12 +343,12 @@ void visit(const Panel& panel, Inputs inputs, const Options& o, int pair, int po
     const auto s = panel.spec.shape;
     for (int i = 0; i < 2; ++i) launch<Primary>(inputs, s);
     check(cudaDeviceSynchronize());
-    const auto start_ns = unix_ns();
+    const auto start_ns = sample_ns();
     check(cudaEventRecord(begin.e));
     for (int i = 0; i < o.reps; ++i) launch<Primary>(inputs, s);
     check(cudaEventRecord(end.e));
     check(cudaEventSynchronize(end.e));
-    const auto end_ns = unix_ns();
+    const auto end_ns = sample_ns();
     float ms = 0;
     check(cudaEventElapsedTime(&ms, begin.e, end.e));
     require(ms > 0, "invalid CUDA elapsed time");
@@ -349,7 +360,11 @@ void visit(const Panel& panel, Inputs inputs, const Options& o, int pair, int po
               << R"(,"m":)" << s.rows << R"(,"n":)" << s.cols << R"(,"k":)" << inner
               << R"(,"ctas":)" << ctas << R"(,"waves":)" << (ctas + capacity - 1) / capacity
               << R"(,"last_wave_ctas":)" << 1 + (ctas - 1) % capacity
+#ifdef __linux__
+              << R"(,"start_monotonic_ns":)" << start_ns << R"(,"end_monotonic_ns":)" << end_ns
+#else
               << R"(,"start_unix_ns":)" << start_ns << R"(,"end_unix_ns":)" << end_ns
+#endif
               << R"(,"reps":)" << o.reps << R"(,"event_ms":)" << ms
               << R"(,"us_per_panel":)" << us << R"(,"mac_per_panel":)" << macs(s)
               << R"(,"nominal_tmac_s":)" << double(macs(s)) / (us * 1e6) << "}\n";
@@ -368,6 +383,9 @@ void measure(const Options& o, const Bytes& dense, const Bytes& pa, const Bytes&
     check(cudaDriverGetVersion(&driver));
     check(cudaRuntimeGetVersion(&runtime));
     std::cout << R"({"type":"device","ordinal":)" << o.device << R"(,"pci_bus_id":)" << std::quoted(pci)
+#ifdef __linux__
+              << R"(,"sample_clock":"CLOCK_MONOTONIC")"
+#endif
               << R"(,"name":)" << std::quoted(gpu.name) << R"(,"sm_count":)" << gpu.multiProcessorCount
               << R"(,"cuda_driver_api":)" << driver << R"(,"cuda_runtime":)" << runtime << "}\n";
     require(kernel_address<true>() != kernel_address<false>(), "duplicate kernel entry");
