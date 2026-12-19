@@ -61,6 +61,8 @@ public:
     // Compute thread only. No pool, queue or ledger lock during a wait.
     bool wait(const std::atomic<bool>& stop);
     bool permitted();
+    // Force a refresh once after a durable rollover without stamping admission.
+    bool permitted(bool force_refresh);
     // Final admission after CPU preparation, then synchronous callback entry.
     bool admit_prepared(std::int64_t* read_ns = nullptr);
     Clock::time_point begin_compute();

@@ -309,7 +309,7 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
                     }
                 }
                 if (!coordinator.current(ticket) || compute_suspended() || stop.load() ||
-                    (options.gate && !options.gate->permitted())) continue;
+                    (options.gate && !options.gate->permitted(rollover && options.reserve_group))) continue;
                 try {
                     if (rollover) coordinator.open_series(ticket);
                     else if (ticket.generation != aligned && plan.index > 0)

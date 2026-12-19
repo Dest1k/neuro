@@ -533,7 +533,12 @@ void InferenceGate::service_control() {
 }
 
 bool InferenceGate::permitted() {
+    return permitted(false);
+}
+
+bool InferenceGate::permitted(bool force_refresh) {
     if (proof_mode && (current.submit || lost_pending)) return false;
+    if (force_refresh) poll = {};
     service_control();
     return grant.permille > 0;
 }

@@ -154,6 +154,19 @@ if(NEURO_BUILD_CPU_CHECKS)
   add_test(NAME neuro_miner_engine COMMAND neuro_miner_engine_test)
   set_tests_properties(neuro_miner_engine PROPERTIES TIMEOUT 180)
 
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang)$"
+     AND NOT CMAKE_INTERPROCEDURAL_OPTIMIZATION)
+    add_executable(neuro_rollgate_test native/tests/rollgate_test.cpp)
+    target_include_directories(neuro_rollgate_test PRIVATE native)
+    target_link_libraries(neuro_rollgate_test PRIVATE neuro_miner_engine)
+    target_link_options(neuro_rollgate_test PRIVATE
+      "LINKER:--wrap=read" "LINKER:--wrap=__read_chk" "LINKER:--wrap=fsync"
+      "LINKER:--wrap=_ZN5neuro4host13InferenceGate9permittedEb"
+      "LINKER:--wrap=_ZN5neuro4host13InferenceGate14admit_preparedEPl")
+    add_test(NAME neuro_rollgate COMMAND neuro_rollgate_test "${CMAKE_CURRENT_BINARY_DIR}/rollgate")
+    set_tests_properties(neuro_rollgate PROPERTIES TIMEOUT 60)
+  endif()
+
   option(NEURO_TEST_PROOF_DRAIN "Check HOLD during real CPU proof processing on Linux x86-64" OFF)
   if(NEURO_TEST_PROOF_DRAIN)
     if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64"
