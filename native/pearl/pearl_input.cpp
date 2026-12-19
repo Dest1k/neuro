@@ -538,7 +538,7 @@ PreparedInput prepare_zero_b(const Request& request, const std::function<void()>
         if (bytes.size() != bt_size) {
             bytes.clear();
             bytes.reserve(bt_size);
-            constexpr std::size_t chunk = 1024 * 1024;
+            constexpr std::size_t chunk = 256 * 1024;
             while (bytes.size() < bt_size) {
                 bytes.insert(bytes.end(), std::min(chunk, bt_size - bytes.size()), 0);
                 control();

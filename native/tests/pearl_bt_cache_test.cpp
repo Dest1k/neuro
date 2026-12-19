@@ -86,10 +86,10 @@ void interrupted_fill() {
     const auto full = pearl::prepare_zero_b(r);
     pearl::copy_cached_noisy_bt(full.noisy.bt_resident_stamp, expected);
 
-    // Two common checks, one before scratch, then eight 1 MiB fills.
-    // Interrupt at first touch, at the exact old size and at the final size.
+    // Two common checks, one before scratch, then 32 fills of 256 KiB.
+    // Interrupt at first touch, 1 MiB, the exact old size, and the final size.
     struct Interrupted {};
-    for (int stop : {4, 7, 11}) {
+    for (int stop : {4, 7, 19, 35}) {
         r.shape.cols = 1024;
         const auto old = pearl::prepare_zero_b(r).noisy.bt_resident_stamp;
         pearl::copy_cached_noisy_bt(old, saved);
@@ -115,8 +115,8 @@ void interrupted_fill() {
         checks = 0;
         const auto resized = pearl::prepare_zero_b(r, [&] { ++checks; });
         pearl::copy_cached_noisy_bt(resized.noisy.bt_resident_stamp, actual);
-        if (checks != 13)
-            throw std::runtime_error("expected eight control checks in Bt fill");
+        if (checks != 37)
+            throw std::runtime_error("expected 32 control checks in Bt fill");
         if (actual != expected)
             throw std::runtime_error("controlled Bt resize differs from reference");
     }
