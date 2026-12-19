@@ -1,0 +1,96 @@
+--- a/native/cuda/mining_cuda.cu
++++ b/native/cuda/mining_cuda.cu
+@@ -15,6 +15,7 @@
+ #include <cstdint>
+ #include <cstring>
+ #include <exception>
++#include <memory>
+ #include <mutex>
+ #include <optional>
+ #include <stdexcept>
+@@ -307,10 +308,51 @@
+     std::vector<std::int8_t> signal_fallback;
+     std::vector<std::int8_t> packed_fallback;
+     std::vector<std::int8_t> bt_fallback;
++#if defined(NEURO_PACKINIT84) && NEURO_PACKINIT84 == 1
++    // Target 5120x4096 sparse Bt: packed bytes with no zero-fill. The vector
++    // above remains the row-major input/cache storage and for other shapes.
++    std::unique_ptr<std::int8_t[]> packed_bt;
++#endif
+ };
+
+ // Pack only on a Bt cache miss. Walk consecutive 128-row K64 panels.
+ // The source can be the row-major copy currently owned by bt_fallback.
++#if defined(NEURO_PACKINIT84) && NEURO_PACKINIT84 == 1
++const std::int8_t* pack_compact_bt(Uploads& uploads, const std::int8_t* src, int rows) {
++    const auto count = static_cast<std::size_t>(rows) * fullk::inner;
++    const bool target = rows == 5120 && fullk::inner == 4096;
++    std::unique_ptr<std::int8_t[]> target_storage;
++    std::vector<std::int8_t> packed;
++    std::int8_t* destination = nullptr;
++    if (target) {
++        // new int8_t[count] default-initializes (no zero-fill). Every byte is
++        // overwritten exactly once by the loop below before this can be read.
++        target_storage.reset(new std::int8_t[count]);
++        destination = target_storage.get();
++    } else {
++        packed.resize(count);
++        destination = packed.data();
++    }
++    for (int base = 0; base < rows; base += 128) {
++        for (int k0 = 0; k0 < fullk::inner; k0 += 64) {
++            for (int p = base; p < base + 128; ++p) {
++                const auto* row = src + compact::bt_row(p) * fullk::inner;
++                for (int k = k0; k < k0 + 64; k += 16)
++                    std::memcpy(destination + compact::offset(p, k), row + k, 16);
++            }
++        }
++    }
++    if (target) {
++        uploads.packed_bt = std::move(target_storage);
++        // The row-major member was only the source for this miss. Match the
++        // old swap lifetime: release it before the asynchronous device copy.
++        std::vector<std::int8_t>().swap(uploads.bt_fallback);
++        return uploads.packed_bt.get();
++    }
++    uploads.bt_fallback.swap(packed);
++    return uploads.bt_fallback.data();
++}
++#else
+ void pack_compact_bt(Uploads& uploads, const std::int8_t* src, int rows) {
+     std::vector<std::int8_t> packed(static_cast<std::size_t>(rows) * fullk::inner);
+     for (int base = 0; base < rows; base += 128) {
+@@ -324,6 +366,7 @@
+     }
+     uploads.bt_fallback.swap(packed);
+ }
++#endif
+
+ // Only a device cache miss reaches this host path. Uploads stays alive
+ // through stream drain in both single and batch execution.
+@@ -337,8 +380,12 @@
+         if (sparse) {
+             // Only the synchronous pack borrows the cache. H2D reads its own output.
+             const auto view = pearl::snapshot_cached_noisy_bt(input.bt_resident_stamp, bt_count);
++#if defined(NEURO_PACKINIT84) && NEURO_PACKINIT84 == 1
++            return pack_compact_bt(uploads, view->data(), input.shape.cols);
++#else
+             pack_compact_bt(uploads, view->data(), input.shape.cols);
+             return uploads.bt_fallback.data();
++#endif
+         }
+ #endif
+         pearl::copy_cached_noisy_bt(input.bt_resident_stamp, uploads.bt_fallback);
+@@ -349,8 +396,12 @@
+     if (!src)
+         throw std::invalid_argument("CUDA backend input lengths do not match the bounded shape");
+     if (!sparse) return src;
++#if defined(NEURO_PACKINIT84) && NEURO_PACKINIT84 == 1
++    return pack_compact_bt(uploads, src, input.shape.cols);
++#else
+     pack_compact_bt(uploads, src, input.shape.cols);
+     return uploads.bt_fallback.data();
++#endif
+ }
+
+ void enqueue_panel(Resident& resident, const fullk::Input& input, Uploads& uploads,
