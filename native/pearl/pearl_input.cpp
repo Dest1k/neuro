@@ -287,6 +287,19 @@ void clear_mutations(SignalCommitment& cache, std::vector<std::uint64_t>& dirty)
     cache.mutation_rows.clear();
 }
 
+// The caller must invalidate its stamp before a callback can interrupt
+// the fill. Even a full-sized buffer can be left by the last callback.
+void zero_with_control(std::vector<std::int8_t>& bytes, std::size_t size,
+                       const std::function<void()>& control) {
+    bytes.clear();
+    bytes.reserve(size);
+    constexpr std::size_t chunk = 256 * 1024;
+    while (bytes.size() < size) {
+        bytes.insert(bytes.end(), std::min(chunk, size - bytes.size()), 0);
+        control();
+    }
+}
+
 void replay_signal(SignalCommitment& cache, const Request& request, const Digest& job_key,
                    const Digest& seed, const std::function<void()>& control = {}) {
     const std::size_t bytes = static_cast<std::size_t>(request.shape.rows) * fullk::inner;
@@ -302,7 +315,10 @@ void replay_signal(SignalCommitment& cache, const Request& request, const Digest
                       (fullk::inner / digest_chunk));
         clear_mutations(cache, dirty);
     } else {
-        cache.signal.assign(bytes, 0);
+        if (control)
+            zero_with_control(cache.signal, bytes, control);
+        else
+            cache.signal.assign(bytes, 0);
         cache.mutation_rows.clear();
     }
     cache.job_key = job_key;
@@ -536,13 +552,7 @@ PreparedInput prepare_zero_b(const Request& request, const std::function<void()>
         if (!control && bytes.size() != bt_size) bytes.assign(bt_size, 0);
         noise_b.ready = false;
         if (bytes.size() != bt_size) {
-            bytes.clear();
-            bytes.reserve(bt_size);
-            constexpr std::size_t chunk = 256 * 1024;
-            while (bytes.size() < bt_size) {
-                bytes.insert(bytes.end(), std::min(chunk, bt_size - bytes.size()), 0);
-                control();
-            }
+            zero_with_control(bytes, bt_size, control);
         }
         std::array<std::int8_t, fullk::rank> uniform_row{};
         std::array<std::int8_t, fullk::inner> noise_row{};

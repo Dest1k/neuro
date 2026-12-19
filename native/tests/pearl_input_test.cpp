@@ -216,19 +216,62 @@ void check_replays(pearl::Request request) {
     check(63, Upload::replay);
 }
 
+std::vector<std::int8_t> cached_signal(const pearl::PreparedInput& input) {
+    std::vector<std::int8_t> bytes;
+    pearl::copy_cached_signal(input.signal_stamp, input.signal_attempt, bytes);
+    return bytes;
+}
+
+void check_interrupted_signal(pearl::Request request) {
+    request.defer_a_noise = request.narrow_deferred = true;
+    request.cert_version = 3;
+    request.shape = {1536, 5120};
+    request.attempt_index = 0;
+    const auto reference = pearl::prepare_zero_b(request);
+    const auto expected = cached_signal(reference);
+    auto previous = request;
+    previous.header[0] ^= 0x5a;
+    previous.seed[0] ^= 0x55;
+    previous.attempt_index = 7;
+
+    // One callback follows the job key. Interrupt the 6 MiB fill at
+    // the first block, halfway, and after the final 256 KiB block.
+    struct Interrupted {};
+    for (int block : {1, 12, 24}) {
+        const auto old = pearl::prepare_zero_b(previous);
+        int checks = 0;
+        try {
+            (void)pearl::prepare_zero_b(request, [&] {
+                if (++checks == 1 + block) throw Interrupted{};
+            });
+            throw std::runtime_error("missing callback during cold signal fill");
+        } catch (const Interrupted&) {}
+        try {
+            (void)cached_signal(old);
+            throw std::runtime_error("stale signal survived interrupted fill");
+        } catch (const std::invalid_argument&) {}
+
+        checks = 0;
+        const auto retry = pearl::prepare_zero_b(request, [&] { ++checks; });
+        require(checks >= 1 + 24, "missing 256 KiB signal fill callbacks");
+        require(retry.signal_stamp && retry.signal_stamp != old.signal_stamp &&
+                    cached_signal(retry) == expected && retry.commitment_a == reference.commitment_a,
+                "cold signal retry differs from uninterrupted preparation");
+        checks = 0;
+        const auto hit = pearl::prepare_zero_b(request, [&] { ++checks; });
+        require(checks == 2 && hit.signal_stamp == retry.signal_stamp,
+                "signal hit repeated the cold fill");
+    }
+}
+
 void check_finished_signal(pearl::Request request) {
     request.defer_a_noise = request.narrow_deferred = true;
     request.cert_version = 3;
     request.shape = {1536, 5120};
     request.seed.assign(pearl::attempt_seed_bytes, 0);
-    const auto cached = [](const pearl::PreparedInput& input) {
-        std::vector<std::int8_t> bytes;
-        pearl::copy_cached_signal(input.signal_stamp, input.signal_attempt, bytes);
-        return bytes;
-    };
     const auto reject = [&](const pearl::PreparedInput& input, std::uint64_t stamp) {
-        const auto before = cached(input);
-        require(!pearl::reset_finished_signal(stamp) && cached(input) == before,
+        const auto before = cached_signal(input);
+        require(!pearl::reset_finished_signal(stamp) && cached_signal(input) == before,
                 "rejected reset changed the active signal");
     };
     request.attempt_index = pearl::max_attempts - 2;
@@ -247,21 +290,21 @@ void check_finished_signal(pearl::Request request) {
     for (const auto& next : {request, other_seed, other_job}) {
         // Record the ordinary replay before repeating it through the reset path.
         const auto expected = pearl::prepare_zero_b(next);
-        const auto signal = cached(expected);
+        const auto signal = cached_signal(expected);
         const auto finished = pearl::prepare_zero_b(request);
         const auto stamp = finished.signal_stamp;
         reject(finished, 0);
         reject(finished, wide.signal_stamp);
         require(stamp && pearl::reset_finished_signal(stamp), "finished compact signal did not reset");
         bool stale = false;
-        try { (void)cached(finished); }
+        try { (void)cached_signal(finished); }
         catch (const std::invalid_argument&) { stale = true; }
         require(stale && !pearl::reset_finished_signal(stamp), "finished stamp survived reset");
 
         const auto actual = pearl::prepare_zero_b(next);
         require(actual.signal_stamp && actual.signal_stamp != stamp &&
                     actual.signal_stamp != expected.signal_stamp && actual.signal_attempt == next.attempt_index &&
-                    actual.signal_a == expected.signal_a && cached(actual) == signal &&
+                    actual.signal_a == expected.signal_a && cached_signal(actual) == signal &&
                     actual.mutation_rows == expected.mutation_rows && actual.changed_row == expected.changed_row &&
                     actual.row_seed == expected.row_seed && actual.job_key == expected.job_key &&
                     actual.commitment_a == expected.commitment_a && actual.commitment_b == expected.commitment_b &&
@@ -516,6 +559,7 @@ int main() {
         check_compact_zero_b(valid);
         check_replays(valid);
         check_finished_signal(valid);
+        check_interrupted_signal(valid);
         check_proof_panels(valid);
 
         std::cout << "{\"schema\":\"neuro.pearl_input_test.v1\",\"status\":\"PASS\","
