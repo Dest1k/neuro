@@ -7,7 +7,7 @@ from pathlib import Path
 source = Path(sys.argv[1]).read_bytes()
 assert (
     hashlib.sha256(source).hexdigest()
-    == "ba972ff9467c00c1469550ec5254020060fbdef4cb449201c979aebecce3a757"
+    == "0e86b35ddcab3b7672ac665faddea6f5319674e3f9904d5b8aaee3dc7a8d584c"
 )
 text = source.decode()
 

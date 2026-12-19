@@ -1,0 +1,184 @@
+{
+  "schema": "neuro.proofwork_team.v2",
+  "scenario": "natural_build",
+  "rayon_setting": 2,
+  "series": [
+    {
+      "records": [
+        {
+          "mode": 0,
+          "proof_sha256": "a9f66b820b932ff3da937c36759572badad35ba7ca4d08c5b92da3c2bdf5a616",
+          "delay_ns": {
+            "write_end": 24100,
+            "build_start": -513903,
+            "build_end": 10448963,
+            "verify_start": 11281268,
+            "verdict": 18340910,
+            "read_hold": 18423911,
+            "dropped": 18498611,
+            "ack": 18507511,
+            "flush": 18536111
+          },
+          "hold_offset_ns": 57947748
+        },
+        {
+          "mode": 1,
+          "proof_sha256": "a9f66b820b932ff3da937c36759572badad35ba7ca4d08c5b92da3c2bdf5a616",
+          "delay_ns": {
+            "write_end": 26101,
+            "build_start": -242501,
+            "build_end": 8675253,
+            "verify_start": 9193756,
+            "verdict": 11211268,
+            "read_hold": 210002,
+            "dropped": 262702,
+            "ack": 12763277,
+            "flush": 12907678
+          },
+          "hold_offset_ns": 0
+        },
+        {
+          "mode": 1,
+          "proof_sha256": "a9f66b820b932ff3da937c36759572badad35ba7ca4d08c5b92da3c2bdf5a616",
+          "delay_ns": {
+            "write_end": 12000,
+            "build_start": -99901,
+            "build_end": 7132943,
+            "verify_start": 7778947,
+            "verdict": 9495257,
+            "read_hold": 338002,
+            "dropped": 390302,
+            "ack": 9601357,
+            "flush": 9619457
+          },
+          "hold_offset_ns": 98237790
+        },
+        {
+          "mode": 0,
+          "proof_sha256": "a9f66b820b932ff3da937c36759572badad35ba7ca4d08c5b92da3c2bdf5a616",
+          "delay_ns": {
+            "write_end": 27100,
+            "build_start": -226401,
+            "build_end": 11268767,
+            "verify_start": 11945772,
+            "verdict": 15018290,
+            "read_hold": 15127291,
+            "dropped": 15171591,
+            "ack": 15176691,
+            "flush": 15195291
+          },
+          "hold_offset_ns": 26717761
+        }
+      ],
+      "build_overlap_ns": 0,
+      "proof_overlap_ns": 0
+    },
+    {
+      "records": [
+        {
+          "mode": 1,
+          "proof_sha256": "a9f66b820b932ff3da937c36759572badad35ba7ca4d08c5b92da3c2bdf5a616",
+          "delay_ns": {
+            "write_end": 58400,
+            "build_start": -318102,
+            "build_end": 13269279,
+            "verify_start": 13933183,
+            "verdict": 15913695,
+            "read_hold": 421702,
+            "dropped": 482602,
+            "ack": 16633399,
+            "flush": 16651299
+          },
+          "hold_offset_ns": 46430679
+        },
+        {
+          "mode": 0,
+          "proof_sha256": "a9f66b820b932ff3da937c36759572badad35ba7ca4d08c5b92da3c2bdf5a616",
+          "delay_ns": {
+            "write_end": 24800,
+            "build_start": -163801,
+            "build_end": 14268186,
+            "verify_start": 14957190,
+            "verdict": 17925608,
+            "read_hold": 17982708,
+            "dropped": 18022808,
+            "ack": 18027608,
+            "flush": 18046808
+          },
+          "hold_offset_ns": 0
+        },
+        {
+          "mode": 0,
+          "proof_sha256": "a9f66b820b932ff3da937c36759572badad35ba7ca4d08c5b92da3c2bdf5a616",
+          "delay_ns": {
+            "write_end": 16299,
+            "build_start": -83401,
+            "build_end": 15410192,
+            "verify_start": 15809094,
+            "verdict": 20041720,
+            "read_hold": 20153720,
+            "dropped": 20285121,
+            "ack": 20301721,
+            "flush": 20347921
+          },
+          "hold_offset_ns": 60073961
+        },
+        {
+          "mode": 1,
+          "proof_sha256": "a9f66b820b932ff3da937c36759572badad35ba7ca4d08c5b92da3c2bdf5a616",
+          "delay_ns": {
+            "write_end": 77500,
+            "build_start": -187701,
+            "build_end": 11709070,
+            "verify_start": 12669776,
+            "verdict": 15755494,
+            "read_hold": 50100,
+            "dropped": 144901,
+            "ack": 17107402,
+            "flush": 17175003
+          },
+          "hold_offset_ns": 31603590
+        }
+      ],
+      "build_overlap_ns": 0,
+      "proof_overlap_ns": 0
+    }
+  ],
+  "worker_minus_base_ns": [
+    {
+      "read_hold": -18002209,
+      "dropped": -18016009,
+      "verdict": -2427215,
+      "ack": -1874112,
+      "flush": -1884812
+    },
+    {
+      "read_hold": -17772706,
+      "dropped": -17760106,
+      "verdict": -6714340,
+      "ack": -5264331,
+      "flush": -5139130
+    },
+    {
+      "read_hold": -19815718,
+      "dropped": -19894819,
+      "verdict": -10546463,
+      "ack": -10700364,
+      "flush": -10728464
+    },
+    {
+      "read_hold": -15077191,
+      "dropped": -15026690,
+      "verdict": 737204,
+      "ack": 1930711,
+      "flush": 1979712
+    }
+  ],
+  "median_worker_minus_base_ns": {
+    "read_hold": -17887457.5,
+    "dropped": -17888057.5,
+    "verdict": -4570777.5,
+    "ack": -3569221.5,
+    "flush": -3511971.0
+  }
+}

@@ -52,7 +52,7 @@ struct Trial {
     std::array<Event,12> events{};
     std::mutex mu;
     std::condition_variable cv;
-    bool entered=false,pass=false;
+    bool entered=false,pass=false,team_start=false;
     I trigger{},returned{},opened{},written{},begin{},again{},replaced{},stopped{},joined{},resume{};
     int frozen=-1,queued=-1,drop_owner=0,read_owner=0,expected=0;
     std::ostringstream commands; // controller thread only
@@ -180,6 +180,12 @@ extern "C" int __wrap_cp_proof_build(const uint8_t* h,size_t hl,const uint8_t* c
     check(!r.builder && hl==76 && k==4096 && rank==128 && a && !bt,"unexpected build");
     r.builder=tid();
     const bool target=i==t.index && t.build;
+    if(target && t.team_start){
+        // Align arrivals before waking the HOLD writer and entering the real build.
+        std::cout<<"ready\n"<<std::flush;
+        char go{};
+        check(::read(STDIN_FILENO,&go,1)==1 && go=='G',"team start");
+    }
     if(target && !t.after)t.signal();
     r.built_in=ns();
     int rc=__real_cp_proof_build(h,hl,config,cl,a,bt,m,n,k,rank,tr,tc,layout,out,cap,err,errcap);
@@ -241,8 +247,9 @@ neuro::fullk::Result hit(const neuro::fullk::Input& x){
     for(int w=0;w<neuro::fullk::milestones;++w) result.winner->words[w]=reference.transcript.at(w*2);
     return result;
 }
-void exercise(const fs::path& path,const std::string& gen,const std::string& scenario,int index,int mode){
+void exercise(const fs::path& path,const std::string& gen,const std::string& scenario,int index,int mode,bool team_start){
     Trial t;
+    t.team_start=team_start;
     t.configure(scenario,index,mode);
     test=&t;
     auto& pool=t.pool;
@@ -464,8 +471,18 @@ int main(int argc,char** argv){
         check(seed.healthy() && seed.connection()==0,"template");
         std::cout<<seed.report_json()<<'\n';
     }else{
-        check(argc==7 && std::string(argv[1])=="run","arguments");
-        exercise(argv[2],argv[3],argv[4],std::stoi(argv[5]),std::stoi(argv[6]));
+        const bool align=argc==8 && std::string(argv[7])=="--team-start";
+        const bool team=align || (argc==8 && std::string(argv[7])=="--rayon-two");
+        check((argc==7 || team) && std::string(argv[1])=="run","arguments");
+        if(team){
+            check(std::string(argv[4])=="natural_build" && std::string(argv[5])=="0","team case");
+            // The test launcher clears the inherited environment before exec.
+            check(::setenv("RAYON_NUM_THREADS","2",1)==0,"Rayon configuration");
+            const auto* threads=std::getenv("RAYON_NUM_THREADS");
+            check(threads && std::strcmp(threads,"2")==0,"Rayon setting");
+            std::cout<<"rayon "<<threads<<'\n'<<std::flush;
+        }
+        exercise(argv[2],argv[3],argv[4],std::stoi(argv[5]),std::stoi(argv[6]),align);
     }
     return 0;
 }
