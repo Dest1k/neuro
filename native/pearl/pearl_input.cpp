@@ -559,7 +559,7 @@ PreparedInput prepare_zero_b(const Request& request, const std::function<void()>
         pearl_build_perm_pairs_b(result.b_noise_seed.data(), fullk::inner, fullk::rank,
                                  pairs_b.data());
         for (int col = 0; col < request.shape.cols; ++col) {
-            if (control && col % 1024 == 0) control();
+            if (control && col % 512 == 0) control();
             const std::size_t offset = static_cast<std::size_t>(col) * fullk::inner;
             // The real zero-B path permits a null signal row. Output is still Bt:
             // cols rows of 4096 bytes, not a K-by-N row-major matrix.

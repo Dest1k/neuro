@@ -25,7 +25,7 @@ void interrupted_replacement() {
     request.defer_a_noise = request.narrow_deferred = true;
     request.cert_version = 2;
     auto first = pearl::prepare_zero_b(request);
-    const auto stamp = first.noisy.bt_resident_stamp;
+    auto stamp = first.noisy.bt_resident_stamp;
     std::vector<std::int8_t> saved, actual;
     pearl::copy_cached_noisy_bt(stamp, saved);
 
@@ -52,27 +52,33 @@ void interrupted_replacement() {
     pearl::copy_cached_noisy_bt(stamp, actual);
     if (actual != saved) throw std::runtime_error("Bt changed before scratch allocation");
 
-    // After the new poll there are checks at columns 0 and 1024. Interrupt
-    // at 1024 so this still exercises a partially overwritten cache.
-    callbacks = 0;
-    try {
-        (void)pearl::prepare_zero_b(request, [&] {
-            if (++callbacks == before_pairs + 2) throw Interrupted{};
-        });
-        throw std::runtime_error("interruption during Bt replacement was not exercised");
-    } catch (const Interrupted&) {}
-    try {
-        pearl::copy_cached_noisy_bt(stamp, actual);
-        if (actual != saved) throw std::runtime_error("partial Bt published under old stamp");
-    } catch (const std::invalid_argument&) {
-        // Invalidating the old stamp is also safe.
+    // After the new poll there are row checks at columns 0, 512, 1024 and 1536.
+    // Interrupt at the first new boundary (512) and the old boundary (1024).
+    for (int stop : {before_pairs + 2, before_pairs + 3}) {
+        request.cert_version = 3;
+        callbacks = 0;
+        try {
+            (void)pearl::prepare_zero_b(request, [&] {
+                if (++callbacks == stop) throw Interrupted{};
+            });
+            throw std::runtime_error("interruption during Bt replacement was not exercised");
+        } catch (const Interrupted&) {}
+        try {
+            pearl::copy_cached_noisy_bt(stamp, actual);
+            if (actual != saved) throw std::runtime_error("partial Bt published under old stamp");
+        } catch (const std::invalid_argument&) {
+            // Invalidating the old stamp is also safe.
+        }
+        request.cert_version = 2;
+        auto replay = pearl::prepare_zero_b(request);
+        pearl::copy_cached_noisy_bt(replay.noisy.bt_resident_stamp, actual);
+        if (actual != saved) throw std::runtime_error("wrong Bt after interrupted replacement");
+        pearl::fuse_noisy_a(replay);
+        if (replay.noisy.bt != saved) throw std::runtime_error("wrong deferred Bt after retry");
+        if (stamp == replay.noisy.bt_resident_stamp)
+            throw std::runtime_error("Bt retry reused the interrupted stamp");
+        stamp = replay.noisy.bt_resident_stamp;
     }
-    request.cert_version = 2;
-    auto replay = pearl::prepare_zero_b(request);
-    pearl::copy_cached_noisy_bt(replay.noisy.bt_resident_stamp, actual);
-    if (actual != saved) throw std::runtime_error("wrong Bt after interrupted replacement");
-    pearl::fuse_noisy_a(replay);
-    if (replay.noisy.bt != saved) throw std::runtime_error("wrong deferred Bt after retry");
 }
 
 void interrupted_fill() {
@@ -86,7 +92,8 @@ void interrupted_fill() {
     const auto full = pearl::prepare_zero_b(r);
     pearl::copy_cached_noisy_bt(full.noisy.bt_resident_stamp, expected);
 
-    // Two common checks, one before scratch, then 32 fills of 256 KiB.
+    // Two common checks, one before scratch, then 32 fills of 256 KiB and
+    // four row polls at the 512-row step.
     // Interrupt at first touch, 1 MiB, the exact old size, and the final size.
     struct Interrupted {};
     for (int stop : {4, 7, 19, 35}) {
@@ -115,8 +122,8 @@ void interrupted_fill() {
         checks = 0;
         const auto resized = pearl::prepare_zero_b(r, [&] { ++checks; });
         pearl::copy_cached_noisy_bt(resized.noisy.bt_resident_stamp, actual);
-        if (checks != 37)
-            throw std::runtime_error("expected 32 control checks in Bt fill");
+        if (checks != 39)
+            throw std::runtime_error("expected 39 control checks during Bt resize");
         if (actual != expected)
             throw std::runtime_error("controlled Bt resize differs from reference");
     }
