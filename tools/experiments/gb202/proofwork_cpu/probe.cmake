@@ -26,6 +26,7 @@ function(proofwork_tests)
       target_compile_definitions(${test} PRIVATE WITH_WORKER=1)
       target_link_options(${test} PRIVATE
         -Wl,--wrap=read,--wrap=__read_chk,--wrap=_ZN5neuro4host12ComputeLeaseD1Ev
+        -Wl,--wrap=_ZNSo5flushEv
         -Wl,--wrap=_ZN5neuro5pearl23materialize_proof_panelERNS0_13PreparedInputEii
         -Wl,--wrap=cp_proof_build,--wrap=cp_proof_verify)
     endif()

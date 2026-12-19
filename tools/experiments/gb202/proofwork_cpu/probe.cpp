@@ -33,7 +33,7 @@ struct Record {
 };
 struct Event {
     std::string line;
-    I stamp{};
+    I stamp{},flush_return{};
     std::uint64_t tiles{},attempts{},accepted{},cancelled{};
     int issuer{},entries{};
 };
@@ -51,6 +51,7 @@ struct Trial {
     std::atomic<I> read_hold{0},read_eof{0},dropped{0},drop_enter{0},read_renewal{0};
     std::array<Record,4> rec{};
     std::array<Event,12> events{};
+    std::array<int,7> first{};
     std::mutex mu;
     std::condition_variable cv;
     bool entered=false,pass=false,team_start=false;
@@ -117,6 +118,20 @@ struct Trial {
     ~Trial(){if(tap[0]>=0)::close(tap[0]);if(tap[1]>=0)::close(tap[1]);}
 };
 Trial* test=nullptr;
+// Only the issuer flushes this capture. The ACK stamp precedes formatting,
+// sync() observes entry into the sink, and flush() returns after it has copied
+// the line. None is a timestamp for a downstream reader.
+thread_local Event* flushing=nullptr;
+extern "C" std::ostream& __real__ZNSo5flushEv(std::ostream*);
+extern "C" std::ostream& __wrap__ZNSo5flushEv(std::ostream* stream) {
+    flushing=nullptr;
+    auto& out=__real__ZNSo5flushEv(stream);
+    if(flushing) {
+        flushing->flush_return=ns();
+        flushing=nullptr;
+    }
+    return out;
+}
 struct Capture final:std::stringbuf {
     int sync() override {
         auto& t=*test;
@@ -129,6 +144,7 @@ struct Capture final:std::stringbuf {
         e.line=str();
         check(!e.line.empty() && e.line.back()=='\n',"flush format");
         str("");
+        if(t.early && t.index)flushing=&e;
         ++t.output;
         return 0;
     }
@@ -172,7 +188,18 @@ extern "C" void __wrap__ZN5neuro4host12ComputeLeaseD1Ev(void* p) {
         auto& r=test->rec.at(test->calls-1);
         if(!r.lease && r.issuer==tid()) {
             r.lease=ns();
-            if(test->early && test->calls-1==test->index)test->signal();
+            if(test->early && test->calls-1==test->index) {
+                if(test->index) {
+                    auto& t=*test;
+                    const auto& proof=t.rec.at(0);
+                    // Read the state at lease exit, before signalling the
+                    // controller. A concurrent TTL expiry may change duty later.
+                    check(t.stats.inference_duty==1000 && t.stats.jobs==1,"unexpected second lease");
+                    t.first={int(t.stats.attempts),int(t.stats.accepted),int(t.stats.submits),int(t.stats.tiles),
+                             t.output.load(),t.releases.load(),int(proof.verdict==0 && !proof.proof.empty())};
+                }
+                test->signal();
+            }
         }
     }
 }
@@ -342,6 +369,11 @@ void exercise(const fs::path& path,const std::string& gen,const std::string& sce
     }
     if(pending)until([&]{return stats.submits==1 && !stats.accepted;},"missing outstanding request");
     else if(controlled && index)until([&]{return stats.accepted==unsigned(index);},"previous accept missing");
+    if(t.early && index) {
+        const std::array<int,7> complete{1,1,1,int(grid),2,0,1};
+        check(t.first==complete,
+              "first hit incomplete before second HOLD");
+    }
     auto command=t.frame(3,0,!warm && !escalate);
     if(batch && !split_trim) command+=t.frame(4,0,escalate);
     t.begin=ns();
@@ -457,6 +489,15 @@ void exercise(const fs::path& path,const std::string& gen,const std::string& sce
              <<' '<<t.drop_enter<<' '<<t.dropped<<' '<<t.replaced<<' '<<t.opened<<' '<<t.stopped<<' '<<t.joined
              <<' '<<t.again<<' '<<t.read_renewal<<' '<<t.resume<<'\n'
              <<"control "<<t.read_owner<<' '<<t.drop_owner<<' '<<t.releases<<' '<<t.seen<<' '<<t.frozen<<' '<<t.queued<<'\n';
+    if(t.early && index) {
+        const auto& ack=t.events.at(2);
+        check(ack.line.rfind("NDRAIN2 3 ",0)==0 && ack.flush_return>=ack.stamp,
+              "missing third command flush return");
+        std::cout<<"flush_return 3 "<<ack.flush_return<<'\n';
+        std::cout<<"first";
+        for(const int value:t.first)std::cout<<' '<<value;
+        std::cout<<'\n';
+    }
     if(escalate)std::cout<<"trim_read "<<t.read_renewal<<'\n';
     for(int i=0;i<t.calls;++i){
         auto& r=t.rec[i];
@@ -507,8 +548,9 @@ int main(int argc,char** argv){
         const bool team=align || (argc==8 && std::string(argv[7])=="--rayon-two");
         check((argc==7 || team) && std::string(argv[1])=="run","arguments");
         if(team){
-            check((std::string(argv[4])=="natural_build" || std::string(argv[4])=="early_build") &&
-                  std::string(argv[5])=="0","team case");
+            const std::string scenario=argv[4], attempt=argv[5];
+            check((scenario=="natural_build" && attempt=="0") ||
+                  (scenario=="early_build" && (attempt=="0" || attempt=="1")),"team case");
             // The test launcher clears the inherited environment before exec.
             check(::setenv("RAYON_NUM_THREADS","2",1)==0,"Rayon configuration");
             const auto* threads=std::getenv("RAYON_NUM_THREADS");

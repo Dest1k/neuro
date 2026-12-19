@@ -51,6 +51,7 @@ def schedule():
     for case in ("early_build", "drop_early", "early_eof",
                  "panel_hold", "drop_panel", "panel_eof", "panel_fail_swap"):
         yield case, 0, 1
+    yield "early_build", 1, 1
 
 
 def validate(text, case, index, mode, generation):
@@ -59,6 +60,9 @@ def validate(text, case, index, mode, generation):
 
     (group,) = rows("group")
     assert group[1:5] == [case, str(index), str(mode), generation]
+    if case == "early_build" and index:
+        (first,) = rows("first")
+        assert first[1:] == ["1", "1", "1", group[5], "2", "0", "1"]
     calls, events = rows("call"), rows("event")
     (times,) = rows("times")
     (stats,) = rows("stats")
