@@ -170,6 +170,24 @@ The experimental daemon is excluded. On verified readiness, prioritize the
 matched T → C hardware run, then measure one optimization at a time. At each
 result, check what the available engineers can do independently.
 
+Before maintenance or a hardware trial, read the
+[owner amendment and window accounting](docs/gb202-clockaccess42-20261219.md).
+It also applies to the pending CLOCKACCESS42. Sol alone controls the site.
+Stock chrony through the approved tunnel may persist. The only Proxmox
+exception covers guest-agent access, the two relay services and VM-specific
+NTP forwarding. Minimal, tested and reversible gateway maintenance changes
+are allowed. Model, inference configuration, profiles, credentials and
+permissions remain fixed. Hardware admission criteria remain unchanged.
+
+The stage has three separate single-use windows, each at most 300 seconds
+including recovery checks. One is for chrony, one is a contingency after a
+diagnosed and fixed chrony failure, one is for a prepared NEURO trial only
+if user traffic prevents valid measurement. An actual cutoff consumes its
+slot even on failure. Reconcile the operator's durable records before entry.
+Never reset allowances on a new event, session, branch or compaction.
+Do not concatenate windows, replay closed attempts or assume release from
+elapsed time. Outside these specific exceptions user traffic has priority.
+
 Only pause competing traffic. Name the paused task and its resumption event
 in the existing assignment. Even on cancellation, early exit or no entry,
 Sol reports whether service and resources are clear through the same queue.
