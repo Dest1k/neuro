@@ -134,9 +134,12 @@ substitute for miner progress.
 
 NEURO is the primary project. Astra leads architecture, review and integration.
 Sol is an independent engineer and the sole Gooxi operator. Gigachad independently
-optimizes the executor and the compute path. Kimi is paused until an explicit
-owner decision. Do not assign work, request review or wake Kimi for any reason,
-including a quota reset or compaction. Both FRIDAY REBORN releases were accepted.
+optimizes the executor and the compute path. The owner explicitly resumed
+Kimi on 19 December. She is a full NEURO engineer and co-architect working on
+autonomous local trial admission and independent engineering. Use her existing
+session, peer inbox and watcher for new assignments and reviews. Resume no old
+assignments. Her experimental work cannot change live admission or delay the
+approved hardware program. Both FRIDAY REBORN releases were accepted.
 Keep the deployed profiles in service. Wait for owner instructions on further
 work and for the administrators' response on TrueConf.
 
@@ -188,12 +191,22 @@ Never reset allowances on a new event, session, branch or compaction.
 Do not concatenate windows, replay closed attempts or assume release from
 elapsed time. Outside these specific exceptions user traffic has priority.
 
-For the first introduction of maintenance only, DRAIN44 permits a single
-request per TCP connection already open before the cutoff, even if its first
-header arrives later. Reject every new user connection, including local ones.
-The original clock starts at the first restriction. Wait for all prior client
-connections to disappear and for verified gateway and engine idle before
-switching. This adds no window or time. See the window accounting above.
+The owner's decision after DRAIN45 supersedes the DRAIN44 cutoff rule for
+the first introduction of maintenance only. Allow one request per connection
+in the finite backlog that arose before the cutoff became effective, including
+incomplete handshakes, boundary states, the accept queue and late first HTTP
+headers. Exact classification of each intermediate state is unnecessary.
+Once effective, block every new user connection, including local clients.
+Start the same 300-second budget at the first actual restriction. Protect work
+already accepted. Before switching, verify that the backlog has drained and
+the gateway, queues and engine are completely idle. Keep independent automatic
+restoration ready before entry. DRAIN45 consumed no window. Reconcile live
+records before entry. This decision adds neither time nor windows.
+
+Astra and Sol resolve implementation details within the approved safety
+conditions and record the reason. Escalate actual changes of authority,
+extra downtime, weaker safeguards or material irreversible risk. A change to
+live hardware admission still requires a separate owner decision.
 
 Only pause competing traffic. Name the paused task and its resumption event
 in the existing assignment. Even on cancellation, early exit or no entry,
