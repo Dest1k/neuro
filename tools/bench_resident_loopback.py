@@ -207,7 +207,7 @@ def _attribute(report, hits):
 
 def run(root, miner, devices, *, cycles=None, panel="square", available=None,
         attempt_timing=False, zero_seconds=None, stock_difficulty=False, drain_tiles=False,
-        observe_drain=False):
+        observe_drain=False, proof_worker=False):
     """available() may raise to revoke the trial. A revoked trial cannot resume."""
     require(sys.platform == "linux" and os.geteuid() != 0, "use non-root Linux")
     require(len(devices) == 4 and len(set(devices)) == 4
@@ -217,6 +217,9 @@ def run(root, miner, devices, *, cycles=None, panel="square", available=None,
     require(type(drain_tiles) is bool, "invalid drain mode")
     require(type(observe_drain) is bool and (not observe_drain or drain_tiles),
             "drain observation requires tile snapshots")
+    require(type(proof_worker) is bool, "invalid proof worker mode")
+    require(not proof_worker or (drain_tiles and attempt_timing is False),
+            "proof worker requires drain tiles and no attempt timing")
     if zero_seconds is None:
         cycles = 3 if cycles is None else cycles
         require(type(cycles) is int and 3 <= cycles <= 8, "invalid plan")
@@ -232,6 +235,8 @@ def run(root, miner, devices, *, cycles=None, panel="square", available=None,
                   pipe=True, attempt_timing=attempt_timing, finished=False, proof_ok=None)
     if stock_difficulty:
         report["stock_job"] = STOCK_JOB.copy()
+    if proof_worker:
+        report["proof_worker_requested"] = True
     if drain_tiles:
         # Public observation IDs, independent of OS PID reuse.
         report["drain_generations"] = {str(d): secrets.token_hex(16) for d in devices}
@@ -346,6 +351,8 @@ def run(root, miner, devices, *, cycles=None, panel="square", available=None,
                         cmd.extend(["--drain-tiles", report["drain_generations"][str(d)]])
                     if attempt_timing:
                         cmd.append("--attempt-timing")
+                    if proof_worker:
+                        cmd.append("--proof-worker")
                     workers[d] = subprocess.Popen(
                         cmd, cwd=work, stdin=writer.reader, stdout=out, stderr=subprocess.STDOUT,
                         env=dict(os.environ, RAYON_NUM_THREADS="2", NEURO_MAX_SECONDS="45",
@@ -456,6 +463,8 @@ def main():
     parser.add_argument("--panel", choices=("square", "compact"), default="square")
     parser.add_argument("--attempt-timing", action="store_true", help="diagnostic NHIT1 and CUDA events")
     parser.add_argument("--drain-tiles", action="store_true", help="require NDRAIN2 tile snapshots at every ACK")
+    parser.add_argument("--proof-worker", action="store_true",
+                        help="experimental proof worker, requires --drain-tiles and no --attempt-timing")
     parser.add_argument("--observe-drain", action="store_true",
                         help="also timestamp complete HOLD reads during synthetic requests (requires --drain-tiles)")
     parser.add_argument("--stock-difficulty", action="store_true",
@@ -463,6 +472,8 @@ def main():
     args = parser.parse_args()
     if args.observe_drain and not args.drain_tiles:
         parser.error("--observe-drain requires --drain-tiles")
+    if args.proof_worker and (not args.drain_tiles or args.attempt_timing):
+        parser.error("--proof-worker requires --drain-tiles and no --attempt-timing")
     if args.stock_difficulty and args.zero_seconds is not None:
         parser.error("--stock-difficulty cannot be used with --zero-seconds")
     revoked = False
@@ -479,10 +490,12 @@ def main():
     data = run(args.root, args.miner, args.devices, cycles=args.cycles, panel=args.panel, available=guard,
                attempt_timing=args.attempt_timing, zero_seconds=args.zero_seconds,
                stock_difficulty=args.stock_difficulty, drain_tiles=args.drain_tiles,
-               observe_drain=args.observe_drain)
+               observe_drain=args.observe_drain, proof_worker=args.proof_worker)
     summary = {k: data[k] for k in ("finished", "synthetic_drain_ms", "worst_device", "worst_epoch")}
     if args.observe_drain:
         summary["synthetic_arrival_to_read_ms"] = data["synthetic_arrival_to_read_ms"]
+    if args.proof_worker:
+        summary["proof_worker_requested"] = data["proof_worker_requested"]
     print(json.dumps(summary))
 
 

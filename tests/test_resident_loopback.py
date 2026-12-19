@@ -1,4 +1,5 @@
 """Real local sockets, four synthetic subprocesses and real private permit pipes."""
+import io
 import json
 import os
 from pathlib import Path
@@ -22,6 +23,7 @@ import sys
 from time import perf_counter_ns as now
 config = json.loads(Path(sys.argv[2]).read_text())
 assert sys.argv[3:7] == ["--progress", "--drain-events", "--inference-pipe", "--stop-file"]
+assert sys.argv.count("--proof-worker") == 0
 generation = sys.argv[sys.argv.index("--drain-tiles") + 1] if "--drain-tiles" in sys.argv else None
 assert config["pool_host"] == "127.0.0.1" and config["wallet"].startswith("fixture-")
 with socket.create_connection(("127.0.0.1", config["pool_port"]), timeout=2) as sock:
@@ -111,6 +113,74 @@ class ResidentTests(unittest.TestCase):
         ids["0"], ids["1"] = ids["1"], ids["0"]
         with self.assertRaises(ValueError):
             probe._audit(self.root, data)
+
+    def _expect_proof_worker(self):
+        flag = 'sys.argv.count("--proof-worker") == '
+        self.exe.write_text(WORKER.replace(flag + "0", flag + "1"), encoding="utf-8")
+
+    def test_proof_worker_opt_in_cli(self):
+        self._expect_proof_worker()
+        argv = ["bench", "--root", str(self.root), "--miner", str(self.exe),
+                "--panel", "compact", "--drain-tiles", "--proof-worker"]
+        with patch.object(sys, "argv", argv), patch.object(sys, "stdout", io.StringIO()) as out:
+            probe.main()
+        self.assertIs(json.loads(out.getvalue())["proof_worker_requested"], True)
+        data = self.result()
+        self.assertTrue(data["finished"])
+        self.assertIs(data["proof_worker_requested"], True)
+        self.assertEqual(len(set(data["drain_generations"].values())), 4)
+        self.assertIsNone(data["proof_ok"])
+        self.assertFalse(data["pool_acceptance_checked"])
+
+    def test_proof_worker_opt_in_direct_call(self):
+        self._expect_proof_worker()
+        data = probe.run(self.root, self.exe, self.devices, drain_tiles=True, proof_worker=True)
+        self.assertTrue(data["finished"])
+        self.assertIs(data["proof_worker_requested"], True)
+        self.assertIsNone(data["proof_ok"])
+        self.assertFalse(data["pool_acceptance_checked"])
+
+    def test_proof_worker_requires_tiles_and_no_timing(self):
+        argv = ["bench", "--root", str(self.root), "--miner", str(self.exe), "--proof-worker"]
+        for options, flags in (({}, []), ({"drain_tiles": True, "attempt_timing": True},
+                                          ["--drain-tiles", "--attempt-timing"])):
+            with self.subTest(options=options):
+                with self.assertRaisesRegex(RuntimeError, "proof worker requires drain tiles and no attempt timing"):
+                    probe.run(self.root, self.exe, self.devices, proof_worker=True, **options)
+                with patch.object(sys, "argv", argv + flags), patch.object(sys, "stderr", io.StringIO()) as err:
+                    with self.assertRaises(SystemExit) as raised:
+                        probe.main()
+                self.assertEqual(raised.exception.code, 2)
+                self.assertIn("--proof-worker requires", err.getvalue())
+                self.assertFalse(self.root.exists())
+        with self.assertRaisesRegex(RuntimeError, "invalid proof worker mode"):
+            probe.run(self.root, self.exe, self.devices, drain_tiles=True, proof_worker=1)
+        self.assertFalse(self.root.exists())
+
+    def test_proof_worker_failure_is_not_an_acceptance(self):
+        # A binary that rejects the option must not be retried without it.
+        self.exe.write_text("""#!/usr/bin/env python3
+from pathlib import Path
+import sys
+if "--proof-worker" in sys.argv:
+    Path("rejected").touch(exist_ok=False)
+    sys.exit(2)
+Path("fallback").touch()
+sys.exit(1)
+""", encoding="utf-8")
+        with self.assertRaisesRegex(RuntimeError, "worker or peer failed"):
+            probe.run(self.root, self.exe, self.devices, drain_tiles=True, proof_worker=True)
+        data = json.loads((self.root / "result.json").read_text())
+        self.assertIs(data["proof_worker_requested"], True)
+        self.assertFalse(data["finished"])
+        self.assertIsNone(data["proof_ok"])
+        self.assertTrue(list(self.root.glob("*/rejected")))
+        self.assertFalse(list(self.root.glob("*/fallback")))
+
+    def test_default_has_no_proof_worker_request(self):
+        data = probe.run(self.root, self.exe, self.devices, drain_tiles=True)
+        self.assertNotIn("proof_worker_requested", data)
+        self.result()
 
     def test_zero_jump_at_marker(self):
         changed = WORKER.replace("            active = 0", """            active = 0
