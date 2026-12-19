@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Scalar coverage and output-index check for the planned S2/S3 GB202 pair."""
+"""Scalar coverage and output-index check for GB202 S2/S3 and compact S4."""
 import sys
 
 ROWS = COLS = 128
@@ -16,13 +16,13 @@ EXPECTED = {480: (1, 480), 552: (1, 552), 564: (1, 564),
             576: (2, 12), 1128: (2, 564)}
 
 
-def ctas_2d(rows, cols):
-    """The existing 2-D source: x pairs A halves for one Bt column."""
-    if rows % 256 or cols % COLS:
-        raise AssertionError("S2 shape is not divisible by 256/128")
-    for y in range(rows // 256):
-        for x in range(cols // COLS * 2):
-            yield (y * 2 + x % 2) * ROWS, (x // 2) * COLS
+def ctas_2d(rows, cols, stripe=2):
+    """Consecutive CTAs share one Bt column and visit distinct rows."""
+    if stripe not in (2, 4) or rows % (stripe * ROWS) or cols % COLS:
+        raise AssertionError("incompatible 2-D stripe or shape")
+    for y in range(rows // (stripe * ROWS)):
+        for x in range(cols // COLS * stripe):
+            yield (y * stripe + x % stripe) * ROWS, (x // stripe) * COLS
 
 
 def ctas_3d(rows, cols):
@@ -73,6 +73,16 @@ def main():
         tiles_3d = output_tiles(source_3d, rows, cols)
         expected_tiles = oracle(rows, cols)
         assert tiles_2d == tiles_3d == expected_tiles
+        if (rows, cols) in ((1536, 5120), (1536, 6016)):
+            source_4 = list(ctas_2d(rows, cols, 4))
+            assert len(source_4) == count and set(source_4) == expected_ctas
+            assert output_tiles(source_4, rows, cols) == expected_tiles
+            for index in range(0, count, 4):
+                group = source_4[index:index + 4]
+                assert len({col for _, col in group}) == 1
+                assert len({row for row, _ in group}) == 4
+            print(f"{rows}x{cols}: S4 grid=({cols // COLS * 4},{rows // 512}) "
+                  f"CTAs={count} tiles={len(expected_tiles)} ok")
         assert len(expected_tiles) == (rows // HASH_ROWS) * (cols // HASH_COLS)
         waves = (count + CAPACITY - 1) // CAPACITY
         tail = count - (waves - 1) * CAPACITY

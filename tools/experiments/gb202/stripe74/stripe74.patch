@@ -1,0 +1,95 @@
+--- a/native/cuda/fullk_kernel.cu
++++ b/native/cuda/fullk_kernel.cu
+@@ -4,6 +4,25 @@
+ #include <cstdint>
+ #include <cuda_runtime.h>
+
++#if defined(NEURO_STRIPE74)
++#define NEURO_FS74_STRINGIFY_IMPL(value) #value
++#define NEURO_FS74_STRINGIFY(value) NEURO_FS74_STRINGIFY_IMPL(value)
++namespace {
++constexpr bool stripe74_literal(const char* value) {
++    return (value[0] == '0' || value[0] == '1') && value[1] == '\0';
++}
++}
++static_assert(stripe74_literal(NEURO_FS74_STRINGIFY(NEURO_STRIPE74)),
++              "NEURO_STRIPE74 must be exactly 0 or 1");
++#undef NEURO_FS74_STRINGIFY
++#undef NEURO_FS74_STRINGIFY_IMPL
++#endif
++
++#if defined(NEURO_STRIPE74) && NEURO_STRIPE74 == 1
++#define NEURO_FS74_PACKED_STRIPE 4
++#else
++#define NEURO_FS74_PACKED_STRIPE 2
++#endif
+
+ namespace neuro::fullk {
+ namespace {
+@@ -273,10 +292,11 @@
+
+ // Keep the direct CUDA launch and the optional query bound to the same
+ // working specialization. A caller requesting C always uses the full variant.
+-#define NEURO_PACKED_FULLK_KERNEL fullk_kernel_lane<128, 128, 1, false, 2, true>
++#define NEURO_PACKED_FULLK_KERNEL \
++    fullk_kernel_lane<128, 128, 1, false, NEURO_FS74_PACKED_STRIPE, true>
+ #ifdef NEURO_STOREC42
+ #define NEURO_PACKED_WORKING_KERNEL \
+-    fullk_kernel_lane<128, 128, 1, false, 2, true, true, false>
++    fullk_kernel_lane<128, 128, 1, false, NEURO_FS74_PACKED_STRIPE, true, true, false>
+ #else
+ #define NEURO_PACKED_WORKING_KERNEL NEURO_PACKED_FULLK_KERNEL
+ #endif
+@@ -309,8 +329,9 @@
+         reinterpret_cast<std::uintptr_t>(transcript) % alignof(std::uint32_t) ||
+         reinterpret_cast<std::uintptr_t>(final_c) % alignof(std::int32_t))
+         return cudaErrorInvalidValue;
+-    // The two CTAs in a stripe share Bt. All twelve row blocks are covered.
+-    const dim3 stripe(shape.cols / 128 * 2, shape.rows / 256);
++    // The CTAs in a stripe share Bt. All twelve row blocks are covered.
++    const dim3 stripe(shape.cols / 128 * NEURO_FS74_PACKED_STRIPE,
++                      shape.rows / (128 * NEURO_FS74_PACKED_STRIPE));
+     // Stage one K32 register group at a time. Together with the packed
+     // launch bound this permits three resident blocks per SM on SM120.
+ #ifdef NEURO_STOREC42
+--- a/native/cuda/fullk_lane.cuh
++++ b/native/cuda/fullk_lane.cuh
+@@ -124,9 +124,17 @@
+     const int lane = tid & 31, warp = tid >> 5;
+     // A group of Stripe consecutive CTAs shares a Bt panel. A 1024-row
+     // stripe bounds the working set of A even on the tallest fields.
++    constexpr bool packed_stripe = Stripe == 2
++#if defined(NEURO_STRIPE74) && NEURO_STRIPE74 == 1
++        || Stripe == 4
++#endif
++#if defined(NEURO_GB202_STRIPE_PAIR) && NEURO_GB202_STRIPE_PAIR
++        || Stripe == 3
++#endif
++        ;
++    static_assert(Packed ? (Rows == 128 && Cols == 128 && packed_stripe)
++                         : (Stripe == 1 || Stripe == 8));
+ #if defined(NEURO_GB202_STRIPE_PAIR) && NEURO_GB202_STRIPE_PAIR
+-    static_assert(Stripe == 1 || Stripe == 8 || (Packed && (Stripe == 2 || Stripe == 3)));
+-    static_assert(!Packed || (Rows == 128 && Cols == 128 && (Stripe == 2 || Stripe == 3)));
+     int cta_m, cta_n;
+     if constexpr (Stripe == 3) {
+         cta_m = (blockIdx.z * 3 + blockIdx.x) * Rows;
+@@ -136,8 +144,6 @@
+         cta_n = (blockIdx.x / Stripe) * Cols;
+     }
+ #else
+-    static_assert(Stripe == 1 || Stripe == 8 || (Packed && Stripe == 2));
+-    static_assert(!Packed || (Rows == 128 && Cols == 128 && Stripe == 2));
+     const int cta_m = (blockIdx.y * Stripe + blockIdx.x % Stripe) * Rows;
+     const int cta_n = (blockIdx.x / Stripe) * Cols;
+ #endif
+@@ -214,7 +220,8 @@
+             #pragma unroll
+             for (int first = 0; first < 2; first += Group) {
+ #if defined(NEURO_BTFRAG45) || defined(NEURO_AFRAG46)
+-                if constexpr (Packed && Group == 1 && Transcript && Stripe == 2 &&
++                if constexpr (Packed && Group == 1 && Transcript &&
++                              (Stripe == 2 || Stripe == 4) &&
+                               Rows == 128 && Cols == 128) {
+                     const int k = first * 32;
+                     const unsigned ap = cur + (ao ^ k);
