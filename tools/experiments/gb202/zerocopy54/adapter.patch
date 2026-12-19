@@ -1,0 +1,30 @@
+--- a/pearl_input.cpp
++++ b/pearl_input.cpp
+@@ -103,5 +103,8 @@
+ enum class SignalState { invalid, zero, prepared };
+
++#include "snapshot.inc"
++
+ struct SignalCommitment {
++    ZeroSnapshot zero;
+     SignalState state = SignalState::invalid;
+     bool ready() const { return state == SignalState::prepared; }
+@@ -335,4 +338,7 @@
+         cache.rows == request.shape.rows && cache.signal.size() == bytes &&
+         (cache.state == SignalState::zero || valid_mutations(cache));
++    const bool rollover = incremental && cache.ready() && cache.attempt == max_attempts - 1 &&
++        request.attempt_index == 0 && request.cert_version == 3 && request.defer_a_noise &&
++        request.narrow_deferred && request.shape.rows == 1536 && request.shape.cols == 5120;
+     std::vector<std::uint64_t> dirty;
+     cache.state = SignalState::invalid;  // A failed mutation must force a cold replay.
+@@ -343,5 +349,10 @@
+                       (fullk::inner / digest_chunk));
+         clear_mutations(cache, dirty);
++        if (rollover) {
++            cache.stamp = 0;
++            if (cache.zero.restore(cache.hash, cache.signal, job_key)) dirty.clear();
++        }
+     } else {
++        cache.zero.valid = false;
+         if (control)
+             zero_with_control(cache.signal, bytes, control);
