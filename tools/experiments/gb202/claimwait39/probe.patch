@@ -1,0 +1,388 @@
+--- a/probe.cpp
++++ b/probe.cpp
+@@ -1,5 +1,5 @@
+ // SPDX-License-Identifier: MIT
+-// Paired CPU measurement of permitted(bool) with rollover refresh on or off.
++// CLAIMWAIT39: observe the same forced check in both binaries, even on early ACK.
+ #include "fixture.hpp"
+
+ #include <condition_variable>
+@@ -11,7 +11,8 @@
+ using Clock = std::chrono::steady_clock;
+ using I = std::int64_t;
+ constexpr char scope[] = "ROLLCOST14-closed";
+-thread_local bool armed = false;
++thread_local bool issuer = false;
++thread_local bool in_claim = false;
+ thread_local bool in_poll = false;
+
+ I stamp() {
+@@ -37,7 +38,13 @@
+     std::atomic<int> calls{0}, admit_calls{0}, requested_calls{0}, forced_calls{0};
+     std::atomic<int> poll_reads{0}, poll_read_data{0};
+     int permit_result = -1, drops = 0, calls_at_ack = -1, resume_index = -1;
+-    bool refresh = false;
++    std::atomic<bool> claimed{false}, denied{false}, drop_failed{false};
++    bool injected = false, foreign = false;
++    I claim_begin = 0, claim_end = 0, file_start = 0, first = 0, final_admit = 0;
++    I failure = 0;
++    int acks = 0;
++    bool fault() const { return scenario == "file" || scenario == "dir" ||
++                                scenario == "file_ack" || scenario == "dir_ack"; }
+     std::mutex mu;
+     std::condition_variable cv;
+     bool entered = false, released = false;
+@@ -87,7 +94,7 @@
+         const auto line = str();
+         const auto at = stamp();
+         owner->events << line;
+-        if (line.rfind("NDRAIN2 3 ", 0) == 0) owner->ack3 = at;
++        if (line.rfind("NDRAIN2 3 ", 0) == 0) { owner->ack3 = at; ++owner->acks; }
+         if (line.rfind("NDRAIN2 ", 0) == 0)
+             check(::write(owner->ack[1], line.data(), line.size()) == ssize_t(line.size()), "ACK forwarding");
+         str("");
+@@ -99,6 +106,8 @@
+
+ void observe_read(int fd, const void* bytes, ssize_t size) {
+     if (!test) return;
++    if (fd == test->tap[0] && test->stats.attempts >= 64)
++        check(issuer && !in_claim, "control read outside issuer");
+     if (in_poll && fd == test->tap[0]) {
+         ++test->poll_reads;
+         if (size > 0) ++test->poll_read_data;
+@@ -112,16 +121,27 @@
+ void reclaim() {
+     if (!test) return;
+     ++test->drops;
+-    if (test->drops == 2) test->drop3 = stamp();
++    if (test->drops == 2) {
++        check(issuer && !in_claim, "reclaim outside issuer");
++        if (test->scenario == "reclaim") {
++            test->drop_failed.store(true);
++            throw std::runtime_error("controlled reclaim failure");
++        }
++        test->drop3 = stamp();
++    }
+ }
+
+ void export_result(const fs::path& root, const Trial& t, std::uint64_t series, std::uint32_t next) {
+     std::ofstream out(root / "result.json");
+     check(static_cast<bool>(out), "result JSON");
+-    out << "{\"schema\":\"neuro.rollcost14.result.v1\",\"scenario\":\"" << t.scenario
++    out << "{\"schema\":\"neuro.claimwait39.v1\",\"scenario\":\"" << t.scenario
+         << "\",\"variant\":\"" << t.variant << '"';
+     const auto field = [&](const char* name, I value) { out << ",\"" << name << "\":" << value; };
+     for (const auto& [name, value] : std::vector<std::pair<const char*, I>>{
++        {"claim_begin", t.claim_begin}, {"claim_end", t.claim_end}, {"file_start", t.file_start},
++        {"foreign", t.foreign}, {"failure", t.failure}, {"acks", t.acks}, {"first", t.first},
++        {"fatal", t.stats.fatal.load()}, {"errors", t.stats.errors.load()}, {"injected", t.injected},
++        {"jobs", t.stats.jobs.load()}, {"tiles", t.stats.tiles.load()}, {"final_admit", t.final_admit},
+         {"compute64_end", t.compute64_end}, {"compute65", t.compute65},
+         {"file_entry", t.file_entry}, {"file_return", t.file_return},
+         {"dir_entry", t.dir_entry}, {"dir_return", t.dir_return},
+@@ -141,13 +161,22 @@
+     check(static_cast<bool>(events), "event export");
+ }
+
+-void exercise(const fs::path& root, const std::string& scenario, const std::string& variant) {
++void exercise(const fs::path& root, const std::string& scenario, const std::string& variant, const fs::path& initial) {
+     if (!fs::exists(root)) fs::create_directories(root);
+     check(fs::is_directory(root) && fs::is_empty(root), "experiment directory is not empty");
++    if (scenario == "init") {
++        MinerLedger fresh(root / "ledger.bin", scope);
++        check(fresh.healthy(), "initial ledger");
++        return;
++    }
++    check(fs::copy_file(initial, root / "ledger.bin"), "common ledger");
++    const bool hold = scenario == "hold" || scenario == "resume" || scenario == "slow";
++    const bool measured = hold || scenario == "continuous";
++    const bool fault_ack = scenario == "file_ack" || scenario == "dir_ack";
+     Trial t;
+     t.scenario = scenario;
+     t.variant = variant;
+-    t.refresh = variant == "refresh";
++    check(measured || variant == "on", "candidate checks only");
+     test = &t;
+     check(::pipe(t.tap) == 0 && ::pipe(t.ack) == 0, "fixture pipes");
+     const auto job = notify("rollcost", miss_target());
+@@ -167,11 +196,12 @@
+         const int number = t.calls++;
+         t.indices.push_back(input.signal_attempt);
+         check(number < opt.max_attempts, "too many compute calls");
++        if (!number) t.first = stamp();
+         if (number == 63) {
+-            armed = true;
++            issuer = true;
+             t.compute64_end = stamp();
+         } else if (number == 64) {
+-            armed = false;
++            check(issuer && !in_claim, "changed compute issuer");
+             t.resume_index = static_cast<int>(input.signal_attempt);
+             t.compute65 = stamp();
+         }
+@@ -187,25 +217,48 @@
+     t.pool.push(job);
+     until([&] { return t.stats.jobs == 1; }, "initial job");
+     t.send(2, 1000, false);
+-    if (scenario == "hold") {
++    if (scenario != "continuous") {
+         {
+             std::unique_lock<std::mutex> lock(t.mu);
+             check(t.cv.wait_for(lock, std::chrono::seconds(15), [&] { return t.entered; }),
+                   "rollover fsync entry");
+         }
+-        t.send(3, 0, true);
++        if (hold || fault_ack || scenario == "reclaim") t.send(3, 0, true);
++        if (scenario == "stop") t.stop = true;
++        if (scenario == "swap") {
++            t.pool.push(notify("replacement", miss_target()));
++            until([&] { return t.stats.jobs == 2; }, "job replacement");
++        }
++        if (scenario == "eof") {
++            check(::close(t.tap[1]) == 0, "close owner");
++            t.tap[1] = -1;
++            until([&] { return t.stats.inference_duty == -1; }, "lost channel");
++        }
++        if (fault_ack) {
++            t.received3 = t.receive_ack(3, line);
++            t.calls_at_ack = t.calls.load();
++            check(t.calls == 64 && t.admit_calls == 64, "early work");
++        }
++        if (scenario == "reclaim")
++            until([&] { return t.drop_failed.load(); }, "failed reclaim");
+         {
+             std::lock_guard<std::mutex> lock(t.mu);
+             t.released = true;
+             t.cv.notify_all();
+         }
+-        t.received3 = t.receive_ack(3, line);
+-        t.calls_at_ack = t.calls.load();
+-        // Do not wait for permitted() to return before resuming.
+-        t.send(4, 1000, false);
+-    }
+-    until([&] { return t.calls == opt.max_attempts && t.stats.attempts == opt.max_attempts; },
+-          "expected compute count");
++        if (hold) {
++            t.received3 = t.receive_ack(3, line);
++            t.calls_at_ack = t.calls.load();
++            if (scenario != "resume") until([&] { return t.denied.load(); }, "first denial");
++            t.send(4, 1000, false);
++        }
++    }
++    if (measured || scenario == "swap")
++        until([&] { return t.calls == opt.max_attempts && t.stats.attempts == opt.max_attempts; },
++              "expected compute count");
++    else if (t.fault() || scenario == "reclaim")
++        until([&] { return t.stats.fatal.load(); }, "missing fatal status");
++    else if (scenario == "eof") until([&] { return t.denied.load(); }, "EOF rejection");
+     t.stop = true;
+     t.pool.wake_receive();
+     engine.join();
+@@ -213,34 +266,43 @@
+
+     check(t.indices.size() == static_cast<std::size_t>(t.calls), "index trace size");
+     for (std::size_t i = 0; i < 64; ++i) check(t.indices[i] == i, "first series index");
+-    check(t.poll_begin && t.poll_end >= t.poll_begin && t.file_entry && t.file_return >= t.file_entry &&
+-          t.dir_entry && t.dir_return >= t.dir_entry && t.requested_calls >= 1,
+-          "missing rollover observations");
+-    check(!t.stats.fatal && !t.stats.errors && !t.stats.unknown && ledger.healthy(), "healthy settlement");
+-    if (scenario == "continuous") {
+-        check(t.calls == 66 && t.stats.misses == 66 && t.stats.cancelled == 0 &&
+-              t.indices[64] == 0 && t.indices[65] == 1 && t.admit_calls == 66 &&
+-              t.requested_calls == 1 && t.permit_result == 1,
+-              "continuous GRANT");
++    check(t.foreign == (variant == "on") && t.claim_begin && t.file_entry && t.file_start &&
++          t.claim_begin <= t.file_entry && t.file_entry <= t.file_start && t.file_start <= t.claim_end,
++          "claim thread or lifetime");
++    check(t.injected == t.fault() && ledger.healthy() == !t.fault(), "ledger failure state");
++    if (!t.fault())
++        check(t.file_start <= t.file_return && t.file_return <= t.dir_entry &&
++              t.dir_entry <= t.dir_return && t.dir_return <= t.claim_end, "durable claim");
++    if (!measured) {
++        const bool fatal = t.fault() || scenario == "reclaim";
++        const bool swap = scenario == "swap";
++        check(t.stats.fatal == fatal && t.stats.errors == int(fatal) && t.calls == 64 + int(swap) &&
++              t.admit_calls == t.calls && t.stats.attempts == t.calls && !t.stats.cancelled &&
++              t.forced_calls == int(scenario == "eof") && t.acks == int(fault_ack), "failure containment");
++        if (t.fault()) check(t.failure && t.failure <= t.claim_end && !t.dir_return &&
++            bool(t.dir_entry) == (scenario == "dir" || scenario == "dir_ack"), "injected I/O stage");
++        if (fault_ack) check(t.calls_at_ack == 64 && t.received3 <= t.failure, "late failure ordering");
++        if (scenario == "reclaim") check(t.drop_failed && !t.ack3, "false ACK");
++        if (scenario == "eof") check(t.permit_result == 0 && t.stats.inference_duty == -1, "EOF admission");
++        if (swap) check(t.stats.jobs == 2 && t.resume_index == 0 && t.claim_end <= t.final_admit &&
++                        t.final_admit <= t.compute65, "replacement admission");
++        export_result(root, t, 0, 0);
++        return;
++    }
++    check(t.claim_end <= t.poll_begin && t.poll_begin <= t.poll_end && t.poll_end <= t.final_admit &&
++          t.final_admit <= t.compute65 && t.requested_calls == t.forced_calls &&
++          t.poll_reads >= t.forced_calls && t.admit_calls == t.calls && t.stats.misses == t.calls &&
++          !t.stats.cancelled && !t.stats.fatal && !t.stats.errors && !t.stats.unknown &&
++          t.indices[64] == 0 && t.resume_index == 0, "durability before grant");
++    if (!hold) {
++        check(t.indices[65] == 1 && t.forced_calls == 1 && t.permit_result == 1 && !t.acks, "continuous");
+     } else {
+-        const int lost = t.permit_result;
+-        check(t.calls == 65 && t.stats.misses == 65 && t.calls_at_ack == 64 && t.drops == 2 &&
+-              (lost == 0 || lost == 1) && t.stats.cancelled == lost && t.resume_index == lost &&
+-              t.indices[64] == static_cast<std::uint32_t>(lost) && t.admit_calls == 65 + lost &&
+-              t.hold_start <= t.read3 && t.read3 <= t.drop3 && t.drop3 <= t.ack3 &&
+-              t.dir_return <= t.ack3 && t.ack3 <= t.received3 && t.received3 <= t.grant4 &&
+-              t.grant4 <= t.read4 && t.read4 <= t.compute65,
+-              "HOLD/ACK/resume ordering");
+-        check(t.events.str().find(" 3932160 ") != std::string::npos &&
+-              t.events.str().find("NRESUME1 4 ") != std::string::npos,
+-              "HOLD snapshot or resume marker");
+-    }
+-    if (variant == "refresh") {
+-        const int expected = scenario == "continuous" ? 1 : 2;
+-        check(t.forced_calls == expected, "forced refresh count");
+-        if (scenario == "hold") check(t.permit_result == 0 && t.stats.cancelled == 0, "refresh lost index zero");
+-    } else {
+-        check(t.forced_calls == 0, "cached variant used forced refresh");
++        check(t.acks == 1 && t.calls_at_ack == 64 && t.drops == 2 && t.read3 >= t.hold_start &&
++              t.read3 <= t.drop3 && t.drop3 <= t.ack3 && t.ack3 <= t.received3 &&
++              t.received3 <= t.grant4 && t.grant4 <= t.read4 && t.read4 <= t.final_admit, "HOLD order");
++        check((t.permit_result == 0 && t.forced_calls == 2) ||
++              (scenario == "resume" && t.permit_result == 1 && t.forced_calls == 1 &&
++               t.read4 <= t.poll_end), "permit after HOLD");
+     }
+     const auto copy = root / "reopened.bin";
+     check(fs::copy_file(root / "ledger.bin", copy), "copy ledger");
+@@ -249,7 +311,7 @@
+     parsed.shape = opt.shape;
+     parsed.connection = 1;
+     const auto plan = reopened.claim(parsed, true, false);
+-    const auto expected = scenario == "continuous" ? 2 : 1 + t.stats.cancelled.load();
++    const auto expected = scenario == "continuous" ? 2 : 1;
+     check(plan.series == 2 && plan.index == static_cast<std::uint32_t>(expected) && reopened.healthy() &&
+           reopened.report_json().find("\"uncertain\":0") != std::string::npos,
+           "reopened prefix");
+@@ -277,33 +339,55 @@
+     errno = error;
+     return result;
+ }
++extern "C" neuro::host::MinerPlan __real__ZN5neuro4host11MinerLedger5claimERKNS0_3JobEbb(
++    neuro::host::MinerLedger*, const neuro::host::Job&, bool, bool);
++extern "C" neuro::host::MinerPlan __wrap__ZN5neuro4host11MinerLedger5claimERKNS0_3JobEbb(
++    neuro::host::MinerLedger* ledger, const neuro::host::Job& job, bool group, bool window) {
++    auto claim = [&] { return __real__ZN5neuro4host11MinerLedger5claimERKNS0_3JobEbb(
++        ledger, job, group, window); };
++    if (!test || test->stats.attempts != 64 || test->claimed.exchange(true)) return claim();
++    check(group && !window && !in_claim, "publication mode");
++    test->foreign = !issuer;
++    in_claim = true;
++    struct End { ~End() { test->claim_end = stamp(); in_claim = false; } } end;
++    test->claim_begin = stamp();
++    return claim();
++}
++
+ extern "C" int __wrap_fsync(int fd) {
+-    if (!test || !armed || test->stats.attempts != 64) return __real_fsync(fd);
++    if (!in_claim) return __real_fsync(fd);
++    const int incoming = errno;
+     struct stat info {};
+     check(::fstat(fd, &info) == 0, "identify fsync descriptor");
+     const bool directory = S_ISDIR(info.st_mode);
+-    if (!directory && !test->file_entry) {
+-        test->file_entry = stamp();
+-        if (test->scenario == "hold") {
+-            {
+-                std::lock_guard<std::mutex> lock(test->mu);
+-                test->entered = true;
+-                test->cv.notify_all();
+-            }
+-            {
+-                std::unique_lock<std::mutex> lock(test->mu);
+-                check(test->cv.wait_for(lock, std::chrono::seconds(15), [&] { return test->released; }),
+-                      "release fsync");
+-            }
+-        }
+-        const int result = __real_fsync(fd);
+-        test->file_return = stamp();
+-        return result;
+-    }
+-    if (directory && !test->dir_entry) test->dir_entry = stamp();
+-    const int result = __real_fsync(fd);
+-    if (directory && !test->dir_return) test->dir_return = stamp();
+-    return result;
++    auto& t = *test;
++    if (!directory) {
++        check(!t.file_entry, "duplicate file fsync");
++        t.file_entry = stamp();
++        if (t.scenario != "continuous") {
++            std::unique_lock<std::mutex> lock(t.mu);
++            t.entered = true;
++            t.cv.notify_all();
++            check(t.cv.wait_for(lock, std::chrono::seconds(15), [&] { return t.released; }), "release fsync");
++        }
++        t.file_start = stamp();
++        if (t.scenario == "slow") std::this_thread::sleep_for(std::chrono::milliseconds(6));
++    } else {
++        check(!t.dir_entry, "duplicate directory fsync");
++        t.dir_entry = stamp();
++    }
++    if (t.fault() && directory == (t.scenario == "dir" || t.scenario == "dir_ack")) {
++        t.injected = true;
++        t.failure = stamp();
++        errno = EIO;
++        return -1;
++    }
++    errno = incoming;
++    const int rc = __real_fsync(fd);
++    const int error = errno;
++    (directory ? t.dir_return : t.file_return) = stamp();
++    errno = error;
++    return rc;
+ }
+ extern "C" bool __wrap__ZN5neuro4host13InferenceGate9permittedEb(void* gate, bool force) {
+     if (test && force) {
+@@ -311,7 +395,8 @@
+         if (!test->poll_begin) test->poll_begin = stamp();
+         in_poll = true;
+     }
+-    const bool effective = force && test && test->refresh;
++    const bool effective = force;
++    if (force) check(issuer && !in_claim, "permit outside issuer");
+     const bool result = __real__ZN5neuro4host13InferenceGate9permittedEb(gate, effective);
+     if (test && force) {
+         in_poll = false;
+@@ -319,23 +404,33 @@
+         if (!test->poll_end) {
+             test->poll_end = stamp();
+             test->permit_result = result ? 1 : 0;
++            if (!result) test->denied.store(true);
+         }
+     }
+     return result;
+ }
+ extern "C" bool __wrap__ZN5neuro4host13InferenceGate14admit_preparedEPl(void* gate, std::int64_t* read_ns) {
+     const bool result = __real__ZN5neuro4host13InferenceGate14admit_preparedEPl(gate, read_ns);
+-    if (test) ++test->admit_calls;
++    if (test) {
++        ++test->admit_calls;
++        if (test->calls == 64) {
++            check(result && issuer && !in_claim && !test->final_admit, "final admission");
++            test->final_admit = stamp();
++        }
++    }
+     return result;
+ }
+
+ int main(int argc, char** argv) {
+     alarm(40);
+-    check(argc == 4, "usage: rollcost14_probe continuous|hold refresh|cached DIR");
++    check(argc == 5, "usage: claimwait39 SCENARIO off|on LEDGER DIR");
+     const std::string scenario = argv[1], variant = argv[2];
+-    check((scenario == "continuous" || scenario == "hold") &&
+-          (variant == "refresh" || variant == "cached"), "unknown scenario or variant");
++    check(variant == "off" || variant == "on", "unknown mode");
++    check(scenario == "init" || scenario == "continuous" || scenario == "hold" ||
++          scenario == "resume" || scenario == "slow" || scenario == "file" || scenario == "dir" ||
++          scenario == "file_ack" || scenario == "dir_ack" || scenario == "stop" ||
++          scenario == "swap" || scenario == "reclaim" || scenario == "eof", "scenario");
+     check(::setenv("RAYON_NUM_THREADS", "2", 1) == 0, "Rayon configuration");
+-    exercise(argv[3], scenario, variant);
++    exercise(argv[4], scenario, variant, argv[3]);
+     return 0;
+ }
