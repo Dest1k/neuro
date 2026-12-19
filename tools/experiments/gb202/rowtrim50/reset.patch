@@ -1,0 +1,9 @@
+--- a/pearl_input.cpp
++++ b/pearl_input.cpp
+@@ -662,5 +662,5 @@
+     struct ResetForecast {
+         RowForecast& forecast;
+-        ~ResetForecast() noexcept { forecast = RowForecast{}; }
++        ~ResetForecast() noexcept { forecast.valid = false; }
+     } reset{forecast};
+     return prepare_zero_b_impl(request, control, &forecast, ticket);

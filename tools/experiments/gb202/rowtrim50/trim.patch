@@ -1,0 +1,71 @@
+--- a/row.inc
++++ b/row.inc
+@@ -22,8 +22,9 @@
+     RowForecastKey key{};
+
+-    // Resets the old result before every attempt. Any failure leaves this invalid.
++    // Fills this result in place. valid is cleared first and published only
++    // after the complete row has been copied out of scratch.
+     bool prepare(const Request& current, std::uint64_t stamp, std::uint64_t ticket,
+                  std::vector<std::int8_t>& scratch) noexcept {
+-        *this = RowForecast{};
++        valid = false;
+         if (!stamp || !ticket || current.shape.rows != 1536 ||
+             current.shape.cols != 5120 || !fullk::valid_panel(current.shape) ||
+@@ -39,35 +40,31 @@
+
+         try {
+-            RowForecast result;
+-            result.key.stamp = stamp;
+-            result.key.ticket = ticket;
+-            result.key.shape = current.shape;
+-            std::copy(current.header.begin(), current.header.end(),
+-                      result.key.header.begin());
+-            std::copy(current.seed.begin(), current.seed.end(),
+-                      result.key.seed.begin());
+-            result.key.cert_version = current.cert_version;
+-            result.key.tile_rows = current.tile_rows;
+-            result.key.tile_cols = current.tile_cols;
+-            result.key.attempt_index = current.attempt_index + 1;
+-            result.key.defer_a_noise = current.defer_a_noise;
+-            result.key.narrow_deferred = current.narrow_deferred;
++            key.stamp = stamp;
++            key.ticket = ticket;
++            key.shape = current.shape;
++            std::copy(current.header.begin(), current.header.end(), key.header.begin());
++            std::copy(current.seed.begin(), current.seed.end(), key.seed.begin());
++            key.cert_version = current.cert_version;
++            key.tile_rows = current.tile_rows;
++            key.tile_cols = current.tile_cols;
++            key.attempt_index = current.attempt_index + 1;
++            key.defer_a_noise = current.defer_a_noise;
++            key.narrow_deferred = current.narrow_deferred;
+
+-            result.row_seed = derive_row_seed(current.seed, current.attempt_index + 1);
+-            int row = -1;
+-            if (pearl_fill_random_a_row(result.row_seed.data(), attempt_seed_bytes,
+-                                        1536, fullk::inner, scratch.data(), &row) != 0 ||
+-                row < 0 || row >= 1536)
++            row_seed = derive_row_seed(current.seed, current.attempt_index + 1);
++            int next_row = -1;
++            if (pearl_fill_random_a_row(row_seed.data(), attempt_seed_bytes,
++                                        1536, fullk::inner, scratch.data(), &next_row) != 0 ||
++                next_row < 0 || next_row >= 1536)
+                 return false;
+-            result.row = row;
++            row = next_row;
+             const std::size_t offset =
+-                static_cast<std::size_t>(row) * static_cast<std::size_t>(fullk::inner);
++                static_cast<std::size_t>(next_row) * static_cast<std::size_t>(fullk::inner);
+             const auto* bytes = scratch.data() + offset;
+-            std::copy(bytes, bytes + fullk::inner, result.row_bytes.begin());
+-            result.valid = true;
+-            *this = result;
++            std::copy(bytes, bytes + fullk::inner, row_bytes.begin());
++            valid = true;
+             return true;
+         } catch (...) {
+-            *this = RowForecast{};
++            valid = false;
+             return false;
+         }
