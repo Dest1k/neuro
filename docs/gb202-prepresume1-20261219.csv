@@ -1,0 +1,577 @@
+phase,series,scenario,order,pair,attempt,cancelled,next,events,metric,ns
+incoming,1,resume,0,1,0,0,1,,ack_internal,16227035
+incoming,1,resume,0,1,0,0,1,,ack_published,16242035
+incoming,1,resume,0,1,0,0,1,,publish_latency,15000
+incoming,1,resume,0,1,0,0,1,,grant_after_publish,76000
+incoming,1,resume,0,1,0,0,1,,read_hold,16174635
+incoming,1,resume,0,1,0,0,1,,reclaim,16216335
+incoming,1,resume,0,1,0,0,1,,reread,48285306
+incoming,1,resume,0,1,0,0,1,,admit,58340628
+incoming,1,resume,0,1,0,0,1,,admit_to_compute,16800
+incoming,1,resume,0,1,0,0,1,,compute,58357428
+incoming,1,resume,0,1,0,0,1,,compute_done,290101
+incoming,1,resume,0,1,0,0,1,,remaining_prepare,58433428
+incoming,1,resume_hold,0,1,-1,1,1,,ack_internal,13398329
+incoming,1,resume_hold,0,1,-1,1,1,,ack_published,13420130
+incoming,1,resume_hold,0,1,-1,1,1,,publish_latency,21801
+incoming,1,resume_hold,0,1,-1,1,1,,grant_after_publish,172300
+incoming,1,resume_hold,0,1,-1,1,1,,read_hold,13192929
+incoming,1,resume_hold,0,1,-1,1,1,,reclaim,13266129
+incoming,1,resume_hold,0,1,-1,1,1,,ack5,41767292
+incoming,1,resume_hold,0,1,-1,1,1,,second_read,41658091
+incoming,1,resume_hold,0,1,-1,1,1,,second_admit,51616113
+incoming,1,resume_hold,0,1,-1,1,1,,remaining_prepare,51813013
+incoming,1,resume,0,2,0,0,1,,ack_internal,12477927
+incoming,1,resume,0,2,0,0,1,,ack_published,12490027
+incoming,1,resume,0,2,0,0,1,,publish_latency,12100
+incoming,1,resume,0,2,0,0,1,,grant_after_publish,54700
+incoming,1,resume,0,2,0,0,1,,read_hold,12427127
+incoming,1,resume,0,2,0,0,1,,reclaim,12467227
+incoming,1,resume,0,2,0,0,1,,reread,41980893
+incoming,1,resume,0,2,0,0,1,,admit,53084517
+incoming,1,resume,0,2,0,0,1,,admit_to_compute,16600
+incoming,1,resume,0,2,0,0,1,,compute,53101117
+incoming,1,resume,0,2,0,0,1,,compute_done,233200
+incoming,1,resume,0,2,0,0,1,,remaining_prepare,53155817
+incoming,1,resume_hold,0,2,-1,1,1,,ack_internal,12519128
+incoming,1,resume_hold,0,2,-1,1,1,,ack_published,12531027
+incoming,1,resume_hold,0,2,-1,1,1,,publish_latency,11899
+incoming,1,resume_hold,0,2,-1,1,1,,grant_after_publish,198101
+incoming,1,resume_hold,0,2,-1,1,1,,read_hold,12467828
+incoming,1,resume_hold,0,2,-1,1,1,,reclaim,12508228
+incoming,1,resume_hold,0,2,-1,1,1,,ack5,46105801
+incoming,1,resume_hold,0,2,-1,1,1,,second_read,46049901
+incoming,1,resume_hold,0,2,-1,1,1,,second_admit,57670726
+incoming,1,resume_hold,0,2,-1,1,1,,remaining_prepare,57893027
+incoming,1,resume,0,3,0,0,1,,ack_internal,12454227
+incoming,1,resume,0,3,0,0,1,,ack_published,12465527
+incoming,1,resume,0,3,0,0,1,,publish_latency,11300
+incoming,1,resume,0,3,0,0,1,,grant_after_publish,122501
+incoming,1,resume,0,3,0,0,1,,read_hold,12405127
+incoming,1,resume,0,3,0,0,1,,reclaim,12444127
+incoming,1,resume,0,3,0,0,1,,reread,47549504
+incoming,1,resume,0,3,0,0,1,,admit,59283129
+incoming,1,resume,0,3,0,0,1,,admit_to_compute,16300
+incoming,1,resume,0,3,0,0,1,,compute,59299429
+incoming,1,resume,0,3,0,0,1,,compute_done,283301
+incoming,1,resume,0,3,0,0,1,,remaining_prepare,59421930
+incoming,1,resume_hold,0,3,-1,1,1,,ack_internal,12355627
+incoming,1,resume_hold,0,3,-1,1,1,,ack_published,12367327
+incoming,1,resume_hold,0,3,-1,1,1,,publish_latency,11700
+incoming,1,resume_hold,0,3,-1,1,1,,grant_after_publish,49801
+incoming,1,resume_hold,0,3,-1,1,1,,read_hold,12305827
+incoming,1,resume_hold,0,3,-1,1,1,,reclaim,12345827
+incoming,1,resume_hold,0,3,-1,1,1,,ack5,43412296
+incoming,1,resume_hold,0,3,-1,1,1,,second_read,43358596
+incoming,1,resume_hold,0,3,-1,1,1,,second_admit,53374317
+incoming,1,resume_hold,0,3,-1,1,1,,remaining_prepare,53448317
+incoming,1,resume,0,4,0,0,1,,ack_internal,13176829
+incoming,1,resume,0,4,0,0,1,,ack_published,13189730
+incoming,1,resume,0,4,0,0,1,,publish_latency,12901
+incoming,1,resume,0,4,0,0,1,,grant_after_publish,75700
+incoming,1,resume,0,4,0,0,1,,read_hold,13125429
+incoming,1,resume,0,4,0,0,1,,reclaim,13166229
+incoming,1,resume,0,4,0,0,1,,reread,43447895
+incoming,1,resume,0,4,0,0,1,,admit,55023521
+incoming,1,resume,0,4,0,0,1,,admit_to_compute,18099
+incoming,1,resume,0,4,0,0,1,,compute,55041620
+incoming,1,resume,0,4,0,0,1,,compute_done,306601
+incoming,1,resume,0,4,0,0,1,,remaining_prepare,55117320
+incoming,1,resume_hold,0,4,-1,1,1,,ack_internal,12135426
+incoming,1,resume_hold,0,4,-1,1,1,,ack_published,12147426
+incoming,1,resume_hold,0,4,-1,1,1,,publish_latency,12000
+incoming,1,resume_hold,0,4,-1,1,1,,grant_after_publish,10700
+incoming,1,resume_hold,0,4,-1,1,1,,read_hold,12084626
+incoming,1,resume_hold,0,4,-1,1,1,,reclaim,12124826
+incoming,1,resume_hold,0,4,-1,1,1,,ack5,43505396
+incoming,1,resume_hold,0,4,-1,1,1,,second_read,43397795
+incoming,1,resume_hold,0,4,-1,1,1,,second_admit,55075421
+incoming,1,resume_hold,0,4,-1,1,1,,remaining_prepare,55110221
+incoming,1,resume_hold,1,1,-1,1,1,,ack_internal,13375730
+incoming,1,resume_hold,1,1,-1,1,1,,ack_published,13389430
+incoming,1,resume_hold,1,1,-1,1,1,,publish_latency,13700
+incoming,1,resume_hold,1,1,-1,1,1,,grant_after_publish,210501
+incoming,1,resume_hold,1,1,-1,1,1,,read_hold,13320630
+incoming,1,resume_hold,1,1,-1,1,1,,reclaim,13364530
+incoming,1,resume_hold,1,1,-1,1,1,,ack5,48075305
+incoming,1,resume_hold,1,1,-1,1,1,,second_read,47999005
+incoming,1,resume_hold,1,1,-1,1,1,,second_admit,61061234
+incoming,1,resume_hold,1,1,-1,1,1,,remaining_prepare,61373835
+incoming,1,resume,1,1,0,0,1,,ack_internal,13040329
+incoming,1,resume,1,1,0,0,1,,ack_published,13052429
+incoming,1,resume,1,1,0,0,1,,publish_latency,12100
+incoming,1,resume,1,1,0,0,1,,grant_after_publish,114100
+incoming,1,resume,1,1,0,0,1,,read_hold,12989529
+incoming,1,resume,1,1,0,0,1,,reclaim,13029729
+incoming,1,resume,1,1,0,0,1,,reread,48267206
+incoming,1,resume,1,1,0,0,1,,admit,59689031
+incoming,1,resume,1,1,0,0,1,,admit_to_compute,17300
+incoming,1,resume,1,1,0,0,1,,compute,59706331
+incoming,1,resume,1,1,0,0,1,,compute_done,263901
+incoming,1,resume,1,1,0,0,1,,remaining_prepare,59820431
+incoming,1,resume_hold,1,2,-1,1,1,,ack_internal,12239527
+incoming,1,resume_hold,1,2,-1,1,1,,ack_published,12250627
+incoming,1,resume_hold,1,2,-1,1,1,,publish_latency,11100
+incoming,1,resume_hold,1,2,-1,1,1,,grant_after_publish,55900
+incoming,1,resume_hold,1,2,-1,1,1,,read_hold,12192627
+incoming,1,resume_hold,1,2,-1,1,1,,reclaim,12229827
+incoming,1,resume_hold,1,2,-1,1,1,,ack5,45056299
+incoming,1,resume_hold,1,2,-1,1,1,,second_read,45000199
+incoming,1,resume_hold,1,2,-1,1,1,,second_admit,56057823
+incoming,1,resume_hold,1,2,-1,1,1,,remaining_prepare,56137523
+incoming,1,resume,1,2,0,0,1,,ack_internal,12508627
+incoming,1,resume,1,2,0,0,1,,ack_published,12520127
+incoming,1,resume,1,2,0,0,1,,publish_latency,11500
+incoming,1,resume,1,2,0,0,1,,grant_after_publish,162000
+incoming,1,resume,1,2,0,0,1,,read_hold,12460627
+incoming,1,resume,1,2,0,0,1,,reclaim,12498627
+incoming,1,resume,1,2,0,0,1,,reread,42211593
+incoming,1,resume,1,2,0,0,1,,admit,52084415
+incoming,1,resume,1,2,0,0,1,,admit_to_compute,14500
+incoming,1,resume,1,2,0,0,1,,compute,52098915
+incoming,1,resume,1,2,0,0,1,,compute_done,317700
+incoming,1,resume,1,2,0,0,1,,remaining_prepare,52260915
+incoming,1,resume_hold,1,3,-1,1,1,,ack_internal,13754730
+incoming,1,resume_hold,1,3,-1,1,1,,ack_published,13767530
+incoming,1,resume_hold,1,3,-1,1,1,,publish_latency,12800
+incoming,1,resume_hold,1,3,-1,1,1,,grant_after_publish,140600
+incoming,1,resume_hold,1,3,-1,1,1,,read_hold,13702130
+incoming,1,resume_hold,1,3,-1,1,1,,reclaim,13743930
+incoming,1,resume_hold,1,3,-1,1,1,,ack5,46390002
+incoming,1,resume_hold,1,3,-1,1,1,,second_read,46335302
+incoming,1,resume_hold,1,3,-1,1,1,,second_admit,57818727
+incoming,1,resume_hold,1,3,-1,1,1,,remaining_prepare,57983927
+incoming,1,resume,1,3,0,0,1,,ack_internal,13062229
+incoming,1,resume,1,3,0,0,1,,ack_published,13074529
+incoming,1,resume,1,3,0,0,1,,publish_latency,12300
+incoming,1,resume,1,3,0,0,1,,grant_after_publish,217000
+incoming,1,resume,1,3,0,0,1,,read_hold,13009229
+incoming,1,resume,1,3,0,0,1,,reclaim,13051229
+incoming,1,resume,1,3,0,0,1,,reread,48081006
+incoming,1,resume,1,3,0,0,1,,admit,62104937
+incoming,1,resume,1,3,0,0,1,,admit_to_compute,21700
+incoming,1,resume,1,3,0,0,1,,compute,62126637
+incoming,1,resume,1,3,0,0,1,,compute_done,253300
+incoming,1,resume,1,3,0,0,1,,remaining_prepare,62343637
+incoming,1,resume_hold,1,4,-1,1,1,,ack_internal,12960428
+incoming,1,resume_hold,1,4,-1,1,1,,ack_published,13008828
+incoming,1,resume_hold,1,4,-1,1,1,,publish_latency,48400
+incoming,1,resume_hold,1,4,-1,1,1,,grant_after_publish,317201
+incoming,1,resume_hold,1,4,-1,1,1,,read_hold,12740128
+incoming,1,resume_hold,1,4,-1,1,1,,reclaim,12914628
+incoming,1,resume_hold,1,4,-1,1,1,,ack5,40886489
+incoming,1,resume_hold,1,4,-1,1,1,,second_read,40833289
+incoming,1,resume_hold,1,4,-1,1,1,,second_admit,53249316
+incoming,1,resume_hold,1,4,-1,1,1,,remaining_prepare,53593318
+incoming,1,resume,1,4,0,0,1,,ack_internal,14079031
+incoming,1,resume,1,4,0,0,1,,ack_published,14093631
+incoming,1,resume,1,4,0,0,1,,publish_latency,14600
+incoming,1,resume,1,4,0,0,1,,grant_after_publish,36500
+incoming,1,resume,1,4,0,0,1,,read_hold,14019630
+incoming,1,resume,1,4,0,0,1,,reclaim,14066531
+incoming,1,resume,1,4,0,0,1,,reread,51747213
+incoming,1,resume,1,4,0,0,1,,admit,66098245
+incoming,1,resume,1,4,0,0,1,,admit_to_compute,21200
+incoming,1,resume,1,4,0,0,1,,compute,66119445
+incoming,1,resume,1,4,0,0,1,,compute_done,91600
+incoming,1,resume,1,4,0,0,1,,remaining_prepare,66155945
+incoming,2,resume,0,1,0,0,1,,ack_internal,13436430
+incoming,2,resume,0,1,0,0,1,,ack_published,13449830
+incoming,2,resume,0,1,0,0,1,,publish_latency,13400
+incoming,2,resume,0,1,0,0,1,,grant_after_publish,99300
+incoming,2,resume,0,1,0,0,1,,read_hold,13380730
+incoming,2,resume,0,1,0,0,1,,reclaim,13424930
+incoming,2,resume,0,1,0,0,1,,reread,46060301
+incoming,2,resume,0,1,0,0,1,,admit,57585026
+incoming,2,resume,0,1,0,0,1,,admit_to_compute,17400
+incoming,2,resume,0,1,0,0,1,,compute,57602426
+incoming,2,resume,0,1,0,0,1,,compute_done,221801
+incoming,2,resume,0,1,0,0,1,,remaining_prepare,57701726
+incoming,2,resume_hold,0,1,-1,1,1,,ack_internal,12805228
+incoming,2,resume_hold,0,1,-1,1,1,,ack_published,12817028
+incoming,2,resume_hold,0,1,-1,1,1,,publish_latency,11800
+incoming,2,resume_hold,0,1,-1,1,1,,grant_after_publish,155701
+incoming,2,resume_hold,0,1,-1,1,1,,read_hold,12755628
+incoming,2,resume_hold,0,1,-1,1,1,,reclaim,12794828
+incoming,2,resume_hold,0,1,-1,1,1,,ack5,47973505
+incoming,2,resume_hold,0,1,-1,1,1,,second_read,47919505
+incoming,2,resume_hold,0,1,-1,1,1,,second_admit,59408230
+incoming,2,resume_hold,0,1,-1,1,1,,remaining_prepare,59588231
+incoming,2,resume,0,2,0,0,1,,ack_internal,12401627
+incoming,2,resume,0,2,0,0,1,,ack_published,12412826
+incoming,2,resume,0,2,0,0,1,,publish_latency,11199
+incoming,2,resume,0,2,0,0,1,,grant_after_publish,74801
+incoming,2,resume,0,2,0,0,1,,read_hold,12353427
+incoming,2,resume,0,2,0,0,1,,reclaim,12391627
+incoming,2,resume,0,2,0,0,1,,reread,43414495
+incoming,2,resume,0,2,0,0,1,,admit,54637319
+incoming,2,resume,0,2,0,0,1,,admit_to_compute,17801
+incoming,2,resume,0,2,0,0,1,,compute,54655120
+incoming,2,resume,0,2,0,0,1,,compute_done,232800
+incoming,2,resume,0,2,0,0,1,,remaining_prepare,54729921
+incoming,2,resume_hold,0,2,-1,1,1,,ack_internal,13435330
+incoming,2,resume_hold,0,2,-1,1,1,,ack_published,13449530
+incoming,2,resume_hold,0,2,-1,1,1,,publish_latency,14200
+incoming,2,resume_hold,0,2,-1,1,1,,grant_after_publish,157400
+incoming,2,resume_hold,0,2,-1,1,1,,read_hold,13376530
+incoming,2,resume_hold,0,2,-1,1,1,,reclaim,13423330
+incoming,2,resume_hold,0,2,-1,1,1,,ack5,43420796
+incoming,2,resume_hold,0,2,-1,1,1,,second_read,43366595
+incoming,2,resume_hold,0,2,-1,1,1,,second_admit,55569922
+incoming,2,resume_hold,0,2,-1,1,1,,remaining_prepare,55752222
+incoming,2,resume,0,3,0,0,1,,ack_internal,12496727
+incoming,2,resume,0,3,0,0,1,,ack_published,12508027
+incoming,2,resume,0,3,0,0,1,,publish_latency,11300
+incoming,2,resume,0,3,0,0,1,,grant_after_publish,138600
+incoming,2,resume,0,3,0,0,1,,read_hold,12449327
+incoming,2,resume,0,3,0,0,1,,reclaim,12486927
+incoming,2,resume,0,3,0,0,1,,reread,42705094
+incoming,2,resume,0,3,0,0,1,,admit,53781418
+incoming,2,resume,0,3,0,0,1,,admit_to_compute,16500
+incoming,2,resume,0,3,0,0,1,,compute,53797918
+incoming,2,resume,0,3,0,0,1,,compute_done,218901
+incoming,2,resume,0,3,0,0,1,,remaining_prepare,53936518
+incoming,2,resume_hold,0,3,-1,1,1,,ack_internal,12314827
+incoming,2,resume_hold,0,3,-1,1,1,,ack_published,12326627
+incoming,2,resume_hold,0,3,-1,1,1,,publish_latency,11800
+incoming,2,resume_hold,0,3,-1,1,1,,grant_after_publish,160301
+incoming,2,resume_hold,0,3,-1,1,1,,read_hold,12268327
+incoming,2,resume_hold,0,3,-1,1,1,,reclaim,12305127
+incoming,2,resume_hold,0,3,-1,1,1,,ack5,44122396
+incoming,2,resume_hold,0,3,-1,1,1,,second_read,44068596
+incoming,2,resume_hold,0,3,-1,1,1,,second_admit,55122321
+incoming,2,resume_hold,0,3,-1,1,1,,remaining_prepare,55307922
+incoming,2,resume,0,4,0,0,1,,ack_internal,12582228
+incoming,2,resume,0,4,0,0,1,,ack_published,12593828
+incoming,2,resume,0,4,0,0,1,,publish_latency,11600
+incoming,2,resume,0,4,0,0,1,,grant_after_publish,191401
+incoming,2,resume,0,4,0,0,1,,read_hold,12531928
+incoming,2,resume,0,4,0,0,1,,reclaim,12571828
+incoming,2,resume,0,4,0,0,1,,reread,44464697
+incoming,2,resume,0,4,0,0,1,,admit,55596221
+incoming,2,resume,0,4,0,0,1,,admit_to_compute,17801
+incoming,2,resume,0,4,0,0,1,,compute,55614022
+incoming,2,resume,0,4,0,0,1,,compute_done,254500
+incoming,2,resume,0,4,0,0,1,,remaining_prepare,55805423
+incoming,2,resume_hold,0,4,-1,1,1,,ack_internal,12476228
+incoming,2,resume_hold,0,4,-1,1,1,,ack_published,12487728
+incoming,2,resume_hold,0,4,-1,1,1,,publish_latency,11500
+incoming,2,resume_hold,0,4,-1,1,1,,grant_after_publish,191200
+incoming,2,resume_hold,0,4,-1,1,1,,read_hold,12428528
+incoming,2,resume_hold,0,4,-1,1,1,,reclaim,12466228
+incoming,2,resume_hold,0,4,-1,1,1,,ack5,44378297
+incoming,2,resume_hold,0,4,-1,1,1,,second_read,44327597
+incoming,2,resume_hold,0,4,-1,1,1,,second_admit,55336021
+incoming,2,resume_hold,0,4,-1,1,1,,remaining_prepare,55552222
+incoming,2,resume_hold,1,1,-1,1,1,,ack_internal,13091529
+incoming,2,resume_hold,1,1,-1,1,1,,ack_published,13104729
+incoming,2,resume_hold,1,1,-1,1,1,,publish_latency,13200
+incoming,2,resume_hold,1,1,-1,1,1,,grant_after_publish,78900
+incoming,2,resume_hold,1,1,-1,1,1,,read_hold,13042629
+incoming,2,resume_hold,1,1,-1,1,1,,reclaim,13081229
+incoming,2,resume_hold,1,1,-1,1,1,,ack5,44547798
+incoming,2,resume_hold,1,1,-1,1,1,,second_read,44494997
+incoming,2,resume_hold,1,1,-1,1,1,,second_admit,55812622
+incoming,2,resume_hold,1,1,-1,1,1,,remaining_prepare,55920222
+incoming,2,resume,1,1,0,0,1,,ack_internal,12844228
+incoming,2,resume,1,1,0,0,1,,ack_published,12856828
+incoming,2,resume,1,1,0,0,1,,publish_latency,12600
+incoming,2,resume,1,1,0,0,1,,grant_after_publish,161400
+incoming,2,resume,1,1,0,0,1,,read_hold,12789828
+incoming,2,resume,1,1,0,0,1,,reclaim,12832928
+incoming,2,resume,1,1,0,0,1,,reread,44054397
+incoming,2,resume,1,1,0,0,1,,admit,55589222
+incoming,2,resume,1,1,0,0,1,,admit_to_compute,17000
+incoming,2,resume,1,1,0,0,1,,compute,55606222
+incoming,2,resume,1,1,0,0,1,,compute_done,221100
+incoming,2,resume,1,1,0,0,1,,remaining_prepare,55767622
+incoming,2,resume_hold,1,2,-1,1,1,,ack_internal,12369527
+incoming,2,resume_hold,1,2,-1,1,1,,ack_published,12382227
+incoming,2,resume_hold,1,2,-1,1,1,,publish_latency,12700
+incoming,2,resume_hold,1,2,-1,1,1,,grant_after_publish,191800
+incoming,2,resume_hold,1,2,-1,1,1,,read_hold,12314427
+incoming,2,resume_hold,1,2,-1,1,1,,reclaim,12358227
+incoming,2,resume_hold,1,2,-1,1,1,,ack5,43919796
+incoming,2,resume_hold,1,2,-1,1,1,,second_read,43866696
+incoming,2,resume_hold,1,2,-1,1,1,,second_admit,54321419
+incoming,2,resume_hold,1,2,-1,1,1,,remaining_prepare,54537419
+incoming,2,resume,1,2,0,0,1,,ack_internal,13266829
+incoming,2,resume,1,2,0,0,1,,ack_published,13279129
+incoming,2,resume,1,2,0,0,1,,publish_latency,12300
+incoming,2,resume,1,2,0,0,1,,grant_after_publish,41800
+incoming,2,resume,1,2,0,0,1,,read_hold,13137829
+incoming,2,resume,1,2,0,0,1,,reclaim,13255829
+incoming,2,resume,1,2,0,0,1,,reread,53333017
+incoming,2,resume,1,2,0,0,1,,admit,65404043
+incoming,2,resume,1,2,0,0,1,,admit_to_compute,19100
+incoming,2,resume,1,2,0,0,1,,compute,65423143
+incoming,2,resume,1,2,0,0,1,,compute_done,253201
+incoming,2,resume,1,2,0,0,1,,remaining_prepare,65464943
+incoming,2,resume_hold,1,3,-1,1,1,,ack_internal,12983529
+incoming,2,resume_hold,1,3,-1,1,1,,ack_published,12996229
+incoming,2,resume_hold,1,3,-1,1,1,,publish_latency,12700
+incoming,2,resume_hold,1,3,-1,1,1,,grant_after_publish,185300
+incoming,2,resume_hold,1,3,-1,1,1,,read_hold,12931329
+incoming,2,resume_hold,1,3,-1,1,1,,reclaim,12972829
+incoming,2,resume_hold,1,3,-1,1,1,,ack5,45207499
+incoming,2,resume_hold,1,3,-1,1,1,,second_read,45153599
+incoming,2,resume_hold,1,3,-1,1,1,,second_admit,55268322
+incoming,2,resume_hold,1,3,-1,1,1,,remaining_prepare,55481822
+incoming,2,resume,1,3,0,0,1,,ack_internal,14121831
+incoming,2,resume,1,3,0,0,1,,ack_published,14134331
+incoming,2,resume,1,3,0,0,1,,publish_latency,12500
+incoming,2,resume,1,3,0,0,1,,grant_after_publish,94900
+incoming,2,resume,1,3,0,0,1,,read_hold,14073431
+incoming,2,resume,1,3,0,0,1,,reclaim,14112031
+incoming,2,resume,1,3,0,0,1,,reread,45621100
+incoming,2,resume,1,3,0,0,1,,admit,55539422
+incoming,2,resume,1,3,0,0,1,,admit_to_compute,15100
+incoming,2,resume,1,3,0,0,1,,compute,55554522
+incoming,2,resume,1,3,0,0,1,,compute_done,386101
+incoming,2,resume,1,3,0,0,1,,remaining_prepare,55649422
+incoming,2,resume_hold,1,4,-1,1,1,,ack_internal,12865828
+incoming,2,resume_hold,1,4,-1,1,1,,ack_published,12877729
+incoming,2,resume_hold,1,4,-1,1,1,,publish_latency,11901
+incoming,2,resume_hold,1,4,-1,1,1,,grant_after_publish,40300
+incoming,2,resume_hold,1,4,-1,1,1,,read_hold,12816929
+incoming,2,resume_hold,1,4,-1,1,1,,reclaim,12855728
+incoming,2,resume_hold,1,4,-1,1,1,,ack5,50159210
+incoming,2,resume_hold,1,4,-1,1,1,,second_read,50098309
+incoming,2,resume_hold,1,4,-1,1,1,,second_admit,67129647
+incoming,2,resume_hold,1,4,-1,1,1,,remaining_prepare,67194947
+incoming,2,resume,1,4,0,0,1,,ack_internal,12469627
+incoming,2,resume,1,4,0,0,1,,ack_published,12481327
+incoming,2,resume,1,4,0,0,1,,publish_latency,11700
+incoming,2,resume,1,4,0,0,1,,grant_after_publish,104200
+incoming,2,resume,1,4,0,0,1,,read_hold,12417727
+incoming,2,resume,1,4,0,0,1,,reclaim,12458827
+incoming,2,resume,1,4,0,0,1,,reread,40873190
+incoming,2,resume,1,4,0,0,1,,admit,50811612
+incoming,2,resume,1,4,0,0,1,,admit_to_compute,14000
+incoming,2,resume,1,4,0,0,1,,compute,50825612
+incoming,2,resume,1,4,0,0,1,,compute_done,213801
+incoming,2,resume,1,4,0,0,1,,remaining_prepare,50929812
+controller,1,resume,0,1,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,ack_internal,12621928
+controller,1,resume,0,1,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,ack_received,12742928
+controller,1,resume,0,1,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,ack_to_receive,121000
+controller,1,resume,0,1,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,grant_after_receive,11100
+controller,1,resume,0,1,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,read_hold,12569428
+controller,1,resume,0,1,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,reclaim,12611028
+controller,1,resume,0,1,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,reread,44899899
+controller,1,resume,0,1,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,admit,55190321
+controller,1,resume,0,1,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,read_to_admit,10290422
+controller,1,resume,0,1,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,admit_to_compute,14900
+controller,1,resume,0,1,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,compute,55205221
+controller,1,resume,0,1,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,compute_done,222700
+controller,1,resume,0,1,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,receive_to_compute,55216321
+controller,1,resume_hold,0,1,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,ack_internal,12494128
+controller,1,resume_hold,0,1,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,ack_received,12580328
+controller,1,resume_hold,0,1,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,ack_to_receive,86200
+controller,1,resume_hold,0,1,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,grant_after_receive,10900
+controller,1,resume_hold,0,1,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,read_hold,12444828
+controller,1,resume_hold,0,1,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,reclaim,12484328
+controller,1,resume_hold,0,1,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,reread,41511291
+controller,1,resume_hold,0,1,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,admit,52886416
+controller,1,resume_hold,0,1,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,read_to_admit,11375125
+controller,1,resume_hold,0,1,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,grant_to_hold,23900
+controller,1,resume_hold,0,1,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,second_read,41487391
+controller,1,resume_hold,0,1,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,ack5,41543191
+controller,1,resume_hold,0,1,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,read_to_ack5,55800
+controller,1,resume_hold,0,1,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,second_admit,52862516
+controller,1,resume_hold,0,1,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,receive_to_deny,52897316
+controller,1,resume,0,2,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,ack_internal,12632728
+controller,1,resume,0,2,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,ack_received,12741228
+controller,1,resume,0,2,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,ack_to_receive,108500
+controller,1,resume,0,2,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,grant_after_receive,10700
+controller,1,resume,0,2,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,read_hold,12541428
+controller,1,resume,0,2,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,reclaim,12614028
+controller,1,resume,0,2,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,reread,44926699
+controller,1,resume,0,2,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,admit,54784420
+controller,1,resume,0,2,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,read_to_admit,9857721
+controller,1,resume,0,2,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,admit_to_compute,14900
+controller,1,resume,0,2,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,compute,54799320
+controller,1,resume,0,2,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,compute_done,363201
+controller,1,resume,0,2,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,receive_to_compute,54810020
+controller,1,resume_hold,0,2,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,ack_internal,13537029
+controller,1,resume_hold,0,2,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,ack_received,13691030
+controller,1,resume_hold,0,2,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,ack_to_receive,154001
+controller,1,resume_hold,0,2,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,grant_after_receive,11700
+controller,1,resume_hold,0,2,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,read_hold,13488929
+controller,1,resume_hold,0,2,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,reclaim,13527129
+controller,1,resume_hold,0,2,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,reread,41798991
+controller,1,resume_hold,0,2,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,admit,52906516
+controller,1,resume_hold,0,2,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,read_to_admit,11107525
+controller,1,resume_hold,0,2,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,grant_to_hold,25600
+controller,1,resume_hold,0,2,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,second_read,41773391
+controller,1,resume_hold,0,2,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,ack5,41822692
+controller,1,resume_hold,0,2,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,read_to_ack5,49301
+controller,1,resume_hold,0,2,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,second_admit,52880916
+controller,1,resume_hold,0,2,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,receive_to_deny,52918216
+controller,1,resume,0,3,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,ack_internal,12187226
+controller,1,resume,0,3,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,ack_received,12288726
+controller,1,resume,0,3,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,ack_to_receive,101500
+controller,1,resume,0,3,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,grant_after_receive,10901
+controller,1,resume,0,3,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,read_hold,12139326
+controller,1,resume,0,3,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,reclaim,12177326
+controller,1,resume,0,3,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,reread,41667491
+controller,1,resume,0,3,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,admit,52866215
+controller,1,resume,0,3,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,read_to_admit,11198724
+controller,1,resume,0,3,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,admit_to_compute,16800
+controller,1,resume,0,3,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,compute,52883015
+controller,1,resume,0,3,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,compute_done,221401
+controller,1,resume,0,3,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,receive_to_compute,52893916
+controller,1,resume_hold,0,3,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,ack_internal,13389630
+controller,1,resume_hold,0,3,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,ack_received,13483530
+controller,1,resume_hold,0,3,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,ack_to_receive,93900
+controller,1,resume_hold,0,3,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,grant_after_receive,10900
+controller,1,resume_hold,0,3,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,read_hold,13341529
+controller,1,resume_hold,0,3,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,reclaim,13379630
+controller,1,resume_hold,0,3,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,reread,40921589
+controller,1,resume_hold,0,3,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,admit,50737911
+controller,1,resume_hold,0,3,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,read_to_admit,9816322
+controller,1,resume_hold,0,3,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,grant_to_hold,23500
+controller,1,resume_hold,0,3,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,second_read,40898089
+controller,1,resume_hold,0,3,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,ack5,40946989
+controller,1,resume_hold,0,3,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,read_to_ack5,48900
+controller,1,resume_hold,0,3,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,second_admit,50714411
+controller,1,resume_hold,0,3,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,receive_to_deny,50748811
+controller,1,resume,0,4,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,ack_internal,12855628
+controller,1,resume,0,4,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,ack_received,12975328
+controller,1,resume,0,4,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,ack_to_receive,119700
+controller,1,resume,0,4,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,grant_after_receive,10600
+controller,1,resume,0,4,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,read_hold,12802028
+controller,1,resume,0,4,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,reclaim,12844528
+controller,1,resume,0,4,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,reread,48268606
+controller,1,resume,0,4,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,admit,59544930
+controller,1,resume,0,4,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,read_to_admit,11276324
+controller,1,resume,0,4,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,admit_to_compute,17400
+controller,1,resume,0,4,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,compute,59562330
+controller,1,resume,0,4,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,compute_done,347301
+controller,1,resume,0,4,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,receive_to_compute,59572930
+controller,1,resume_hold,0,4,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,ack_internal,12905628
+controller,1,resume_hold,0,4,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,ack_received,13007428
+controller,1,resume_hold,0,4,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,ack_to_receive,101800
+controller,1,resume_hold,0,4,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,grant_after_receive,10800
+controller,1,resume_hold,0,4,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,read_hold,12854428
+controller,1,resume_hold,0,4,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,reclaim,12895028
+controller,1,resume_hold,0,4,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,reread,44987699
+controller,1,resume_hold,0,4,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,admit,56311424
+controller,1,resume_hold,0,4,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,read_to_admit,11323725
+controller,1,resume_hold,0,4,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,grant_to_hold,22701
+controller,1,resume_hold,0,4,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,second_read,44964998
+controller,1,resume_hold,0,4,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,ack5,45016498
+controller,1,resume_hold,0,4,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,read_to_ack5,51500
+controller,1,resume_hold,0,4,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,second_admit,56288723
+controller,1,resume_hold,0,4,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,receive_to_deny,56322224
+controller,1,resume_hold,1,1,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,ack_internal,12535028
+controller,1,resume_hold,1,1,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,ack_received,12637328
+controller,1,resume_hold,1,1,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,ack_to_receive,102300
+controller,1,resume_hold,1,1,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,grant_after_receive,10800
+controller,1,resume_hold,1,1,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,read_hold,12475828
+controller,1,resume_hold,1,1,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,reclaim,12524727
+controller,1,resume_hold,1,1,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,reread,46090201
+controller,1,resume_hold,1,1,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,admit,57410726
+controller,1,resume_hold,1,1,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,read_to_admit,11320525
+controller,1,resume_hold,1,1,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,grant_to_hold,24000
+controller,1,resume_hold,1,1,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,second_read,46066201
+controller,1,resume_hold,1,1,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,ack5,46119801
+controller,1,resume_hold,1,1,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,read_to_ack5,53600
+controller,1,resume_hold,1,1,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,second_admit,57386726
+controller,1,resume_hold,1,1,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,receive_to_deny,57421526
+controller,1,resume,1,1,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,ack_internal,12826328
+controller,1,resume,1,1,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,ack_received,12990128
+controller,1,resume,1,1,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,ack_to_receive,163800
+controller,1,resume,1,1,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,grant_after_receive,10600
+controller,1,resume,1,1,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,read_hold,12778228
+controller,1,resume,1,1,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,reclaim,12816128
+controller,1,resume,1,1,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,reread,43643796
+controller,1,resume,1,1,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,admit,54565220
+controller,1,resume,1,1,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,read_to_admit,10921424
+controller,1,resume,1,1,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,admit_to_compute,15400
+controller,1,resume,1,1,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,compute,54580620
+controller,1,resume,1,1,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,compute_done,228400
+controller,1,resume,1,1,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,receive_to_compute,54591220
+controller,1,resume_hold,1,2,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,ack_internal,12857129
+controller,1,resume_hold,1,2,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,ack_received,12971929
+controller,1,resume_hold,1,2,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,ack_to_receive,114800
+controller,1,resume_hold,1,2,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,grant_after_receive,11100
+controller,1,resume_hold,1,2,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,read_hold,12803829
+controller,1,resume_hold,1,2,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,reclaim,12846029
+controller,1,resume_hold,1,2,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,reread,43105794
+controller,1,resume_hold,1,2,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,admit,52830316
+controller,1,resume_hold,1,2,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,read_to_admit,9724522
+controller,1,resume_hold,1,2,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,grant_to_hold,23400
+controller,1,resume_hold,1,2,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,second_read,43082394
+controller,1,resume_hold,1,2,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,ack5,43129994
+controller,1,resume_hold,1,2,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,read_to_ack5,47600
+controller,1,resume_hold,1,2,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,second_admit,52806916
+controller,1,resume_hold,1,2,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,receive_to_deny,52841416
+controller,1,resume,1,2,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,ack_internal,12687028
+controller,1,resume,1,2,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,ack_received,12793029
+controller,1,resume,1,2,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,ack_to_receive,106001
+controller,1,resume,1,2,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,grant_after_receive,11000
+controller,1,resume,1,2,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,read_hold,12636628
+controller,1,resume,1,2,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,reclaim,12676528
+controller,1,resume,1,2,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,reread,49894609
+controller,1,resume,1,2,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,admit,61309934
+controller,1,resume,1,2,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,read_to_admit,11415325
+controller,1,resume,1,2,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,admit_to_compute,16800
+controller,1,resume,1,2,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,compute,61326734
+controller,1,resume,1,2,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,compute_done,464901
+controller,1,resume,1,2,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,receive_to_compute,61337734
+controller,1,resume_hold,1,3,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,ack_internal,13254630
+controller,1,resume_hold,1,3,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,ack_received,13357930
+controller,1,resume_hold,1,3,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,ack_to_receive,103300
+controller,1,resume_hold,1,3,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,grant_after_receive,10800
+controller,1,resume_hold,1,3,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,read_hold,13206629
+controller,1,resume_hold,1,3,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,reclaim,13244430
+controller,1,resume_hold,1,3,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,reread,40170688
+controller,1,resume_hold,1,3,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,admit,51529713
+controller,1,resume_hold,1,3,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,read_to_admit,11359025
+controller,1,resume_hold,1,3,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,grant_to_hold,23200
+controller,1,resume_hold,1,3,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,second_read,40147488
+controller,1,resume_hold,1,3,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,ack5,40195788
+controller,1,resume_hold,1,3,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,read_to_ack5,48300
+controller,1,resume_hold,1,3,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,second_admit,51506513
+controller,1,resume_hold,1,3,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,receive_to_deny,51540513
+controller,1,resume,1,3,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,ack_internal,13858731
+controller,1,resume,1,3,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,ack_received,13984431
+controller,1,resume,1,3,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,ack_to_receive,125700
+controller,1,resume,1,3,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,grant_after_receive,11000
+controller,1,resume,1,3,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,read_hold,13811030
+controller,1,resume,1,3,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,reclaim,13848630
+controller,1,resume,1,3,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,reread,38720085
+controller,1,resume,1,3,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,admit,49518408
+controller,1,resume,1,3,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,read_to_admit,10798323
+controller,1,resume,1,3,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,admit_to_compute,14700
+controller,1,resume,1,3,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,compute,49533108
+controller,1,resume,1,3,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,compute_done,221801
+controller,1,resume,1,3,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,receive_to_compute,49544108
+controller,1,resume_hold,1,4,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,ack_internal,12328526
+controller,1,resume_hold,1,4,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,ack_received,12433427
+controller,1,resume_hold,1,4,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,ack_to_receive,104901
+controller,1,resume_hold,1,4,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,grant_after_receive,10600
+controller,1,resume_hold,1,4,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,read_hold,12276926
+controller,1,resume_hold,1,4,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,reclaim,12317727
+controller,1,resume_hold,1,4,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,reread,39301786
+controller,1,resume_hold,1,4,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,admit,50159710
+controller,1,resume_hold,1,4,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,read_to_admit,10857924
+controller,1,resume_hold,1,4,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,grant_to_hold,23800
+controller,1,resume_hold,1,4,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,second_read,39277986
+controller,1,resume_hold,1,4,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,ack5,39324886
+controller,1,resume_hold,1,4,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,read_to_ack5,46900
+controller,1,resume_hold,1,4,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,second_admit,50135910
+controller,1,resume_hold,1,4,-1,1,1,NDRAIN2 1|NDRAIN2 3|NDRAIN2 5,receive_to_deny,50170310
+controller,1,resume,1,4,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,ack_internal,12257427
+controller,1,resume,1,4,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,ack_received,12369527
+controller,1,resume,1,4,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,ack_to_receive,112100
+controller,1,resume,1,4,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,grant_after_receive,10500
+controller,1,resume,1,4,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,read_hold,12207027
+controller,1,resume,1,4,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,reclaim,12246827
+controller,1,resume,1,4,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,reread,39436287
+controller,1,resume,1,4,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,admit,50394811
+controller,1,resume,1,4,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,read_to_admit,10958524
+controller,1,resume,1,4,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,admit_to_compute,14300
+controller,1,resume,1,4,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,compute,50409111
+controller,1,resume,1,4,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,compute_done,8800
+controller,1,resume,1,4,0,0,1,NDRAIN2 1|NDRAIN2 3|NRESUME1 4,receive_to_compute,50419611

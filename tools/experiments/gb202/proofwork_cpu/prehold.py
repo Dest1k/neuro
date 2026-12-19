@@ -32,7 +32,8 @@ def parse(output, scenario, generation, variant, order, pair):
     stats = list(map(int, rows(output, "stats")[0][1:]))
     assert stats == EXPECTED[scenario], (scenario, stats)
     metrics = list(map(int, rows(output, "metrics")[0][1:]))
-    prepare, compute, done, read3, read5, drop0, drop1, read_eof = metrics
+    assert len(metrics) in (8, 12)  # Original fixture and the immediate-resume extension.
+    prepare, compute, done, read3, read5, drop0, drop1, read_eof = metrics[:8]
     control = list(map(int, rows(output, "control")[0][1:]))
     prepare_owner, compute_owner, drop_owner, releases, calls = control
     commands = {int(r[1]): (int(r[2]), int(r[3]), int(r[4])) for r in rows(output, "command")}

@@ -5,6 +5,7 @@
 #include <array>
 #include <chrono>
 #include <cstring>
+#include <poll.h>
 #include <sys/syscall.h>
 #include <unistd.h>
 
@@ -28,9 +29,12 @@ struct Trial {
     int tap[2]{-1,-1};
     std::atomic<bool> stop{false},job_started{false};
     std::atomic<int> calls{0},releases{0},finish_compute{0};
-    std::atomic<I> prepare{0},read3{0},read5{0},read_eof{0};
-    I compute_when=0,compute_done=0,drops[2]{};
-    int prepare_owner=0,compute_owner=0,drop_owner=0;
+    std::atomic<I> prepare{0},read3{0},read4{0},read5{0},read_eof{0};
+    int ack[2]{-1,-1};
+    I received=0;
+    std::string received_line;
+    I compute_when=0,compute_done=0,drops[2]{},admit=0;
+    int prepare_owner=0,compute_owner=0,drop_owner=0,admit_result=-1,attempt=-1;
     EngineStats stats;
     ScriptPool pool;
     std::ostringstream commands,events;
@@ -54,7 +58,37 @@ struct Trial {
         check(::close(tap[1])==0,"hangup");
         tap[1]=-1;
     }
-    ~Trial(){if(tap[0]>=0)::close(tap[0]);if(tap[1]>=0)::close(tap[1]);}
+    void receive_ack(){
+        pollfd input{ack[0],POLLIN,0};
+        check(::poll(&input,1,5000)==1 && (input.revents & POLLIN),"missing ACK");
+        char buf[512];
+        const auto size=::read(ack[0],buf,sizeof buf);
+        received=ns();
+        check(size>0 && buf[size-1]=='\n',"incomplete ACK");
+        received_line.assign(buf,static_cast<std::size_t>(size));
+        check(received_line.rfind("NDRAIN2 3 ",0)==0,"wrong ACK");
+    }
+    ~Trial(){
+        for(int fd:tap)if(fd>=0)::close(fd);
+        for(int fd:ack)if(fd>=0)::close(fd);
+    }
+};
+struct Capture final:std::stringbuf {
+    explicit Capture(Trial* value):owner(value){}
+    Trial* owner;
+    bool sent=false;
+    int sync() override {
+        const auto line=str();
+        owner->events<<line;
+        // Only the controller reading this complete record can grant again.
+        if(owner->ack[1]>=0 && !sent && line.rfind("NDRAIN2 3 ",0)==0){
+            check(line.size()<=512 && line.back()=='\n',"invalid ACK frame");
+            check(::write(owner->ack[1],line.data(),line.size())==ssize_t(line.size()),"ACK write");
+            sent=true;
+        }
+        str("");
+        return 0;
+    }
 };
 Trial* test=nullptr;
 void drop(){
@@ -73,6 +107,7 @@ void observe_read(int fd,const void* bytes,ssize_t n){
     if(!n){t.read_eof=at;return;}
     const std::string_view s(static_cast<const char*>(bytes),std::size_t(n));
     if(s.find(" 3 0 ")!=s.npos)t.read3=at;
+    if(s.find(" 4 1000 ")!=s.npos)t.read4=at;
     if(s.find(" 5 0 ")!=s.npos)t.read5=at;
 }
 }
@@ -94,12 +129,20 @@ extern "C" void __wrap_pearl_job_key(const uint8_t* header,int length,uint8_t* o
     }
     __real_pearl_job_key(header,length,out);
 }
+extern "C" bool __real__ZN5neuro4host13InferenceGate14admit_preparedEPl(void*,std::int64_t*);
+extern "C" bool __wrap__ZN5neuro4host13InferenceGate14admit_preparedEPl(void* gate,std::int64_t* read_ns){
+    const bool result=__real__ZN5neuro4host13InferenceGate14admit_preparedEPl(gate,read_ns);
+    if(test && test->job_started){test->admit=ns();test->admit_result=result;}
+    return result;
+}
 namespace {
 void exercise(const fs::path& path,const std::string& generation,const std::string& scenario){
     Trial t;
     I grant4=0;
     t.scenario=scenario;t.generation=generation;test=&t;
     check(::pipe(t.tap)==0,"fixture pipe");
+    const bool immediate=scenario=="resume" || scenario=="resume_hold";
+    if(immediate)check(::pipe(t.ack)==0,"ACK pipe");
     auto& pool=t.pool;
     auto& stats=t.stats;
     const auto job=notify("proof",easy_target());
@@ -107,7 +150,9 @@ void exercise(const fs::path& path,const std::string& generation,const std::stri
     Coordinator coordinator;
     check(fs::is_regular_file(path) && !fs::exists(path.string()+".copy"),"fresh ledger required");
     MinerLedger ledger(path,scope);
-    InferenceGate gate({},stats.inference_duty,drop,&t.events,t.tap[0],&stats.tiles,generation);
+    Capture capture{&t};
+    std::ostream output(&capture);
+    InferenceGate gate({},stats.inference_duty,drop,&output,t.tap[0],&stats.tiles,generation);
     auto opt=options();
     opt.gate=&gate;
     opt.defer_a_noise=true;
@@ -116,9 +161,10 @@ void exercise(const fs::path& path,const std::string& generation,const std::stri
     opt.result_queue_cap=1;
     opt.shape={1536,5120};
     opt.proof_worker=true;
-    const Compute compute=[&](const neuro::fullk::Input&){
+    const Compute compute=[&](const neuro::fullk::Input& input){
         const int index=t.calls++;
         check(index==0,"unexpected second compute");
+        t.attempt=static_cast<int>(input.signal_attempt);
         t.compute_owner=tid();
         t.compute_when=ns();
         neuro::fullk::Result result;
@@ -143,13 +189,28 @@ void exercise(const fs::path& path,const std::string& generation,const std::stri
         until([&]{return t.calls==1;},"warm compute");
         t.finish_compute=1;
         until([&]{return stats.misses==1 && stats.attempts==1;},"warm settlement");
+    }else if(scenario=="resume" || scenario=="resume_hold"){
+        t.send(t.frame(3,0,true));
+        t.receive_ack();
+        grant4=t.send(t.frame(4,1000,false));
+        if(scenario=="resume"){
+            until([&]{return t.calls==1;},"resume compute");
+            t.finish_compute=1;
+            until([&]{return stats.misses==1 && stats.attempts==1;},"resume settlement");
+        }else{
+            t.send(t.frame(5,0,true));
+            t.finish_compute=1;
+            // A late HOLD would not exercise the requested pre-Compute case.
+            until([&]{return t.calls!=0 || (t.read5!=0 && stats.inference_duty==0 &&
+                          stats.cancelled==1);},"second revocation");
+        }
     }else{
         t.send(t.frame(3,0,true));
         if(scenario=="drop_error"){
             until([&]{return stats.fatal && stats.errors==1;},"prepare reclaim failure");
         }else{
             until([&]{return stats.cancelled==1 && stats.attempts==0;},"first cancellation");
-            check(t.calls==0 && !t.compute_when,"compute entered before revocation");
+            check(t.calls==0,"compute entered before revocation");
             grant4=t.send(t.frame(4,1000,false));
             until([&]{return t.calls==1;},"next permitted compute");
             t.finish_compute=1;
@@ -166,11 +227,12 @@ void exercise(const fs::path& path,const std::string& generation,const std::stri
     auto parsed=parse_message(job).job;
     parsed.shape=opt.shape;
     auto plan=reopened.claim(parsed);
-    const int attempts=scenario=="cancel"?1:scenario=="drop_error" || scenario=="eof"?0:1;
-    const int cancelled=scenario=="cancel" || scenario=="eof";
-    const int misses=scenario!="eof" && scenario!="drop_error";
+    const int attempts=(scenario=="warm" || scenario=="cancel" || scenario=="resume");
+    const int cancelled=(scenario=="cancel" || scenario=="eof" || scenario=="resume_hold");
+    const int misses=attempts;
     const int next=scenario=="cancel"?2:1;
-    check(t.calls==int(scenario=="cancel" || scenario=="warm") && stats.attempts==unsigned(attempts) &&
+    const int expected_calls=attempts;
+    check(t.calls==expected_calls && stats.attempts==unsigned(attempts) &&
           stats.cancelled==unsigned(cancelled) && stats.misses==unsigned(misses) &&
           stats.found==0 && stats.submits==0 && stats.accepted==0 && stats.fatal==(scenario=="drop_error") &&
           stats.errors==(scenario=="drop_error") && !stats.unknown && !stats.rejected && !stats.stale &&
@@ -180,7 +242,17 @@ void exercise(const fs::path& path,const std::string& generation,const std::stri
           report_field(reopened.report_json(),"proof","uncertain")==0,"settlement or ledger");
     check(t.releases==int(scenario!="warm") &&
           (scenario=="warm" || t.drop_owner==t.prepare_owner),"reclaim ownership");
-    if(scenario=="cancel"){
+    if(immediate){
+        check(t.read3 && t.drops[0] && t.received && grant4>=t.received &&
+              t.events.str().find(t.received_line)!=std::string::npos,"grant before received ACK");
+        if(scenario=="resume"){
+            check(t.calls==1 && t.admit_result==1 && t.read4>=grant4 && t.compute_when>=t.admit &&
+                  t.attempt==0 && next==1,"original attempt not resumed");
+        }else{
+            check(t.calls==0 && !t.compute_when && t.admit_result==0 && t.read5,
+                  "expected second HOLD before Compute");
+        }
+    }else if(scenario=="cancel"){
         check(t.read3 && t.drops[0] && t.compute_when,"missing timestamps");
         check(t.compute_when>grant4,"next compute preceded grant");
     }else if(scenario=="warm"){
@@ -194,7 +266,9 @@ void exercise(const fs::path& path,const std::string& generation,const std::stri
     std::cout<<t.commands.str()
              <<"group "<<scenario<<' '<<generation<<'\n'
              <<"metrics "<<t.prepare<<' '<<t.compute_when<<' '<<t.compute_done<<' '<<t.read3<<' '<<t.read5
-             <<' '<<t.drops[0]<<' '<<t.drops[1]<<' '<<t.read_eof<<'\n'
+             <<' '<<t.drops[0]<<' '<<t.drops[1]<<' '<<t.read_eof<<' '<<t.received
+             <<' '<<t.read4<<' '<<t.admit<<' '<<t.admit_result<<'\n'
+             <<"attempt "<<t.attempt<<'\n'
              <<"control "<<t.prepare_owner<<' '<<t.compute_owner<<' '<<t.drop_owner<<' '<<t.releases<<' '<<t.calls<<'\n'
              <<"stats "<<stats.attempts<<' '<<stats.found<<' '<<stats.tiles<<' '<<stats.submits<<' '
              <<stats.accepted<<' '<<stats.cancelled<<' '<<stats.misses<<' '<<stats.fatal<<' '<<stats.errors<<' '
@@ -214,7 +288,8 @@ int main(int argc,char** argv){
     }else{
         check(argc==5 && std::string(argv[1])=="run","arguments");
         const std::string scenario=argv[4];
-        check(scenario=="cancel" || scenario=="warm" || scenario=="eof" || scenario=="drop_error","scenario");
+        check(scenario=="cancel" || scenario=="warm" || scenario=="eof" || scenario=="drop_error" ||
+              scenario=="resume" || scenario=="resume_hold","scenario");
         check(::setenv("RAYON_NUM_THREADS","2",1)==0,"Rayon configuration");
         std::cout<<"rayon 2\n";
         exercise(argv[2],argv[3],scenario);

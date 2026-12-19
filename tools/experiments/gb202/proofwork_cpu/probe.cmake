@@ -25,7 +25,8 @@ function(proofwork_tests)
       add_dependencies(${test} gap_engine)
       target_compile_definitions(${test} PRIVATE WITH_WORKER=1)
       target_link_options(${test} PRIVATE
-        -Wl,--wrap=read,--wrap=__read_chk,--wrap=pearl_job_key)
+        -Wl,--wrap=read,--wrap=__read_chk,--wrap=pearl_job_key
+        -Wl,--wrap=_ZN5neuro4host13InferenceGate14admit_preparedEPl)
     elseif(NOT name STREQUAL "boundaries")
       add_dependencies(${test} gap_engine)
       target_compile_definitions(${test} PRIVATE WITH_WORKER=1)
