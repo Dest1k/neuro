@@ -188,6 +188,13 @@ Never reset allowances on a new event, session, branch or compaction.
 Do not concatenate windows, replay closed attempts or assume release from
 elapsed time. Outside these specific exceptions user traffic has priority.
 
+For the first introduction of maintenance only, DRAIN44 permits a single
+request per TCP connection already open before the cutoff, even if its first
+header arrives later. Reject every new user connection, including local ones.
+The original clock starts at the first restriction. Wait for all prior client
+connections to disappear and for verified gateway and engine idle before
+switching. This adds no window or time. See the window accounting above.
+
 Only pause competing traffic. Name the paused task and its resumption event
 in the existing assignment. Even on cancellation, early exit or no entry,
 Sol reports whether service and resources are clear through the same queue.
