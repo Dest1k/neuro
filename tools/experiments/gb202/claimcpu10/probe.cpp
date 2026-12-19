@@ -26,6 +26,9 @@ struct ClaimIo {
     std::uint64_t fsync_file_calls = 0;
     std::uint64_t fsync_dir_calls = 0;
     std::uint64_t fsync_ns = 0;
+    std::uint64_t fsync_file_ns = 0;
+    std::uint64_t fsync_dir_ns = 0;
+    bool unclassified = false;
 };
 thread_local ClaimIo* claim_io = nullptr;
 bool claim_fail_next_fsync = false;
@@ -53,6 +56,9 @@ template<class F> ClaimSample claim_timed(F&& action) {
     }
     sample.elapsed_ns = claim_ns(begin);
     claim_io = nullptr;
+    claim_require(!sample.io.unclassified, "cannot classify fsync descriptor");
+    claim_require(sample.io.fsync_ns == sample.io.fsync_file_ns + sample.io.fsync_dir_ns,
+                  "fsync time total differs from file plus directory");
     return sample;
 }
 
@@ -75,7 +81,7 @@ void claim_csv(std::ostream& out, const std::string& run, const std::string& mod
         << sample.elapsed_ns << ',' << sample.io.write_calls << ',' << sample.io.write_bytes << ','
         << sample.io.write_ns << ',' << sample.io.rename_calls << ',' << sample.io.rename_ns << ','
         << sample.io.fsync_calls << ',' << sample.io.fsync_file_calls << ',' << sample.io.fsync_dir_calls << ','
-        << sample.io.fsync_ns << '\n';
+        << sample.io.fsync_ns << ',' << sample.io.fsync_file_ns << ',' << sample.io.fsync_dir_ns << '\n';
 }
 
 void claim_measure(const fs::path& root, bool grouped) {
@@ -88,7 +94,8 @@ void claim_measure(const fs::path& root, bool grouped) {
     std::ofstream csv(root / "samples.csv");
     claim_require(static_cast<bool>(csv), "cannot create samples CSV");
     csv << "run,mode,series_ordinal,series_id,attempt_index,phase,elapsed_ns,write_calls,write_bytes,"
-           "write_ns,rename_calls,rename_ns,fsync_calls,fsync_file_calls,fsync_dir_calls,fsync_ns\n";
+           "write_ns,rename_calls,rename_ns,fsync_calls,fsync_file_calls,fsync_dir_calls,fsync_ns,"
+           "fsync_file_ns,fsync_dir_ns\n";
     std::set<std::uint64_t> ids;
     std::set<Seed> seeds;
     {
@@ -318,15 +325,23 @@ extern "C" int __wrap_fsync(int fd) {
         errno = EIO;
     }
     const int result = inject ? -1 : __real_fsync(fd);
-    const auto elapsed = claim_ns(begin);
     const int saved_errno = errno;
+    const auto elapsed = claim_ns(begin);
     if (claim_io) {
         struct stat info {};
-        const bool directory = ::fstat(fd, &info) == 0 && S_ISDIR(info.st_mode);
+        // Report classification errors in claim_timed, outside the C wrapper.
+        const bool known = ::fstat(fd, &info) == 0;
         ++claim_io->fsync_calls;
-        if (directory) ++claim_io->fsync_dir_calls;
-        else ++claim_io->fsync_file_calls;
         claim_io->fsync_ns += elapsed;
+        if (known && S_ISDIR(info.st_mode)) {
+            ++claim_io->fsync_dir_calls;
+            claim_io->fsync_dir_ns += elapsed;
+        } else if (known && S_ISREG(info.st_mode)) {
+            ++claim_io->fsync_file_calls;
+            claim_io->fsync_file_ns += elapsed;
+        } else {
+            claim_io->unclassified = true;
+        }
     }
     errno = saved_errno;
     return result;

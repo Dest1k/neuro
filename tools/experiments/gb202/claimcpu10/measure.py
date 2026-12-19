@@ -24,6 +24,8 @@ INTEGER_FIELDS = {
     "fsync_file_calls",
     "fsync_dir_calls",
     "fsync_ns",
+    "fsync_file_ns",
+    "fsync_dir_ns",
 }
 
 
@@ -67,6 +69,8 @@ def metrics(rows):
         "fsync_dir_calls": sum(row["fsync_dir_calls"] for row in rows),
         "write_ns_per_operation": statistics.fmean(row["write_ns"] for row in rows),
         "rename_ns_per_operation": statistics.fmean(row["rename_ns"] for row in rows),
+        "fsync_file_ns": stats([row["fsync_file_ns"] for row in rows]),
+        "fsync_dir_ns": stats([row["fsync_dir_ns"] for row in rows]),
         "fsync_ns_per_operation": statistics.fmean(row["fsync_ns"] for row in rows),
     }
 
@@ -92,6 +96,8 @@ def validate_run(rows, name, mode, pair):
                   row["fsync_file_calls"], row["fsync_dir_calls"])
         if counts != (expected, expected, 2 * expected, expected, expected):
             raise RuntimeError(f"unexpected publication in {name} row {offset}")
+        if row["fsync_ns"] != row["fsync_file_ns"] + row["fsync_dir_ns"]:
+            raise RuntimeError(f"inconsistent fsync time in {name} row {offset}")
         io_ns = row["write_ns"] + row["rename_ns"] + row["fsync_ns"]
         if any(row[k] < 0 for k in INTEGER_FIELDS) or io_ns > row["elapsed_ns"]:
             raise RuntimeError(f"invalid counters in {name} row {offset}")
