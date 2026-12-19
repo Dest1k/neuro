@@ -203,6 +203,12 @@ the gateway, queues and engine are completely idle. Keep independent automatic
 restoration ready before entry. DRAIN45 consumed no window. Reconcile live
 records before entry. This decision adds neither time nor windows.
 
+DRAIN49 used the primary chrony window on 19 December. Access was restored.
+The first-entry exception above does not carry over. The clock controller
+was unchanged. The contingency requires diagnosis and correction of the
+actual failure before use. The separate NEURO slot was untouched at release.
+Reconcile subsequent operator records before any action.
+
 Astra and Sol resolve implementation details within the approved safety
 conditions and record the reason. Escalate actual changes of authority,
 extra downtime, weaker safeguards or material irreversible risk. A change to
