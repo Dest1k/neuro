@@ -1,0 +1,29 @@
+--- a/fresh21.inc
++++ b/fresh21.inc
+@@ -2,2 +2,3 @@
+  * CLOCKFRESH21, Sol, 2026-12-19. Lab only: one SOCK, filter 1, poll -1.
++ * CLOCKMETER22, Sol, 2026-12-19. Use the same margin for sign and bounds.
+  * Time units are ns. A dedicated probe never enters the sample filter.
+@@ -86,2 +87,8 @@
+    case (216 ms half span + 8 ms bound + 3 ms drift and rounding margin). */
++static double
++margin21(double radius)
++{
++  return radius + 0.003000001;
++}
++
+ static int
+@@ -89,5 +96,6 @@
+ {
+-  double v = fabs(offset) + radius + 0.003000001;
++  double margin = margin21(radius);
++  double v = fabs(offset) + margin;
+   return isfinite(v) && radius >= 0.0 &&
+-         (v < 0.250 || (!guard.steady && v <= 1.0 && fabs(offset) > radius + 0.003));
++         (v < 0.250 || (!guard.steady && v <= 1.0 && fabs(offset) > margin));
+ }
+@@ -161,3 +169,3 @@
+     goto reject;
+-  if (fabs(offset) + 0.227000001 < 0.250)
++  if (fabs(offset) + margin21(0.224) < 0.250)
+     guard.steady = 1;
