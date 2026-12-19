@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
 import subprocess
 import sys
 import tempfile
@@ -20,12 +21,14 @@ if not __package__:
     import bench_worker_drain as drain
     import verify_fleet_window as verify
     import verify_panel_receipts as panel
+    from fleet_drain import _record_bytes
     from fleet_hit_timing import SLOW_ACK_NS, STAGES, hit_intervals, parse_hits
     from bench_pearl_peer import Peer, MAX_PROOFS
 else:
     from . import bench_worker_drain as drain, verify_fleet_window as verify
     from .bench_pearl_peer import Peer, MAX_PROOFS
     from . import verify_panel_receipts as panel
+    from .fleet_drain import _record_bytes
     from .fleet_hit_timing import SLOW_ACK_NS, STAGES, hit_intervals, parse_hits
 
 
@@ -43,11 +46,24 @@ def _counts(log):
     return counts
 
 
+def _drains(output, frames, requests, counts, generation):
+    events, snapshots = _record_bytes(output, frames, generation=generation)
+    stats = drain.summary_from_events(events, frames, requests)
+    if generation is not None:
+        # This compact run has no cancelled attempts. Every measured HOLD
+        # follows work and is followed by a completed resume before shutdown.
+        drain.require(all(n % 61440 == 0 and n <= counts[2] for n in snapshots.values()))
+        held = [snapshots[seq] for _, seq, _ in requests]
+        drain.require(all(a < b for a, b in zip([0] + held, held + [counts[2]])))
+        stats["ack_tiles"] = held
+    return stats, events
+
+
 def _hit_summary(rows, stages):
     """Raw-ns counts for every request and for ACK-entry strictly over 5 ms.
 
-    ACK is the NDRAIN1 ack field, matching bench_worker_drain.summary.
-    ``matched`` means exact equality between NDRAIN1 done and NHIT1 done.
+    ACK is the NDRAIN1 or NDRAIN2 ack field, matching bench_worker_drain.summary.
+    ``matched`` means exact equality between drain done and NHIT1 done.
     ``done_before_entry`` covers all requests and is not a disjoint category.
     Coverage uses only matched rows and clips every stage to
     [max(done, entry), seen); the remainder of that window is unattributed.
@@ -71,11 +87,9 @@ def _hit_summary(rows, stages):
                                         if row["ack"] - row["entry"] > SLOW_ACK_NS]))
 
 
-def _hit_timing(log, data):
+def _hit_timing(output, data, events):
     """Only equal callback completion times link events. Overlap does not imply causation."""
-    hits = parse_hits(verify._read(log, 16 * verify.LIMIT), data["counters"][3])
-
-    events = drain._records(log, {int(k): v for k, v in data["frames"].items()})
+    hits = parse_hits(output, data["counters"][3])
     rows = []
     matches = []
     for entry, seq, _ in data["requests"]:
@@ -92,23 +106,26 @@ def _hit_timing(log, data):
     return dict(hits=len(hits), matches=matches, summary=_hit_summary(rows, STAGES))
 
 
-def _with_timing(result, log, data):
+def _with_timing(result, output, data, events):
     enabled = data.get("attempt_timing", False)
     if enabled is not False:
         result["timing_ok"] = False
         if enabled is True and result.get("drain_ok", True):
             try:
-                result.update(hit_timing=_hit_timing(log, data), timing_ok=True)
+                result.update(hit_timing=_hit_timing(output, data, events), timing_ok=True)
             except (OSError, ValueError, KeyError, TypeError, IndexError):
                 pass  # Keep the independent proof and drain results.
     return result
 
 
-def capture(exe, device, cycles, root, *, attempt_timing=False):
-    drain.require(type(attempt_timing) is bool)
+def capture(exe, device, cycles, root, *, attempt_timing=False, drain_tiles=False, proof_worker=False):
+    drain.require(type(attempt_timing) is bool and type(drain_tiles) is bool and type(proof_worker) is bool)
+    drain.require(not proof_worker or (drain_tiles and not attempt_timing),
+                  "proof worker requires drain tiles and no attempt timing")
     drain.require(type(device) is int and 0 <= device <= 31 and type(cycles) is int and 1 <= cycles <= 64)
     exe = exe.resolve(strict=True)
     root = root.resolve()
+    generation = secrets.token_hex(16) if drain_tiles else None
     root.mkdir(mode=0o700)
     log = root / "output"
     writer = drain.PipeRecorder()
@@ -118,10 +135,18 @@ def capture(exe, device, cycles, root, *, attempt_timing=False):
            "--stop-file", "stop"]
     if attempt_timing:
         cmd.append("--attempt-timing")
+    if drain_tiles:
+        cmd.extend(["--drain-tiles", generation])
+    if proof_worker:
+        cmd.append("--proof-worker")
     env = dict(os.environ, NEURO_MAX_ATTEMPTS="", NEURO_MAX_SECONDS=str(cycles + 27), RAYON_NUM_THREADS="2")
     data = dict(exe_sha256=hashlib.sha256(exe.read_bytes()).hexdigest(), device=device, cycles=cycles,
                 frames=writer.frames, failures=writer.failures, requests=requests, target=214,
                 attempt_timing=attempt_timing)
+    if drain_tiles:
+        data["drain_generation"] = generation
+    if proof_worker:
+        data["proof_worker_requested"] = True
 
     def sample_for(duration):
         end = time.monotonic() + duration
@@ -139,7 +164,7 @@ def capture(exe, device, cycles, root, *, attempt_timing=False):
                 try:
                     writer.child_started()
                     until = time.monotonic() + 8
-                    while b"NPROG1 " not in log.read_bytes():
+                    while b"NPROG1 " not in verify._read(log, 16 * verify.LIMIT):
                         drain.require(time.monotonic() < until and proc.poll() is None and not peer.error)
                         time.sleep(.04)
                     sample_for(5)
@@ -159,13 +184,17 @@ def capture(exe, device, cycles, root, *, attempt_timing=False):
                     if proc.poll() is None:
                         proc.kill()
                         proc.wait(timeout=4)
-        data.update(peer_error=peer.error, counters=_counts(log.read_bytes()))
+        output = verify._read(log, 16 * verify.LIMIT)
+        data.update(peer_error=peer.error, counters=_counts(output))
     finally:
         (root / "commands.json").write_text(json.dumps(data), encoding="ascii")
     drain.require(not peer.error and not writer.failures and not gate.failed
                   and data["counters"][3] == len(peer.receipts))
-    result = dict(receipts=len(peer.receipts), proof_ok=None, **drain.summary(log, writer.frames, requests))
-    return _with_timing(result, log, data)
+    stats, events = _drains(output, writer.frames, requests, data["counters"], generation)
+    result = dict(receipts=len(peer.receipts), proof_ok=None, **stats)
+    if proof_worker:
+        result["proof_worker_requested"] = True
+    return _with_timing(result, output, data, events)
 
 
 def replay(root, reference, *, seen=None):
@@ -173,7 +202,10 @@ def replay(root, reference, *, seen=None):
     reference = reference.resolve(strict=True)
     drain.require(hashlib.sha256(reference.read_bytes()).hexdigest() == panel.CHECKER_SHA256)
     data = json.loads(verify._read(root / "commands.json", 4 * verify.LIMIT))
-    counts = _counts(verify._read(root / "output", 16 * verify.LIMIT))
+    # Snapshot once. The proof checker may take time, and counters, drain
+    # and hit timings must all describe the same worker output.
+    output = verify._read(root / "output", 16 * verify.LIMIT)
+    counts = _counts(output)
     receipts = data["receipts"]
     drain.require(data["target"] == 214 and data["peer_error"] is None and data["counters"] == counts
                   and 0 < len(receipts) == counts[3] <= MAX_PROOFS
@@ -199,17 +231,25 @@ def replay(root, reference, *, seen=None):
                   verified=verified, unique_verified_solutions=len(keys), duplicates_with_earlier=duplicates,
                   receipts=len(receipts), unique_roots=len(roots), attempts=counts[1],
                   drain_ok=False, reference_sha256=panel.CHECKER_SHA256, pool_acceptance_checked=False)
+    events = {}
     try:
+        generation = data.get("drain_generation")
+        worker = data.get("proof_worker_requested", False)
+        drain.require("drain_generation" not in data or type(generation) is str)
+        drain.require(type(worker) is bool)
+        if worker:
+            drain.require(generation is not None and data.get("attempt_timing", False) is False)
+            result["proof_worker_requested"] = True
         frames = {int(k): v for k, v in data["frames"].items()}
         requests = data["requests"]
         drain.require(data["failures"] == [] and type(data["cycles"]) is int
                       and len(requests) == data["cycles"] and 1 <= len(requests) <= 64
                       and [r[1] for r in requests] == sorted(set(r[1] for r in requests)))
-        stats = drain.summary(root / "output", frames, requests)
+        stats, events = _drains(output, frames, requests, counts, generation)
         result.update(stats, drain_ok=True)
     except (ValueError, KeyError, TypeError, IndexError, AttributeError):
         pass
-    return _with_timing(result, root / "output", data)
+    return _with_timing(result, output, data, events)
 
 
 def main():
@@ -222,11 +262,20 @@ def main():
     parser.add_argument("--device", type=int)
     parser.add_argument("--cycles", type=int)
     parser.add_argument("--attempt-timing", action="store_true", help="capture per-hit host timings")
+    parser.add_argument("--drain-tiles", action="store_true", help="capture NDRAIN2 with one generation")
+    parser.add_argument("--proof-worker", action="store_true",
+                        help="experimental proof worker, requires --drain-tiles and no --attempt-timing")
     args = parser.parse_args()
+    if args.miner and args.proof_worker and (not args.drain_tiles or args.attempt_timing):
+        parser.error("--proof-worker requires --drain-tiles and no --attempt-timing")
+    if not args.miner and (args.drain_tiles or args.proof_worker):
+        parser.error("offline verification uses the captured generation")
     if args.miner:
         if args.device is None or args.cycles is None or len(args.root) != 1:
             parser.error("capture needs one new --root, a leased --device and --cycles")
-        result = capture(args.miner, args.device, args.cycles, args.root[0], attempt_timing=args.attempt_timing)
+        result = capture(args.miner, args.device, args.cycles, args.root[0],
+                         attempt_timing=args.attempt_timing, drain_tiles=args.drain_tiles,
+                         proof_worker=args.proof_worker)
         print(json.dumps(result))
         return 0 if result.get("timing_ok", True) else 1
     else:

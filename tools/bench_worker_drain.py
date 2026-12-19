@@ -61,13 +61,17 @@ class PipeRecorder(_Recording, InferencePipe):
     pass
 
 
-def require(cond):
+def require(cond, message=None):
     if not cond:
-        raise ValueError("incomplete or inconsistent worker evidence")
+        raise ValueError(message or "incomplete or inconsistent worker evidence")
 
 
 def summary(log, frames, requests):
-    events = _records(log, frames)
+    return summary_from_events(_records(log, frames), frames, requests)
+
+
+def summary_from_events(events, frames, requests):
+    """Use already validated worker events from the same capture as the counters."""
     times = {key: [] for key in ("publish", "hold_seen", "work_tail", "drain", "idle_return",
                                   "grant_to_done")}
     require(requests)

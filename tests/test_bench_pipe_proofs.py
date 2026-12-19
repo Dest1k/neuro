@@ -1,11 +1,13 @@
 """Static local receipt fixtures only. No GPU or reference process."""
 import hashlib
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import bench_pipe_proofs as proof
@@ -130,6 +132,191 @@ class ReplayTests(unittest.TestCase):
             self.assertEqual(launch.call_args.args[0].count("--attempt-timing"), int(flag))
             self.assertIs(json.loads((root / "commands.json").read_bytes())["attempt_timing"], flag)
 
+    def enable_ndrain2(self, *, proof_worker=False):
+        generation = "0123456789abcdef0123456789abcdef"
+        self.output.write_bytes(
+            b"NRESUME1 2 199 180 0\n"
+            + f"NDRAIN2 3 310 242 248 290 312 61440 {generation}\n".encode("ascii")
+            + b"NRESUME1 4 650 620 290\n1 2 122880 2 2 2 0 0 0\n")
+        self.data["drain_generation"] = generation
+        if proof_worker:
+            self.data["proof_worker_requested"] = True
+        return generation
+
+    def test_capture_records_and_forwards_proof_worker_without_launch(self):
+        for tiles, worker in ((False, False), (True, False), (True, True)):
+            root = self.root / f"{tiles}-{worker}"
+            with (patch.object(proof, "Peer") as peer, patch("subprocess.Popen", side_effect=OSError) as launch,
+                  self.assertRaises(OSError)):
+                peer.return_value.__enter__.return_value.receipts = []
+                proof.capture(self.reference, 0, 1, root, drain_tiles=tiles, proof_worker=worker)
+            cmd = launch.call_args.args[0]
+            self.assertEqual(cmd.count("--drain-tiles"), int(tiles))
+            self.assertEqual(cmd.count("--proof-worker"), int(worker))
+            data = json.loads((root / "commands.json").read_bytes())
+            self.assertEqual("drain_generation" in data, tiles)
+            self.assertEqual("proof_worker_requested" in data, worker)
+            if tiles:
+                self.assertEqual(data["drain_generation"], cmd[cmd.index("--drain-tiles") + 1])
+            self.assertFalse(data["attempt_timing"])
+
+    def test_pipe_capture_checks_generation_before_reporting_worker(self):
+        # Real NIF1 pipe and request gate, simulated clock, child and receipts.
+        gate = proof.drain.RequestGate
+        for match in (True, False):
+            root = self.root / str(match)
+            writer = proof.drain.PipeRecorder()
+            now = 1_000_000_000
+
+            def sleep(delay):
+                nonlocal now
+                now += max(200_000_000, int(delay * 1e9))
+
+            clock = SimpleNamespace(perf_counter_ns=lambda: now, monotonic=lambda: now / 1e9, sleep=sleep)
+
+            def worker(cmd, stdin, stdout, **kwargs):
+                generation = cmd[cmd.index("--drain-tiles") + 1]
+                self.assertIn("--proof-worker", cmd)
+                self.assertEqual(writer.reader, stdin)
+                self.reader = self.enterContext(os.fdopen(os.dup(stdin), "rb"))
+                proc = MagicMock(pid=321)
+                proc.__enter__.return_value = proc
+                proc.poll.return_value = None
+                stdout.write(b"NPROG1 1 0 0\n")
+                stdout.flush()
+
+                def finish(timeout):
+                    seq = next(s for s in writer.frames if s > 1 and not writer.frames[s][2]
+                               and writer.frames[s - 1][2])
+                    start = writer.frames[seq][0]
+                    grant = writer.sequence
+                    resumed = writer.frames[grant][0]
+                    tag = generation if match else ("0" if generation[0] != "0" else "1") + generation[1:]
+                    stdout.write((f"NDRAIN2 {seq} {start+10} {start-3} {start-2} {start-1} {start+20} 61440 {tag}\n"
+                                  f"NRESUME1 {grant} {resumed+20} {resumed+10} {start-1}\n"
+                                  "1 2 122880 2 2 2 0 0 0\n").encode())
+                    proc.poll.return_value = 0
+                    return 0
+
+                proc.wait.side_effect = finish
+                return proc
+
+            with (self.subTest(match=match), patch.object(proof, "Peer") as peer,
+                  patch.object(proof.drain, "PipeRecorder", return_value=writer),
+                  patch.object(proof, "time", clock), patch.object(proof.drain, "time", clock),
+                  patch.object(proof.drain, "RequestGate", side_effect=lambda *a: gate(*a, clock=clock.perf_counter_ns)),
+                  patch("subprocess.Popen", side_effect=worker) as launch):
+                peer.return_value.__enter__.return_value = SimpleNamespace(
+                    error=None, receipts=self.data["receipts"])
+                options = dict(drain_tiles=True, proof_worker=True)
+                if match:
+                    result = proof.capture(self.reference, 0, 1, root, **options)
+                    self.assertEqual(result["ack_tiles"], [61440])
+                    self.assertIsNone(result["proof_ok"])
+                    self.assertTrue(result["proof_worker_requested"])
+                    self.assertEqual(result["drain_ms"]["max"], 20 / 1e6)
+                else:
+                    with self.assertRaisesRegex(ValueError, "inconsistent compute evidence"):
+                        proof.capture(self.reference, 0, 1, root, **options)
+                launch.assert_called_once()
+                self.assertFalse(writer.active)
+                frames = [(int(line.split()[2]), int(line.split()[3])) for line in self.reader]
+                self.assertEqual(frames, [(seq, frame[2]) for seq, frame in writer.frames.items()])
+
+    def test_proof_worker_rejects_invalid_modes_before_resources(self):
+        for options in (dict(proof_worker=True),
+                        dict(drain_tiles=True, proof_worker=True, attempt_timing=True)):
+            with self.subTest(options=options):
+                root = self.root / "invalid"
+                with self.assertRaisesRegex(ValueError, "proof worker requires drain tiles and no attempt timing"):
+                    proof.capture(self.reference, 0, 1, root, **options)
+                self.assertFalse(root.exists())
+        with patch.object(sys, "argv", ["bench", "--root", str(self.root / "cli"),
+                                       "--miner", str(self.reference), "--device", "0", "--cycles", "1",
+                                       "--proof-worker"]):
+            with self.assertRaises(SystemExit) as raised:
+                proof.main()
+        self.assertEqual(raised.exception.code, 2)
+        self.assertFalse((self.root / "cli").exists())
+
+    def test_replay_ndrain2_generation_and_mismatch(self):
+        generation = self.enable_ndrain2(proof_worker=True)
+        result = self.replay()
+        self.assertTrue(result["proof_ok"] and result["drain_ok"])
+        self.assertTrue(result["proof_worker_requested"])
+        self.output.write_bytes(self.output.read_bytes().replace(
+            generation.encode("ascii"), ("f" * 32).encode("ascii")))
+        result = self.replay()
+        self.assertTrue(result["proof_ok"])
+        self.assertFalse(result["drain_ok"])
+
+    def test_ndrain2_timing_uses_generation(self):
+        self.enable_ndrain2()
+        self.data["attempt_timing"] = True
+        log = self.output.read_bytes()
+        self.output.write_bytes(self.WARMUP + self.HIT + log)
+        result = self.replay()
+        self.assertTrue(result["proof_ok"] and result["drain_ok"] and result["timing_ok"])
+        self.assertEqual(result["hit_timing"]["summary"]["all"]["matched"], 1)
+
+    def test_ack_requires_a_complete_grid_and_room_for_resume(self):
+        self.enable_ndrain2(proof_worker=True)
+        self.assertEqual(self.replay()["ack_tiles"], [61440])
+        original = self.output.read_bytes()
+        for tiles in (0, 1, 61439, 122880, 184320):
+            with self.subTest(tiles=tiles):
+                self.output.write_bytes(original.replace(b" 61440 ", f" {tiles} ".encode()))
+                result = self.replay()
+                self.assertFalse(result["drain_ok"])
+                self.assertNotIn("ack_tiles", result)
+                self.assertTrue(result["proof_ok"])
+
+    def test_invalid_request_metadata_preserves_proof_verdict(self):
+        self.enable_ndrain2(proof_worker=True)
+        for override in (dict(drain_generation=None), dict(drain_generation="G" * 32),
+                         dict(drain_generation=1), dict(proof_worker_requested="false"),
+                         dict(proof_worker_requested=1), dict(attempt_timing=True)):
+            with self.subTest(override=override), patch.dict(self.data, override):
+                result = self.replay()
+                self.assertTrue(result["proof_ok"])
+                self.assertFalse(result["drain_ok"])
+                if type(override.get("proof_worker_requested")) in (str, int):
+                    self.assertNotIn("proof_worker_requested", result)
+        del self.data["drain_generation"]
+        self.assertFalse(self.replay()["drain_ok"])
+
+    def test_legacy_record_cannot_satisfy_requested_worker(self):
+        self.data["proof_worker_requested"] = True
+        self.assertFalse(self.replay()["drain_ok"])
+        self.data["drain_generation"] = "0" * 32
+        self.assertFalse(self.replay()["drain_ok"])
+
+    def test_replay_uses_one_snapshot_for_counters_drain_and_hits(self):
+        self.enable_ndrain2()
+        self.data["attempt_timing"] = True
+        self.output.write_bytes(self.WARMUP + self.HIT + self.output.read_bytes())
+
+        def change_log(*_):
+            self.output.write_bytes(b"replaced after counters\n")
+            return True
+
+        self.check.side_effect = change_log
+        result = self.replay()
+        self.assertTrue(result["proof_ok"] and result["drain_ok"] and result["timing_ok"])
+        self.assertEqual(self.check.call_count, 2)
+
+    def test_offline_cli_rejects_capture_mode_overrides(self):
+        for option in ("--drain-tiles", "--proof-worker"):
+            args = ["bench", "--root", str(self.root), "--reference", str(self.reference), option]
+            with self.subTest(option=option), patch.object(sys, "argv", args), self.assertRaises(SystemExit) as exc:
+                proof.main()
+            self.assertEqual(exc.exception.code, 2)
+        self.check.assert_not_called()
+
+    def test_default_replay_has_no_proof_worker_request(self):
+        result = self.replay()
+        self.assertNotIn("proof_worker_requested", result)
+
     def test_control_failure_does_not_invalidate_independent_proof(self):
         result = self.replay()
         self.assertTrue(result["proof_ok"] and result["drain_ok"])
@@ -217,7 +404,9 @@ class HitTimingSummaryTests(unittest.TestCase):
         data = dict(frames=frames, requests=requests,
                     counters=[1, len(rows), 61440 * len(rows), len(hits), len(hits), len(hits),
                               0, 0, 0])
-        return proof._hit_timing(self.log, data)
+        output = self.log.read_bytes()
+        events, _ = proof._record_bytes(output, frames)
+        return proof._hit_timing(output, data, events)
 
     def test_strict_five_ms_boundary_and_grouped_counts(self):
         timing = self.timing([
