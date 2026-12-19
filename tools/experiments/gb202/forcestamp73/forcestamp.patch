@@ -1,0 +1,48 @@
+--- a/native/host/inference_gate.cpp
++++ b/native/host/inference_gate.cpp
+@@ -25,6 +25,20 @@
+ #include <unistd.h>
+ #endif
+
++#if defined(NEURO_FORCESTAMP73)
++#define NEURO_FS73_STRINGIFY_IMPL(value) #value
++#define NEURO_FS73_STRINGIFY(value) NEURO_FS73_STRINGIFY_IMPL(value)
++namespace {
++constexpr bool forcestamp73_literal(const char* value) {
++    return (value[0] == '0' || value[0] == '1') && value[1] == '\0';
++}
++}
++static_assert(forcestamp73_literal(NEURO_FS73_STRINGIFY(NEURO_FORCESTAMP73)),
++              "NEURO_FORCESTAMP73 must be exactly 0 or 1");
++#undef NEURO_FS73_STRINGIFY
++#undef NEURO_FS73_STRINGIFY_IMPL
++#endif
++
+ namespace neuro::host {
+ using namespace std::chrono;
+ namespace {
+@@ -555,7 +569,24 @@
+     // Polling may be cached while waiting. The final check must observe
+     // revocation during preparation even when drain reporting is disabled.
+     poll = {};
++#if defined(NEURO_FORCESTAMP73) && NEURO_FORCESTAMP73 == 1
++    if (pipe && !proof_mode && !read_ns) {
++        // The input stamp only tests the just-reset poll. Establish the
++        // epoch condition on this thread before omitting any clock read.
++        // refresh still samples both clocks after reading the pipe.
++        static thread_local bool nonnegative = false;
++        auto stamp = poll;
++        if (!nonnegative) {
++            stamp = Clock::now();
++            nonnegative = Clock::is_steady && stamp >= poll;
++        }
++        refresh(stamp, nullptr);
++    } else {
++        refresh(Clock::now(), read_ns);
++    }
++#else
+     refresh(Clock::now(), read_ns);
++#endif
+     if (grant.permille <= 0) return false;
+     if (events) current.admitted = ns(Clock::now());
+     return true;
