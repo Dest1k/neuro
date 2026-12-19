@@ -269,7 +269,7 @@ void witness_main(Witness& witness, Scenario scenario, int input, int output) {
 }
 
 Child launch(const fs::path& journal, const Context& id, Witness& witness, Scenario scenario,
-             bool resume = false, Ms now = 100000) {
+             bool resume = false, Ms now = 100000, Ms observer_now = 0) {
     int to_child[2], to_witness[2];
     check(::pipe(to_child) == 0 && ::pipe(to_witness) == 0);
     const pid_t pid = ::fork();
@@ -287,7 +287,7 @@ Child launch(const fs::path& journal, const Context& id, Witness& witness, Scena
     }
     ::close(to_child[0]);
     ::close(to_witness[1]);
-    witness.current_time = now;
+    witness.current_time = observer_now ? observer_now : now;
     try {
         witness_main(witness, scenario, to_witness[0], to_child[1]);
     } catch (...) {
@@ -443,4 +443,5 @@ int main(int argc, char** argv) {
     fs::create_directories(root);
     boundary(root / "boundaries");
     scenario(root);
+    return 0;
 }
