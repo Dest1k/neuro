@@ -1,6 +1,7 @@
 # Optional CPU-only regression suite. The fixture extracts ScriptPool from the
 # existing engine tests. The wrappers observe real proof calls, never fake them.
 include("${CMAKE_CURRENT_LIST_DIR}/../gapengine_cpu/probe.cmake")
+option(NEURO_PREHOLD_DIRECT "Exercise the synchronous issuer without a proof worker" OFF)
 function(proofwork_tests)
   if(NOT CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64" OR
      NOT CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang)$" OR CMAKE_INTERPROCEDURAL_OPTIMIZATION)
@@ -22,6 +23,9 @@ function(proofwork_tests)
           -Wl,--wrap=read,--wrap=__read_chk,--wrap=_ZN5neuro4host12ComputeLeaseD1Ev)
       endif()
     elseif(name STREQUAL "prehold")
+      if(NEURO_PREHOLD_DIRECT)
+        target_compile_definitions(${test} PRIVATE NEURO_PREHOLD_DIRECT=1)
+      endif()
       add_dependencies(${test} gap_engine)
       target_compile_definitions(${test} PRIVATE WITH_WORKER=1)
       target_link_options(${test} PRIVATE

@@ -227,6 +227,12 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
             std::unique_ptr<ProofWorker> proofs;
             if (options.proof_worker)
                 proofs = std::make_unique<ProofWorker>([gate = options.gate]{ gate->service_proof(); });
+#if defined(NEURO_BTENGINE57) && NEURO_BTENGINE57 == 1
+            const bool direct_gate_control = !proofs && options.gate && options.gate->reports_drains() &&
+                                             options.defer_a_noise && !profile && !options.scan_batch;
+#else
+            constexpr bool direct_gate_control = false;
+#endif
             Checkpoint proof_timing;
             if (profile) {
                 profile->hits.reserve(AttemptProfile::hit_limit);
@@ -362,7 +368,9 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
                     ledger.reserve_attempt(plan.series, plan.index + i, options.reserve_group);
                 if (!options.scan_batch) {
                     if (profile) profile->begin(plan.index == 0);
-                    const auto result = proofs
+                    // Both modes have a single issuer. An empty proofs pointer
+                    // keeps verification synchronous while servicing preparation.
+                    const auto result = (proofs || direct_gate_control)
                         ? coordinator.run_with_worker(ticket, plan.seed, plan.index, arithmetic, proof_timing,
                                                       options.defer_a_noise, allow_launch, proofs.get(),
                                                       [gate = options.gate] { if (gate) gate->service_control(); })

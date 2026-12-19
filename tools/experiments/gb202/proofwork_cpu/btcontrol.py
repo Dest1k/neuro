@@ -1,5 +1,6 @@
 """Inject HOLD while committing zero Bt. Compare isolated executions of the real CPU engine."""
 
+import argparse
 import csv
 import runpy
 import shutil
@@ -22,9 +23,6 @@ def execute(root, binary, *args):
 
 
 def observe(lines, scenario, generation, index, order):
-    case = "resume" if scenario == "commit_resume" else "resume_hold"
-    record = fixture["parse"](lines, case, generation, order, index)
-
     def row(key):
         (value,) = fixture["rows"](lines, key)
         return tuple(map(int, value[1:]))
@@ -33,21 +31,41 @@ def observe(lines, scenario, generation, index, order):
     hold, end, rate = row("command 3")[1:]
     assert chunks == 320 and rate == 0 and first < last
     assert row("metrics")[0] <= first <= hold <= end
-    m = record["metrics_ns"]
+    _, _, _, read, _, drop, _, _, received, _, decision, admitted = row("metrics")
+    (ack3,) = fixture["rows"](lines, "NDRAIN2 3")
+    ack = int(ack3[6])
+    if scenario == "commit_hold":
+        # A stock synchronous issuer first reads HOLD at the final check.
+        # Keep it asserted through cancellation on both sides of the comparison.
+        assert fixture["rows"](lines, "group") == [["group", scenario, generation]]
+        assert row("stats") == (0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1)
+        owner, compute_owner, drop_owner, releases, calls = row("control")
+        assert owner == drop_owner > 0 and releases == 1
+        assert not (calls or compute_owner or admitted) and decision >= last
+        events = [
+            r.split()
+            for r in lines.splitlines()
+            if r.startswith(("NDRAIN", "NPIPE", "NRESUME"))
+        ]
+        assert [r[:2] for r in events] == [["NDRAIN2", "1"], ["NDRAIN2", "3"]]
+        for event in events:
+            assert len(event) == 9 and event[7:] == ["0", generation]
+            assert event[3:6] == ["0"] * 3
+        assert hold <= read <= int(ack3[2]) <= drop <= ack <= received
+        record = {"next": 1, "cancelled": 1, "same_read": None, "releases": releases}
+    else:
+        case = "resume" if scenario == "commit_resume" else "resume_hold"
+        record = fixture["parse"](lines, case, generation, order, index)
     return {
         "in_window": int(end <= last),
         "sent_ns": hold - first,
         "last_ns": last - first,
-        "read_ns": m["read_hold"],
-        "drop_ns": m["reclaim"],
-        "ack_ns": m["ack_internal"],
-        "receipt_ns": m["ack_received"],
-        "before_last": int(hold + m["ack_received"] < last),
-        "decision_ns": hold
-        + m["ack_received"]
-        + m["grant_after_receive"]
-        + m["admit"]
-        - first,
+        "read_ns": read - hold,
+        "drop_ns": drop - hold,
+        "ack_ns": ack - hold,
+        "receipt_ns": received - hold,
+        "before_last": int(received < last),
+        "decision_ns": decision - first,
         "next_index": record["next"],
         "cancelled": record["cancelled"],
         "same_read": record["same_read"],
@@ -57,6 +75,8 @@ def observe(lines, scenario, generation, index, order):
 
 def report(data):
     for case in ("all", "commit_resume", "commit_stop"):
+        if case != "all" and not any(r["scenario"] == case for r in data):
+            continue
         subset = [r for r in data if case in ("all", r["scenario"])]
         pairs = [
             sorted(subset[i : i + 2], key=lambda r: r["variant"])
@@ -90,7 +110,7 @@ def report(data):
             )
 
 
-def main(control, candidate, output):
+def main(control, candidate, output, hold=False):
     if not __debug__:
         raise RuntimeError("Enable assertions")
     records = []
@@ -101,10 +121,11 @@ def main(control, candidate, output):
         root = Path(tmp)
         template = root / "template"
         execute(root, control, "init", template)
-        for i in range(32):
-            for j, case in enumerate(("commit_resume", "commit_stop")):
+        cases = ("commit_hold",) if hold else ("commit_resume", "commit_stop")
+        for i in range(64 // len(cases)):
+            for j, case in enumerate(cases):
                 order = (i + j) % 2
-                generation = f"{2 * i + j + 1:032x}"
+                generation = f"{len(cases) * i + j + 1:032x}"
                 for v in (order, 1 - order):
                     work = root / f"{i}-{j}-{v}"
                     work.mkdir()
@@ -132,4 +153,16 @@ def main(control, candidate, output):
 
 
 if __name__ == "__main__":
-    main(*(Path(x).resolve() for x in sys.argv[1:]))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--hold", action="store_true", help="keep HOLD through final admission"
+    )
+    for name in ("control", "candidate", "output"):
+        parser.add_argument(name, type=Path)
+    args = parser.parse_args()
+    main(
+        args.control.resolve(),
+        args.candidate.resolve(),
+        args.output.resolve(),
+        args.hold,
+    )

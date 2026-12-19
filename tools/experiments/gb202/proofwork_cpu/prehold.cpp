@@ -186,7 +186,8 @@ void exercise(const fs::path& path,const std::string& generation,const std::stri
     check(::pipe(t.tap)==0,"fixture pipe");
     const bool second_hold=scenario=="resume_hold" || scenario=="resume_split" || scenario=="resume_alloc";
     const bool immediate=scenario=="resume" || second_hold;
-    if(immediate)check(::pipe(t.ack)==0,"ACK pipe");
+    const bool hold_only=scenario=="commit_hold";
+    if(immediate || hold_only)check(::pipe(t.ack)==0,"ACK pipe");
     auto& pool=t.pool;
     auto& stats=t.stats;
     const auto job=notify("proof",easy_target());
@@ -204,7 +205,11 @@ void exercise(const fs::path& path,const std::string& generation,const std::stri
     opt.max_attempts=1;
     opt.result_queue_cap=1;
     opt.shape={1536,5120};
+#ifdef NEURO_PREHOLD_DIRECT
+    opt.proof_worker=false;
+#else
     opt.proof_worker=true;
+#endif
     const Compute compute=[&](const neuro::fullk::Input& input){
         const int index=t.calls++;
         check(index==0,"unexpected second compute");
@@ -234,6 +239,10 @@ void exercise(const fs::path& path,const std::string& generation,const std::stri
         until([&]{return t.calls==1;},"warm compute");
         t.finish_compute=1;
         until([&]{return stats.misses==1 && stats.attempts==1;},"warm settlement");
+    }else if(hold_only){
+        t.send(t.frame(3,0,true));
+        t.receive_ack(3,t.received,t.received_line);
+        until([&]{return stats.cancelled==1 && stats.inference_duty==0;},"HOLD through admission");
     }else if(immediate){
         t.send(t.frame(3,0,true));
         t.receive_ack(3,t.received,t.received_line);
@@ -278,7 +287,7 @@ void exercise(const fs::path& path,const std::string& generation,const std::stri
     parsed.shape=opt.shape;
     auto plan=reopened.claim(parsed);
     const int attempts=(scenario=="warm" || scenario=="cancel" || scenario=="resume");
-    const int cancelled=(scenario=="cancel" || scenario=="eof" || second_hold);
+    const int cancelled=(scenario=="cancel" || scenario=="eof" || second_hold || hold_only);
     const int misses=attempts;
     const int next=scenario=="cancel"?2:1;
     const int expected_calls=attempts;
@@ -293,7 +302,11 @@ void exercise(const fs::path& path,const std::string& generation,const std::stri
     check((second_hold && !t.same_read ? (t.releases>=1 && t.releases<=2) :
            t.releases==int(scenario!="warm")) &&
           (scenario=="warm" || t.drop_owner==t.prepare_owner),"reclaim ownership");
-    if(immediate){
+    if(hold_only){
+        check(t.read3 && t.drops[0]>=t.read3 && t.received>=t.drops[0] &&
+              t.admit_result==0 && t.admit>=t.last_chunk && !t.compute_when &&
+              t.events.str().find(t.received_line)!=std::string::npos,"HOLD ordering");
+    }else if(immediate){
         check(t.read3 && t.drops[0] && t.received && grant4>=t.received &&
               t.events.str().find(t.received_line)!=std::string::npos,"grant before received ACK");
         if(scenario=="resume"){
@@ -351,10 +364,10 @@ int main(int argc,char** argv){
     }else{
         check(argc==5 && std::string(argv[1])=="run","arguments");
         const std::string request=argv[4];
-        const bool watch_commit=request=="commit_resume" || request=="commit_stop";
+        const bool watch_commit=request=="commit_hold" || request=="commit_resume" || request=="commit_stop";
         const std::string scenario=request=="commit_resume" ? "resume" :
                                    request=="commit_stop" ? "resume_hold" : request;
-        check(scenario=="cancel" || scenario=="warm" || scenario=="eof" || scenario=="drop_error" ||
+        check(scenario=="commit_hold" || scenario=="cancel" || scenario=="warm" || scenario=="eof" || scenario=="drop_error" ||
               scenario=="resume" || scenario=="resume_hold" || scenario=="resume_split" || scenario=="resume_alloc","scenario");
         check(::setenv("RAYON_NUM_THREADS","2",1)==0,"Rayon configuration");
         std::cout<<"rayon 2\n";

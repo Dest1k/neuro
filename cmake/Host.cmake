@@ -38,6 +38,14 @@ add_library(neuro_miner_engine STATIC native/host/miner_engine.cpp native/host/i
 target_include_directories(neuro_miner_engine PUBLIC native/include)
 target_link_libraries(neuro_miner_engine PUBLIC neuro_miner_ledger neuro_pool_session)
 
+option(NEURO_BTENGINE57 "Service HOLD during synchronous controlled panel preparation" OFF)
+if(NEURO_BTENGINE57)
+  if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    message(FATAL_ERROR "NEURO_BTENGINE57 requires Linux")
+  endif()
+  target_compile_definitions(neuro_miner_engine PRIVATE NEURO_BTENGINE57=1)
+endif()
+
 option(NEURO_PIPE_WAKE "Experiment with descriptor readiness during Linux NIF1 HOLD" OFF)
 if(NEURO_PIPE_WAKE)
   if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
