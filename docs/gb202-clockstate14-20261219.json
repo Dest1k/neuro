@@ -1,0 +1,85 @@
+{
+  "date": "2026-12-19",
+  "timezone": "MSK",
+  "clock": "guest unless specified",
+  "service": {
+    "active": true,
+    "same_invocation": true,
+    "source_matches": true,
+    "restarts": 0,
+    "poll_seconds": 2048,
+    "systemd": "255.4",
+    "linux": "6.8"
+  },
+  "packet": {
+    "count": 1,
+    "ignored": false,
+    "stratum": 2,
+    "source_tx": "05:24:31.941592",
+    "guest_rx_before_step": "05:24:12.423757",
+    "marker": "05:24:32.539158",
+    "sync_journal": "05:24:32.540795",
+    "age_mono_s_at_start": 35642.353435,
+    "marker_age_s": 35642.636857
+  },
+  "timeouts": {
+    "after_marker": 88,
+    "first": "05:25:50.099244",
+    "last": "14:46:28.599224",
+    "between_ct13_ct14": [
+      "14:11:08.349220",
+      "14:11:18.599325",
+      "14:11:28.849208",
+      "14:11:39.099168",
+      "14:45:57.849220",
+      "14:46:08.099264",
+      "14:46:18.349177",
+      "14:46:28.599224"
+    ],
+    "msk_hour_13": 8
+  },
+  "reads": [
+    {
+      "key": "LIVECT13.final",
+      "start": "13:58:35.921302",
+      "end": "13:58:36.738546",
+      "synced": "yes",
+      "elapsed_from_sync_s": 30843.380509
+    },
+    {
+      "key": "LIVECT14.site",
+      "start": "15:09:52.135845",
+      "end": "15:09:53.729066",
+      "synced": "no",
+      "elapsed_from_sync_s": 35119.595052
+    },
+    {
+      "key": "LIVECT14.final",
+      "start": "15:10:16.679751",
+      "end": "15:10:17.562177",
+      "synced": "no",
+      "elapsed_from_sync_s": 35144.138959
+    },
+    {
+      "key": "CLOCKSTATE14",
+      "start": "15:18:34.894228",
+      "end": "15:18:35.394714",
+      "synced": "no",
+      "elapsed_from_sync_s": 35642.353435
+    }
+  ],
+  "kernel": {
+    "state": 5,
+    "status": "0x2040",
+    "unsync": true,
+    "maxerror_us": 16000000,
+    "tolerance_ppm": 500
+  },
+  "estimate": {
+    "maxerror_limit_us": 16000000,
+    "increase_us_per_s": 500,
+    "interval_s": 32000,
+    "estimated_crossing_msk": "14:17:52",
+    "exact_event_observed": false
+  }
+}
