@@ -30,6 +30,17 @@ def timing(attempts):
     return timings("\n".join(records).encode(), attempts)
 
 
+def with_host_effects(attempts, base, shift):
+    """Set distinct host-stage means while keeping every verifier constraint."""
+    data = timing(attempts)
+    for group in data["groups"]:
+        events = group["events"]
+        offset = shift[events] if group["rollover"] else 0.0
+        for i, name in enumerate(group["mean_host_us"]):
+            group["mean_host_us"][name] = base[events] + offset * (i + 1) + i * 0.25
+    return data
+
+
 def report(mode, index):
     def work(attempts, duration):
         return dict(attempts=attempts, checked_tiles=attempts * 61440,
@@ -115,7 +126,16 @@ class RateTests(unittest.TestCase):
         self.assertTrue(result["runs"][3]["pipe_closed_at_exit"])
         for run in result["runs"]:
             if run["mode"] == "T":
-                self.assertEqual(len(run["nstep_after_attempt_warmup"]["groups"]), 4)
+                profile = run["nstep_after_attempt_warmup"]
+                self.assertEqual(len(profile["groups"]), 4)
+                measured = self.data[run["position"] - 1]["samples"][0]["attempts"] - 256
+                counts = Counter(i % 61 == 0 for i in range(0, measured, 64))
+                for events, row in zip((False, True), profile["rollover_host_effect"], strict=True):
+                    self.assertIs(row["events"], events)
+                    self.assertEqual(row["rollover_true_count"], counts[events])
+                    self.assertEqual(row["delta_mean_host_us"]["callback"], 1.0)
+                    self.assertAlmostEqual(row["contribution_us_per_measured_attempt"]["callback"],
+                                           counts[events] / measured)
             else:
                 self.assertNotIn("nstep_after_attempt_warmup", run)
         profile = result["runs"][2]["nstep_after_attempt_warmup"]
@@ -261,6 +281,67 @@ class RateTests(unittest.TestCase):
         self.assertAlmostEqual(parsed["mean_gap_us"], weighted_gap, places=7)
         data["groups"].reverse()
         self.assertEqual(parsed, rates.profile(data, total, 6))
+
+    def test_rollover_effect_frequency_sign_weights_and_order(self):
+        total = 256 + 3905
+        data = with_host_effects(
+            total, {False: 100.0, True: 200.0}, {False: 10.0, True: -10.0})
+        parsed = rates.profile(data, total, 1000)
+        effect = parsed["rollover_host_effect"]
+        self.assertEqual([row["events"] for row in effect], [False, True])
+        self.assertEqual([row["rollover_false_count"] for row in effect], [3780, 63])
+        self.assertEqual([row["rollover_true_count"] for row in effect], [60, 2])
+        shifts = dict(wait=10, claim_reserve=20, prepare=30, admission=40,
+                      callback=50, postcheck=60, finish=70)
+        for row, sign, count in zip(effect, (1, -1), (60, 2), strict=True):
+            host_names = set(shifts)
+            delta = row["delta_mean_host_us"]
+            contribution = row["contribution_us_per_measured_attempt"]
+            self.assertEqual(set(delta), host_names)
+            self.assertEqual(set(contribution), host_names)
+            self.assertNotIn("read_frame", delta)
+            self.assertNotIn("fullk", delta)
+            for name, shift in shifts.items():
+                self.assertEqual(delta[name], sign * shift)
+                self.assertAlmostEqual(contribution[name], sign * shift * count / 3905)
+        reversed_data = copy.deepcopy(data)
+        reversed_data["groups"].reverse()
+        self.assertEqual(parsed, rates.profile(reversed_data, total, 1000))
+
+    def test_rollover_effect_same_means_absent_pair_and_single_attempt(self):
+        total = 256 + 3905
+        same = rates.profile(
+            with_host_effects(total, {False: 100.0, True: 200.0}, {False: 0.0, True: 0.0}),
+            total, 1000)["rollover_host_effect"]
+        for row in same:
+            for value in row["delta_mean_host_us"].values():
+                self.assertEqual(value, 0.0)
+            for value in row["contribution_us_per_measured_attempt"].values():
+                self.assertEqual(value, 0.0)
+
+        missing_total = 256 + 64
+        missing = rates.profile(timing(missing_total), missing_total, 1000)
+        missing_by_events = {row["events"]: row for row in missing["rollover_host_effect"]}
+        no_pair = missing_by_events[False]
+        present = missing_by_events[True]
+        self.assertEqual((no_pair["rollover_false_count"], no_pair["rollover_true_count"]),
+                         (62, 0))
+        self.assertTrue(all(v is None for v in no_pair["delta_mean_host_us"].values()))
+        self.assertTrue(all(v is None for v in no_pair["contribution_us_per_measured_attempt"].values()))
+        self.assertEqual((present["rollover_false_count"], present["rollover_true_count"]),
+                         (1, 1))
+        self.assertTrue(all(v is not None for v in present["delta_mean_host_us"].values()))
+        self.assertTrue(all(v is not None for v in present["contribution_us_per_measured_attempt"].values()))
+
+        single_total = 256 + 1
+        single = rates.profile(timing(single_total), single_total, 1000)
+        for row in single["rollover_host_effect"]:
+            self.assertTrue(all(v is None for v in row["delta_mean_host_us"].values()))
+            self.assertTrue(all(v is None for v in row["contribution_us_per_measured_attempt"].values()))
+        self.assertEqual(single["rollover_host_effect"][0]["rollover_false_count"], 0)
+        self.assertEqual(single["rollover_host_effect"][0]["rollover_true_count"], 0)
+        self.assertEqual(single["rollover_host_effect"][1]["rollover_false_count"], 0)
+        self.assertEqual(single["rollover_host_effect"][1]["rollover_true_count"], 1)
 
     def test_absent_groups_and_single_attempt(self):
         expected_keys = [(False, False), (False, True), (True, False), (True, True)]

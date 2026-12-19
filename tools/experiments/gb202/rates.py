@@ -129,11 +129,37 @@ def profile(data, attempts, elapsed):
                 stream[name] += count * gpu[name]
     check(max(sum(host.values()), host["callback"] + gap_us) <= elapsed * 1e6 + 1e-6,
           "NSTEP host time exceeds whole process")
+    # Signed rollover effect within each events stratum: true minus false.
+    # The weighted contribution uses only that stratum's true count and
+    # divides by every measured attempt in the T window.  Host stages are
+    # kept separate from nested issue, gap and CUDA intervals.
+    rollover_effect = []
+    for events_flag in (False, True):
+        baseline = parsed.get((events_flag, False))
+        rollover = parsed.get((events_flag, True))
+        baseline_count = baseline["count"] if baseline is not None else 0
+        rollover_count = rollover["count"] if rollover is not None else 0
+        if baseline is not None and rollover is not None:
+            delta = {}
+            contribution = {}
+            for name in CPU:
+                delta[name] = rollover["mean_host_us"][name] - baseline["mean_host_us"][name]
+                contribution[name] = delta[name] * rollover_count / n
+        else:
+            delta = {name: None for name in CPU}
+            contribution = {name: None for name in CPU}
+        rollover_effect.append(dict(
+            events=events_flag,
+            rollover_false_count=baseline_count,
+            rollover_true_count=rollover_count,
+            delta_mean_host_us=delta,
+            contribution_us_per_measured_attempt=contribution))
     return dict(warmup_attempts=WARMUP, measured=n, event_samples=events, stride=STRIDE,
                 mean_host_us={k: v / n for k, v in host.items()},
                 mean_issue_us={k: v / n for k, v in issue.items()},
                 mean_stream_us={k: v / events for k, v in stream.items()},
-                mean_gap_us=gap_us / (n - 1) if n > 1 else None, groups=breakdown)
+                mean_gap_us=gap_us / (n - 1) if n > 1 else None, groups=breakdown,
+                rollover_host_effect=rollover_effect)
 
 
 def rate(row, seconds):
