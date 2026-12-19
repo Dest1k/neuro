@@ -163,12 +163,18 @@ void audit_compact_reload(neuro::fullk::Shape shape) {
                     sparse[i] = neuro::host::compute_cuda(input, 0).transcript;
                     if (sparse[i].size() != words)
                         throw std::runtime_error("incomplete sparse transcript");
-                    using neuro::host::TranscriptDownload;
+                    const auto read_winner = [&] {
+#if defined(NEURO_PININDEX44)
+                        return neuro::host::detail::compute_pinned_winner(input, 0);
+#else
+                        return neuro::host::compute_cuda(input, 0, neuro::host::TranscriptDownload::winner);
+#endif
+                    };
                     input.device_jackpot = true;
                     // At this fixed bound the selected tile need not be tile zero.
                     input.jackpot_bound[1] = 16;
                     const auto full = neuro::host::compute_cuda(input, 0);
-                    const auto hit = neuro::host::compute_cuda(input, 0, TranscriptDownload::winner);
+                    const auto hit = read_winner();
                     if (!full.jackpot_evaluated || !full.jackpot_hit || full.winner ||
                         full.transcript != sparse[i] || !hit.jackpot_evaluated || !hit.jackpot_hit ||
                         hit.jackpot_row != full.jackpot_row || hit.jackpot_col != full.jackpot_col ||
@@ -189,7 +195,7 @@ void audit_compact_reload(neuro::fullk::Shape shape) {
                         if (hit.winner->words[j] != sparse[i][j * tiles + index])
                             throw std::runtime_error("winner milestone mismatch");
                     input.jackpot_bound.fill(0);
-                    const auto miss = neuro::host::compute_cuda(input, 0, TranscriptDownload::winner);
+                    const auto miss = read_winner();
                     if (!miss.jackpot_evaluated || miss.jackpot_hit || miss.winner || !miss.transcript.empty())
                         throw std::runtime_error("miss retained a winning transcript");
                 } else {

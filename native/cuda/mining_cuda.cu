@@ -219,8 +219,9 @@ public:
 // winner is already allocated. The caller has the CUDA mutex and has set the device.
 int read_jackpot_index(Resident& resident, int tiles, const std::uint8_t seed[32],
                        const std::uint8_t bound[32], SampleEvents* events = nullptr,
-                       HostSubmission* issue = nullptr) {
+                       HostSubmission* issue = nullptr, void* pinned_index = nullptr) {
     unsigned index = 0xffffffffu;
+    void* const index_destination = pinned_index ? pinned_index : &index;
     if (issue) issue->mark(HostSubmission::scan);
     DrainOnError drain{resident.stream};
     check(cudaMemsetAsync(resident.jackpot, 0xff, sizeof(unsigned), resident.stream),
@@ -229,11 +230,14 @@ int read_jackpot_index(Resident& resident, int tiles, const std::uint8_t seed[32
           "launch jackpot scan");
     if (events) events->record(3);
     if (issue) issue->mark(HostSubmission::copy);
-    check(cudaMemcpyAsync(&index, resident.jackpot, sizeof(index), cudaMemcpyDeviceToHost, resident.stream),
+    check(cudaMemcpyAsync(index_destination, resident.jackpot, sizeof(index), cudaMemcpyDeviceToHost,
+                          resident.stream),
           "download jackpot index");
     if (issue) issue->mark(HostSubmission::sync);
     if (events) events->record(4);
     check(cudaStreamSynchronize(resident.stream), "complete jackpot scan");
+    // Include the host read in sync_index. Never consume a failed transfer.
+    if (pinned_index) std::memcpy(&index, pinned_index, sizeof(index));
     if (issue) issue->mark(HostSubmission::done);
     if (index == 0xffffffffu) return -1;
     if (index >= static_cast<unsigned>(tiles))
@@ -551,8 +555,8 @@ std::vector<int> scan_cuda_batch(std::uint32_t count, const NextPanel& next, int
     return results;
 }
 
-fullk::Result compute_cuda(const fullk::Input& input, int device, TranscriptDownload download,
-                           CudaSample* sample, HostSubmission* issue) {
+static fullk::Result compute_one(const fullk::Input& input, int device, TranscriptDownload download,
+                                 CudaSample* sample, HostSubmission* issue, bool pin_index) {
     if ((sample || issue) && download != TranscriptDownload::winner)
         throw std::invalid_argument("CUDA attempt timing requires winning transcript mode");
     if (download != TranscriptDownload::full &&
@@ -583,6 +587,19 @@ fullk::Result compute_cuda(const fullk::Input& input, int device, TranscriptDown
               "allocate pinned compact row staging");
     }
 #endif
+    void* index_staging = nullptr;
+    if (pin_index && download == TranscriptDownload::winner && resident.sparse &&
+        input.shape.rows == 1536 && input.shape.cols == 5120) {
+        // Use the first index slot following all row slots in the batch layout.
+        const auto capacity = batch_capacity(input.shape);
+        if (!resident.staging) {
+            void* allocation = nullptr;
+            check(cudaMallocHost(&allocation, capacity * (fullk::inner + sizeof(unsigned))),
+                  "allocate pinned index staging");
+            resident.staging = static_cast<std::int8_t*>(allocation);
+        }
+        index_staging = resident.staging + capacity * fullk::inner;
+    }
     Uploads uploads;
     std::optional<SampleEvents> timing;
     auto* events = sample ? &timing.emplace(resident.stream) : nullptr;
@@ -598,7 +615,7 @@ fullk::Result compute_cuda(const fullk::Input& input, int device, TranscriptDown
     if (input.device_jackpot) {
         const int tiles = static_cast<int>(transcript_count / fullk::milestones);
         const int index = read_jackpot_index(resident, tiles, input.a_noise_seed.data(),
-                                              input.jackpot_bound.data(), events, issue);
+                                             input.jackpot_bound.data(), events, issue, index_staging);
         output.jackpot_evaluated = true;
         if (index < 0) {
             output.jackpot_hit = false;
@@ -643,6 +660,18 @@ fullk::Result compute_cuda(const fullk::Input& input, int device, TranscriptDown
     // above. The Coordinator discards it before proof or submission.
     return output;
 }
+
+fullk::Result compute_cuda(const fullk::Input& input, int device, TranscriptDownload download,
+                           CudaSample* sample, HostSubmission* issue) {
+    return compute_one(input, device, download, sample, issue, false);
+}
+
+#if defined(NEURO_PININDEX44)
+fullk::Result detail::compute_pinned_winner(const fullk::Input& input, int device,
+                                             CudaSample* sample, HostSubmission* issue) {
+    return compute_one(input, device, TranscriptDownload::winner, sample, issue, true);
+}
+#endif
 
 int scan_resident_jackpot(const std::uint8_t seed[32], const std::uint8_t bound[32], fullk::Shape shape,
                           int device) {

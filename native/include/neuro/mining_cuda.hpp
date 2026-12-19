@@ -45,6 +45,13 @@ struct CudaSample {
 fullk::Result compute_cuda(const fullk::Input& input, int device,
                            TranscriptDownload download = TranscriptDownload::full,
                            CudaSample* sample = nullptr, HostSubmission* issue = nullptr);
+#if defined(NEURO_PININDEX44)
+namespace detail {
+// Explicit opt-in. The regular entry point also replays batch winners.
+fullk::Result compute_pinned_winner(const fullk::Input& input, int device,
+                                    CudaSample* sample = nullptr, HostSubmission* issue = nullptr);
+}
+#endif
 // Standalone only. One stream, up to 32 compact or 8 wide panels and one readback.
 // Entries are row-major tile indices, -1 for no hit. A hit is replayed with
 // compute_cuda and checked by the Coordinator before it can become a share.

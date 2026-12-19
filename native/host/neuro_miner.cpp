@@ -530,15 +530,22 @@ int run(int argc, char** argv) {
         if (use_cuda) {
             using neuro::host::TranscriptDownload;
             const auto download = input.device_jackpot ? TranscriptDownload::winner : TranscriptDownload::full;
+            const auto compute_one = [&](neuro::host::CudaSample* sample) {
+                auto* issue = timing ? &profile.issue : nullptr;
+#if defined(NEURO_PININDEX44)
+                if (controlled && !batch && input.device_jackpot)
+                    return neuro::host::detail::compute_pinned_winner(input, config.device, sample, issue);
+#endif
+                return neuro::host::compute_cuda(input, config.device, download, sample, issue);
+            };
             if (timing && profile.sample) {
                 neuro::host::CudaSample sample{};
-                auto output = neuro::host::compute_cuda(input, config.device, download, &sample, &profile.issue);
+                auto output = compute_one(&sample);
                 profile.sample_us = {sample.initial_us, sample.fullk_us, sample.scan_us,
                                      sample.index_us, sample.winner_us};
                 return output;
             }
-            return neuro::host::compute_cuda(input, config.device, download, nullptr,
-                                              timing ? &profile.issue : nullptr);
+            return compute_one(nullptr);
         }
 #else
         (void)use_cuda;
