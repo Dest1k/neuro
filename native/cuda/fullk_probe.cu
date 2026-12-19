@@ -94,7 +94,7 @@ void require_panel_shape(int rows, int cols) {
     }
 }
 
-#ifdef NEURO_GB202GEO1
+#if defined(NEURO_GB202GEO1) || defined(NEURO_STOREC42)
 void report_packed_resources(int device, const cudaDeviceProp& properties, fullk::Shape shape) {
     if (properties.major != 12 || properties.minor != 0 || properties.multiProcessorCount < 1)
         throw std::runtime_error("Packed resource query requires SM120");
@@ -105,7 +105,12 @@ void report_packed_resources(int device, const cudaDeviceProp& properties, fullk
         throw std::runtime_error("Missing resident SM120 packed kernel");
     const int capacity = resources.max_cta_per_sm * properties.multiProcessorCount;
     std::cout << R"({"schema":"neuro.fullk_packed_resources.v1","status":"PASS","type":"kernel")"
-              << R"(,"launch":"neuro::fullk::launch_packed_fullk","variant":"transcript")"
+              << R"(,"launch":"neuro::fullk::launch_packed_fullk")"
+#ifdef NEURO_STOREC42
+              << R"(,"variant":"transcript_no_c")"
+#else
+              << R"(,"variant":"transcript")"
+#endif
               << R"(,"specialization":)" << quote(resources.specialization)
               << R"(,"ordinal":)" << device << R"(,"device":)" << quote(properties.name)
               << R"(,"sm_count":)" << properties.multiProcessorCount
@@ -366,7 +371,7 @@ int main(int argc, char** argv) {
     try {
         if (argc == 2 && std::string(argv[1]) == "--host-validation") return host_validation();
         int device = 0, time_launches = 0, panel_rows = 0, panel_cols = 0;
-#ifdef NEURO_GB202GEO1
+#if defined(NEURO_GB202GEO1) || defined(NEURO_STOREC42)
         bool packed_resources = false;
         int device_options = 0;
 #endif
@@ -377,11 +382,13 @@ int main(int argc, char** argv) {
                 std::cout << "Usage: neuro_fullk_probe [--device N] [--case NAME]\n"
                              "       neuro_fullk_probe --device N --case NAME --time-launches N\n"
                              "       neuro_fullk_probe --device N --panel-rows R --panel-cols C [--time-launches N]\n"
-#ifdef NEURO_GB202GEO1
+#ifdef NEURO_STOREC42
+                             "       neuro_fullk_probe --device N --packed-resources --panel-rows 1536 --panel-cols 5120\n"
+#elif defined(NEURO_GB202GEO1)
                              "       neuro_fullk_probe --device N --packed-resources --panel-rows 1536 --panel-cols 5120|6016\n"
 #endif
                              "       neuro_fullk_probe --host-validation\n"
-#ifdef NEURO_GB202GEO1
+#if defined(NEURO_GB202GEO1) || defined(NEURO_STOREC42)
                              "Packed resources query uses the CUDA device without launching kernels.\n"
 #endif
                              "Default: verify all fixed arithmetic fixtures on the GPU.\n"
@@ -390,7 +397,7 @@ int main(int argc, char** argv) {
                 return 0;
             }
             if (arg == "--device" && index + 1 < argc) {
-#ifdef NEURO_GB202GEO1
+#if defined(NEURO_GB202GEO1) || defined(NEURO_STOREC42)
                 ++device_options;
 #endif
                 const std::string value = argv[++index];
@@ -398,7 +405,7 @@ int main(int argc, char** argv) {
                 device = std::stoi(value, &consumed);
                 if (consumed != value.size() || device < 0)
                     throw std::invalid_argument("device must be a non-negative integer");
-#ifdef NEURO_GB202GEO1
+#if defined(NEURO_GB202GEO1) || defined(NEURO_STOREC42)
             } else if (arg == "--packed-resources") {
                 if (packed_resources) throw std::invalid_argument("--packed-resources was given twice");
                 packed_resources = true;
@@ -428,7 +435,7 @@ int main(int argc, char** argv) {
             throw std::invalid_argument("panel rows and cols are both required");
         if (panel_rows != 0 && !selected_case.empty())
             throw std::invalid_argument("panel mode does not take a gold fixture");
-#ifdef NEURO_GB202GEO1
+#if defined(NEURO_GB202GEO1) || defined(NEURO_STOREC42)
         if (packed_resources && (device_options != 1 || time_launches != 0 ||
                                  !fullk::compact_panel({panel_rows, panel_cols})))
             throw std::invalid_argument("--packed-resources requires one --device and a compact panel without timing");
@@ -445,7 +452,7 @@ int main(int argc, char** argv) {
         check(cudaGetDeviceProperties(&properties, device), "cudaGetDeviceProperties");
         if (properties.major < 8 || properties.warpSize != 32)
             throw std::runtime_error("Probe requires INT8 MMA support and 32-thread warps");
-#ifdef NEURO_GB202GEO1
+#if defined(NEURO_GB202GEO1) || defined(NEURO_STOREC42)
         if (packed_resources) {
             report_packed_resources(device, properties, {panel_rows, panel_cols});
             return 0;

@@ -19,6 +19,10 @@ option(NEURO_BTVIEW41 "Borrow cached Bt for compact packing on a device miss" OF
 if(NEURO_BTVIEW41 AND (NOT NEURO_ENABLE_CUDA OR NEURO_GB202GEO1 OR NEURO_ROWUPLOAD37 OR NEURO_FUSEWIDTH38))
   message(FATAL_ERROR "NEURO_BTVIEW41 requires the standard CUDA profile without other upload experiments")
 endif()
+option(NEURO_STOREC42 "Specialize compact full-K launches that omit the optional C matrix" OFF)
+if(NEURO_STOREC42 AND (NOT NEURO_ENABLE_CUDA OR NEURO_GB202GEO1 OR NEURO_ROWUPLOAD37 OR NEURO_FUSEWIDTH38 OR NEURO_BTVIEW41))
+  message(FATAL_ERROR "NEURO_STOREC42 requires the standard CUDA profile without other panel experiments")
+endif()
 option(NEURO_EXPERIMENTAL_PROOF_WORKER "Expose the experimental proof worker in the real CLI" OFF)
 if(NEURO_EXPERIMENTAL_PROOF_WORKER)
   if(NOT NEURO_ENABLE_PROOF)
@@ -227,6 +231,10 @@ if(NEURO_ENABLE_CUDA)
 
   add_executable(neuro_fullk_probe native/cuda/fullk_probe.cu)
   target_link_libraries(neuro_fullk_probe PRIVATE neuro_fullk_cuda neuro_fullk_reference)
+  if(NEURO_STOREC42)
+    target_compile_definitions(neuro_fullk_cuda PRIVATE NEURO_STOREC42=1)
+    target_compile_definitions(neuro_fullk_probe PRIVATE NEURO_STOREC42=1)
+  endif()
   set_target_properties(neuro_fullk_probe PROPERTIES CUDA_STANDARD 17 CUDA_STANDARD_REQUIRED ON)
   # This mode rejects malformed calls before any CUDA runtime call. Actual GPU
   # execution remains explicit; ordinary ctest does not initialize a device.

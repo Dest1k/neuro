@@ -103,7 +103,11 @@ __device__ __forceinline__ void lanek_wait(unsigned bar, int parity) {
 #endif
 
 template<int Rows = 128, int Cols = 128, int Group = 1, bool Tree = true,
-         int Stripe = 1, bool Packed = false, bool Transcript = true>
+         int Stripe = 1, bool Packed = false, bool Transcript = true
+#ifdef NEURO_STOREC42
+         , bool StoreFinalC = true
+#endif
+         >
 __global__ __launch_bounds__(Rows * Cols / 128, Packed ? 3 : 1)
 void fullk_kernel_lane(const std::int8_t* a, const std::int8_t* bt,
                        std::uint32_t* transcript, std::int32_t* final_c, Shape shape) {
@@ -238,6 +242,11 @@ void fullk_kernel_lane(const std::int8_t* a, const std::int8_t* bt,
         if (Transcript || m == milestones - 1) out[m * tiles] = lanek_hash<Tree>(d);
     }
 
+#ifdef NEURO_STOREC42
+    // Keep every milestone. Only the optional final matrix store is elided.
+    static_assert(StoreFinalC || (Packed && Transcript));
+    if constexpr (!StoreFinalC) return;
+#endif
     // Undo both permutations using D's register layout. Each M16 gives
     // two logical rows, each N8 a pair of adjacent logical columns.
     if (final_c) {

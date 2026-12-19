@@ -272,17 +272,23 @@ cudaError_t launch_fullk(const std::int8_t* a, const std::int8_t* bt,
 }
 
 // Keep the direct CUDA launch and the optional query bound to the same
-// specialization and launch parameters, including the default Transcript=true.
+// working specialization. A caller requesting C always uses the full variant.
 #define NEURO_PACKED_FULLK_KERNEL fullk_kernel_lane<128, 128, 1, false, 2, true>
+#ifdef NEURO_STOREC42
+#define NEURO_PACKED_WORKING_KERNEL \
+    fullk_kernel_lane<128, 128, 1, false, 2, true, true, false>
+#else
+#define NEURO_PACKED_WORKING_KERNEL NEURO_PACKED_FULLK_KERNEL
+#endif
 #define NEURO_PACKED_FULLK_THREADS 128
 #define NEURO_PACKED_FULLK_DYNAMIC_BYTES 0
 
-#ifdef NEURO_GB202GEO1
+#if defined(NEURO_GB202GEO1) || defined(NEURO_STOREC42)
 #define NEURO_KERNEL_TEXT_IMPL(...) #__VA_ARGS__
 #define NEURO_KERNEL_TEXT(kernel) NEURO_KERNEL_TEXT_IMPL(kernel)
 cudaError_t packed_kernel_resources(PackedKernelResources& resources) {
-    const void* kernel = reinterpret_cast<const void*>(NEURO_PACKED_FULLK_KERNEL);
-    resources.specialization = NEURO_KERNEL_TEXT(NEURO_PACKED_FULLK_KERNEL);
+    const void* kernel = reinterpret_cast<const void*>(NEURO_PACKED_WORKING_KERNEL);
+    resources.specialization = NEURO_KERNEL_TEXT(NEURO_PACKED_WORKING_KERNEL);
     resources.threads_per_cta = NEURO_PACKED_FULLK_THREADS;
     resources.dynamic_shared_bytes = NEURO_PACKED_FULLK_DYNAMIC_BYTES;
     auto status = cudaFuncGetAttributes(&resources.attributes, kernel);
@@ -307,13 +313,22 @@ cudaError_t launch_packed_fullk(const std::int8_t* a, const std::int8_t* bt,
     const dim3 stripe(shape.cols / 128 * 2, shape.rows / 256);
     // Stage one K32 register group at a time. Together with the packed
     // launch bound this permits three resident blocks per SM on SM120.
-    NEURO_PACKED_FULLK_KERNEL<<<stripe, NEURO_PACKED_FULLK_THREADS, NEURO_PACKED_FULLK_DYNAMIC_BYTES, stream>>>(
-        a, bt, transcript, final_c, shape);
+#ifdef NEURO_STOREC42
+    if (final_c) {
+        NEURO_PACKED_FULLK_KERNEL<<<stripe, NEURO_PACKED_FULLK_THREADS, NEURO_PACKED_FULLK_DYNAMIC_BYTES, stream>>>(
+            a, bt, transcript, final_c, shape);
+    } else
+#endif
+    {
+        NEURO_PACKED_WORKING_KERNEL<<<stripe, NEURO_PACKED_FULLK_THREADS, NEURO_PACKED_FULLK_DYNAMIC_BYTES, stream>>>(
+            a, bt, transcript, final_c, shape);
+    }
     return cudaGetLastError();
 }
 
 #undef NEURO_PACKED_FULLK_DYNAMIC_BYTES
 #undef NEURO_PACKED_FULLK_THREADS
+#undef NEURO_PACKED_WORKING_KERNEL
 #undef NEURO_PACKED_FULLK_KERNEL
 
 #endif

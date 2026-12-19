@@ -22,7 +22,7 @@ cudaError_t launch_packed_fullk(const std::int8_t* a, const std::int8_t* bt,
                                std::uint32_t* transcript, std::int32_t* final_c,
                                Shape shape, cudaStream_t stream = nullptr);
 
-#ifdef NEURO_GB202GEO1
+#if defined(NEURO_GB202GEO1) || defined(NEURO_STOREC42)
 // Query the production specialization on the current device. No kernel launch.
 struct PackedKernelResources {
     const char* specialization = nullptr;
