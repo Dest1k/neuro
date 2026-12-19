@@ -9,6 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from experiments.gb202.deferred_return import check_deferred_return
+from experiments.gb202.immediate_return import check_immediate
 
 
 def stamp(seconds):
@@ -87,6 +88,63 @@ class DelayedRestart(unittest.TestCase):
             change(rows)
             with self.assertRaises(ValueError):
                 check_deferred_return(rows)
+
+
+def immediate(**kwargs):
+    rows = trace(**kwargs)
+    for row in rows:
+        result = row["result"]
+        result["busy"] = False
+        result["tags"].pop("deferred", None)
+    last = rows[-1]["result"]
+    last["tags"]["restored"]["deferred"] = False
+    last["archive"].clear()
+    return rows
+
+
+class ImmediateRestart(unittest.TestCase):
+    def test_confirmed(self):
+        self.assertEqual(check_immediate(immediate()),
+                         dict(post_to_restored_ns=29_000_000_000,
+                              reply_to_restored_ns=27_000_000_000))
+        with self.assertRaises(ValueError):
+            check_immediate(trace())
+        with self.assertRaises(ValueError):
+            check_deferred_return(immediate())
+
+    def test_observations_are_evidence(self):
+        for change in (
+            lambda r: r.pop(0),
+            lambda r: r[0]["result"].update(hold=False),
+            lambda r: r[1]["result"].update(hold=True),
+            lambda r: r[1]["result"]["tags"]["hold"].update(pid=0),
+            lambda r: r[2]["result"].update(gen=[8, 3]),
+            lambda r: r[2]["result"].update(busy=True),
+            lambda r: r[2]["result"].update(unit="inactive"),
+            lambda r: r[2]["result"]["tags"].pop("granted"),
+            lambda r: r[2].update(start=r[1]["end"]),
+            lambda r: r[3]["result"].update(gen=[7, 2], miner="stopped"),
+            lambda r: r[-1]["result"].update(miner="starting"),
+            lambda r: r[-1]["result"]["tags"]["restored"].update(deferred=True),
+        ):
+            rows = immediate()
+            change(rows)
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                check_immediate(rows)
+
+    def test_return_deadlines_are_strict(self):
+        for field, stamp_ns in (("release", 46 * 10**9), ("restored", 85 * 10**9)):
+            # Keep all other times in order and all observation contents consistent.
+            rows = immediate(restored=86)
+            if field == "release":
+                rows = [rows[0], rows[-1]]
+                rows[-1]["result"]["tags"]["reply"]["t"] = stamp(47)
+            tag = rows[-1]["result"]["tags"][field]
+            tag["t"] = [stamp_ns / 10**9, stamp_ns]
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, "deadline"):
+                check_immediate(rows)
+            tag["t"][1] -= 1
+            check_immediate(rows)
 
 
 if __name__ == "__main__":
