@@ -70,6 +70,8 @@ void recovery(const fs::path& root, const Job& input, const Plans& plans) {
     require(same_plan(after.claim(input), plans[128]), "publication skipped extra work");
     require(same_plan(clean.claim(input), plans[65], 1), "clean close lost prefix");
 }
+
+#include "switch.inc"
 }
 
 int main(int argc, char** argv) {
@@ -107,6 +109,7 @@ int main(int argc, char** argv) {
             require(same_plan(b[i], a[i], i % 64), "staged result diverged");
         }
         recovery(tmp.root, input, a);
+        check_switch(tmp.root, input);
         fs::create_directory(tmp.root / "cases");
         exercise_stage(tmp.root / "cases");
         std::cout << order << ',' << time_a << ',' << time_b << '\n';
