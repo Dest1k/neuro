@@ -1,4 +1,4 @@
-"""Bindings for the compact width comparison. No runner or authorization."""
+"""Fixed compact B comparisons. No runner or authorization."""
 
 import hashlib
 import json
@@ -17,19 +17,64 @@ WORKERS = {
 JOB_HASH = "25a6069fa3558773825a4e41748b057ce448dcba1ae7247b24caa20a7683bfec"
 
 
-def slot(issue, order, variant):
-    if order not in (("stock", "b1"), ("b1", "stock")):
-        raise ValueError("width order")
+# Control, experiment, verified upload. Do not infer the roles from launch order.
+PAIRS = {
+    "width": ("stock", "b1", MANIFEST),
+    "reserve": ("b1", "b1-one", MANIFEST),
+    "reset": (
+        "early",
+        "late",
+        "9086f7dfcc82d9d00d505980b43c1e457fc4543678f674c7bb969a0cfbdc34ff",
+    ),
+    "panel": (
+        "batch",
+        "direct",
+        "5d041720f06f3b2bd727df013ea40e460bb753cd8dfc91e83ccc75ae17961bd3",
+    ),
+}
+DIGESTS = {
+    **WORKERS,
+    "b1-one": "c24d8e97f835c34966e85f34d6fc2e7e8d69ac7adbfc5828886e8f6487c30bff",
+    "early": "558ad12755d83277a86fbfdfeb6aa3ed41fa8c50912ca229fb52868d0f79b318",
+    "late": "d2d209928a9a561a77ebf94433e053bbcb33a718e6fbaeee77ed14673805f4f9",
+    "batch": "9181b0415934d4428b053c6ce660aa213be6515aa72b534e891e0f1e83e78a92",
+    "direct": "ce13a6535f871557d9750d047d84a05d5b07145944b3d1a31fc9f2bf8ae75596",
+}
+
+
+def plan(pair, *, reverse=False):
+    """Select the comparison before reading any report or constructing a command."""
+    if pair not in PAIRS or type(reverse) is not bool:
+        raise ValueError("unapproved comparison")
+    control, experiment, manifest = PAIRS[pair]
+    order = [control, experiment]
+    return {
+        "pair": pair,
+        "manifest": manifest,
+        "order": order[::-1] if reverse else order,
+        "workers": {k: DIGESTS[k] for k in order},
+    }
+
+
+def slot(issue, order, variant, *, pair="width"):
+    selected = plan(pair)
+    forward = tuple(selected["order"])
+    if isinstance(order, list):
+        order = tuple(order)
+    if order not in (forward, forward[::-1]) or variant not in order:
+        raise ValueError("pair order")
     if not re.fullmatch("bc55-[a-f0-9]{24}", issue):
         raise ValueError("issue")
+    # Keep existing width receipts readable. b1 also occurs in the reserve pair.
+    prefix = issue if pair == "width" else issue + "-" + pair
     return {
         "issue": issue,
         "variant": variant,
         "order": list(order),
         "ordinal": str(order.index(variant) + 1),
         "mode": "B",
-        "sha256": WORKERS[variant],
-        "workspace": issue + "-" + variant,
+        "sha256": selected["workers"][variant],
+        "workspace": prefix + "-" + variant,
     }
 
 
@@ -70,9 +115,11 @@ def check_ledger(binding, ledger):
     return ledger
 
 
-def read_stage(binding, raw, receipt, rates):
+def read_stage(binding, raw, receipt, rates, *, pair="width"):
     """Apply the BCEXIT7 reader to this slot only. The caller supplies a fresh module."""
-    if binding != slot(binding["issue"], tuple(binding["order"]), binding["variant"]):
+    if binding != slot(
+        binding["issue"], tuple(binding["order"]), binding["variant"], pair=pair
+    ):
         raise ValueError("unexpected slot")
     if rates.KIT != MIRROR:
         raise ValueError("stale reader")
@@ -84,12 +131,13 @@ def read_stage(binding, raw, receipt, rates):
     return dict(rates.sample(row, "B"), binding=binding, ledger=ledger)
 
 
-def verify_upload(root):
+def verify_upload(root, *, pair="width"):
+    selected = plan(pair)
     root = Path(root)
     manifest = (root / "SHA256SUMS").read_bytes()
-    if hashlib.sha256(manifest).hexdigest() != MANIFEST:
+    if hashlib.sha256(manifest).hexdigest() != selected["manifest"]:
         raise ValueError("upload manifest")
-    for variant, expected in WORKERS.items():
+    for variant, expected in selected["workers"].items():
         relative = variant + "/neuro_miner"
         path = root / relative
         if (
@@ -132,31 +180,41 @@ def driver(data):
     return text.encode()
 
 
-def compare(forward, reverse):
-    """Consume only two results already checked by the guarded operator."""
-    issues = set()
-    ledgers = set()
-    result = []
-    for record, order in zip(
-        (forward, reverse), (("stock", "b1"), ("b1", "stock")), strict=True
+def ratio(record, *, pair="width"):
+    """Read one operator-validated pass. Report experiment / control in either order."""
+    control, experiment = plan(pair)["order"]
+    order = tuple(record["order"])
+    if order not in ((control, experiment), (experiment, control)):
+        raise ValueError("wrong pair")
+    if (pair != "width" or "comparison" in record) and record.get("comparison") != plan(
+        pair, reverse=order[0] == experiment
     ):
-        issue = record["issue"]
-        if issue in issues or record["order"] != list(order):
-            raise ValueError("repeated issue or wrong order")
-        issues.add(issue)
-        for variant in order:
-            sample = record[variant]
-            expected = slot(issue, order, variant)
-            if sample["binding"] != expected or sample["mode"] != "B":
-                raise ValueError("unbound stage")
-            ledger = check_ledger(expected, sample["ledger"])
-            if ledger["path"] in ledgers:
-                raise ValueError("ledger reuse")
-            ledgers.add(ledger["path"])
-        result.append(
-            {
-                k: record["b1"][k]["th_s"] / record["stock"][k]["th_s"]
-                for k in ("wall", "steady")
-            }
-        )
+        raise ValueError("plan mismatch")
+    for variant in (control, experiment):
+        sample = record[variant]
+        expected = slot(record["issue"], order, variant, pair=pair)
+        if sample["binding"] != expected or sample["mode"] != "B":
+            raise ValueError("unbound stage")
+        check_ledger(expected, sample["ledger"])
+    return {
+        k: record[experiment][k]["th_s"] / record[control][k]["th_s"]
+        for k in ("wall", "steady")
+    }
+
+
+def compare(forward, reverse, *, pair="width"):
+    """Consume only two results already checked by the guarded operator."""
+    order = plan(pair)["order"]
+    if (
+        forward["issue"] == reverse["issue"]
+        or forward["order"] != order
+        or reverse["order"] != order[::-1]
+    ):
+        raise ValueError("repeated issue or wrong order")
+    result = [ratio(record, pair=pair) for record in (forward, reverse)]
+    ledgers = {
+        record[k]["ledger"]["path"] for record in (forward, reverse) for k in order
+    }
+    if len(ledgers) != 4:
+        raise ValueError("ledger reuse")
     return result
