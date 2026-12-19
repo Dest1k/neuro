@@ -1,0 +1,2158 @@
+{
+  "additional": {
+    "empty_after_ids": {
+      "off": {
+        "accepted_sse": [
+          5
+        ],
+        "completion_tokens": 7,
+        "output_ids": [],
+        "prompt_ids": null,
+        "signal_sse": [
+          5
+        ],
+        "status": "ok",
+        "trace": [
+          [
+            1,
+            1,
+            "role",
+            null
+          ],
+          [
+            2,
+            2,
+            "empty",
+            null
+          ],
+          [
+            3,
+            3,
+            "empty",
+            null
+          ],
+          [
+            4,
+            4,
+            "space",
+            null
+          ],
+          [
+            5,
+            5,
+            "text",
+            null
+          ],
+          [
+            6,
+            6,
+            "empty+finish",
+            null
+          ],
+          [
+            7,
+            null,
+            "usage",
+            null
+          ],
+          [
+            8,
+            null,
+            "DONE",
+            null
+          ]
+        ]
+      },
+      "on": {
+        "accepted_sse": [
+          5
+        ],
+        "completion_tokens": 7,
+        "output_ids": [
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17
+        ],
+        "prompt_ids": [
+          301,
+          302,
+          303,
+          304
+        ],
+        "signal_sse": [
+          5
+        ],
+        "status": "ok",
+        "trace": [
+          [
+            1,
+            1,
+            "role",
+            null
+          ],
+          [
+            2,
+            2,
+            "empty",
+            [
+              11,
+              12
+            ]
+          ],
+          [
+            3,
+            3,
+            "empty",
+            []
+          ],
+          [
+            4,
+            4,
+            "space",
+            [
+              13
+            ]
+          ],
+          [
+            5,
+            5,
+            "text",
+            [
+              14,
+              15,
+              16
+            ]
+          ],
+          [
+            6,
+            6,
+            "empty+finish",
+            [
+              17
+            ]
+          ],
+          [
+            7,
+            null,
+            "usage",
+            null
+          ],
+          [
+            8,
+            null,
+            "DONE",
+            null
+          ]
+        ]
+      }
+    },
+    "empty_stop": {
+      "off": {
+        "accepted_sse": [],
+        "completion_tokens": 0,
+        "output_ids": [],
+        "prompt_ids": null,
+        "signal_sse": [],
+        "status": "no_output",
+        "trace": [
+          [
+            1,
+            1,
+            "role",
+            null
+          ],
+          [
+            2,
+            1,
+            "empty+finish",
+            null
+          ],
+          [
+            3,
+            null,
+            "usage",
+            null
+          ],
+          [
+            4,
+            null,
+            "DONE",
+            null
+          ]
+        ]
+      },
+      "on": {
+        "accepted_sse": [],
+        "completion_tokens": 0,
+        "output_ids": [],
+        "prompt_ids": [
+          301,
+          302,
+          303,
+          304
+        ],
+        "signal_sse": [],
+        "status": "no_output",
+        "trace": [
+          [
+            1,
+            1,
+            "role",
+            null
+          ],
+          [
+            2,
+            1,
+            "empty+finish",
+            []
+          ],
+          [
+            3,
+            null,
+            "usage",
+            null
+          ],
+          [
+            4,
+            null,
+            "DONE",
+            null
+          ]
+        ]
+      }
+    },
+    "nbsp": {
+      "off": {
+        "accepted_sse": [
+          4
+        ],
+        "completion_tokens": 7,
+        "output_ids": [],
+        "prompt_ids": null,
+        "signal_sse": [
+          4
+        ],
+        "status": "ok",
+        "trace": [
+          [
+            1,
+            1,
+            "role",
+            null
+          ],
+          [
+            2,
+            2,
+            "empty",
+            null
+          ],
+          [
+            3,
+            3,
+            "space",
+            null
+          ],
+          [
+            4,
+            4,
+            "text",
+            null
+          ],
+          [
+            5,
+            5,
+            "empty+finish",
+            null
+          ],
+          [
+            6,
+            null,
+            "usage",
+            null
+          ],
+          [
+            7,
+            null,
+            "DONE",
+            null
+          ]
+        ]
+      },
+      "on": {
+        "accepted_sse": [
+          4
+        ],
+        "completion_tokens": 7,
+        "output_ids": [
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17
+        ],
+        "prompt_ids": [
+          301,
+          302,
+          303,
+          304
+        ],
+        "signal_sse": [
+          4
+        ],
+        "status": "ok",
+        "trace": [
+          [
+            1,
+            1,
+            "role",
+            null
+          ],
+          [
+            2,
+            2,
+            "empty",
+            [
+              11,
+              12
+            ]
+          ],
+          [
+            3,
+            3,
+            "space",
+            [
+              13
+            ]
+          ],
+          [
+            4,
+            4,
+            "text",
+            [
+              14,
+              15,
+              16
+            ]
+          ],
+          [
+            5,
+            5,
+            "empty+finish",
+            [
+              17
+            ]
+          ],
+          [
+            6,
+            null,
+            "usage",
+            null
+          ],
+          [
+            7,
+            null,
+            "DONE",
+            null
+          ]
+        ]
+      }
+    },
+    "zero_width": {
+      "off": {
+        "accepted_sse": [
+          3,
+          4
+        ],
+        "completion_tokens": 7,
+        "output_ids": [],
+        "prompt_ids": null,
+        "signal_sse": [
+          3
+        ],
+        "status": "ok",
+        "trace": [
+          [
+            1,
+            1,
+            "role",
+            null
+          ],
+          [
+            2,
+            2,
+            "empty",
+            null
+          ],
+          [
+            3,
+            3,
+            "text",
+            null
+          ],
+          [
+            4,
+            4,
+            "text",
+            null
+          ],
+          [
+            5,
+            5,
+            "empty+finish",
+            null
+          ],
+          [
+            6,
+            null,
+            "usage",
+            null
+          ],
+          [
+            7,
+            null,
+            "DONE",
+            null
+          ]
+        ]
+      },
+      "on": {
+        "accepted_sse": [
+          3,
+          4
+        ],
+        "completion_tokens": 7,
+        "output_ids": [
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17
+        ],
+        "prompt_ids": [
+          301,
+          302,
+          303,
+          304
+        ],
+        "signal_sse": [
+          3
+        ],
+        "status": "ok",
+        "trace": [
+          [
+            1,
+            1,
+            "role",
+            null
+          ],
+          [
+            2,
+            2,
+            "empty",
+            [
+              11,
+              12
+            ]
+          ],
+          [
+            3,
+            3,
+            "text",
+            [
+              13
+            ]
+          ],
+          [
+            4,
+            4,
+            "text",
+            [
+              14,
+              15,
+              16
+            ]
+          ],
+          [
+            5,
+            5,
+            "empty+finish",
+            [
+              17
+            ]
+          ],
+          [
+            6,
+            null,
+            "usage",
+            null
+          ],
+          [
+            7,
+            null,
+            "DONE",
+            null
+          ]
+        ]
+      }
+    },
+    "zero_width_only": {
+      "off": {
+        "accepted_sse": [
+          2
+        ],
+        "completion_tokens": 1,
+        "output_ids": [],
+        "prompt_ids": null,
+        "signal_sse": [
+          2
+        ],
+        "status": "ok",
+        "trace": [
+          [
+            1,
+            1,
+            "role",
+            null
+          ],
+          [
+            2,
+            1,
+            "text+finish",
+            null
+          ],
+          [
+            3,
+            null,
+            "usage",
+            null
+          ],
+          [
+            4,
+            null,
+            "DONE",
+            null
+          ]
+        ]
+      },
+      "on": {
+        "accepted_sse": [
+          2
+        ],
+        "completion_tokens": 1,
+        "output_ids": [
+          11
+        ],
+        "prompt_ids": [
+          301,
+          302,
+          303,
+          304
+        ],
+        "signal_sse": [
+          2
+        ],
+        "status": "ok",
+        "trace": [
+          [
+            1,
+            1,
+            "role",
+            null
+          ],
+          [
+            2,
+            1,
+            "text+finish",
+            [
+              11
+            ]
+          ],
+          [
+            3,
+            null,
+            "usage",
+            null
+          ],
+          [
+            4,
+            null,
+            "DONE",
+            null
+          ]
+        ]
+      }
+    }
+  },
+  "captures": {
+    "base": {
+      "off": {
+        "frames": [
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null}],\"prompt_token_ids\":null,\"prompt_text\":null}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" \"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\u0421\u043b\u043e\u0432\u043e\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\"},\"logprobs\":null,\"finish_reason\":\"stop\",\"stop_reason\":null,\"token_ids\":null,\"weight_versions\":null}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[],\"usage\":{\"prompt_tokens\":4,\"total_tokens\":11,\"completion_tokens\":7}}\n\n",
+          "data: [DONE]\n\n"
+        ],
+        "groups": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          null,
+          null
+        ],
+        "reader": {
+          "actions": [
+            [
+              "append",
+              4
+            ],
+            [
+              "set",
+              4
+            ]
+          ],
+          "content_chunks": 1,
+          "first_sse": {
+            "content": 4
+          },
+          "read_through": 7,
+          "reasoning_chunks": 0,
+          "status": "ok"
+        }
+      },
+      "on": {
+        "frames": [
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null}],\"prompt_token_ids\":[301,302,303,304],\"prompt_text\":null}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":[11,12]}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" \"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":[13]}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\u0421\u043b\u043e\u0432\u043e\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":[14,15,16]}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\"},\"logprobs\":null,\"finish_reason\":\"stop\",\"stop_reason\":null,\"token_ids\":[17],\"weight_versions\":null}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[],\"usage\":{\"prompt_tokens\":4,\"total_tokens\":11,\"completion_tokens\":7}}\n\n",
+          "data: [DONE]\n\n"
+        ],
+        "groups": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          null,
+          null
+        ],
+        "reader": {
+          "actions": [
+            [
+              "append",
+              4
+            ],
+            [
+              "set",
+              4
+            ]
+          ],
+          "content_chunks": 1,
+          "first_sse": {
+            "content": 4
+          },
+          "read_through": 7,
+          "reasoning_chunks": 0,
+          "status": "ok"
+        }
+      }
+    },
+    "empty_after_ids": {
+      "off": {
+        "frames": [
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null}],\"prompt_token_ids\":null,\"prompt_text\":null}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" \"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\u0421\u043b\u043e\u0432\u043e\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\"},\"logprobs\":null,\"finish_reason\":\"stop\",\"stop_reason\":null,\"token_ids\":null,\"weight_versions\":null}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[],\"usage\":{\"prompt_tokens\":4,\"total_tokens\":11,\"completion_tokens\":7}}\n\n",
+          "data: [DONE]\n\n"
+        ],
+        "groups": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          null,
+          null
+        ],
+        "reader": {
+          "actions": [
+            [
+              "append",
+              5
+            ],
+            [
+              "set",
+              5
+            ]
+          ],
+          "content_chunks": 1,
+          "first_sse": {
+            "content": 5
+          },
+          "read_through": 8,
+          "reasoning_chunks": 0,
+          "status": "ok"
+        }
+      },
+      "on": {
+        "frames": [
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null}],\"prompt_token_ids\":[301,302,303,304],\"prompt_text\":null}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":[11,12]}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":[]}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" \"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":[13]}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\u0421\u043b\u043e\u0432\u043e\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":[14,15,16]}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\"},\"logprobs\":null,\"finish_reason\":\"stop\",\"stop_reason\":null,\"token_ids\":[17],\"weight_versions\":null}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[],\"usage\":{\"prompt_tokens\":4,\"total_tokens\":11,\"completion_tokens\":7}}\n\n",
+          "data: [DONE]\n\n"
+        ],
+        "groups": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          null,
+          null
+        ],
+        "reader": {
+          "actions": [
+            [
+              "append",
+              5
+            ],
+            [
+              "set",
+              5
+            ]
+          ],
+          "content_chunks": 1,
+          "first_sse": {
+            "content": 5
+          },
+          "read_through": 8,
+          "reasoning_chunks": 0,
+          "status": "ok"
+        }
+      }
+    },
+    "empty_stop": {
+      "off": {
+        "frames": [
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null}],\"prompt_token_ids\":null,\"prompt_text\":null}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{},\"logprobs\":null,\"finish_reason\":\"stop\",\"stop_reason\":null,\"token_ids\":null,\"weight_versions\":null}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[],\"usage\":{\"prompt_tokens\":4,\"total_tokens\":4,\"completion_tokens\":0}}\n\n",
+          "data: [DONE]\n\n"
+        ],
+        "groups": [
+          1,
+          1,
+          null,
+          null
+        ],
+        "reader": {
+          "actions": [],
+          "content_chunks": 0,
+          "first_sse": {},
+          "read_through": 4,
+          "reasoning_chunks": 0,
+          "status": "no_output"
+        }
+      },
+      "on": {
+        "frames": [
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null}],\"prompt_token_ids\":[301,302,303,304],\"prompt_text\":null}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{},\"logprobs\":null,\"finish_reason\":\"stop\",\"stop_reason\":null,\"token_ids\":[],\"weight_versions\":null}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[],\"usage\":{\"prompt_tokens\":4,\"total_tokens\":4,\"completion_tokens\":0}}\n\n",
+          "data: [DONE]\n\n"
+        ],
+        "groups": [
+          1,
+          1,
+          null,
+          null
+        ],
+        "reader": {
+          "actions": [],
+          "content_chunks": 0,
+          "first_sse": {},
+          "read_through": 4,
+          "reasoning_chunks": 0,
+          "status": "no_output"
+        }
+      }
+    },
+    "later_space": {
+      "off": {
+        "frames": [
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null}],\"prompt_token_ids\":null,\"prompt_text\":null}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" \"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\u0421\u043b\u043e\u0432\u043e\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" \"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\"},\"logprobs\":null,\"finish_reason\":\"stop\",\"stop_reason\":null,\"token_ids\":null,\"weight_versions\":null}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[],\"usage\":{\"prompt_tokens\":4,\"total_tokens\":12,\"completion_tokens\":8}}\n\n",
+          "data: [DONE]\n\n"
+        ],
+        "groups": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          null,
+          null
+        ],
+        "reader": {
+          "actions": [
+            [
+              "append",
+              4
+            ],
+            [
+              "set",
+              4
+            ],
+            [
+              "append",
+              5
+            ]
+          ],
+          "content_chunks": 2,
+          "first_sse": {
+            "content": 4
+          },
+          "read_through": 8,
+          "reasoning_chunks": 0,
+          "status": "ok"
+        }
+      },
+      "on": {
+        "frames": [
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null}],\"prompt_token_ids\":[301,302,303,304],\"prompt_text\":null}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":[11,12]}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" \"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":[13]}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\u0421\u043b\u043e\u0432\u043e\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":[14,15,16]}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" \"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":[18]}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\"},\"logprobs\":null,\"finish_reason\":\"stop\",\"stop_reason\":null,\"token_ids\":[17],\"weight_versions\":null}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[],\"usage\":{\"prompt_tokens\":4,\"total_tokens\":12,\"completion_tokens\":8}}\n\n",
+          "data: [DONE]\n\n"
+        ],
+        "groups": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          null,
+          null
+        ],
+        "reader": {
+          "actions": [
+            [
+              "append",
+              4
+            ],
+            [
+              "set",
+              4
+            ],
+            [
+              "append",
+              5
+            ]
+          ],
+          "content_chunks": 2,
+          "first_sse": {
+            "content": 4
+          },
+          "read_through": 8,
+          "reasoning_chunks": 0,
+          "status": "ok"
+        }
+      }
+    },
+    "nbsp": {
+      "off": {
+        "frames": [
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null}],\"prompt_token_ids\":null,\"prompt_text\":null}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\u00a0\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\u0421\u043b\u043e\u0432\u043e\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\"},\"logprobs\":null,\"finish_reason\":\"stop\",\"stop_reason\":null,\"token_ids\":null,\"weight_versions\":null}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[],\"usage\":{\"prompt_tokens\":4,\"total_tokens\":11,\"completion_tokens\":7}}\n\n",
+          "data: [DONE]\n\n"
+        ],
+        "groups": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          null,
+          null
+        ],
+        "reader": {
+          "actions": [
+            [
+              "append",
+              4
+            ],
+            [
+              "set",
+              4
+            ]
+          ],
+          "content_chunks": 1,
+          "first_sse": {
+            "content": 4
+          },
+          "read_through": 7,
+          "reasoning_chunks": 0,
+          "status": "ok"
+        }
+      },
+      "on": {
+        "frames": [
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null}],\"prompt_token_ids\":[301,302,303,304],\"prompt_text\":null}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":[11,12]}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\u00a0\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":[13]}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\u0421\u043b\u043e\u0432\u043e\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":[14,15,16]}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\"},\"logprobs\":null,\"finish_reason\":\"stop\",\"stop_reason\":null,\"token_ids\":[17],\"weight_versions\":null}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[],\"usage\":{\"prompt_tokens\":4,\"total_tokens\":11,\"completion_tokens\":7}}\n\n",
+          "data: [DONE]\n\n"
+        ],
+        "groups": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          null,
+          null
+        ],
+        "reader": {
+          "actions": [
+            [
+              "append",
+              4
+            ],
+            [
+              "set",
+              4
+            ]
+          ],
+          "content_chunks": 1,
+          "first_sse": {
+            "content": 4
+          },
+          "read_through": 7,
+          "reasoning_chunks": 0,
+          "status": "ok"
+        }
+      }
+    },
+    "no_prefill": {
+      "off": {
+        "frames": [
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null}],\"prompt_token_ids\":null,\"prompt_text\":null}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" \"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\u0421\u043b\u043e\u0432\u043e\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\"},\"logprobs\":null,\"finish_reason\":\"stop\",\"stop_reason\":null,\"token_ids\":null,\"weight_versions\":null}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[],\"usage\":{\"prompt_tokens\":4,\"total_tokens\":11,\"completion_tokens\":7}}\n\n",
+          "data: [DONE]\n\n"
+        ],
+        "groups": [
+          1,
+          1,
+          2,
+          3,
+          4,
+          null,
+          null
+        ],
+        "reader": {
+          "actions": [
+            [
+              "append",
+              4
+            ],
+            [
+              "set",
+              4
+            ]
+          ],
+          "content_chunks": 1,
+          "first_sse": {
+            "content": 4
+          },
+          "read_through": 7,
+          "reasoning_chunks": 0,
+          "status": "ok"
+        }
+      },
+      "on": {
+        "frames": [
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null}],\"prompt_token_ids\":[301,302,303,304],\"prompt_text\":null}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":[11,12]}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" \"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":[13]}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\u0421\u043b\u043e\u0432\u043e\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":[14,15,16]}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\"},\"logprobs\":null,\"finish_reason\":\"stop\",\"stop_reason\":null,\"token_ids\":[17],\"weight_versions\":null}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[],\"usage\":{\"prompt_tokens\":4,\"total_tokens\":11,\"completion_tokens\":7}}\n\n",
+          "data: [DONE]\n\n"
+        ],
+        "groups": [
+          1,
+          1,
+          2,
+          3,
+          4,
+          null,
+          null
+        ],
+        "reader": {
+          "actions": [
+            [
+              "append",
+              4
+            ],
+            [
+              "set",
+              4
+            ]
+          ],
+          "content_chunks": 1,
+          "first_sse": {
+            "content": 4
+          },
+          "read_through": 7,
+          "reasoning_chunks": 0,
+          "status": "ok"
+        }
+      }
+    },
+    "no_text": {
+      "off": {
+        "frames": [
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null}],\"prompt_token_ids\":null,\"prompt_text\":null}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" \"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\"},\"logprobs\":null,\"finish_reason\":\"stop\",\"stop_reason\":null,\"token_ids\":null,\"weight_versions\":null}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[],\"usage\":{\"prompt_tokens\":4,\"total_tokens\":8,\"completion_tokens\":4}}\n\n",
+          "data: [DONE]\n\n"
+        ],
+        "groups": [
+          1,
+          2,
+          3,
+          4,
+          null,
+          null
+        ],
+        "reader": {
+          "actions": [],
+          "content_chunks": 0,
+          "first_sse": {},
+          "read_through": 6,
+          "reasoning_chunks": 0,
+          "status": "no_output"
+        }
+      },
+      "on": {
+        "frames": [
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null}],\"prompt_token_ids\":[301,302,303,304],\"prompt_text\":null}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":[11,12]}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" \"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":[13]}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\"},\"logprobs\":null,\"finish_reason\":\"stop\",\"stop_reason\":null,\"token_ids\":[17],\"weight_versions\":null}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[],\"usage\":{\"prompt_tokens\":4,\"total_tokens\":8,\"completion_tokens\":4}}\n\n",
+          "data: [DONE]\n\n"
+        ],
+        "groups": [
+          1,
+          2,
+          3,
+          4,
+          null,
+          null
+        ],
+        "reader": {
+          "actions": [],
+          "content_chunks": 0,
+          "first_sse": {},
+          "read_through": 6,
+          "reasoning_chunks": 0,
+          "status": "no_output"
+        }
+      }
+    },
+    "zero_id_finish": {
+      "off": {
+        "frames": [
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null}],\"prompt_token_ids\":null,\"prompt_text\":null}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" \"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\u0421\u043b\u043e\u0432\u043e\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\"},\"logprobs\":null,\"finish_reason\":\"stop\",\"stop_reason\":null,\"token_ids\":null,\"weight_versions\":null}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[],\"usage\":{\"prompt_tokens\":4,\"total_tokens\":10,\"completion_tokens\":6}}\n\n",
+          "data: [DONE]\n\n"
+        ],
+        "groups": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          null,
+          null
+        ],
+        "reader": {
+          "actions": [
+            [
+              "append",
+              4
+            ],
+            [
+              "set",
+              4
+            ]
+          ],
+          "content_chunks": 1,
+          "first_sse": {
+            "content": 4
+          },
+          "read_through": 7,
+          "reasoning_chunks": 0,
+          "status": "ok"
+        }
+      },
+      "on": {
+        "frames": [
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null}],\"prompt_token_ids\":[301,302,303,304],\"prompt_text\":null}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":[11,12]}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" \"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":[13]}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\u0421\u043b\u043e\u0432\u043e\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":[14,15,16]}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\"},\"logprobs\":null,\"finish_reason\":\"stop\",\"stop_reason\":null,\"token_ids\":[],\"weight_versions\":null}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[],\"usage\":{\"prompt_tokens\":4,\"total_tokens\":10,\"completion_tokens\":6}}\n\n",
+          "data: [DONE]\n\n"
+        ],
+        "groups": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          null,
+          null
+        ],
+        "reader": {
+          "actions": [
+            [
+              "append",
+              4
+            ],
+            [
+              "set",
+              4
+            ]
+          ],
+          "content_chunks": 1,
+          "first_sse": {
+            "content": 4
+          },
+          "read_through": 7,
+          "reasoning_chunks": 0,
+          "status": "ok"
+        }
+      }
+    },
+    "zero_width": {
+      "off": {
+        "frames": [
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null}],\"prompt_token_ids\":null,\"prompt_text\":null}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\u200b\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\u0421\u043b\u043e\u0432\u043e\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\"},\"logprobs\":null,\"finish_reason\":\"stop\",\"stop_reason\":null,\"token_ids\":null,\"weight_versions\":null}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[],\"usage\":{\"prompt_tokens\":4,\"total_tokens\":11,\"completion_tokens\":7}}\n\n",
+          "data: [DONE]\n\n"
+        ],
+        "groups": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          null,
+          null
+        ],
+        "reader": {
+          "actions": [
+            [
+              "append",
+              3
+            ],
+            [
+              "set",
+              3
+            ],
+            [
+              "append",
+              4
+            ]
+          ],
+          "content_chunks": 2,
+          "first_sse": {
+            "content": 3
+          },
+          "read_through": 7,
+          "reasoning_chunks": 0,
+          "status": "ok"
+        }
+      },
+      "on": {
+        "frames": [
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null}],\"prompt_token_ids\":[301,302,303,304],\"prompt_text\":null}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":[11,12]}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\u200b\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":[13]}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\u0421\u043b\u043e\u0432\u043e\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":[14,15,16]}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\"},\"logprobs\":null,\"finish_reason\":\"stop\",\"stop_reason\":null,\"token_ids\":[17],\"weight_versions\":null}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[],\"usage\":{\"prompt_tokens\":4,\"total_tokens\":11,\"completion_tokens\":7}}\n\n",
+          "data: [DONE]\n\n"
+        ],
+        "groups": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          null,
+          null
+        ],
+        "reader": {
+          "actions": [
+            [
+              "append",
+              3
+            ],
+            [
+              "set",
+              3
+            ],
+            [
+              "append",
+              4
+            ]
+          ],
+          "content_chunks": 2,
+          "first_sse": {
+            "content": 3
+          },
+          "read_through": 7,
+          "reasoning_chunks": 0,
+          "status": "ok"
+        }
+      }
+    },
+    "zero_width_only": {
+      "off": {
+        "frames": [
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null}],\"prompt_token_ids\":null,\"prompt_text\":null}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\u200b\"},\"logprobs\":null,\"finish_reason\":\"stop\",\"stop_reason\":null,\"token_ids\":null,\"weight_versions\":null}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[],\"usage\":{\"prompt_tokens\":4,\"total_tokens\":5,\"completion_tokens\":1}}\n\n",
+          "data: [DONE]\n\n"
+        ],
+        "groups": [
+          1,
+          1,
+          null,
+          null
+        ],
+        "reader": {
+          "actions": [
+            [
+              "append",
+              2
+            ],
+            [
+              "set",
+              2
+            ]
+          ],
+          "content_chunks": 1,
+          "first_sse": {
+            "content": 2
+          },
+          "read_through": 4,
+          "reasoning_chunks": 0,
+          "status": "ok"
+        }
+      },
+      "on": {
+        "frames": [
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null}],\"prompt_token_ids\":[301,302,303,304],\"prompt_text\":null}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\u200b\"},\"logprobs\":null,\"finish_reason\":\"stop\",\"stop_reason\":null,\"token_ids\":[11],\"weight_versions\":null}]}\n\n",
+          "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[],\"usage\":{\"prompt_tokens\":4,\"total_tokens\":5,\"completion_tokens\":1}}\n\n",
+          "data: [DONE]\n\n"
+        ],
+        "groups": [
+          1,
+          1,
+          null,
+          null
+        ],
+        "reader": {
+          "actions": [
+            [
+              "append",
+              2
+            ],
+            [
+              "set",
+              2
+            ]
+          ],
+          "content_chunks": 1,
+          "first_sse": {
+            "content": 2
+          },
+          "read_through": 4,
+          "reasoning_chunks": 0,
+          "status": "ok"
+        }
+      }
+    }
+  },
+  "original": {
+    "base": {
+      "off": {
+        "accepted_sse": [
+          4
+        ],
+        "completion_tokens": 7,
+        "output_ids": [],
+        "prompt_ids": null,
+        "signal_sse": [
+          4
+        ],
+        "status": "ok",
+        "trace": [
+          [
+            1,
+            1,
+            "role",
+            null
+          ],
+          [
+            2,
+            2,
+            "empty",
+            null
+          ],
+          [
+            3,
+            3,
+            "space",
+            null
+          ],
+          [
+            4,
+            4,
+            "text",
+            null
+          ],
+          [
+            5,
+            5,
+            "empty+finish",
+            null
+          ],
+          [
+            6,
+            null,
+            "usage",
+            null
+          ],
+          [
+            7,
+            null,
+            "DONE",
+            null
+          ]
+        ]
+      },
+      "on": {
+        "accepted_sse": [
+          4
+        ],
+        "completion_tokens": 7,
+        "output_ids": [
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17
+        ],
+        "prompt_ids": [
+          301,
+          302,
+          303,
+          304
+        ],
+        "signal_sse": [
+          4
+        ],
+        "status": "ok",
+        "trace": [
+          [
+            1,
+            1,
+            "role",
+            null
+          ],
+          [
+            2,
+            2,
+            "empty",
+            [
+              11,
+              12
+            ]
+          ],
+          [
+            3,
+            3,
+            "space",
+            [
+              13
+            ]
+          ],
+          [
+            4,
+            4,
+            "text",
+            [
+              14,
+              15,
+              16
+            ]
+          ],
+          [
+            5,
+            5,
+            "empty+finish",
+            [
+              17
+            ]
+          ],
+          [
+            6,
+            null,
+            "usage",
+            null
+          ],
+          [
+            7,
+            null,
+            "DONE",
+            null
+          ]
+        ]
+      }
+    },
+    "later_space": {
+      "off": {
+        "accepted_sse": [
+          4,
+          5
+        ],
+        "completion_tokens": 8,
+        "output_ids": [],
+        "prompt_ids": null,
+        "signal_sse": [
+          4
+        ],
+        "status": "ok",
+        "trace": [
+          [
+            1,
+            1,
+            "role",
+            null
+          ],
+          [
+            2,
+            2,
+            "empty",
+            null
+          ],
+          [
+            3,
+            3,
+            "space",
+            null
+          ],
+          [
+            4,
+            4,
+            "text",
+            null
+          ],
+          [
+            5,
+            5,
+            "space",
+            null
+          ],
+          [
+            6,
+            6,
+            "empty+finish",
+            null
+          ],
+          [
+            7,
+            null,
+            "usage",
+            null
+          ],
+          [
+            8,
+            null,
+            "DONE",
+            null
+          ]
+        ]
+      },
+      "on": {
+        "accepted_sse": [
+          4,
+          5
+        ],
+        "completion_tokens": 8,
+        "output_ids": [
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          18,
+          17
+        ],
+        "prompt_ids": [
+          301,
+          302,
+          303,
+          304
+        ],
+        "signal_sse": [
+          4
+        ],
+        "status": "ok",
+        "trace": [
+          [
+            1,
+            1,
+            "role",
+            null
+          ],
+          [
+            2,
+            2,
+            "empty",
+            [
+              11,
+              12
+            ]
+          ],
+          [
+            3,
+            3,
+            "space",
+            [
+              13
+            ]
+          ],
+          [
+            4,
+            4,
+            "text",
+            [
+              14,
+              15,
+              16
+            ]
+          ],
+          [
+            5,
+            5,
+            "space",
+            [
+              18
+            ]
+          ],
+          [
+            6,
+            6,
+            "empty+finish",
+            [
+              17
+            ]
+          ],
+          [
+            7,
+            null,
+            "usage",
+            null
+          ],
+          [
+            8,
+            null,
+            "DONE",
+            null
+          ]
+        ]
+      }
+    },
+    "no_prefill": {
+      "off": {
+        "accepted_sse": [
+          4
+        ],
+        "completion_tokens": 7,
+        "output_ids": [],
+        "prompt_ids": null,
+        "signal_sse": [
+          4
+        ],
+        "status": "ok",
+        "trace": [
+          [
+            1,
+            1,
+            "role",
+            null
+          ],
+          [
+            2,
+            1,
+            "empty",
+            null
+          ],
+          [
+            3,
+            2,
+            "space",
+            null
+          ],
+          [
+            4,
+            3,
+            "text",
+            null
+          ],
+          [
+            5,
+            4,
+            "empty+finish",
+            null
+          ],
+          [
+            6,
+            null,
+            "usage",
+            null
+          ],
+          [
+            7,
+            null,
+            "DONE",
+            null
+          ]
+        ]
+      },
+      "on": {
+        "accepted_sse": [
+          4
+        ],
+        "completion_tokens": 7,
+        "output_ids": [
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17
+        ],
+        "prompt_ids": [
+          301,
+          302,
+          303,
+          304
+        ],
+        "signal_sse": [
+          4
+        ],
+        "status": "ok",
+        "trace": [
+          [
+            1,
+            1,
+            "role",
+            null
+          ],
+          [
+            2,
+            1,
+            "empty",
+            [
+              11,
+              12
+            ]
+          ],
+          [
+            3,
+            2,
+            "space",
+            [
+              13
+            ]
+          ],
+          [
+            4,
+            3,
+            "text",
+            [
+              14,
+              15,
+              16
+            ]
+          ],
+          [
+            5,
+            4,
+            "empty+finish",
+            [
+              17
+            ]
+          ],
+          [
+            6,
+            null,
+            "usage",
+            null
+          ],
+          [
+            7,
+            null,
+            "DONE",
+            null
+          ]
+        ]
+      }
+    },
+    "no_text": {
+      "off": {
+        "accepted_sse": [],
+        "completion_tokens": 4,
+        "output_ids": [],
+        "prompt_ids": null,
+        "signal_sse": [],
+        "status": "no_output",
+        "trace": [
+          [
+            1,
+            1,
+            "role",
+            null
+          ],
+          [
+            2,
+            2,
+            "empty",
+            null
+          ],
+          [
+            3,
+            3,
+            "space",
+            null
+          ],
+          [
+            4,
+            4,
+            "empty+finish",
+            null
+          ],
+          [
+            5,
+            null,
+            "usage",
+            null
+          ],
+          [
+            6,
+            null,
+            "DONE",
+            null
+          ]
+        ]
+      },
+      "on": {
+        "accepted_sse": [],
+        "completion_tokens": 4,
+        "output_ids": [
+          11,
+          12,
+          13,
+          17
+        ],
+        "prompt_ids": [
+          301,
+          302,
+          303,
+          304
+        ],
+        "signal_sse": [],
+        "status": "no_output",
+        "trace": [
+          [
+            1,
+            1,
+            "role",
+            null
+          ],
+          [
+            2,
+            2,
+            "empty",
+            [
+              11,
+              12
+            ]
+          ],
+          [
+            3,
+            3,
+            "space",
+            [
+              13
+            ]
+          ],
+          [
+            4,
+            4,
+            "empty+finish",
+            [
+              17
+            ]
+          ],
+          [
+            5,
+            null,
+            "usage",
+            null
+          ],
+          [
+            6,
+            null,
+            "DONE",
+            null
+          ]
+        ]
+      }
+    },
+    "zero_id_finish": {
+      "off": {
+        "accepted_sse": [
+          4
+        ],
+        "completion_tokens": 6,
+        "output_ids": [],
+        "prompt_ids": null,
+        "signal_sse": [
+          4
+        ],
+        "status": "ok",
+        "trace": [
+          [
+            1,
+            1,
+            "role",
+            null
+          ],
+          [
+            2,
+            2,
+            "empty",
+            null
+          ],
+          [
+            3,
+            3,
+            "space",
+            null
+          ],
+          [
+            4,
+            4,
+            "text",
+            null
+          ],
+          [
+            5,
+            5,
+            "empty+finish",
+            null
+          ],
+          [
+            6,
+            null,
+            "usage",
+            null
+          ],
+          [
+            7,
+            null,
+            "DONE",
+            null
+          ]
+        ]
+      },
+      "on": {
+        "accepted_sse": [
+          4
+        ],
+        "completion_tokens": 6,
+        "output_ids": [
+          11,
+          12,
+          13,
+          14,
+          15,
+          16
+        ],
+        "prompt_ids": [
+          301,
+          302,
+          303,
+          304
+        ],
+        "signal_sse": [
+          4
+        ],
+        "status": "ok",
+        "trace": [
+          [
+            1,
+            1,
+            "role",
+            null
+          ],
+          [
+            2,
+            2,
+            "empty",
+            [
+              11,
+              12
+            ]
+          ],
+          [
+            3,
+            3,
+            "space",
+            [
+              13
+            ]
+          ],
+          [
+            4,
+            4,
+            "text",
+            [
+              14,
+              15,
+              16
+            ]
+          ],
+          [
+            5,
+            5,
+            "empty+finish",
+            []
+          ],
+          [
+            6,
+            null,
+            "usage",
+            null
+          ],
+          [
+            7,
+            null,
+            "DONE",
+            null
+          ]
+        ]
+      }
+    }
+  },
+  "reader_only": {
+    "alias": {
+      "frames": [
+        "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null}],\"prompt_token_ids\":null,\"prompt_text\":null}\n\n",
+        "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}]}\n\n",
+        "data: {\"id\": \"chatcmpl-0123456789abcdef0123456789abcdef\", \"object\": \"chat.completion.chunk\", \"created\": 123456, \"model\": \"synthetic\", \"choices\": [{\"index\": 0, \"delta\": {\"reasoning_content\": \"A\"}, \"logprobs\": null, \"finish_reason\": null, \"token_ids\": null}]}\n\n",
+        "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\u0421\u043b\u043e\u0432\u043e\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}]}\n\n",
+        "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\"},\"logprobs\":null,\"finish_reason\":\"stop\",\"stop_reason\":null,\"token_ids\":null,\"weight_versions\":null}]}\n\n",
+        "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[],\"usage\":{\"prompt_tokens\":4,\"total_tokens\":11,\"completion_tokens\":7}}\n\n",
+        "data: [DONE]\n\n"
+      ],
+      "reader": {
+        "actions": [
+          [
+            "append",
+            3
+          ],
+          [
+            "set",
+            3
+          ],
+          [
+            "append",
+            4
+          ]
+        ],
+        "content_chunks": 1,
+        "first_sse": {
+          "content": 4,
+          "reasoning": 3
+        },
+        "read_through": 7,
+        "reasoning_chunks": 1,
+        "status": "ok"
+      }
+    },
+    "both": {
+      "frames": [
+        "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null}],\"prompt_token_ids\":null,\"prompt_text\":null}\n\n",
+        "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}]}\n\n",
+        "data: {\"id\": \"chatcmpl-0123456789abcdef0123456789abcdef\", \"object\": \"chat.completion.chunk\", \"created\": 123456, \"model\": \"synthetic\", \"choices\": [{\"index\": 0, \"delta\": {\"reasoning\": \" \", \"reasoning_content\": \"A\"}, \"logprobs\": null, \"finish_reason\": null, \"token_ids\": null}]}\n\n",
+        "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\u0421\u043b\u043e\u0432\u043e\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}]}\n\n",
+        "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\"},\"logprobs\":null,\"finish_reason\":\"stop\",\"stop_reason\":null,\"token_ids\":null,\"weight_versions\":null}]}\n\n",
+        "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[],\"usage\":{\"prompt_tokens\":4,\"total_tokens\":11,\"completion_tokens\":7}}\n\n",
+        "data: [DONE]\n\n"
+      ],
+      "reader": {
+        "actions": [
+          [
+            "append",
+            4
+          ],
+          [
+            "set",
+            4
+          ]
+        ],
+        "content_chunks": 1,
+        "first_sse": {
+          "content": 4
+        },
+        "read_through": 7,
+        "reasoning_chunks": 0,
+        "status": "ok"
+      }
+    },
+    "error_after_signal": {
+      "frames": [
+        "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null}],\"prompt_token_ids\":null,\"prompt_text\":null}\n\n",
+        "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}]}\n\n",
+        "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" \"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}]}\n\n",
+        "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\u0421\u043b\u043e\u0432\u043e\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}]}\n\n",
+        "data: {\"error\":{\"message\":\"fixture\"}}\n\n",
+        "data: [DONE]\n\n"
+      ],
+      "reader": {
+        "actions": [
+          [
+            "append",
+            4
+          ],
+          [
+            "set",
+            4
+          ]
+        ],
+        "content_chunks": 1,
+        "first_sse": {
+          "content": 4
+        },
+        "read_through": 5,
+        "reasoning_chunks": 0,
+        "status": "api_error"
+      }
+    },
+    "reasoning": {
+      "frames": [
+        "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null}],\"prompt_token_ids\":null,\"prompt_text\":null}\n\n",
+        "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}]}\n\n",
+        "data: {\"id\": \"chatcmpl-0123456789abcdef0123456789abcdef\", \"object\": \"chat.completion.chunk\", \"created\": 123456, \"model\": \"synthetic\", \"choices\": [{\"index\": 0, \"delta\": {\"reasoning\": \"A\"}, \"logprobs\": null, \"finish_reason\": null, \"token_ids\": null}]}\n\n",
+        "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\u0421\u043b\u043e\u0432\u043e\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}]}\n\n",
+        "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\"},\"logprobs\":null,\"finish_reason\":\"stop\",\"stop_reason\":null,\"token_ids\":null,\"weight_versions\":null}]}\n\n",
+        "data: {\"id\":\"chatcmpl-0123456789abcdef0123456789abcdef\",\"object\":\"chat.completion.chunk\",\"created\":123456,\"model\":\"synthetic\",\"choices\":[],\"usage\":{\"prompt_tokens\":4,\"total_tokens\":11,\"completion_tokens\":7}}\n\n",
+        "data: [DONE]\n\n"
+      ],
+      "reader": {
+        "actions": [
+          [
+            "append",
+            3
+          ],
+          [
+            "set",
+            3
+          ],
+          [
+            "append",
+            4
+          ]
+        ],
+        "content_chunks": 1,
+        "first_sse": {
+          "content": 4,
+          "reasoning": 3
+        },
+        "read_through": 7,
+        "reasoning_chunks": 1,
+        "status": "ok"
+      }
+    }
+  }
+}
