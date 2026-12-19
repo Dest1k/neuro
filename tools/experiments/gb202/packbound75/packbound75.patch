@@ -1,0 +1,46 @@
+--- a/native/cuda/fullk_lane.cuh
++++ b/native/cuda/fullk_lane.cuh
+@@ -5,6 +5,18 @@
+ // Group=1 or 2 K32 fragments in registers. Tree selects a local XOR tree.
+ // Each lane owns an entire logical 8x16 transcript tile in its 128 accumulators.
+
++#if defined(NEURO_PACKBOUND75)
++#define NEURO_PB75_STRINGIFY_IMPL(value) #value
++#define NEURO_PB75_STRINGIFY(value) NEURO_PB75_STRINGIFY_IMPL(value)
++constexpr bool packbound75_literal(const char* value) {
++    return (value[0] == '0' || value[0] == '1') && value[1] == '\0';
++}
++static_assert(packbound75_literal(NEURO_PB75_STRINGIFY(NEURO_PACKBOUND75)),
++              "NEURO_PACKBOUND75 must be exactly 0 or 1");
++#undef NEURO_PB75_STRINGIFY
++#undef NEURO_PB75_STRINGIFY_IMPL
++#endif
++
+ #if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
+ template<int Rows, int Cols>
+ __device__ __forceinline__ void lanek_stage(
+@@ -108,7 +120,23 @@
+          , bool StoreFinalC = true
+ #endif
+          >
+-__global__ __launch_bounds__(Rows * Cols / 128, Packed ? 3 : 1)
++__global__ __launch_bounds__(
++    Rows * Cols / 128,
++#if defined(NEURO_PACKBOUND75) && NEURO_PACKBOUND75 == 1
++#if defined(NEURO_GB202_O1_OBJECT)
++    Packed ? 3 : 1
++#else
++    (Packed && Rows == 128 && Cols == 128 && Group == 1 && !Tree &&
++     Stripe == 2 && Transcript
++#ifdef NEURO_STOREC42
++     && !StoreFinalC
++#endif
++    ) ? 2 : (Packed ? 3 : 1)
++#endif
++#else
++    Packed ? 3 : 1
++#endif
++)
+ void fullk_kernel_lane(const std::int8_t* a, const std::int8_t* bt,
+                        std::uint32_t* transcript, std::int32_t* final_c, Shape shape) {
+ #if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
