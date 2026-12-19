@@ -1,0 +1,223 @@
+--- a/native/cuda/fullk_probe.cu
++++ b/native/cuda/fullk_probe.cu
+@@ -76,6 +76,8 @@
+
+ constexpr const char* kTimingInterval =
+     "cuda_events_around_queued_launches_excluding_transfers";
++constexpr const char* kPackedTimingInterval =
++    "cuda_events_around_queued_packed_launches_with_final_c_nullptr_excluding_uploads_controls_poison_transfers_and_checks";
+ constexpr const char* kPanelCase = "reference_coordinate_mix";
+ constexpr std::uint32_t kPanelSeed = 0x12345678u;
+
+@@ -223,7 +225,8 @@
+ // One Pearl-shaped panel checked against the scalar reference, then optionally
+ // timed. The reference run is outside the CUDA-event interval. Not a hashrate.
+ void record_reference_panel(const cudaDeviceProp& properties, int rows, int cols,
+-                            int repeats, bool& gpu_observed) {
++                            int repeats, bool& gpu_observed, bool time_packed,
++                            std::size_t& completed) {
+     require_panel_shape(rows, cols);
+     const fullk::Shape shape{rows, cols};
+     const auto input = fullk::make_input(shape, fullk::Pattern::coordinate_mix, kPanelSeed);
+@@ -231,8 +234,13 @@
+     DeviceBuffer<std::int8_t> a(input.a.size()), bt(input.bt.size());
+     DeviceBuffer<std::uint32_t> transcript(expected.transcript.size());
+     DeviceBuffer<std::int32_t> final_c(expected.final_c.size());
+-    check(cudaMemcpy(a.data(), input.a.data(), a.bytes(), cudaMemcpyHostToDevice), "copy A");
+-    check(cudaMemcpy(bt.data(), input.bt.data(), bt.bytes(), cudaMemcpyHostToDevice), "copy Bt");
++    if (time_packed) {
++        upload_packed(a, input.a, rows, true);
++        upload_packed(bt, input.bt, cols, false);
++    } else {
++        check(cudaMemcpy(a.data(), input.a.data(), a.bytes(), cudaMemcpyHostToDevice), "copy A");
++        check(cudaMemcpy(bt.data(), input.bt.data(), bt.bytes(), cudaMemcpyHostToDevice), "copy Bt");
++    }
+     auto compare_outputs = [&](bool keep_c) {
+         std::vector<std::uint32_t> words(expected.transcript.size());
+         check(cudaMemcpy(words.data(), transcript.data(), transcript.bytes(), cudaMemcpyDeviceToHost),
+@@ -244,7 +252,21 @@
+               "read final C");
+         compare(values, expected.final_c.data(), expected.final_c.size(), kPanelCase, "final C");
+     };
+-    int launches = 0;
++    auto compare_final_c_poison = [&]() {
++        std::vector<std::int32_t> values(expected.final_c.size());
++        check(cudaMemcpy(values.data(), final_c.data(), final_c.bytes(), cudaMemcpyDeviceToHost),
++              "read final C");
++        // cudaMemset(final_c, 0x5a, ...) fills every int32 with 0x5a5a5a5a.
++        constexpr std::int32_t poison = static_cast<std::int32_t>(0x5a5a5a5a);
++        for (std::size_t index = 0; index < values.size(); ++index) {
++            if (values[index] != poison) {
++                std::ostringstream error;
++                error << kPanelCase << " final C[" << index << "]: got " << values[index]
++                      << ", expected " << poison;
++                throw std::runtime_error(error.str());
++            }
++        }
++    };
+     auto launch_once = [&](bool keep_c, bool packed = false) {
+         check(cudaMemset(transcript.data(), 0xa5, transcript.bytes()), "poison transcript");
+         if (keep_c) check(cudaMemset(final_c.data(), 0x5a, final_c.bytes()), "poison final C");
+@@ -253,10 +275,11 @@
+               packed ? "launch packed full-K kernel" : "launch full-K kernel");
+         check(cudaDeviceSynchronize(), "synchronize full-K kernel");
+         gpu_observed = true;
+-        ++launches;
++        ++completed;
+         compare_outputs(keep_c);
+     };
+-    launch_once(true);
++    launch_once(true, time_packed);
++    if (time_packed) launch_once(false, true);
+     if (repeats == 0) {
+         launch_once(false);
+         if (fullk::compact_panel(shape)) {
+@@ -271,7 +294,7 @@
+                   << ",\"case\":" << quote(kPanelCase)
+                   << ",\"rows\":" << rows << ",\"cols\":" << cols
+                   << ",\"seed\":" << kPanelSeed
+-                  << ",\"cases\":1,\"launches\":" << launches
++                  << ",\"cases\":1,\"launches\":" << completed
+                   << ",\"k\":4096,\"mining_evidence\":false,\"hashrate\":null}\n";
+         return;
+     }
+@@ -282,29 +305,43 @@
+     try {
+         check(cudaEventCreate(&start), "cudaEventCreate");
+         check(cudaEventCreate(&stop), "cudaEventCreate");
++        const auto timed_launch = time_packed ? fullk::launch_packed_fullk : fullk::launch_fullk;
++        std::int32_t* const timed_final_c = time_packed ? nullptr : final_c.data();
+         check(cudaEventRecord(start), "record start");
+         for (int index = 0; index < repeats; ++index) {
+-            check(fullk::launch_fullk(a.data(), bt.data(), transcript.data(), final_c.data(), shape),
++            check(timed_launch(a.data(), bt.data(), transcript.data(), timed_final_c, shape, nullptr),
+                   "timed launch");
+         }
+         check(cudaEventRecord(stop), "record stop");
+         check(cudaEventSynchronize(stop), "synchronize timing");
++        completed += repeats;
+         float milliseconds = 0.f;
+         check(cudaEventElapsedTime(&milliseconds, start, stop), "elapsed");
+         if (!std::isfinite(milliseconds) || milliseconds <= 0.f)
+             throw std::runtime_error("kernel interval was not a positive finite time");
+-        compare_outputs(true);
++        if (time_packed) {
++            // Timed packed launches received final_c=nullptr; C must remain poison.
++            compare_outputs(false);
++            compare_final_c_poison();
++        } else {
++            compare_outputs(true);
++        }
+         char elapsed[64];
+         if (std::snprintf(elapsed, sizeof elapsed, "%.9f", static_cast<double>(milliseconds) / 1000.0) < 0)
+             throw std::runtime_error("elapsed formatting failed");
+-        std::cout << "{\"schema\":\"neuro.fullk_kernel_time.v1\",\"status\":\"PASS\","
++        if (time_packed)
++            std::cout << R"({"schema":"neuro.fullk_packed_time.v1","launch":"neuro::fullk::launch_packed_fullk",)";
++        else
++            std::cout << R"({"schema":"neuro.fullk_kernel_time.v1",)";
++        std::cout << R"("status":"PASS",)"
+                   << "\"exact\":true,\"gpu_execution_observed\":true,\"device\":" << quote(properties.name)
+                   << ",\"compute_capability\":" << quote(std::to_string(properties.major) + "." + std::to_string(properties.minor))
+                   << ",\"case\":" << quote(kPanelCase)
+                   << ",\"rows\":" << rows << ",\"cols\":" << cols
+                   << ",\"seed\":" << kPanelSeed
+                   << ",\"k\":4096,\"launches\":" << repeats
+-                  << ",\"interval\":" << quote(kTimingInterval)
++                  << (time_packed ? ",\"final_c_written\":false" : "")
++                  << ",\"interval\":" << quote(time_packed ? kPackedTimingInterval : kTimingInterval)
+                   << ",\"elapsed_s\":" << elapsed
+                   << ",\"mining_evidence\":false,\"hashrate\":null}\n";
+     } catch (...) {
+@@ -371,9 +408,10 @@
+     try {
+         if (argc == 2 && std::string(argv[1]) == "--host-validation") return host_validation();
+         int device = 0, time_launches = 0, panel_rows = 0, panel_cols = 0;
++        int device_arguments = 0;
++        bool time_packed = false, case_given = false;
+ #if defined(NEURO_GB202GEO1) || defined(NEURO_STOREC42)
+         bool packed_resources = false;
+-        int device_options = 0;
+ #endif
+         std::string selected_case;
+         for (int index = 1; index < argc; ++index) {
+@@ -382,6 +420,7 @@
+                 std::cout << "Usage: neuro_fullk_probe [--device N] [--case NAME]\n"
+                              "       neuro_fullk_probe --device N --case NAME --time-launches N\n"
+                              "       neuro_fullk_probe --device N --panel-rows R --panel-cols C [--time-launches N]\n"
++                             "       neuro_fullk_probe --device N --panel-rows R --panel-cols C --time-launches N --time-packed\n"
+ #ifdef NEURO_STOREC42
+                              "       neuro_fullk_probe --device N --packed-resources --panel-rows 1536 --panel-cols 5120\n"
+ #elif defined(NEURO_GB202GEO1)
+@@ -393,13 +432,13 @@
+ #endif
+                              "Default: verify all fixed arithmetic fixtures on the GPU.\n"
+                              "--time-launches (8..64) times that many queued launches with CUDA events.\n"
+-                             "Panel mode checks one coordinate_mix panel against the scalar reference.\n";
++                             "Panel mode checks one coordinate_mix panel against the scalar reference.\n"
++                             "--time-packed requires one --device, a compact panel, and --time-launches 8..64.\n"
++                             "it verifies both packed C variants, then times only launches with final_c=nullptr and leaves C untouched.\n";
+                 return 0;
+             }
+             if (arg == "--device" && index + 1 < argc) {
+-#if defined(NEURO_GB202GEO1) || defined(NEURO_STOREC42)
+-                ++device_options;
+-#endif
++                ++device_arguments;
+                 const std::string value = argv[++index];
+                 std::size_t consumed = 0;
+                 device = std::stoi(value, &consumed);
+@@ -412,6 +451,7 @@
+ #endif
+             } else if (arg == "--case" && index + 1 < argc) {
+                 selected_case = argv[++index];
++                case_given = true;
+             } else if (arg == "--time-launches" && index + 1 < argc) {
+                 if (time_launches != 0)
+                     throw std::invalid_argument("time-launches was given twice");
+@@ -420,6 +460,9 @@
+                 time_launches = std::stoi(value, &consumed);
+                 if (consumed != value.size() || time_launches < 8 || time_launches > 64)
+                     throw std::invalid_argument("time-launches must be an integer from 8 to 64");
++            } else if (arg == "--time-packed") {
++                if (time_packed) throw std::invalid_argument("--time-packed was given twice");
++                time_packed = true;
+             } else if ((arg == "--panel-rows" || arg == "--panel-cols") && index + 1 < argc) {
+                 int& slot = arg == "--panel-rows" ? panel_rows : panel_cols;
+                 if (slot != 0) throw std::invalid_argument("panel dimension was given twice");
+@@ -436,10 +479,24 @@
+         if (panel_rows != 0 && !selected_case.empty())
+             throw std::invalid_argument("panel mode does not take a gold fixture");
+ #if defined(NEURO_GB202GEO1) || defined(NEURO_STOREC42)
+-        if (packed_resources && (device_options != 1 || time_launches != 0 ||
++        if (packed_resources && (device_arguments != 1 || time_launches != 0 ||
+                                  !fullk::compact_panel({panel_rows, panel_cols})))
+             throw std::invalid_argument("--packed-resources requires one --device and a compact panel without timing");
+ #endif
++        if (time_packed) {
++            if (time_launches == 0 || device_arguments != 1 ||
++                panel_rows == 0 || panel_cols == 0 ||
++                case_given
++#if defined(NEURO_GB202GEO1) || defined(NEURO_STOREC42)
++                || packed_resources
++#endif
++               )
++                throw std::invalid_argument(
++                    "--time-packed requires one --device, --time-launches 8..64, "
++                    "a compact panel and no --case or --packed-resources");
++            if (!fullk::compact_panel({panel_rows, panel_cols}))
++                throw std::invalid_argument("--time-packed requires a compact panel");
++        }
+         if (panel_rows != 0) require_panel_shape(panel_rows, panel_cols);
+         if (!selected_case.empty()) {
+             bool exists = false;
+@@ -459,7 +516,8 @@
+         }
+ #endif
+         if (panel_rows != 0) {
+-            record_reference_panel(properties, panel_rows, panel_cols, time_launches, gpu_observed);
++            record_reference_panel(properties, panel_rows, panel_cols, time_launches,
++                                   gpu_observed, time_packed, launches);
+             return 0;
+         }
+         if (time_launches != 0) {
