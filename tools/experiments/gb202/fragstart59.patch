@@ -1,0 +1,81 @@
+--- a/native/cuda/fullk_lane.cuh
++++ b/native/cuda/fullk_lane.cuh
+@@ -214,5 +214,5 @@
+             #pragma unroll
+             for (int first = 0; first < 2; first += Group) {
+-#if defined(NEURO_BTFRAG45) || defined(NEURO_AFRAG46)
++#if defined(NEURO_BTFRAG45) || defined(NEURO_AFRAG46) || defined(NEURO_FRAGSTART59)
+                 if constexpr (Packed && Group == 1 && Transcript && Stripe == 2 &&
+                               Rows == 128 && Cols == 128) {
+@@ -239,5 +239,5 @@
+                         }
+                     }
+-#else
++#elif defined(NEURO_AFRAG46)
+                     // Keep all four Bt fragments. Reuse each A immediately
+                     // across the eight column pairs of one accumulator row.
+@@ -249,4 +249,29 @@
+                     for (int i = 0; i < 4; ++i) {
+                         std::uint32_t af[4];
++                        ldmatrix_x4(af, ap + i * 16 * 64);
++                        #pragma unroll
++                        for (int j = 0; j < 8; ++j) {
++                            const int pos = 2 * (j & 1);
++                            const std::uint32_t b[2] = {bf[j >> 1][pos], bf[j >> 1][pos + 1]};
++                            mma_16832(d[8 * i + j], af, b);
++                        }
++                    }
++#elif defined(NEURO_FRAGSTART59)
++                    // Load A0 and one Bt fragment, use it immediately for row
++                    // i=0, and keep every Bt for the remaining accumulator rows.
++                    std::uint32_t af[4];
++                    std::uint32_t bf[4][4];
++                    ldmatrix_x4(af, ap);
++                    #pragma unroll
++                    for (int p = 0; p < 4; ++p) {
++                        ldmatrix_x4(bf[p], bp + p * 16 * 64);
++                        #pragma unroll
++                        for (int q = 0; q < 2; ++q) {
++                            const std::uint32_t b[2] = {bf[p][2 * q], bf[p][2 * q + 1]};
++                            mma_16832(d[2 * p + q], af, b);
++                        }
++                    }
++                    #pragma unroll
++                    for (int i = 1; i < 4; ++i) {
+                         ldmatrix_x4(af, ap + i * 16 * 64);
+                         #pragma unroll
+--- a/tools/experiments/gb202/check_btfrag45.sh
++++ b/tools/experiments/gb202/check_btfrag45.sh
+@@ -11,4 +11,5 @@
+ grep -q NEURO_BTFRAG45 "$tmp/loop.inc"
+ grep -q NEURO_AFRAG46 "$tmp/loop.inc"
++grep -q NEURO_FRAGSTART59 "$tmp/loop.inc"
+ cat >"$tmp/check.cpp" <<'CPP'
+ #include <cassert>
+@@ -34,8 +35,18 @@
+                 const auto mma_16832 = [&](auto& dest, const auto& a, const auto& b) {
+                     const unsigned k = (ops / 32) * 32;
+-#ifdef NEURO_AFRAG46
++#if defined(NEURO_AFRAG46) || defined(NEURO_FRAGSTART59)
+                     const unsigned i = (ops % 32) / 8, j = ops % 8;
+ #else
+                     const unsigned i = ops % 4, j = (ops % 32) / 4;
++#endif
++                    const unsigned base = (ops / 32) * 8;
++#if defined(NEURO_FRAGSTART59)
++                    assert(loads == base + (i == 0 ? 2 + j / 2 : 5 + i));
++#elif defined(NEURO_AFRAG46)
++                    assert(loads == base + 5 + i);
++#elif defined(NEURO_BTFRAG45)
++                    assert(loads == base + 5 + j / 2);
++#else
++                    assert(loads == base + 8);
+ #endif
+                     assert(&dest == &d[8 * i + j]);
+@@ -58,5 +69,5 @@
+ }
+ CPP
+-for flag in '' '-DNEURO_BTFRAG45=1' '-DNEURO_AFRAG46=1'; do
++for flag in '' '-DNEURO_BTFRAG45=1' '-DNEURO_AFRAG46=1' '-DNEURO_FRAGSTART59=1'; do
+     printf '%s ' "${flag:-control}"
+     "${CXX:-c++}" -std=c++17 -Wall -Wextra -Werror -Wno-unknown-pragmas $flag \
