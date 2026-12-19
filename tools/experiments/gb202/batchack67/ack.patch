@@ -1,0 +1,114 @@
+diff --git a/native/tests/miner_engine_test.cpp b/native/tests/miner_engine_test.cpp
+index 0cf76a3..18acfb8 100644
+--- a/native/tests/miner_engine_test.cpp
++++ b/native/tests/miner_engine_test.cpp
+@@ -1297,6 +1297,101 @@ void compact_queued_error(const fs::path& path) {
+     require(next.series == plan.series + 1 && next.index == 0 && next.seed != plan.seed,
+             "reopened queued winner reused an attempt or skipped a series");
+ }
++
++// The previous test leaves the winning share queued. Here it must cross the
++// real submit boundary and remain unanswered while the final attempt fails.
++// Release the reply only after the engine has closed admission to new work.
++void compact_sent_unconfirmed_error(const fs::path& path) {
++    constexpr auto last = neuro::pearl::max_attempts - 1;
++    const auto notification = notify("sent-win", easy_target());
++    ScriptPool pool;
++    pool.push(notification);
++    Coordinator coordinator;
++    MinerLedger ledger(path, "sent-win");
++    auto opt = options();
++    opt.shape = {1536, 5120};
++    opt.defer_a_noise = opt.reserve_group = true;
++    opt.result_queue_cap = batch_capacity(opt.shape);
++    opt.max_attempts = last + 2;
++    auto job = parse_message(notification).job;
++    job.shape = opt.shape;
++    const auto plan = ledger.claim(job, true, false);
++    const auto winning_tile = compact_tile(job, plan, last - 1);
++    EngineStats stats;
++    unsigned calls = 0, scans = 0;
++    const auto fault_after_send = [&] {
++        if (!wait_until([&] { return stats.submits == 1; }, 5000))
++            throw std::runtime_error("winner was not sent before the compact fault");
++        throw std::runtime_error("compact sent final fault");
++    };
++    opt.scan_batch = [&](std::uint32_t count, const NextPanel& next,
++                         const std::function<void()>& before_wait) {
++        const auto* input = next();
++        if (count != 1 || !input || input->signal_attempt != scans++)
++            throw std::runtime_error("wrong scan before sent fault");
++        if (before_wait) before_wait();
++        if (input->signal_attempt == last) fault_after_send();
++        return std::vector<int>{input->signal_attempt == last - 1 ? 0 : -1};
++    };
++    const Compute compute = [&](const neuro::fullk::Input& input) {
++        ++calls;
++        if (input.signal_attempt == last) fault_after_send();
++        if (input.signal_attempt != last - 1) return miss_result(input);
++        return winning_tile;
++    };
++    std::atomic<bool> stop{false};
++    std::thread worker([&] { run_miner(coordinator, ledger, pool, compute, opt, stop, stats); });
++    StopJoin join{stop, worker};
++    require(wait_until([&] { return stop.load(); }, 5000),
++            "sent winner fault did not stop compute");
++    // No automatic ACK was configured. The share is on the wire but unresolved
++    // at the confirmed stop boundary; only now may its reply be delivered.
++    const bool unconfirmed = stats.submits == 1 && stats.accepted == 0 &&
++        pool.count_method("mining.submit") == 1 && pool.submit_has("\"id\":2,");
++    const auto pending = ledger.report_json();
++    require(unconfirmed && stats.fatal && stats.errors == 1 && !stats.unknown &&
++                !stats.rejected && !stats.unmatched_responses &&
++                report_field(pending, "sent-win", "series") == static_cast<int>(plan.series) &&
++                report_field(pending, "sent-win", "next") == static_cast<int>(last + 1) &&
++                report_field(pending, "sent-win", "uncertain") == 1,
++            "winner was not sent and pending at the compact fault");
++    std::string cause;
++    {
++        std::lock_guard<std::mutex> lock(stats.text_mu);
++        cause = stats.last_error;
++    }
++    pool.push(R"({"id":2,"result":true})");
++    worker.join();
++#if defined(NEURO_BATCHDIRECT66) && NEURO_BATCHDIRECT66 == 1
++    require(scans == 0 && calls == last + 1,
++            "direct sent fault repeated or skipped an attempt");
++#else
++    require(scans == last + 1 && calls == 1,
++            "batch sent fault repeated or skipped a replay");
++#endif
++    require(stats.fatal && stats.errors == 1 && stats.accepted == 1 && stats.rejected == 0 &&
++                stats.submits == 1 && !stats.unknown && stats.unmatched_responses == 0 &&
++                stats.connections == 1 && stats.attempts == last && stats.misses == last - 1 &&
++                stats.found == 1 && !stats.cancelled && !stats.stale &&
++                pool.count_method("mining.submit") == 1 && ledger.healthy() &&
++                !cause.empty() && cause.find("compact sent final fault") != std::string::npos &&
++                stats.last_error == cause,
++            "sent winner reply lost acceptance, repeated a send or replaced the error: " +
++                stats.last_error);
++    // Recovery can retire an unfinished attempt. Check settlement in the
++    // live ledger first, before opening a fresh reader on the persisted copy.
++    require(report_field(ledger.report_json(), "sent-win", "series") == -1,
++            "sent winner or failed attempt left open before recovery");
++    const auto copy = fs::path(path.string() + ".stopped");
++    fs::copy_file(path, copy);
++    MinerLedger reopened(copy, "sent-win");
++    const auto next = reopened.claim(job);
++    const auto report = reopened.report_json();
++    require(reopened.healthy() && next.series == plan.series + 1 && next.index == 0 &&
++                next.seed != plan.seed && report_field(report, "sent-win", "next") == 0 &&
++                report_field(report, "sent-win", "uncertain") == 0,
++            "reopened accepted winner reused an attempt or left an uncertain send");
++}
+ #endif
+
+ #if defined(NEURO_BATCHRES62) && (!defined(NEURO_BATCHDIRECT66) || NEURO_BATCHDIRECT66 == 0)
+@@ -2168,6 +2263,7 @@ int main() {
+ #endif
+ #if defined(NEURO_BATCHDIRECT66)
+         compact_queued_error(dir.root / "batch-queued-fault.ledger");
++        compact_sent_unconfirmed_error(dir.root / "batch-sent-fault.ledger");
+ #endif
+         batch_hits(dir.root / "batch-hits.ledger", false);
+         batch_hits(dir.root / "batch-hit-error.ledger", true);
