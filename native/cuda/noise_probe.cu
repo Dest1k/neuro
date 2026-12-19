@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <iostream>
 #include <memory>
@@ -54,6 +55,20 @@ void compare_bytes(const std::vector<std::int8_t>& actual, const std::vector<std
             throw std::runtime_error(std::string(name) + " mismatch at " + std::to_string(i));
     }
 }
+
+constexpr int compact_repeats = 64;
+
+struct EventPair {
+    EventPair() = default;
+    EventPair(const EventPair&) = delete;
+    EventPair& operator=(const EventPair&) = delete;
+    cudaEvent_t start{};
+    cudaEvent_t stop{};
+    ~EventPair() {
+        if (start) cudaEventDestroy(start);
+        if (stop) cudaEventDestroy(stop);
+    }
+};
 
 int check_shape(int device, int rows, int cols, std::uint32_t attempt, bool fuse_only = false) {
     const auto prepared = prepare(rows, cols, attempt);
@@ -100,7 +115,7 @@ int check_shape(int device, int rows, int cols, std::uint32_t attempt, bool fuse
     return static_cast<int>(a_count + transcript_count);
 }
 
-int check_compact() {
+int check_compact(double* timed_seconds = nullptr) {
     constexpr int rows = 1536, cols = 5120, inner = neuro::fullk::inner;
     constexpr int slots = 64;
     constexpr std::int8_t poison = 0x5a;
@@ -142,6 +157,27 @@ int check_compact() {
                                        rows, inner, neuro::fullk::rank, pairs.get(), uniform.get(),
                                        noisy.get(), nullptr, &map, packed_output);
         };
+        const auto verify_packed = [&](const char* name) {
+            check_cuda(cudaMemcpy(scratch.data(), pairs.get(), scratch.size(), cudaMemcpyDeviceToHost),
+                       "download compact permutation pairs");
+            if (!std::equal(expected_pairs.begin(), expected_pairs.end(), scratch.begin()) ||
+                !std::all_of(scratch.begin() + 2 * inner, scratch.end(),
+                             [](std::uint8_t x) { return x == 0xff; }))
+                throw std::runtime_error("packed index bytes or trailing scratch mismatch");
+            check_cuda(cudaMemcpy(got.data(), noisy.get(), count, cudaMemcpyDeviceToHost),
+                       "download compact noisy A");
+            // Walk physical 16-byte vectors in order. Decode the K64 slab,
+            // row transpose and bank swizzle independently of the writer.
+            std::fill(logical.begin(), logical.end(), poison);
+            for (int v = 0; v < rows * inner / 16; ++v) {
+                const int slab = v / (128 * 4);
+                const int p = (slab / 64) * 128 + (v / 4) % 128;
+                const int row = (p / 64) * 64 + (p % 8) * 8 + (p / 8) % 8;
+                const int k = (slab % 64) * 64 + ((v % 4) ^ ((p / 2) % 4)) * 16;
+                std::copy_n(got.data() + v * 16, 16, logical.data() + row * inner + k);
+            }
+            compare_bytes(logical, prepared.noisy.a, (std::string(name) + " packed").c_str());
+        };
         const auto verify = [&](const char* name) {
             check_cuda(cudaMemcpy(signal.get(), packed.data(), packed.size(), cudaMemcpyHostToDevice),
                        "upload compact signal");
@@ -150,28 +186,10 @@ int check_compact() {
                 check_cuda(cudaMemset(pairs.get(), 0xff, scratch.size()), "poison pair scratch");
                 check_cuda(launch(packed_output), "launch compact A-noise fuse");
                 if (packed_output) {
-                    check_cuda(cudaMemcpy(scratch.data(), pairs.get(), scratch.size(), cudaMemcpyDeviceToHost),
-                               "download compact permutation pairs");
-                    if (!std::equal(expected_pairs.begin(), expected_pairs.end(), scratch.begin()) ||
-                        !std::all_of(scratch.begin() + 2 * inner, scratch.end(),
-                                     [](std::uint8_t x) { return x == 0xff; }))
-                        throw std::runtime_error("packed index bytes or trailing scratch mismatch");
-                }
-                check_cuda(cudaMemcpy(got.data(), noisy.get(), count, cudaMemcpyDeviceToHost),
-                           "download compact noisy A");
-                if (packed_output) {
-                    // Walk physical 16-byte vectors in order. Decode the K64 slab,
-                    // row transpose and bank swizzle independently of the writer.
-                    std::fill(logical.begin(), logical.end(), poison);
-                    for (int v = 0; v < rows * inner / 16; ++v) {
-                        const int slab = v / (128 * 4);
-                        const int p = (slab / 64) * 128 + (v / 4) % 128;
-                        const int row = (p / 64) * 64 + (p % 8) * 8 + (p / 8) % 8;
-                        const int k = (slab % 64) * 64 + ((v % 4) ^ ((p / 2) % 4)) * 16;
-                        std::copy_n(got.data() + v * 16, 16, logical.data() + row * inner + k);
-                    }
-                    compare_bytes(logical, prepared.noisy.a, (std::string(name) + " packed").c_str());
+                    verify_packed(name);
                 } else {
+                    check_cuda(cudaMemcpy(got.data(), noisy.get(), count, cudaMemcpyDeviceToHost),
+                               "download compact noisy A");
                     compare_bytes(got, prepared.noisy.a, name);
                 }
                 compared += static_cast<int>(count);
@@ -179,6 +197,29 @@ int check_compact() {
         };
         verify("compact noisy A");
         if (attempt == 7) {
+            if (timed_seconds) {
+                check_cuda(launch(true), "warm compact packed fuse");
+                // Drop warmup output before the start event in this same stream.
+                // A missing timed write must not inherit a valid panel or indices.
+                check_cuda(cudaMemsetAsync(noisy.get(), 0xa5, count, nullptr), "reset compact output");
+                check_cuda(cudaMemsetAsync(pairs.get(), 0xff, scratch.size(), nullptr), "reset compact pairs");
+                check_cuda(cudaStreamSynchronize(nullptr), "synchronize compact warmup");
+                {
+                    EventPair events;
+                    check_cuda(cudaEventCreate(&events.start), "cudaEventCreate");
+                    check_cuda(cudaEventCreate(&events.stop), "cudaEventCreate");
+                    check_cuda(cudaEventRecord(events.start, nullptr), "record compact start");
+                    for (int repeat = 0; repeat < compact_repeats; ++repeat)
+                        check_cuda(launch(true), "timed compact packed fuse");
+                    check_cuda(cudaEventRecord(events.stop, nullptr), "record compact stop");
+                    check_cuda(cudaEventSynchronize(events.stop), "synchronize compact interval");
+                    float milliseconds = 0;
+                    check_cuda(cudaEventElapsedTime(&milliseconds, events.start, events.stop),
+                               "elapsed compact interval");
+                    *timed_seconds = static_cast<double>(milliseconds) / 1000.0;
+                }
+                verify_packed("post-interval compact noisy A");
+            }
             // Force a repeated logical row even when this seed has no collisions.
             assign(prepared.mutation_rows.back(), slots);
             verify("remapped compact noisy A");
@@ -214,23 +255,20 @@ double cpu_fuse_seconds(const neuro::pearl::PreparedInput& prepared) {
 
 double gpu_fuse_seconds(const neuro::pearl::PreparedInput& prepared, std::int8_t* signal, std::int8_t* noisy,
                         std::uint32_t* pairs, std::int8_t* uniform) {
-    cudaEvent_t start{};
-    cudaEvent_t stop{};
-    check_cuda(cudaEventCreate(&start), "cudaEventCreate");
-    check_cuda(cudaEventCreate(&stop), "cudaEventCreate");
-    check_cuda(cudaEventRecord(start), "record start");
+    EventPair events;
+    check_cuda(cudaEventCreate(&events.start), "cudaEventCreate");
+    check_cuda(cudaEventCreate(&events.stop), "cudaEventCreate");
+    check_cuda(cudaEventRecord(events.start), "record start");
     for (int repeat = 0; repeat < 64; ++repeat) {
         check_cuda(launch_fuse_noisy_a(signal, prepared.a_noise_seed.data(), PEARL_SEED_LABEL_A,
                                        prepared.noisy.shape.rows, neuro::fullk::inner, neuro::fullk::rank, pairs,
                                        uniform, noisy, nullptr),
                    "timed fuse");
     }
-    check_cuda(cudaEventRecord(stop), "record stop");
-    check_cuda(cudaEventSynchronize(stop), "synchronize interval");
+    check_cuda(cudaEventRecord(events.stop), "record stop");
+    check_cuda(cudaEventSynchronize(events.stop), "synchronize interval");
     float milliseconds = 0;
-    check_cuda(cudaEventElapsedTime(&milliseconds, start, stop), "elapsed");
-    cudaEventDestroy(start);
-    cudaEventDestroy(stop);
+    check_cuda(cudaEventElapsedTime(&milliseconds, events.start, events.stop), "elapsed");
     return static_cast<double>(milliseconds) / 1000.0;
 }
 
@@ -238,28 +276,52 @@ double gpu_fuse_seconds(const neuro::pearl::PreparedInput& prepared, std::int8_t
 
 int main(int argc, char** argv) {
     try {
-        bool timing = false, tall = false, compact = false;
+        bool timing = false, tall = false, compact = false, time_compact = false;
         for (int i = 1; i < argc; ++i) {
             const std::string arg = argv[i];
             if (arg == "--time") timing = true;
+            else if (arg == "--time-compact") time_compact = true;
             else if (arg == "--tall") tall = true;
             else if (arg == "--compact") compact = true;
             else if (arg == "--device" && i + 1 < argc) ++i;
-            else throw std::invalid_argument("usage: neuro_noise_probe [--device N] [--time] [--tall] [--compact]");
+            else throw std::invalid_argument(
+                "usage: neuro_noise_probe [--device N] [--time] [--time-compact] [--tall] [--compact]");
         }
         int device = 0;
         for (int i = 1; i < argc; ++i) {
             if (std::string(argv[i]) == "--device" && i + 1 < argc) device = std::stoi(argv[++i]);
         }
+        if (timing && time_compact)
+            throw std::invalid_argument("--time and --time-compact are mutually exclusive");
+        if (time_compact) compact = true;
         check_cuda(cudaSetDevice(device), "cudaSetDevice");
         cudaDeviceProp properties{};
         check_cuda(cudaGetDeviceProperties(&properties, device), "cudaGetDeviceProperties");
         if (properties.major != 12 || properties.minor != 0)
             throw std::runtime_error("noise fuse probe expects SM120");
+        double compact_seconds = 0.0;
         const int compared = check_shape(device, 128, 128, 0) + check_shape(device, 1024, 1024, 0) +
                              check_shape(device, 1024, 1024, 7) +
                              (tall ? check_shape(device, 8192, 8192, 63, true) : 0) +
-                             (compact ? check_compact() : 0);
+                             (compact ? check_compact(time_compact ? &compact_seconds : nullptr) : 0);
+        if (time_compact) {
+            if (!(compact_seconds > 0) || !std::isfinite(compact_seconds))
+                throw std::runtime_error("invalid compact CUDA event interval");
+            std::cout << "{\"schema\":\"neuro.noise_fuse_probe.v1\",\"status\":\"PASS\",\"exact\":true,"
+                      << "\"compared\":" << compared
+                      << ",\"mode\":\"time-compact\","
+                      << "\"workload\":\"resident packed_output 1536x5120 attempt 7 normal map\","
+                      << "\"timer\":\"cuda_events\","
+                      << "\"timed_fuse_calls\":" << compact_repeats << ','
+                      << "\"post_interval_verified\":true,"
+                      << "\"post_interval_a_bytes\":" << 1536 * neuro::fullk::inner << ','
+                      << "\"warmup_fuse_calls\":1,"
+                      << "\"units\":\"seconds\","
+                      << "\"elapsed_seconds\":" << compact_seconds
+                      << ",\"gpu_execution_observed\":true,\"mining_evidence\":false,\"hashrate\":null,"
+                      << "\"live_pool\":false}\n";
+            return 0;
+        }
         if (!timing) {
             std::cout << "{\"schema\":\"neuro.noise_fuse_probe.v1\",\"status\":\"PASS\",\"exact\":true,"
                       << "\"compared\":" << compared
