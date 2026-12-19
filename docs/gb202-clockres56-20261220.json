@@ -1,0 +1,221 @@
+{
+  "probes": [
+    {
+      "accepted": true,
+      "age_ns": 329060605,
+      "center_high_ns": 789799225,
+      "center_low_ns": 774210152,
+      "checks": {
+        "c_le_d": true,
+        "d_le_hi": true,
+        "delay": true,
+        "dispersion": true,
+        "echo": true,
+        "flags": true,
+        "header": true,
+        "kernel_stamp": true,
+        "leap": true,
+        "length": true,
+        "lo_le_c": true,
+        "lower_ok": true,
+        "nonce": true,
+        "ntp_order": true,
+        "posted_age": true,
+        "posted_boot": true,
+        "posted_wall": true,
+        "read_age": true,
+        "read_boot": true,
+        "read_wall": true,
+        "receive_order": true,
+        "received": true,
+        "remote_span": true,
+        "rtt": true,
+        "sent": true,
+        "sign_known": true,
+        "source": true,
+        "stratum": true,
+        "subsecond": true,
+        "upper_ok": true,
+        "version": true
+      },
+      "hi_ns": 954277973,
+      "includes_zero": false,
+      "lo_ns": 609768474,
+      "overlap_ns": null,
+      "overlap_ok": null,
+      "posted_ns": 74140,
+      "prep_ns": 196795882,
+      "ready_ns": 196530704,
+      "reserve_ns": 7776001,
+      "rtt_ns": 328982462,
+      "sample_ns": 329060509,
+      "server_span_ns": 24966,
+      "slack_ns": 328883356,
+      "uncertainty_ns": 172254750,
+      "valid": true
+    },
+    {
+      "accepted": false,
+      "age_ns": 536621740,
+      "center_high_ns": 971261690,
+      "center_low_ns": 955679308,
+      "checks": {
+        "c_le_d": true,
+        "d_le_hi": true,
+        "delay": true,
+        "dispersion": true,
+        "echo": true,
+        "flags": true,
+        "header": true,
+        "kernel_stamp": true,
+        "leap": true,
+        "length": true,
+        "lo_le_c": true,
+        "lower_ok": true,
+        "nonce": true,
+        "ntp_order": true,
+        "posted_age": true,
+        "posted_boot": true,
+        "posted_wall": true,
+        "read_age": true,
+        "read_boot": true,
+        "read_wall": true,
+        "receive_order": true,
+        "received": true,
+        "remote_span": true,
+        "rtt": false,
+        "sent": true,
+        "sign_known": true,
+        "source": true,
+        "stratum": true,
+        "subsecond": true,
+        "upper_ok": false,
+        "version": true
+      },
+      "hi_ns": 1239507738,
+      "includes_zero": false,
+      "lo_ns": 687463639,
+      "overlap_ns": null,
+      "overlap_ok": null,
+      "posted_ns": 60758,
+      "prep_ns": 148526352,
+      "ready_ns": 148192880,
+      "reserve_ns": 7776001,
+      "rtt_ns": 536503648,
+      "sample_ns": 536620613,
+      "server_span_ns": 11552,
+      "slack_ns": 536431338,
+      "uncertainty_ns": 276022050,
+      "valid": false
+    }
+  ],
+  "offsets_ns": {
+    "applied": 17205736,
+    "drained": 1038308440,
+    "opened": 4574466903,
+    "health": 4715502534,
+    "request": 11004761310,
+    "first_check": 35111927109,
+    "confirmed": 55451465645
+  },
+  "socket_checks": {
+    "before": [
+      [
+        "paired",
+        40221020
+      ],
+      [
+        "paired",
+        79312012
+      ]
+    ],
+    "switch": [
+      [
+        [
+          "sender",
+          36778499
+        ],
+        [
+          "paired",
+          77084185
+        ],
+        [
+          "paired",
+          116860665
+        ]
+      ],
+      [
+        [
+          "paired",
+          40796546
+        ],
+        [
+          "paired",
+          81082918
+        ]
+      ],
+      [
+        [
+          "paired",
+          39952980
+        ],
+        [
+          "paired",
+          79785453
+        ]
+      ],
+      [
+        [
+          "paired",
+          40384160
+        ],
+        [
+          "paired",
+          81372965
+        ]
+      ]
+    ]
+  },
+  "idle_samples": 2,
+  "idle": {
+    "active": 0,
+    "busy": false,
+    "clients": 0,
+    "complete": true,
+    "frozen": 0,
+    "paused": false,
+    "queued": 0,
+    "unknown": 0
+  },
+  "return": {
+    "auth": [
+      200,
+      200,
+      401
+    ],
+    "tp_count": 4,
+    "miner_cards": 4,
+    "old_enabled": true,
+    "stock": true,
+    "synchronized": false,
+    "transient_files": 22,
+    "removed": true,
+    "same_units": true,
+    "model": {
+      "cached_tokens": 256,
+      "completion_tokens": 64,
+      "content_sha256": "d2c0457690d2f359209d456eb50260d812927696116c9fe1eb08b444b49329d3",
+      "content_ttft_ms": 985.852659,
+      "done_ms": 1714.049607,
+      "http_status": 200,
+      "ok": true,
+      "prompt_tokens": 371,
+      "ttft_ms": 985.852659
+    },
+    "first_check_active": 1,
+    "final_active": 0,
+    "final_frozen": 0
+  },
+  "timesync_stop_intent": false,
+  "rollback_pending": false
+}
