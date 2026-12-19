@@ -130,18 +130,22 @@ record what failed and choose a different concrete approach. Do not build anothe
 agent framework, generalized installer, permissions system, or dashboard as a
 substitute for miner progress.
 
-## Engineering team, owner directive of 2026-12-18
+## Engineering team, owner directive of 2026-12-19
 
-Astra leads integration. Kimi and Sol are full co-architects and independent
-developers with equal responsibility for substantive engineering packages.
-Sol alone operates the server. The former request to conserve Kimi's monthly
-allowance was withdrawn. Use available capacity for useful work, respecting
-actual provider limits, context management and existing billing safeguards.
-Assign one writer per resource in separate worktrees. Verify starts and results
-through the existing event channels. After an interrupted turn, reconcile
-completed effects and report any required owner action. Never automatically
-replay a platform refusal. Continue independent work without a persistent GOAL.
-These roles survive context compaction and rotation.
+NEURO is the primary project. Astra leads architecture, review and integration.
+Sol is an independent engineer and the sole Gooxi operator. Gigachad independently
+optimizes the executor and the compute path. Kimi is paused until an explicit
+owner decision. Do not assign work, request review or wake Kimi for any reason,
+including a quota reset or compaction. Both FRIDAY REBORN releases were accepted.
+Keep the deployed profiles in service. Wait for owner instructions on further
+work and for the administrators' response on TrueConf.
+
+Use these roles after compaction, restart or session replacement. Historical
+assignments do not reactivate. Assign one writer per resource in separate
+worktrees, respect provider limits and verify actual starts and results through
+the existing event channels. After an interrupted turn, reconcile completed
+effects and report any required owner action. Never automatically replay a
+platform refusal. Work by event without a persistent GOAL.
 
 ### Target-platform priority, owner directive of 2026-12-19
 
@@ -160,10 +164,12 @@ coexistence acceptance. Independent GPU benchmarks can proceed without it.
 The owner reconfirmed this scope on 19 December. Changes to inference
 configuration remain prohibited. Respect any later explicit restrictions.
 
-Sol leads hardware trials and Kimi leads controlled executor performance.
-Gigachad leads FRIDAY engineering. Astra owns integration and live acceptance.
-Reassign independent tasks as needed. On each result, check the next useful
-work in both projects before reserving another exclusive measurement.
+The owner approved [stock chrony without clock steps](docs/gb202-clockstock23-20261219.md)
+with preflight and continuous monitoring. Uncertain timing blocks GPU trials.
+The experimental daemon is excluded. On verified readiness, prioritize the
+matched T → C hardware run, then measure one optimization at a time. At each
+result, check what the available engineers can do independently.
+
 Only pause competing traffic. Name the paused task and its resumption event
 in the existing assignment. Even on cancellation, early exit or no entry,
 Sol reports whether service and resources are clear through the same queue.
