@@ -1,0 +1,23 @@
+--- a/native/cuda/mining_cuda.cu
++++ b/native/cuda/mining_cuda.cu
+@@ -309,12 +309,15 @@
+ // The source can be the row-major copy currently owned by bt_fallback.
+ void pack_compact_bt(Uploads& uploads, const std::int8_t* src, int rows) {
+     std::vector<std::int8_t> packed(static_cast<std::size_t>(rows) * fullk::inner);
++    constexpr int row_block = 16;
+     for (int base = 0; base < rows; base += 128) {
+-        for (int k0 = 0; k0 < fullk::inner; k0 += 64) {
+-            for (int p = base; p < base + 128; ++p) {
+-                const auto* row = src + compact::bt_row(p) * fullk::inner;
+-                for (int k = k0; k < k0 + 64; k += 16)
+-                    std::memcpy(packed.data() + compact::offset(p, k), row + k, 16);
++        for (int block = base; block < base + 128; block += row_block) {
++            for (int k0 = 0; k0 < fullk::inner; k0 += 64) {
++                for (int p = block; p < block + row_block; ++p) {
++                    const auto* row = src + compact::bt_row(p) * fullk::inner;
++                    for (int k = k0; k < k0 + 64; k += 16)
++                        std::memcpy(packed.data() + compact::offset(p, k), row + k, 16);
++                }
+             }
+         }
+     }
