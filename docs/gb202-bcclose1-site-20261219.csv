@@ -1,0 +1,17 @@
+section,part,duration_ns
+idle,cleanuid,10605609
+idle,list-jobs,10915636
+idle,list-units,20569587
+idle,pgrep,114130656
+idle,show,34378406
+idle,remaining,1687553
+after_idle,idle_end-to-pair_begin,3079035
+after_idle,pair_begin-to-pair_read,2015667
+after_idle,pair_read-to-pair_end,1240948
+after_idle,pair_end-to-five_begin,161110
+after_idle,five_begin-to-five_read,2118115
+after_idle,five_read-to-six_begin,1248565
+after_idle,six_begin-to-six_read,1339074
+after_idle,six_read-to-six_end,1776960
+after_idle,six_end-to-checked,4316020
+after_idle,checked-to-end,334128
