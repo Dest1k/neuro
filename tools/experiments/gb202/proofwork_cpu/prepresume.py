@@ -1,4 +1,4 @@
-"""Measure resume after the controller reads NDRAIN2 3, one process at a time."""
+"""Time GRANT after ACK 3 and the optional second HOLD through controller receipt."""
 import argparse
 import collections
 import hashlib
@@ -20,12 +20,13 @@ def rows(output, name):
 
 
 def parse(output, scenario, generation, order, pair):
-    assert scenario in ("resume", "resume_hold")
+    assert scenario in ("resume", "resume_hold", "resume_split")
     assert output.startswith("rayon 2\n")
 
     def only(name):
-        (line,) = rows(output, name)
-        return line[1:]
+        found = rows(output, name)
+        assert len(found) == 1, name
+        return found[0][1:]
 
     assert only("group") == [scenario, generation]
     prepare, compute, done, read3, read5, drop0, drop1, eof, received, read4, admit, admitted = (
@@ -37,7 +38,9 @@ def parse(output, scenario, generation, order, pair):
     resume = scenario == "resume"
     assert stats == ([1, 0, 61440, 0, 0, 0, 1, 0, 0, 1000, 0, 1] if resume else
                      [0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1])
-    assert owner == drop_owner > 0 and releases == 1 and not drop1 and not eof
+    assert owner == drop_owner > 0 and not eof
+    assert releases in (1, 2) and (releases == 2) == bool(drop1)
+    assert not resume or releases == 1
     assert (calls, admitted, attempt, compute_owner) == (
         (1, 1, 0, owner) if resume else (0, 0, -1, 0)
     )
@@ -73,7 +76,9 @@ def parse(output, scenario, generation, order, pair):
         "admit": admit - grant,
         "read_to_admit": admit - read4,
     }
+    same_read = None
     if resume:
+        assert not rows(output, "receipt5")
         completed, authorized, previous = map(int, events[2][2:])
         assert not read5 and previous == 0
         assert read4 <= authorized <= admit <= compute <= done <= completed
@@ -81,74 +86,139 @@ def parse(output, scenario, generation, order, pair):
                        compute_done=done - compute, receive_to_compute=compute - received)
     else:
         second = commands[4][1]
+        if scenario == "resume_split":
+            perm = int(only("perm")[0])
+            assert prepare <= perm <= second
         seen5, ack5 = int(events[2][2]), int(events[2][6])
         assert not compute and not done and second <= read5 <= seen5 <= ack5 <= admit
-        assert read4 <= read5
+        received5, together = map(int, only("receipt5"))
+        assert together in (0, 1) and ack5 <= received5
+        same_read = bool(together)
+        assert read4 <= read5 and (not same_read or read4 == read5)
+        if drop1:
+            assert not same_read and seen5 <= drop1 <= ack5
         metrics.update(grant_to_hold=second - grant, second_read=read5 - second,
                        ack5=ack5 - second, read_to_ack5=ack5 - read5,
-                       second_admit=admit - second, receive_to_deny=admit - received)
+                       ack5_received=received5 - second, ack5_to_receive=received5 - ack5,
+                       second_admit=admit - second, receive_to_deny=admit - received,
+                       second_reclaim=drop1 - second if drop1 else None)
 
     return {
         "scenario": scenario, "generation": generation, "order": order, "pair": pair,
         "attempt": attempt, "cancelled": stats[5], "next": stats[-1],
-        "events": sequence, "releases": releases, "metrics_ns": metrics,
+        "events": sequence, "releases": releases, "same_read": same_read, "metrics_ns": metrics,
     }
 
 
-def collect(binary):
+def compare(selected):
+    """Report each metric on exactly the pairs where both values exist."""
+    columns = collections.defaultdict(list)
+    for base, candidate in selected:
+        left, right = base["metrics_ns"], candidate["metrics_ns"]
+        assert left.keys() == right.keys()
+        for key in left:
+            if left[key] is not None and right[key] is not None:
+                columns[key].append((left[key], right[key]))
+    return {
+        key: {
+            "baseline": statistics.median(a for a, _ in values),
+            "candidate": statistics.median(b for _, b in values),
+            "median": statistics.median(b - a for a, b in values),
+            "candidate_faster": sum(b < a for a, b in values),
+            "pairs": len(values),
+        }
+        for key, values in sorted(columns.items())
+    }
+
+
+def group(record):
+    if record["same_read"] is None:
+        return "resume"
+    return ("joint" if record["same_read"] else "separate") + str(record["releases"])
+
+
+def collect(baseline, candidate=None, *, interleave=False):
     if not __debug__:
         raise RuntimeError("Enable assertions for evidence validation")
-    binary = binary.resolve(strict=True)
-    records = []
+    baseline = baseline.resolve(strict=True)
+    candidate = candidate.resolve(strict=True) if candidate else baseline
+    records, pairs = [], []
     with tempfile.TemporaryDirectory(prefix="prepresume-") as directory:
         root = Path(directory)
         template = root / "initial"
-        subprocess.run([sys.executable, "-IBS", ISOLATE, binary, "init", template],
+        subprocess.run([sys.executable, "-IBS", ISOLATE, baseline, "init", template],
                        cwd=root, check=True, stdout=subprocess.DEVNULL, timeout=20)
-        for order, scenarios in enumerate((("resume", "resume_hold"), ("resume_hold", "resume"))):
+        for block, scenarios in enumerate((("resume", "resume_hold", "resume_split"),
+                                           ("resume_split", "resume_hold", "resume"))):
             for pair in range(4):
+                order = (block + pair) % 2 if interleave else block
                 for scenario_index, scenario in enumerate(scenarios):
-                    generation = f"{order * 8 + pair * 2 + scenario_index + 1:032x}"
-                    work = root / f"order-{order}-pair-{pair}-{scenario}"
-                    work.mkdir()
-                    ledger = work / "job"
-                    shutil.copyfile(template, ledger)
-                    output = subprocess.run(
-                        [sys.executable, "-IBS", ISOLATE, binary, "run", ledger,
-                         generation, scenario], cwd=work, stdout=subprocess.PIPE,
-                        text=True, timeout=20, check=True,
-                    ).stdout
-                    records.append(parse(output, scenario, generation, order, pair))
+                    generation = f"{block * 12 + pair * 3 + scenario_index + 1:032x}"
+                    matched = []
+                    for variant in ((0, 1) if order == 0 else (1, 0)):
+                        binary = baseline if variant == 0 else candidate
+                        work = root / f"order-{order}-pair-{pair}-{scenario}-{variant}"
+                        work.mkdir()
+                        ledger = work / "job"
+                        shutil.copyfile(template, ledger)
+                        output = subprocess.run(
+                            [sys.executable, "-IBS", ISOLATE, binary, "run", ledger,
+                             generation, scenario], cwd=work, stdout=subprocess.PIPE,
+                            text=True, timeout=20, check=True,
+                        ).stdout
+                        record = parse(output, scenario, generation, order, pair)
+                        record["variant"] = variant
+                        records.append(record)
+                        matched.append(record)
+                    base, integrated = matched if matched[0]["variant"] == 0 else matched[::-1]
+                    metrics = base["metrics_ns"]
+                    pairs.append({"scenario": scenario, "order": order, "pair": pair,
+                                  "metrics_ns": {metric: integrated["metrics_ns"][metric]
+                                                 - metrics[metric] for metric in metrics
+                                                 if metrics[metric] is not None
+                                                 and integrated["metrics_ns"][metric] is not None}})
     summary = {}
-    for scenario in ("resume", "resume_hold"):
+    for scenario in ("resume", "resume_hold", "resume_split"):
         selected = [r for r in records if r["scenario"] == scenario]
-        metrics = sorted({m for r in selected for m in r["metrics_ns"] if r["metrics_ns"][m] is not None})
+        matched_pairs = []
+        by_read = collections.defaultdict(list)
+        for i in range(0, len(selected), 2):
+            left, right = sorted(selected[i:i + 2], key=lambda r: r["variant"])
+            assert (left["variant"], right["variant"]) == (0, 1)
+            assert all(left[k] == right[k] for k in ("generation", "order", "pair"))
+            matched_pairs.append((left, right))
+            by_read[group(left) + "->" + group(right)].append((left, right))
         summary[scenario] = {
-            "median_metrics_ns": {
-                metric: statistics.median(r["metrics_ns"][metric] for r in selected
-                                          if r["metrics_ns"][metric] is not None)
-                for metric in metrics
-            },
+            "paired_ns": compare(matched_pairs),
+            "by_read_ns": {key: compare(items) for key, items in sorted(by_read.items())},
             "attempts": dict(collections.Counter(str(r["attempt"]) for r in selected)),
             "cancelled": dict(collections.Counter(str(r["cancelled"]) for r in selected)),
             "next": dict(collections.Counter(str(r["next"]) for r in selected)),
         }
     return {
-        "schema": "neuro.prepresume.v2",
+        "schema": "neuro.prepread.v2",
         "max_processes_at_once": 1,
+        "interleave": interleave,
         "processes": len(records),
         "records": records,
+        "pairs": pairs,
         "summary": summary,
-        "binary_sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
+        "binary_sha256": {
+            "baseline": hashlib.sha256(baseline.read_bytes()).hexdigest(),
+            "candidate": hashlib.sha256(candidate.read_bytes()).hexdigest(),
+        },
     }
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("binary", type=Path)
+    parser.add_argument("baseline", type=Path)
+    parser.add_argument("candidate", type=Path, nargs="?")
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--interleave", action="store_true",
+                        help="reverse baseline/candidate order on alternate pairs within each block")
     args = parser.parse_args()
-    text = json.dumps(collect(args.binary), indent=2)
+    text = json.dumps(collect(args.baseline, args.candidate, interleave=args.interleave), indent=2)
     if args.output:
         with args.output.open("x", encoding="ascii") as stream:
             print(text, file=stream)

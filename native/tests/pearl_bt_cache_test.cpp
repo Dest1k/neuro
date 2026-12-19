@@ -29,14 +29,35 @@ void interrupted_replacement() {
     std::vector<std::int8_t> saved, actual;
     pearl::copy_cached_noisy_bt(stamp, saved);
 
+    // The same attempt hits both caches. A hit must skip the new Bt poll.
+    int callbacks = 0;
+    auto hit = pearl::prepare_zero_b(request, [&] { ++callbacks; });
+    if (hit.noisy.bt_resident_stamp != stamp || callbacks != 2)
+        throw std::runtime_error("unexpected work on a Bt hit");
+
     // Keep signal A hot. Changing the certificate binding forces a Bt miss.
-    // The fourth checkpoint follows the first 1024 rows of the replacement.
     request.cert_version = 3;
     struct Interrupted {};
-    int callbacks = 0;
+    const int before_pairs = callbacks + 1;
+    callbacks = 0;
+    fail_pairs = true;
     try {
         (void)pearl::prepare_zero_b(request, [&] {
-            if (++callbacks == 4) throw Interrupted{};
+            if (++callbacks == before_pairs) throw Interrupted{};
+        });
+        throw std::runtime_error("missing poll before Bt allocation");
+    } catch (const Interrupted&) {}
+    if (!fail_pairs) throw std::runtime_error("Bt scratch allocated before poll");
+    fail_pairs = false;
+    pearl::copy_cached_noisy_bt(stamp, actual);
+    if (actual != saved) throw std::runtime_error("Bt changed before scratch allocation");
+
+    // After the new poll there are checks at columns 0 and 1024. Interrupt
+    // at 1024 so this still exercises a partially overwritten cache.
+    callbacks = 0;
+    try {
+        (void)pearl::prepare_zero_b(request, [&] {
+            if (++callbacks == before_pairs + 2) throw Interrupted{};
         });
         throw std::runtime_error("interruption during Bt replacement was not exercised");
     } catch (const Interrupted&) {}

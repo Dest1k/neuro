@@ -4,7 +4,8 @@ import runpy
 import unittest
 
 
-parse = runpy.run_path(str(Path(__file__).with_name("prepresume.py")))["parse"]
+reader = runpy.run_path(str(Path(__file__).with_name("prepresume.py")))
+parse = reader["parse"]
 GEN = "1" * 32
 
 
@@ -22,7 +23,7 @@ def sample(resume):
                       "control 1 1 1 1 1", "stats 1 0 61440 0 0 0 1 0 0 1000 0 1",
                       "NRESUME1 4 25 21 0"])
     else:
-        lines.extend(["command 5 17 18 0", "metrics 7 0 0 10 19 12 0 0 14 19 22 0",
+        lines.extend(["command 5 17 18 0", "receipt5 24 1", "metrics 7 0 0 10 19 12 0 0 14 19 22 0",
                       "attempt -1", "control 1 0 1 1 0", "stats 0 0 0 0 0 1 0 0 0 0 0 1",
                       f"NDRAIN2 5 20 0 0 0 21 0 {GEN}"])
     return scenario, lines
@@ -55,6 +56,59 @@ class TraceTest(unittest.TestCase):
 
     def test_second_hold(self):
         self.validate(False)
+
+
+    def test_controller_receipt_and_read_boundary(self):
+        scenario, lines = sample(False)
+
+        def read(trace):
+            return parse("\n".join(trace) + "\n", scenario, GEN, 0, 0)
+
+        row = read(lines)
+        self.assertTrue(row["same_read"])
+        self.assertEqual(row["metrics_ns"]["ack5_received"], 7)
+        self.assertEqual(row["metrics_ns"]["ack5_to_receive"], 3)
+        for trace in (
+            [line for line in lines if not line.startswith("receipt5 ")],
+            lines + ["receipt5 24 1"],
+            [line.replace("receipt5 24", "receipt5 20") for line in lines],
+            [line.replace("receipt5 24 1", "receipt5 24 2") for line in lines],
+            [line.replace("14 19 22", "14 16 22") for line in lines],
+        ):
+            with self.assertRaises(AssertionError):
+                read(trace)
+
+    def test_split_reclaim_order(self):
+        _, lines = sample(False)
+        split = ("\n".join(lines).replace("resume_hold", "resume_split")
+                 .replace("receipt5 24 1", "receipt5 24 0")
+                 .replace("12 0 0 14 19", "12 20 0 14 16")
+                 .replace("control 1 0 1 1", "control 1 0 1 2") + "\nperm 17\n")
+
+        def read(trace):
+            return parse(trace, "resume_split", GEN, 0, 0)
+
+        self.assertEqual(reader["group"](read(split)), "separate2")
+        for trace in (
+            split.replace("perm 17", "perm 18"),
+            split.replace("12 20 0", "12 19 0"),
+            split.replace("12 20 0", "12 22 0"),
+            split.replace("12 20 0", "12 0 0"),
+            split.replace("control 1 0 1 2", "control 1 0 1 1"),
+        ):
+            with self.assertRaises(AssertionError):
+                read(trace)
+
+    def test_reclaim_uses_only_matched_observations(self):
+        def row(value):
+            return {"metrics_ns": {"second_reclaim": value}}
+
+        compare = reader["compare"]
+        unmatched = (row(None), row(800))
+        self.assertEqual(compare([unmatched]), {})
+        self.assertEqual(compare([unmatched, (row(9), row(6))])["second_reclaim"], {
+            "baseline": 9, "candidate": 6, "median": -3, "pairs": 1, "candidate_faster": 1,
+        })
 
 
 if __name__ == "__main__":

@@ -527,6 +527,7 @@ PreparedInput prepare_zero_b(const Request& request, const std::function<void()>
                          noise_b.cols == request.shape.cols && noise_b.salted == salted &&
                          noise_b.b_noise_seed == result.b_noise_seed;
     if (!same_bt) {
+        if (control) control();
         // A failed scratch allocation must leave the previous stamp's bytes intact.
         std::vector<std::uint32_t> pairs_b(static_cast<std::size_t>(fullk::inner) * 2);
         if (noise_b.noisy_bt.size() != bt_size) noise_b.noisy_bt.assign(bt_size, 0);
