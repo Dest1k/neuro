@@ -1,0 +1,80 @@
+{
+  "package": "chrony 4.5-1ubuntu4.2 (Ubuntu amd64)",
+  "real_preflight_no_clock_change": [
+    {
+      "rtt_ms": 427.300008,
+      "lo_ms": 478.741856,
+      "hi_ms": 919.071899,
+      "center_low_ms": 692.322285,
+      "center_high_ms": 705.439288,
+      "sample_ms": 427.37395,
+      "reserve_ms": 6.53241
+    },
+    {
+      "rtt_ms": 369.626936,
+      "lo_ms": 494.097664,
+      "hi_ms": 876.736515,
+      "center_low_ms": 678.841926,
+      "center_high_ms": 691.964759,
+      "sample_ms": 369.744031,
+      "reserve_ms": 6.547669
+    }
+  ],
+  "isolated_without_regulation": [
+    {
+      "n": 3,
+      "skew": 1000000.0,
+      "corr": 0.685114861,
+      "disp": 0.965195715,
+      "delay": 0.373289704,
+      "status": "Normal",
+      "bound_ms": 1836.955428
+    },
+    {
+      "n": 4,
+      "skew": 1000000.0,
+      "corr": 0.685089707,
+      "disp": 1.05393672,
+      "delay": 0.373211116,
+      "status": "Normal",
+      "bound_ms": 1925.631985
+    },
+    {
+      "n": 5,
+      "skew": 61.782,
+      "corr": 0.685047567,
+      "disp": 0.000709234,
+      "delay": 0.373195499,
+      "status": "Normal",
+      "bound_ms": 872.35455
+    },
+    {
+      "n": 6,
+      "skew": 20.515,
+      "corr": 0.68522352,
+      "disp": 0.000546895,
+      "delay": 0.373541594,
+      "status": "Normal",
+      "bound_ms": 872.541212
+    },
+    {
+      "n": 7,
+      "skew": 10.038,
+      "corr": 0.685181677,
+      "disp": 0.000497871,
+      "delay": 0.373253673,
+      "status": "Normal",
+      "bound_ms": 872.306384
+    }
+  ],
+  "disp_s_5s_after_fourth": 6.05891037,
+  "private_sha256": {
+    "paired-result.json": "57f5fb4a1b1a29c633464f33b4e6bc133ff5de0b9354e8f2701f5cccbc0cbd06",
+    "stock-extended.out": "a6a1887a84b9df9f7b0064c3776bf3d8fcec2e1360cdae5a279ea67fea44cdbe",
+    "monitor-final.out": "1a902fd4c537c33c9c15041b84a9ad5661cfe31a3f4d21f81c9f7ae7a631eec6",
+    "check-return-final.out": "133449d6f429f0588126e0403937f271f33f90517460d5c4b39d69c2eeda0f25",
+    "package.out": "70e0b1d80c962f88da2b778dfae4a824ad431f992a87d546de7106a442359e86",
+    "relay.out": "02cfda650217d969c10b4db422a718237d7eb7cac1db12967ad42c555e28606b",
+    "read-readiness.json": "35f8c0c9d28ef2d540dfb6c93dad64b8087a280bfddc487e797278bf109d6aee"
+  }
+}
