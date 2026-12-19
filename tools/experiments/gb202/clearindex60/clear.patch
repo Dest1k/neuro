@@ -1,0 +1,436 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 87a59ca..1f7fd66 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -28,6 +28,10 @@ if(NEURO_PININDEX44 AND (NOT NEURO_ENABLE_CUDA OR NEURO_GB202GEO1 OR NEURO_ROWUP
+     OR NEURO_FUSEWIDTH38 OR NEURO_BTVIEW41 OR NEURO_STOREC42))
+   message(FATAL_ERROR "NEURO_PININDEX44 requires the standard CUDA profile without other panel experiments")
+ endif()
++option(NEURO_CLEARINDEX60 "Clear the pinned winner index in the packed uniform launch" OFF)
++if(NEURO_CLEARINDEX60 AND NOT NEURO_PININDEX44)
++  message(FATAL_ERROR "NEURO_CLEARINDEX60 requires NEURO_PININDEX44")
++endif()
+ option(NEURO_BTFRAG45 "Consume one packed Bt fragment at a time in the compact full-K kernel" OFF)
+ if(NEURO_BTFRAG45 AND (NOT NEURO_ENABLE_CUDA OR NEURO_GB202GEO1 OR NEURO_ROWUPLOAD37
+     OR NEURO_FUSEWIDTH38 OR NEURO_BTVIEW41 OR NEURO_STOREC42 OR NEURO_PININDEX44))
+@@ -340,6 +344,10 @@ if(NEURO_ENABLE_CUDA)
+       target_compile_definitions(neuro_miner PRIVATE NEURO_PININDEX44=1)
+     endif()
+   endif()
++  if(NEURO_CLEARINDEX60)
++    target_compile_definitions(neuro_noise_cuda PRIVATE NEURO_CLEARINDEX60=1)
++    target_compile_definitions(neuro_mining_cuda PRIVATE NEURO_CLEARINDEX60=1)
++  endif()
+   target_include_directories(neuro_mining_cuda PUBLIC native/include native/cuda)
+   target_link_libraries(neuro_mining_cuda PUBLIC neuro_fullk_cuda neuro_noise_cuda neuro_pearl_input neuro_compute_suspend)
+   set_target_properties(neuro_mining_cuda PROPERTIES CUDA_STANDARD 17 CUDA_STANDARD_REQUIRED ON)
+diff --git a/native/cuda/mining_cuda.cu b/native/cuda/mining_cuda.cu
+index 1a9c851..c7c8281 100644
+--- a/native/cuda/mining_cuda.cu
++++ b/native/cuda/mining_cuda.cu
+@@ -219,13 +219,15 @@ public:
+ // winner is already allocated. The caller has the CUDA mutex and has set the device.
+ int read_jackpot_index(Resident& resident, int tiles, const std::uint8_t seed[32],
+                        const std::uint8_t bound[32], SampleEvents* events = nullptr,
+-                       HostSubmission* issue = nullptr, void* pinned_index = nullptr) {
++                       HostSubmission* issue = nullptr, void* pinned_index = nullptr,
++                       bool clear_queued = false) {
+     unsigned index = 0xffffffffu;
+     void* const index_destination = pinned_index ? pinned_index : &index;
+     if (issue) issue->mark(HostSubmission::scan);
+     DrainOnError drain{resident.stream};
+-    check(cudaMemsetAsync(resident.jackpot, 0xff, sizeof(unsigned), resident.stream),
+-          "clear jackpot index");
++    if (!clear_queued)
++        check(cudaMemsetAsync(resident.jackpot, 0xff, sizeof(unsigned), resident.stream),
++              "clear jackpot index");
+     check(launch_jackpot_scan(resident.transcript, tiles, seed, bound, resident.jackpot, resident.stream),
+           "launch jackpot scan");
+     if (events) events->record(3);
+@@ -353,9 +355,11 @@ const std::int8_t* prepare_bt_upload(Uploads& uploads, const fullk::Input& input
+     return uploads.bt_fallback.data();
+ }
+
+-void enqueue_panel(Resident& resident, const fullk::Input& input, Uploads& uploads,
++// True only if this invocation queued the winner reset on the resident stream.
++bool enqueue_panel(Resident& resident, const fullk::Input& input, Uploads& uploads,
+                    std::int8_t* staging = nullptr, const JackpotScan* previous = nullptr,
+-                   SampleEvents* events = nullptr) {
++                   SampleEvents* events = nullptr, bool clear_index = false) {
++    bool clear_queued = false;
+     auto& signal_fallback = uploads.signal_fallback;
+     const auto a_count = static_cast<std::size_t>(input.shape.rows) * fullk::inner;
+     const auto bt_count = static_cast<std::size_t>(input.shape.cols) * fullk::inner;
+@@ -437,11 +441,23 @@ void enqueue_panel(Resident& resident, const fullk::Input& input, Uploads& uploa
+             resident.signal_stamp = input.signal_stamp;
+             resident.signal_attempt = input.signal_attempt;
+         }
+-        check(launch_fuse_noisy_a(resident.signal, input.a_noise_seed.data(), input.a_noise_label.data(),
+-                                  input.shape.rows, fullk::inner, fullk::rank, resident.pairs,
+-                                  resident.uniform, resident.a, resident.stream, resident.sparse ? &map : nullptr,
+-                                  resident.sparse, previous),
+-              "fuse noisy A");
++#if defined(NEURO_CLEARINDEX60)
++        if (clear_index && resident.sparse && !previous) {
++            check(launch_fuse_noisy_a_with_index_clear(
++                      resident.signal, input.a_noise_seed.data(), input.a_noise_label.data(),
++                      input.shape.rows, fullk::inner, fullk::rank, resident.pairs, resident.uniform,
++                      resident.a, resident.stream, &map, resident.jackpot),
++                  "fuse noisy A and clear jackpot index");
++            clear_queued = true;
++        } else
++#endif
++        {
++            check(launch_fuse_noisy_a(resident.signal, input.a_noise_seed.data(), input.a_noise_label.data(),
++                                      input.shape.rows, fullk::inner, fullk::rank, resident.pairs,
++                                      resident.uniform, resident.a, resident.stream, resident.sparse ? &map : nullptr,
++                                      resident.sparse, previous),
++                  "fuse noisy A");
++        }
+     } else {
+         check(cudaMemcpyAsync(resident.a, input.a.data(), a_count, cudaMemcpyHostToDevice, resident.stream),
+               "upload noisy A");
+@@ -464,6 +480,7 @@ void enqueue_panel(Resident& resident, const fullk::Input& input, Uploads& uploa
+     check(launch(resident.a, resident.bt, resident.transcript, nullptr, input.shape, resident.stream),
+           "launch full-K kernel");
+     if (events) events->record(2);
++    return clear_queued;
+ }
+
+ } // namespace
+@@ -606,16 +623,17 @@ static fullk::Result compute_one(const fullk::Input& input, int device, Transcri
+     DrainOnError drain{resident.stream};
+     if (events) events->start();
+     if (issue) issue->mark(HostSubmission::panel);
++    std::int8_t* row_staging = nullptr;
+ #if defined(NEURO_ROWUPLOAD37)
+-    enqueue_panel(resident, input, uploads, pinned_row ? resident.staging : nullptr,
+-                  nullptr, events);
+-#else
+-    enqueue_panel(resident, input, uploads, nullptr, nullptr, events);
++    if (pinned_row) row_staging = resident.staging;
+ #endif
++    const bool clear_queued = enqueue_panel(resident, input, uploads, row_staging, nullptr,
++                                            events, index_staging && input.device_jackpot);
+     if (input.device_jackpot) {
+         const int tiles = static_cast<int>(transcript_count / fullk::milestones);
+         const int index = read_jackpot_index(resident, tiles, input.a_noise_seed.data(),
+-                                             input.jackpot_bound.data(), events, issue, index_staging);
++                                             input.jackpot_bound.data(), events, issue, index_staging,
++                                             clear_queued);
+         output.jackpot_evaluated = true;
+         if (index < 0) {
+             output.jackpot_hit = false;
+diff --git a/native/cuda/noise_fuse.cu b/native/cuda/noise_fuse.cu
+index fc703d7..615c663 100644
+--- a/native/cuda/noise_fuse.cu
++++ b/native/cuda/noise_fuse.cu
+@@ -69,6 +69,17 @@ __global__ void fuse_uniform_kernel(NoiseWords words, int rows, int inner, std::
+     fuse_uniform_item<PackedOutput>(index, words, rows, inner, uniform, pairs);
+ }
+
++#if defined(NEURO_CLEARINDEX60)
++// Keep both ordinary uniform kernels and the batch scan unchanged.
++__global__ void fuse_uniform_clear_kernel(NoiseWords words, int rows, int inner,
++                                          std::int8_t* uniform, std::uint32_t* pairs,
++                                          unsigned* winner) {
++    const int index = static_cast<int>(blockIdx.x * blockDim.x + threadIdx.x);
++    if (index == 0) *winner = 0xffffffffu;
++    fuse_uniform_item<true>(index, words, rows, inner, uniform, pairs);
++}
++#endif
++
+ // The two ranges have disjoint outputs. The next GEMM cannot overwrite
+ // the previous transcript until the entire grid has finished on this stream.
+ __global__ void scan_and_uniform_kernel(JackpotScan previous, NoiseWords words,
+@@ -196,6 +207,13 @@ void fuse_apply_quad_kernel(int rows, int inner, const std::int8_t* signal,
+     }
+ }
+
++#if defined(NEURO_CLEARINDEX60)
++cudaError_t launch_impl(const std::int8_t* signal, const std::uint8_t key[32],
++                                const std::uint8_t label[32], int rows, int inner, int rank,
++                                std::uint32_t* pairs, std::int8_t* uniform, std::int8_t* noisy,
++                                cudaStream_t stream, const CompactRows* packed, bool packed_output,
++                                const JackpotScan* previous, unsigned* winner) {
++#else
+ }  // namespace
+
+ cudaError_t launch_fuse_noisy_a(const std::int8_t* signal, const std::uint8_t key[32],
+@@ -203,6 +221,7 @@ cudaError_t launch_fuse_noisy_a(const std::int8_t* signal, const std::uint8_t ke
+                                 std::uint32_t* pairs, std::int8_t* uniform, std::int8_t* noisy,
+                                 cudaStream_t stream, const CompactRows* packed, bool packed_output,
+                                 const JackpotScan* previous) {
++#endif
+     if (!signal || !key || !label || !pairs || !uniform || !noisy || rows < 1 ||
+         inner != neuro::noise::kInner || rank != neuro::noise::kRank)
+         return cudaErrorInvalidValue;
+@@ -233,6 +252,11 @@ cudaError_t launch_fuse_noisy_a(const std::int8_t* signal, const std::uint8_t ke
+         constexpr int threads = 128;
+         const int blocks = (previous->tiles + work + threads - 1) / threads;
+         scan_and_uniform_kernel<<<blocks, threads, 0, stream>>>(*previous, words, uniform, pairs);
++#if defined(NEURO_CLEARINDEX60)
++    } else if (winner) {
++        fuse_uniform_clear_kernel<<<(work + 63) / 64, 64, 0, stream>>>(
++            words, rows, inner, uniform, pairs, winner);
++#endif
+     } else if (packed_output)
+         fuse_uniform_kernel<true><<<(work + 63) / 64, 64, 0, stream>>>(words, rows, inner, uniform, pairs);
+     else
+@@ -259,3 +283,25 @@ cudaError_t launch_fuse_noisy_a(const std::int8_t* signal, const std::uint8_t ke
+     }
+     return cudaGetLastError();
+ }
++
++#if defined(NEURO_CLEARINDEX60)
++}  // namespace
++
++cudaError_t launch_fuse_noisy_a(const std::int8_t* signal, const std::uint8_t key[32],
++                                const std::uint8_t label[32], int rows, int inner, int rank,
++                                std::uint32_t* pairs, std::int8_t* uniform, std::int8_t* noisy,
++                                cudaStream_t stream, const CompactRows* packed, bool packed_output,
++                                const JackpotScan* previous) {
++    return launch_impl(signal, key, label, rows, inner, rank, pairs, uniform, noisy,
++                       stream, packed, packed_output, previous, nullptr);
++}
++
++cudaError_t launch_fuse_noisy_a_with_index_clear(
++        const std::int8_t* signal, const std::uint8_t key[32], const std::uint8_t label[32],
++        int rows, int inner, int rank, std::uint32_t* pairs, std::int8_t* uniform,
++        std::int8_t* noisy, cudaStream_t stream, const CompactRows* packed, unsigned* winner) {
++    if (!winner) return cudaErrorInvalidValue;
++    return launch_impl(signal, key, label, rows, inner, rank, pairs, uniform, noisy,
++                       stream, packed, true, nullptr, winner);
++}
++#endif
+diff --git a/native/cuda/noise_fuse.cuh b/native/cuda/noise_fuse.cuh
+index 098378e..9157899 100644
+--- a/native/cuda/noise_fuse.cuh
++++ b/native/cuda/noise_fuse.cuh
+@@ -25,3 +25,11 @@ cudaError_t launch_fuse_noisy_a(const std::int8_t* signal, const std::uint8_t ke
+                                 std::uint32_t* pairs, std::int8_t* uniform, std::int8_t* noisy,
+                                 cudaStream_t stream, const CompactRows* packed = nullptr,
+                                 bool packed_output = false, const JackpotScan* previous = nullptr);
++
++#if defined(NEURO_CLEARINDEX60)
++// Compact single attempt only. The scan must follow on this same stream.
++cudaError_t launch_fuse_noisy_a_with_index_clear(
++        const std::int8_t* signal, const std::uint8_t key[32], const std::uint8_t label[32],
++        int rows, int inner, int rank, std::uint32_t* pairs, std::int8_t* uniform,
++        std::int8_t* noisy, cudaStream_t stream, const CompactRows* packed, unsigned* winner);
++#endif
+diff --git a/tools/experiments/gb202/pinindex44/fake_cuda.hpp b/tools/experiments/gb202/pinindex44/fake_cuda.hpp
+index 535aa77..517c978 100644
+--- a/tools/experiments/gb202/pinindex44/fake_cuda.hpp
++++ b/tools/experiments/gb202/pinindex44/fake_cuda.hpp
+@@ -8,6 +8,8 @@
+ #include "neuro/mining_cuda.hpp"
+ #include "neuro/mining_job.hpp"
+ #include "noise_fuse.cuh"
++#include "jackpot.cuh"
++#include <string>
+ #include <cassert>
+ #include <cstdio>
+ #include <cstdlib>
+@@ -26,6 +28,19 @@ constexpr unsigned miss = 0xffffffffu;
+ static unsigned result = miss, allocations, frees, launches, syncs;
+ static char* staging;
+ static void* pending;
++static const void* source;
++static std::size_t length;
++static std::string order;
++static bool fail_fuse, fail_gemm;
++
++static void check_stream(cudaStream_t s) {
++    assert(s == reinterpret_cast<cudaStream_t>(&syncs));
++}
++static void scan(unsigned* index, unsigned candidate) {
++    assert(*index == miss);
++    if (candidate < *index) *index = candidate;
++    order += 'S';
++}
+ static bool expect_slot, fail_alloc, fail_copy, fail_sync;
+
+ extern "C" {
+@@ -39,7 +54,7 @@ cudaError_t __wrap_cudaStreamCreateWithFlags(cudaStream_t* s, unsigned) {
+     return cudaSuccess;
+ }
+ cudaError_t __wrap_cudaMalloc(void** p, std::size_t n) {
+-    *p = std::malloc(n);
++    *p = std::calloc(1, n);
+     return *p ? cudaSuccess : cudaErrorMemoryAllocation;
+ }
+ cudaError_t __wrap_cudaFree(void* p) { std::free(p); return cudaSuccess; }
+@@ -58,19 +73,36 @@ cudaError_t __wrap_cudaFreeHost(void* p) {
+     ++frees;
+     return cudaSuccess;
+ }
+-cudaError_t __wrap_cudaMemsetAsync(void*, int, std::size_t, cudaStream_t) { return cudaSuccess; }
+-cudaError_t __wrap_cudaMemcpyAsync(void* dst, const void*, std::size_t n, cudaMemcpyKind kind, cudaStream_t) {
++cudaError_t __wrap_cudaMemsetAsync(void* dst, int value, std::size_t n, cudaStream_t stream) {
++    check_stream(stream);
++    if (n <= 2 * sizeof(unsigned)) {
++        assert(value == 0xff);
++        order += 'M';
++    }
++    std::memset(dst, value, n);
++    return cudaSuccess;
++}
++cudaError_t __wrap_cudaMemcpyAsync(void* dst, const void* src, std::size_t n,
++                                  cudaMemcpyKind kind, cudaStream_t stream) {
++    check_stream(stream);
+     if (kind == cudaMemcpyHostToDevice) return cudaSuccess;
+-    assert(kind == cudaMemcpyDeviceToHost && n == sizeof(result) && !pending);
++    assert(kind == cudaMemcpyDeviceToHost && (n == sizeof(result) || n == 2 * sizeof(result)) && !pending);
+     assert(expect_slot == (staging && dst == staging + offset));
+     if (std::exchange(fail_copy, false)) return cudaErrorInvalidValue;
++    order += 'D';
++    source = src;
++    length = n;
+     pending = dst;
+     return cudaSuccess;
+ }
+-cudaError_t __wrap_cudaStreamSynchronize(cudaStream_t) {
++cudaError_t __wrap_cudaStreamSynchronize(cudaStream_t stream) {
++    check_stream(stream);
+     ++syncs;
+     if (std::exchange(fail_sync, false)) return cudaErrorUnknown;
+-    if (pending) std::memcpy(std::exchange(pending, nullptr), &result, sizeof(result));
++    if (pending) {
++        order += 'Y';
++        std::memcpy(std::exchange(pending, nullptr), source, length);
++    }
+     return cudaSuccess;
+ }
+ cudaError_t __wrap_cudaMemcpy2DAsync(void* dst, std::size_t pitch, const void*, std::size_t,
+@@ -81,12 +113,37 @@ cudaError_t __wrap_cudaMemcpy2DAsync(void* dst, std::size_t pitch, const void*,
+ }
+ }
+ cudaError_t launch_fuse_noisy_a(const std::int8_t*, const std::uint8_t*, const std::uint8_t*, int,
+-                                 int, int, std::uint32_t*, std::int8_t*, std::int8_t*, cudaStream_t,
+-                                 const CompactRows*, bool, const JackpotScan*) { return cudaSuccess; }
++                                 int, int, std::uint32_t*, std::int8_t*, std::int8_t*, cudaStream_t stream,
++                                 const CompactRows*, bool, const JackpotScan* previous) {
++    check_stream(stream);
++    order += 'U';
++    if (previous) scan(previous->winner, 17);
++    return std::exchange(fail_fuse, false) ? cudaErrorInvalidValue : cudaSuccess;
++}
++#if defined(NEURO_CLEARINDEX60)
++cudaError_t launch_fuse_noisy_a_with_index_clear(
++        const std::int8_t*, const std::uint8_t*, const std::uint8_t*, int rows, int inner, int rank,
++        std::uint32_t*, std::int8_t*, std::int8_t*, cudaStream_t stream, const CompactRows* packed,
++        unsigned* winner) {
++    check_stream(stream);
++    assert(packed && winner && rows == shape.rows && inner == f::inner && rank == f::rank);
++    order += 'C';
++    if (std::exchange(fail_fuse, false)) return cudaErrorInvalidValue;
++    *winner = miss;
++    return cudaSuccess;
++}
++#endif
+ cudaError_t launch_jackpot_scan(const std::uint32_t*, int, const std::uint8_t*, const std::uint8_t*,
+-                                unsigned*, cudaStream_t) { return cudaSuccess; }
++                                unsigned* winner, cudaStream_t stream) {
++    check_stream(stream);
++    scan(winner, result);
++    return cudaSuccess;
++}
+ cudaError_t f::launch_packed_fullk(const std::int8_t*, const std::int8_t*, std::uint32_t*,
+-                                  std::int32_t*, Shape, cudaStream_t) {
++                                  std::int32_t*, Shape, cudaStream_t stream) {
++    check_stream(stream);
++    order += 'K';
++    if (std::exchange(fail_gemm, false)) return cudaErrorInvalidValue;
+     ++launches;
+     return cudaSuccess;
+ }
+diff --git a/tools/experiments/gb202/pinindex44/readback.cpp b/tools/experiments/gb202/pinindex44/readback.cpp
+index 3337037..713d270 100644
+--- a/tools/experiments/gb202/pinindex44/readback.cpp
++++ b/tools/experiments/gb202/pinindex44/readback.cpp
+@@ -14,7 +14,19 @@ int main() {
+     in.signal_a.resize(f::inner);
+     in.bt.resize(shape.cols * f::inner);
+     h::HostSubmission issue;
+-    const auto run = [&] { return h::detail::compute_pinned_winner(in, 0, nullptr, &issue); };
++    // U = ordinary uniform, C = reset in uniform, K = full-K, M = memset,
++    // S = scan, D = enqueue D2H, Y = complete D2H at synchronization.
++#if defined(NEURO_CLEARINDEX60)
++    constexpr char path[] = "CKSDY";
++#else
++    constexpr char path[] = "UKMSDY";
++#endif
++    const auto run = [&] {
++        order.clear();
++        auto value = h::detail::compute_pinned_winner(in, 0, nullptr, &issue);
++        assert(order == path);
++        return value;
++    };
+     const auto reject = [&] {
+         issue = {};
+         try { run(); } catch (const std::runtime_error&) { assert(!pending); return; }
+@@ -24,11 +36,24 @@ int main() {
+     reject();
+     assert(!staging && !launches);
+     assert(!run().jackpot_hit && allocations == 1);
++    result = 0;
++    assert(run().jackpot_hit);
+     result = f::tile_count(shape) - 1;
+     const auto hit = run();
+     assert(hit.jackpot_hit && hit.winner && hit.jackpot_row == 1528 && hit.jackpot_col == 5104);
+     assert(hit.winner->words.back() == 0x5a5a5a5au);
+-    ++result;
++    result = miss;
++    assert(!run().jackpot_hit);
++    auto before = syncs;
++    fail_fuse = true;
++    reject();
++    assert(order == std::string(path, 1) && syncs > before);
++    before = syncs;
++    fail_gemm = true;
++    reject();
++    assert(order == std::string(path, 2) && syncs > before);
++    assert(!run().jackpot_hit);
++    result = f::tile_count(shape);
+     reject();
+     result = 0;
+     fail_copy = true;
+@@ -42,14 +67,23 @@ int main() {
+     // A one-panel batch shares the index slot. Its returned result owns its
+     // value even when the next controlled call overwrites the slot.
+     result = 123;
++    order.clear();
+     const auto batch = h::scan_cuda_batch(1, [&] { return &in; }, 0);
++    assert(order == "MUKSDY");
++    order.clear();
++    const auto pair = h::scan_cuda_batch(2, [&] { return &in; }, 0);
++    assert(order == "MUKUSKSDY" && pair.size() == 2 && pair[0] == 17 && pair[1] == 123);
+     result = miss;
+     assert(!run().jackpot_hit && allocations == 1);
+     assert(batch.size() == 1 && batch.front() == 123);
+     result = 0;
+     expect_slot = false;
++    order.clear();
+     assert(h::compute_cuda(in, 0, h::TranscriptDownload::winner).jackpot_hit);
++    assert(order == "UKMSDY");
++    order.clear();
+     assert(h::scan_resident_jackpot(in.a_noise_seed.data(), in.jackpot_bound.data(), shape, 0) == 0);
++    assert(order == "MSDY");
+     h::suspend_compute();
+     assert(frees == 1 && !staging);
+     h::resume_compute();
+diff --git a/tools/experiments/gb202/pinindex44/run.sh b/tools/experiments/gb202/pinindex44/run.sh
+index d863eed..f33c53c 100644
+--- a/tools/experiments/gb202/pinindex44/run.sh
++++ b/tools/experiments/gb202/pinindex44/run.sh
+@@ -8,6 +8,9 @@ trap 'rm -rf -- "$tmp"' EXIT
+ src=../../../../native
+ nv=${CUDA_HOME:-/usr/local/cuda}
+ set --
++if grep -qx 'NEURO_CLEARINDEX60:BOOL=ON' "$build/CMakeCache.txt"; then
++    set -- -DNEURO_CLEARINDEX60=1
++fi
+ for name in SetDevice GetDeviceProperties StreamCreateWithFlags Malloc Free MallocHost FreeHost \
+             MemsetAsync MemcpyAsync StreamSynchronize Memcpy2DAsync; do
+     set -- "$@" "-Wl,--wrap=cuda$name"
