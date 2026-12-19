@@ -175,39 +175,49 @@ result, check what the available engineers can do independently.
 
 Before maintenance or a hardware trial, read the
 [owner amendment and window accounting](docs/gb202-clockaccess42-20261219.md).
-It also applies to the pending CLOCKACCESS42. Sol alone controls the site.
+Sol alone controls the site. Apply the 20 December amendment below first.
 Stock chrony through the approved tunnel may persist. The only Proxmox
 exception covers guest-agent access, the two relay services and VM-specific
 NTP forwarding. Minimal, tested and reversible gateway maintenance changes
 are allowed. Model, inference configuration, profiles, credentials and
 permissions remain fixed. Hardware admission criteria remain unchanged.
 
-The stage has three separate single-use windows, each at most 300 seconds
-including recovery checks. One is for chrony, one is a contingency after a
-diagnosed and fixed chrony failure, one is for a prepared NEURO trial only
-if user traffic prevents valid measurement. An actual cutoff consumes its
-slot even on failure. Reconcile the operator's durable records before entry.
-Never reset allowances on a new event, session, branch or compaction.
-Do not concatenate windows, replay closed attempts or assume release from
-elapsed time. Outside these specific exceptions user traffic has priority.
+### Maintenance authority, owner amendment of 2026-12-20
 
-The owner's decision after DRAIN45 supersedes the DRAIN44 cutoff rule for
-the first introduction of maintenance only. Allow one request per connection
-in the finite backlog that arose before the cutoff became effective, including
-incomplete handshakes, boundary states, the accept queue and late first HTTP
-headers. Exact classification of each intermediate state is unnecessary.
-Once effective, block every new user connection, including local clients.
-Start the same 300-second budget at the first actual restriction. Protect work
-already accepted. Before switching, verify that the backlog has drained and
-the gateway, queues and engine are completely idle. Keep independent automatic
-restoration ready before entry. DRAIN45 consumed no window. Reconcile live
-records before entry. This decision adds neither time nor windows.
+On every handoff, check the [acceptance and window rules](docs/gb202-clockaccess42-20261219.md)
+and Sol's actual entry and release records. The standing authority is
+conditional. Until positive acceptance is recorded, only the previously
+approved single-purpose windows and their original conditions apply.
+DRAIN49 spent the primary chrony window and the first-entry exception.
+Verify the remaining ledger, including the separately approved gateway
+fix. A real cutoff consumes a one-off slot even on failure. No fresh
+allowance follows from a new session, code change, event or restart.
 
-DRAIN49 used the primary chrony window on 19 December. Access was restored.
-The first-entry exception above does not carry over. The clock controller
-was unchanged. The contingency requires diagnosis and correction of the
-actual failure before use. The separate NEURO slot was untouched at release.
-Reconcile subsequent operator records before any action.
+Astra and Sol record acceptance against the deployed version after verifying
+a clear configurable notice in the actual clients in use, HTTP 503 with
+Retry-After, and zero dispatch of refused work to the model. Record the
+client versions and observed results. A fixture, status code, deployment or
+elapsed time alone cannot establish acceptance. Never use standing authority
+to create the window for its own acceptance.
+
+After recorded acceptance Astra and Sol may schedule as many justified
+windows as necessary for approved NEURO and related infrastructure work.
+No repeated owner approval is required in scope. Cover all users including
+the owner, local and automated clients. Limit each window to 300 seconds
+from first restriction through restoration and verification. Prepare and
+test independent automatic restoration first. Protect accepted work
+through delivery. Check gateway, queues, engine and hardware before switching.
+Reopen immediately on completion or abort with adequate recovery time. Verify
+a real end-to-end model reply, normal services and resource return. Never
+chain windows, replay closed attempts or repeat a known failure unchanged.
+Report results and service transitions to the owner.
+
+Prioritize PUBLIC50 on the approved real route with service open. Test
+every feasible prerequisite before any cutoff. Confirm the cause of the
+DRAIN49 failure and its correction before using the existing chrony reserve.
+Proceed to T → C upon existing admission, independently of notification
+upgrades or other research. Changes to inference configuration, weaker
+protections or out-of-program work need a separate owner decision.
 
 Astra and Sol resolve implementation details within the approved safety
 conditions and record the reason. Escalate actual changes of authority,
