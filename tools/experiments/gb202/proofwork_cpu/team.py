@@ -54,7 +54,7 @@ def parse(output, ledger, mode, generation):
                 delay_ns={k: t - start for k, t in stamps.items()})
 
 
-def series(binary, template, root, modes, index, aligned):
+def series(binary, template, root, modes, index, aligned, *, parse_record=parse):
     processes = []
     try:
         for slot, mode in enumerate(modes):
@@ -83,7 +83,7 @@ def series(binary, template, root, modes, index, aligned):
                 raise subprocess.CalledProcessError(proc.returncode, proc.args)
             if not aligned:
                 assert output.startswith("rayon 2\n")
-            records.append(parse(output, ledger, mode, generation))
+            records.append(parse_record(output, ledger, mode, generation))
     finally:
         for proc, *_ in processes:
             if proc.poll() is None:

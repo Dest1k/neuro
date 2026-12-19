@@ -1,0 +1,960 @@
+{
+  "schema": "neuro.proofcache_prewarm.v2",
+  "scenario": "natural_build",
+  "hold": 3,
+  "rayon_setting": 2,
+  "samples": [
+    {
+      "arm": "base",
+      "records": [
+        {
+          "mode": 1,
+          "proof_sha256": "d5a7855486de95039e80a92cd50f72e99cfb1344eaf33fa77dd1091b7aaaa3b4",
+          "delay_ns": {
+            "write_end": 11200,
+            "build_start": -78200,
+            "build_end": 5811115,
+            "verify_start": 6252716,
+            "verdict": 8054821,
+            "read_hold": 220200,
+            "dropped": 276101,
+            "ack": 8123621,
+            "flush": 8139821,
+            "entry": -162262125,
+            "lease_end": -21956958,
+            "renewal": 11901131
+          },
+          "counts": {
+            "attempts": 1,
+            "tiles": 61440,
+            "submits": 1,
+            "accepted": 1,
+            "fatal": 0,
+            "unknown": 0
+          },
+          "hold_offset_ns": 66274674
+        },
+        {
+          "mode": 1,
+          "proof_sha256": "d5a7855486de95039e80a92cd50f72e99cfb1344eaf33fa77dd1091b7aaaa3b4",
+          "delay_ns": {
+            "write_end": 13300,
+            "build_start": -86700,
+            "build_end": 6461717,
+            "verify_start": 6892718,
+            "verdict": 9605625,
+            "read_hold": 214101,
+            "dropped": 266001,
+            "ack": 9814226,
+            "flush": 9829826,
+            "entry": -144458178,
+            "lease_end": -26945970,
+            "renewal": 13633436
+          },
+          "counts": {
+            "attempts": 1,
+            "tiles": 61440,
+            "submits": 1,
+            "accepted": 1,
+            "fatal": 0,
+            "unknown": 0
+          },
+          "hold_offset_ns": 20180353
+        },
+        {
+          "mode": 1,
+          "proof_sha256": "d5a7855486de95039e80a92cd50f72e99cfb1344eaf33fa77dd1091b7aaaa3b4",
+          "delay_ns": {
+            "write_end": 11700,
+            "build_start": -270501,
+            "build_end": 9717226,
+            "verify_start": 10232927,
+            "verdict": 12416533,
+            "read_hold": 285401,
+            "dropped": 386702,
+            "ack": 12634234,
+            "flush": 12661534,
+            "entry": -127484733,
+            "lease_end": -20596454,
+            "renewal": 16749844
+          },
+          "counts": {
+            "attempts": 1,
+            "tiles": 61440,
+            "submits": 1,
+            "accepted": 1,
+            "fatal": 0,
+            "unknown": 0
+          },
+          "hold_offset_ns": 0
+        },
+        {
+          "mode": 1,
+          "proof_sha256": "d5a7855486de95039e80a92cd50f72e99cfb1344eaf33fa77dd1091b7aaaa3b4",
+          "delay_ns": {
+            "write_end": 20300,
+            "build_start": -487701,
+            "build_end": 6561417,
+            "verify_start": 7190219,
+            "verdict": 9138424,
+            "read_hold": 103001,
+            "dropped": 155401,
+            "ack": 9222825,
+            "flush": 9236125,
+            "entry": -124346825,
+            "lease_end": -18731249,
+            "renewal": 12950234
+          },
+          "counts": {
+            "attempts": 1,
+            "tiles": 61440,
+            "submits": 1,
+            "accepted": 1,
+            "fatal": 0,
+            "unknown": 0
+          },
+          "hold_offset_ns": 4633312
+        }
+      ],
+      "build_overlap_ns": 0,
+      "proof_overlap_ns": 0
+    },
+    {
+      "arm": "late",
+      "records": [
+        {
+          "mode": 1,
+          "proof_sha256": "d5a7855486de95039e80a92cd50f72e99cfb1344eaf33fa77dd1091b7aaaa3b4",
+          "delay_ns": {
+            "write_end": 11400,
+            "build_start": -219701,
+            "build_end": 7130518,
+            "verify_start": 8070721,
+            "verdict": 10979228,
+            "read_hold": 170500,
+            "dropped": 251400,
+            "ack": 11106429,
+            "flush": 11122328,
+            "entry": -132494647,
+            "lease_end": -21760157,
+            "renewal": 14910739,
+            "prep_start": -8102722,
+            "prep_end": -4931413
+          },
+          "counts": {
+            "attempts": 1,
+            "tiles": 61440,
+            "submits": 1,
+            "accepted": 1,
+            "fatal": 0,
+            "unknown": 0
+          },
+          "hold_offset_ns": 18886350
+        },
+        {
+          "mode": 1,
+          "proof_sha256": "d5a7855486de95039e80a92cd50f72e99cfb1344eaf33fa77dd1091b7aaaa3b4",
+          "delay_ns": {
+            "write_end": 18799,
+            "build_start": -168701,
+            "build_end": 7033618,
+            "verify_start": 7415219,
+            "verdict": 9192323,
+            "read_hold": 141500,
+            "dropped": 241200,
+            "ack": 9409624,
+            "flush": 9433624,
+            "entry": -155812008,
+            "lease_end": -28779576,
+            "renewal": 13387235,
+            "prep_start": -7862521,
+            "prep_end": -3899611
+          },
+          "counts": {
+            "attempts": 1,
+            "tiles": 61440,
+            "submits": 1,
+            "accepted": 1,
+            "fatal": 0,
+            "unknown": 0
+          },
+          "hold_offset_ns": 30340480
+        },
+        {
+          "mode": 1,
+          "proof_sha256": "d5a7855486de95039e80a92cd50f72e99cfb1344eaf33fa77dd1091b7aaaa3b4",
+          "delay_ns": {
+            "write_end": 11400,
+            "build_start": -95100,
+            "build_end": 6479117,
+            "verify_start": 6942018,
+            "verdict": 8895224,
+            "read_hold": 143100,
+            "dropped": 204201,
+            "ack": 9033624,
+            "flush": 9049424,
+            "entry": -120607015,
+            "lease_end": -18034347,
+            "renewal": 12912234,
+            "prep_start": -6823718,
+            "prep_end": -3621209
+          },
+          "counts": {
+            "attempts": 1,
+            "tiles": 61440,
+            "submits": 1,
+            "accepted": 1,
+            "fatal": 0,
+            "unknown": 0
+          },
+          "hold_offset_ns": 0
+        },
+        {
+          "mode": 1,
+          "proof_sha256": "d5a7855486de95039e80a92cd50f72e99cfb1344eaf33fa77dd1091b7aaaa3b4",
+          "delay_ns": {
+            "write_end": 11300,
+            "build_start": -83300,
+            "build_end": 7270319,
+            "verify_start": 7791221,
+            "verdict": 9712126,
+            "read_hold": 27701,
+            "dropped": 78801,
+            "ack": 9923926,
+            "flush": 9944126,
+            "entry": -167741739,
+            "lease_end": -22647359,
+            "renewal": 14624739,
+            "prep_start": -7480720,
+            "prep_end": -4183510
+          },
+          "counts": {
+            "attempts": 1,
+            "tiles": 61440,
+            "submits": 1,
+            "accepted": 1,
+            "fatal": 0,
+            "unknown": 0
+          },
+          "hold_offset_ns": 68046378
+        }
+      ],
+      "build_overlap_ns": 0,
+      "proof_overlap_ns": 0
+    },
+    {
+      "arm": "late",
+      "records": [
+        {
+          "mode": 1,
+          "proof_sha256": "d2f0b2496507e84a3205378646c7e4740b6dad0580c25b93f5feeff67488d502",
+          "delay_ns": {
+            "write_end": 21000,
+            "build_start": -402601,
+            "build_end": 7167919,
+            "verify_start": 7774920,
+            "verdict": 9857626,
+            "read_hold": 63500,
+            "dropped": 163700,
+            "ack": 10099027,
+            "flush": 10127327,
+            "entry": -127960135,
+            "lease_end": -19759552,
+            "renewal": 14177837,
+            "prep_start": -8402722,
+            "prep_end": -4153311
+          },
+          "counts": {
+            "attempts": 1,
+            "tiles": 61440,
+            "submits": 1,
+            "accepted": 1,
+            "fatal": 0,
+            "unknown": 0
+          },
+          "hold_offset_ns": 0
+        },
+        {
+          "mode": 1,
+          "proof_sha256": "d2f0b2496507e84a3205378646c7e4740b6dad0580c25b93f5feeff67488d502",
+          "delay_ns": {
+            "write_end": 116600,
+            "build_start": -191100,
+            "build_end": 7154318,
+            "verify_start": 7629620,
+            "verdict": 9618325,
+            "read_hold": 272101,
+            "dropped": 324101,
+            "ack": 9801325,
+            "flush": 9824825,
+            "entry": -128712537,
+            "lease_end": -21508357,
+            "renewal": 15540640,
+            "prep_start": -10321527,
+            "prep_end": -4194011
+          },
+          "counts": {
+            "attempts": 1,
+            "tiles": 61440,
+            "submits": 1,
+            "accepted": 1,
+            "fatal": 0,
+            "unknown": 0
+          },
+          "hold_offset_ns": 750202
+        },
+        {
+          "mode": 1,
+          "proof_sha256": "d2f0b2496507e84a3205378646c7e4740b6dad0580c25b93f5feeff67488d502",
+          "delay_ns": {
+            "write_end": 13800,
+            "build_start": -125300,
+            "build_end": 6970118,
+            "verify_start": 7515020,
+            "verdict": 9767426,
+            "read_hold": 396601,
+            "dropped": 449901,
+            "ack": 9863426,
+            "flush": 9878426,
+            "entry": -137963161,
+            "lease_end": -24521564,
+            "renewal": 14714339,
+            "prep_start": -6943818,
+            "prep_end": -3779910
+          },
+          "counts": {
+            "attempts": 1,
+            "tiles": 61440,
+            "submits": 1,
+            "accepted": 1,
+            "fatal": 0,
+            "unknown": 0
+          },
+          "hold_offset_ns": 32162284
+        },
+        {
+          "mode": 1,
+          "proof_sha256": "d2f0b2496507e84a3205378646c7e4740b6dad0580c25b93f5feeff67488d502",
+          "delay_ns": {
+            "write_end": 10900,
+            "build_start": -86401,
+            "build_end": 6796117,
+            "verify_start": 7248519,
+            "verdict": 9444525,
+            "read_hold": 358700,
+            "dropped": 414801,
+            "ack": 9530125,
+            "flush": 9545625,
+            "entry": -163118828,
+            "lease_end": -22767160,
+            "renewal": 13440035,
+            "prep_start": -7163119,
+            "prep_end": -3757910
+          },
+          "counts": {
+            "attempts": 1,
+            "tiles": 61440,
+            "submits": 1,
+            "accepted": 1,
+            "fatal": 0,
+            "unknown": 0
+          },
+          "hold_offset_ns": 57565851
+        }
+      ],
+      "build_overlap_ns": 0,
+      "proof_overlap_ns": 0
+    },
+    {
+      "arm": "base",
+      "records": [
+        {
+          "mode": 1,
+          "proof_sha256": "d2f0b2496507e84a3205378646c7e4740b6dad0580c25b93f5feeff67488d502",
+          "delay_ns": {
+            "write_end": 11601,
+            "build_start": -89900,
+            "build_end": 6658118,
+            "verify_start": 7101519,
+            "verdict": 8993324,
+            "read_hold": 368202,
+            "dropped": 419401,
+            "ack": 9141624,
+            "flush": 9159924,
+            "entry": -164005029,
+            "lease_end": -22502559,
+            "renewal": 13057735
+          },
+          "counts": {
+            "attempts": 1,
+            "tiles": 61440,
+            "submits": 1,
+            "accepted": 1,
+            "fatal": 0,
+            "unknown": 0
+          },
+          "hold_offset_ns": 78445105
+        },
+        {
+          "mode": 1,
+          "proof_sha256": "d2f0b2496507e84a3205378646c7e4740b6dad0580c25b93f5feeff67488d502",
+          "delay_ns": {
+            "write_end": 11600,
+            "build_start": -80000,
+            "build_end": 6626118,
+            "verify_start": 7009919,
+            "verdict": 8687723,
+            "read_hold": 348601,
+            "dropped": 408602,
+            "ack": 8855024,
+            "flush": 8874724,
+            "entry": -139219764,
+            "lease_end": -24867864,
+            "renewal": 12613733
+          },
+          "counts": {
+            "attempts": 1,
+            "tiles": 61440,
+            "submits": 1,
+            "accepted": 1,
+            "fatal": 0,
+            "unknown": 0
+          },
+          "hold_offset_ns": 25772267
+        },
+        {
+          "mode": 1,
+          "proof_sha256": "d2f0b2496507e84a3205378646c7e4740b6dad0580c25b93f5feeff67488d502",
+          "delay_ns": {
+            "write_end": 11600,
+            "build_start": -69500,
+            "build_end": 6388617,
+            "verify_start": 6791418,
+            "verdict": 8791723,
+            "read_hold": 155400,
+            "dropped": 213501,
+            "ack": 8887423,
+            "flush": 8903223,
+            "entry": -125382328,
+            "lease_end": -17561846,
+            "renewal": 13898736
+          },
+          "counts": {
+            "attempts": 1,
+            "tiles": 61440,
+            "submits": 1,
+            "accepted": 1,
+            "fatal": 0,
+            "unknown": 0
+          },
+          "hold_offset_ns": 0
+        },
+        {
+          "mode": 1,
+          "proof_sha256": "d2f0b2496507e84a3205378646c7e4740b6dad0580c25b93f5feeff67488d502",
+          "delay_ns": {
+            "write_end": 20800,
+            "build_start": -117200,
+            "build_end": 6432817,
+            "verify_start": 6847518,
+            "verdict": 8725423,
+            "read_hold": 254201,
+            "dropped": 319601,
+            "ack": 8811423,
+            "flush": 8825623,
+            "entry": -131469744,
+            "lease_end": -18562448,
+            "renewal": 12587133
+          },
+          "counts": {
+            "attempts": 1,
+            "tiles": 61440,
+            "submits": 1,
+            "accepted": 1,
+            "fatal": 0,
+            "unknown": 0
+          },
+          "hold_offset_ns": 11772431
+        }
+      ],
+      "build_overlap_ns": 0,
+      "proof_overlap_ns": 0
+    },
+    {
+      "arm": "base",
+      "records": [
+        {
+          "mode": 1,
+          "proof_sha256": "a0857956f25cd8d41406993e075ee9c744139b6d54b46d0c142b87cc1f0e0b61",
+          "delay_ns": {
+            "write_end": 11200,
+            "build_start": -97501,
+            "build_end": 7260219,
+            "verify_start": 8028521,
+            "verdict": 10280726,
+            "read_hold": 78200,
+            "dropped": 180100,
+            "ack": 10567627,
+            "flush": 10583927,
+            "entry": -121474019,
+            "lease_end": -18192048,
+            "renewal": 14710938
+          },
+          "counts": {
+            "attempts": 1,
+            "tiles": 61440,
+            "submits": 1,
+            "accepted": 1,
+            "fatal": 0,
+            "unknown": 0
+          },
+          "hold_offset_ns": 0
+        },
+        {
+          "mode": 1,
+          "proof_sha256": "a0857956f25cd8d41406993e075ee9c744139b6d54b46d0c142b87cc1f0e0b61",
+          "delay_ns": {
+            "write_end": 45400,
+            "build_start": -418101,
+            "build_end": 8143221,
+            "verify_start": 8704823,
+            "verdict": 10681928,
+            "read_hold": 385201,
+            "dropped": 852002,
+            "ack": 10804228,
+            "flush": 10817028,
+            "entry": -126075530,
+            "lease_end": -19387251,
+            "renewal": 15767241
+          },
+          "counts": {
+            "attempts": 1,
+            "tiles": 61440,
+            "submits": 1,
+            "accepted": 1,
+            "fatal": 0,
+            "unknown": 0
+          },
+          "hold_offset_ns": 7799420
+        },
+        {
+          "mode": 1,
+          "proof_sha256": "a0857956f25cd8d41406993e075ee9c744139b6d54b46d0c142b87cc1f0e0b61",
+          "delay_ns": {
+            "write_end": 11100,
+            "build_start": -96700,
+            "build_end": 5817115,
+            "verify_start": 6259616,
+            "verdict": 8277922,
+            "read_hold": 335901,
+            "dropped": 564002,
+            "ack": 8418922,
+            "flush": 8434022,
+            "entry": -158595415,
+            "lease_end": -20299853,
+            "renewal": 13140135
+          },
+          "counts": {
+            "attempts": 1,
+            "tiles": 61440,
+            "submits": 1,
+            "accepted": 1,
+            "fatal": 0,
+            "unknown": 0
+          },
+          "hold_offset_ns": 73247291
+        },
+        {
+          "mode": 1,
+          "proof_sha256": "a0857956f25cd8d41406993e075ee9c744139b6d54b46d0c142b87cc1f0e0b61",
+          "delay_ns": {
+            "write_end": 11600,
+            "build_start": -80200,
+            "build_end": 7441719,
+            "verify_start": 8123622,
+            "verdict": 10134427,
+            "read_hold": 245601,
+            "dropped": 306601,
+            "ack": 10282727,
+            "flush": 10296727,
+            "entry": -119852614,
+            "lease_end": -18254648,
+            "renewal": 14150337
+          },
+          "counts": {
+            "attempts": 1,
+            "tiles": 61440,
+            "submits": 1,
+            "accepted": 1,
+            "fatal": 0,
+            "unknown": 0
+          },
+          "hold_offset_ns": 6726717
+        }
+      ],
+      "build_overlap_ns": 0,
+      "proof_overlap_ns": 0
+    },
+    {
+      "arm": "late",
+      "records": [
+        {
+          "mode": 1,
+          "proof_sha256": "a0857956f25cd8d41406993e075ee9c744139b6d54b46d0c142b87cc1f0e0b61",
+          "delay_ns": {
+            "write_end": 11000,
+            "build_start": -237901,
+            "build_end": 6465917,
+            "verify_start": 6882618,
+            "verdict": 9319725,
+            "read_hold": 159000,
+            "dropped": 259601,
+            "ack": 9451425,
+            "flush": 9465225,
+            "entry": -137972761,
+            "lease_end": -18246648,
+            "renewal": 14565238,
+            "prep_start": -6868818,
+            "prep_end": -3716310
+          },
+          "counts": {
+            "attempts": 1,
+            "tiles": 61440,
+            "submits": 1,
+            "accepted": 1,
+            "fatal": 0,
+            "unknown": 0
+          },
+          "hold_offset_ns": 38402000
+        },
+        {
+          "mode": 1,
+          "proof_sha256": "a0857956f25cd8d41406993e075ee9c744139b6d54b46d0c142b87cc1f0e0b61",
+          "delay_ns": {
+            "write_end": 10900,
+            "build_start": -75500,
+            "build_end": 9976426,
+            "verify_start": 10680428,
+            "verdict": 12880333,
+            "read_hold": 253501,
+            "dropped": 306901,
+            "ack": 13074534,
+            "flush": 13100734,
+            "entry": -118918711,
+            "lease_end": -18077947,
+            "renewal": 18022347,
+            "prep_start": -6990518,
+            "prep_end": -3845210
+          },
+          "counts": {
+            "attempts": 1,
+            "tiles": 61440,
+            "submits": 1,
+            "accepted": 1,
+            "fatal": 0,
+            "unknown": 0
+          },
+          "hold_offset_ns": 1683704
+        },
+        {
+          "mode": 1,
+          "proof_sha256": "a0857956f25cd8d41406993e075ee9c744139b6d54b46d0c142b87cc1f0e0b61",
+          "delay_ns": {
+            "write_end": 11200,
+            "build_start": -89300,
+            "build_end": 6742818,
+            "verify_start": 7072419,
+            "verdict": 9082924,
+            "read_hold": 264101,
+            "dropped": 317601,
+            "ack": 9311324,
+            "flush": 9336625,
+            "entry": -159829619,
+            "lease_end": -20537154,
+            "renewal": 13354935,
+            "prep_start": -6899918,
+            "prep_end": -3746710
+          },
+          "counts": {
+            "attempts": 1,
+            "tiles": 61440,
+            "submits": 1,
+            "accepted": 1,
+            "fatal": 0,
+            "unknown": 0
+          },
+          "hold_offset_ns": 73549292
+        },
+        {
+          "mode": 1,
+          "proof_sha256": "a0857956f25cd8d41406993e075ee9c744139b6d54b46d0c142b87cc1f0e0b61",
+          "delay_ns": {
+            "write_end": 43800,
+            "build_start": -381402,
+            "build_end": 6989018,
+            "verify_start": 8131521,
+            "verdict": 10964028,
+            "read_hold": 375801,
+            "dropped": 432801,
+            "ack": 11113129,
+            "flush": 11143029,
+            "entry": -126589232,
+            "lease_end": -21315156,
+            "renewal": 15476040,
+            "prep_start": -10110627,
+            "prep_end": -6980819
+          },
+          "counts": {
+            "attempts": 1,
+            "tiles": 61440,
+            "submits": 1,
+            "accepted": 1,
+            "fatal": 0,
+            "unknown": 0
+          },
+          "hold_offset_ns": 0
+        }
+      ],
+      "build_overlap_ns": 0,
+      "proof_overlap_ns": 0
+    },
+    {
+      "arm": "late",
+      "records": [
+        {
+          "mode": 1,
+          "proof_sha256": "8432886c1f7b5a5055b13ea8c54b70f0b18c1aaaff8101c59f7fa6dc63491991",
+          "delay_ns": {
+            "write_end": 10800,
+            "build_start": -81600,
+            "build_end": 6200716,
+            "verify_start": 6829218,
+            "verdict": 8752523,
+            "read_hold": 16700,
+            "dropped": 74900,
+            "ack": 8870923,
+            "flush": 8893623,
+            "entry": -131584645,
+            "lease_end": -18982250,
+            "renewal": 14657238,
+            "prep_start": -7668220,
+            "prep_end": -4526412
+          },
+          "counts": {
+            "attempts": 1,
+            "tiles": 61440,
+            "submits": 1,
+            "accepted": 1,
+            "fatal": 0,
+            "unknown": 0
+          },
+          "hold_offset_ns": 36525496
+        },
+        {
+          "mode": 1,
+          "proof_sha256": "8432886c1f7b5a5055b13ea8c54b70f0b18c1aaaff8101c59f7fa6dc63491991",
+          "delay_ns": {
+            "write_end": 14100,
+            "build_start": -115100,
+            "build_end": 6542317,
+            "verify_start": 7182719,
+            "verdict": 9018924,
+            "read_hold": 245901,
+            "dropped": 308401,
+            "ack": 9323024,
+            "flush": 9347825,
+            "entry": -149805492,
+            "lease_end": -24282663,
+            "renewal": 13153535,
+            "prep_start": -6988518,
+            "prep_end": -3844410
+          },
+          "counts": {
+            "attempts": 1,
+            "tiles": 61440,
+            "submits": 1,
+            "accepted": 1,
+            "fatal": 0,
+            "unknown": 0
+          },
+          "hold_offset_ns": 33942089
+        },
+        {
+          "mode": 1,
+          "proof_sha256": "8432886c1f7b5a5055b13ea8c54b70f0b18c1aaaff8101c59f7fa6dc63491991",
+          "delay_ns": {
+            "write_end": 21500,
+            "build_start": -192701,
+            "build_end": 8113221,
+            "verify_start": 8441322,
+            "verdict": 10315227,
+            "read_hold": 368001,
+            "dropped": 421501,
+            "ack": 10563427,
+            "flush": 10586727,
+            "entry": -128748737,
+            "lease_end": -19584151,
+            "renewal": 14461638,
+            "prep_start": -8062321,
+            "prep_end": -3980111
+          },
+          "counts": {
+            "attempts": 1,
+            "tiles": 61440,
+            "submits": 1,
+            "accepted": 1,
+            "fatal": 0,
+            "unknown": 0
+          },
+          "hold_offset_ns": 5509115
+        },
+        {
+          "mode": 1,
+          "proof_sha256": "8432886c1f7b5a5055b13ea8c54b70f0b18c1aaaff8101c59f7fa6dc63491991",
+          "delay_ns": {
+            "write_end": 20400,
+            "build_start": -159500,
+            "build_end": 8046321,
+            "verify_start": 8700923,
+            "verdict": 10828929,
+            "read_hold": 395401,
+            "dropped": 495101,
+            "ack": 11047129,
+            "flush": 11074529,
+            "entry": -121539018,
+            "lease_end": -20192752,
+            "renewal": 18480249,
+            "prep_start": -8787123,
+            "prep_end": -3849510
+          },
+          "counts": {
+            "attempts": 1,
+            "tiles": 61440,
+            "submits": 1,
+            "accepted": 1,
+            "fatal": 0,
+            "unknown": 0
+          },
+          "hold_offset_ns": 0
+        }
+      ],
+      "build_overlap_ns": 0,
+      "proof_overlap_ns": 0
+    },
+    {
+      "arm": "base",
+      "records": [
+        {
+          "mode": 1,
+          "proof_sha256": "8432886c1f7b5a5055b13ea8c54b70f0b18c1aaaff8101c59f7fa6dc63491991",
+          "delay_ns": {
+            "write_end": 20500,
+            "build_start": -172501,
+            "build_end": 6550716,
+            "verify_start": 7079818,
+            "verdict": 9072023,
+            "read_hold": 300700,
+            "dropped": 401500,
+            "ack": 9284924,
+            "flush": 9308224,
+            "entry": -121716619,
+            "lease_end": -18087248,
+            "renewal": 15116439
+          },
+          "counts": {
+            "attempts": 1,
+            "tiles": 61440,
+            "submits": 1,
+            "accepted": 1,
+            "fatal": 0,
+            "unknown": 0
+          },
+          "hold_offset_ns": 20422854
+        },
+        {
+          "mode": 1,
+          "proof_sha256": "8432886c1f7b5a5055b13ea8c54b70f0b18c1aaaff8101c59f7fa6dc63491991",
+          "delay_ns": {
+            "write_end": 21500,
+            "build_start": -109600,
+            "build_end": 8087621,
+            "verify_start": 8883123,
+            "verdict": 11105229,
+            "read_hold": 225201,
+            "dropped": 328201,
+            "ack": 11295429,
+            "flush": 11326030,
+            "entry": -130141241,
+            "lease_end": -22074558,
+            "renewal": 20764054
+          },
+          "counts": {
+            "attempts": 1,
+            "tiles": 61440,
+            "submits": 1,
+            "accepted": 1,
+            "fatal": 0,
+            "unknown": 0
+          },
+          "hold_offset_ns": 0
+        },
+        {
+          "mode": 1,
+          "proof_sha256": "8432886c1f7b5a5055b13ea8c54b70f0b18c1aaaff8101c59f7fa6dc63491991",
+          "delay_ns": {
+            "write_end": 11601,
+            "build_start": -88499,
+            "build_end": 6475817,
+            "verify_start": 6984919,
+            "verdict": 8950424,
+            "read_hold": 82801,
+            "dropped": 135701,
+            "ack": 9037724,
+            "flush": 9050824,
+            "entry": -155632807,
+            "lease_end": -24429563,
+            "renewal": 12699433
+          },
+          "counts": {
+            "attempts": 1,
+            "tiles": 61440,
+            "submits": 1,
+            "accepted": 1,
+            "fatal": 0,
+            "unknown": 0
+          },
+          "hold_offset_ns": 26571969
+        },
+        {
+          "mode": 1,
+          "proof_sha256": "8432886c1f7b5a5055b13ea8c54b70f0b18c1aaaff8101c59f7fa6dc63491991",
+          "delay_ns": {
+            "write_end": 11400,
+            "build_start": -110601,
+            "build_end": 7060618,
+            "verify_start": 7627220,
+            "verdict": 9323124,
+            "read_hold": 68600,
+            "dropped": 170500,
+            "ack": 9563725,
+            "flush": 9588225,
+            "entry": -134687853,
+            "lease_end": -23910963,
+            "renewal": 15018639
+          },
+          "counts": {
+            "attempts": 1,
+            "tiles": 61440,
+            "submits": 1,
+            "accepted": 1,
+            "fatal": 0,
+            "unknown": 0
+          },
+          "hold_offset_ns": 19042750
+        }
+      ],
+      "build_overlap_ns": 0,
+      "proof_overlap_ns": 0
+    }
+  ]
+}
