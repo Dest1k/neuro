@@ -12,6 +12,11 @@ namespace {
 constexpr int compact_rows = 1536;
 constexpr int compact_tile_rows = compact_rows / neuro::fullk::hash_rows;
 static_assert(neuro::fullk::compact_panel({compact_rows, 5120}));
+#if defined(NEURO_FUSEWIDTH38)
+constexpr int fused_packed_stripes = 2;
+#else
+constexpr int fused_packed_stripes = 4;
+#endif
 
 struct NoiseWords {
     std::uint8_t key[32];
@@ -113,7 +118,8 @@ void fuse_apply_quad_kernel(int rows, int inner, const std::int8_t* signal,
                             std::int8_t* noisy, const __grid_constant__ RowLayout layout) {
     static_assert(neuro::noise::kInner == 4096 && neuro::noise::kRank == 128);
     static_assert(Stripes == 2 || Stripes == 4);
-    static_assert(!PackedOutput || (Stripes == 4 && std::is_same_v<RowLayout, CompactRows>));
+    static_assert(!PackedOutput || (Stripes == fused_packed_stripes &&
+                                     std::is_same_v<RowLayout, CompactRows>));
     constexpr int stride = neuro::noise::kInner / 4;
     constexpr int rank = neuro::noise::kRank;
     constexpr unsigned hi = 0x80808080u;
@@ -234,8 +240,9 @@ cudaError_t launch_fuse_noisy_a(const std::int8_t* signal, const std::uint8_t ke
     const cudaError_t uniform_error = cudaGetLastError();
     if (uniform_error != cudaSuccess) return uniform_error;
     if (packed_output) {
-        fuse_apply_quad_kernel<4, CompactRows, true><<<dim3(4, rows / 4), 256, 0, stream>>>(
-            rows, inner, signal, pairs, uniform, noisy, *packed);
+        fuse_apply_quad_kernel<fused_packed_stripes, CompactRows, true>
+            <<<dim3(fused_packed_stripes, rows / 4), 256, 0, stream>>>(
+                rows, inner, signal, pairs, uniform, noisy, *packed);
     } else if (packed) {
         fuse_apply_quad_kernel<4, CompactRows><<<dim3(4, rows / 4), 256, 0, stream>>>(
             rows, inner, signal, pairs, uniform, noisy, *packed);
