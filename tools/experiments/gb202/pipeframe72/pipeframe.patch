@@ -1,0 +1,100 @@
+--- a/native/host/inference_gate.cpp
++++ b/native/host/inference_gate.cpp
+@@ -25,6 +25,18 @@
+ #include <unistd.h>
+ #endif
+
++#ifdef NEURO_PIPEFRAME72
++// A bare unknown identifier in #if silently evaluates to zero.
++#define NEURO_P72_TEXT_IMPL(x) #x
++#define NEURO_P72_TEXT(x) NEURO_P72_TEXT_IMPL(x)
++static_assert(sizeof(NEURO_P72_TEXT(NEURO_PIPEFRAME72)) == 2 &&
++              (NEURO_P72_TEXT(NEURO_PIPEFRAME72)[0] == '0' ||
++               NEURO_P72_TEXT(NEURO_PIPEFRAME72)[0] == '1'),
++              "NEURO_PIPEFRAME72 must be 0 (off) or 1 (on)");
++#undef NEURO_P72_TEXT
++#undef NEURO_P72_TEXT_IMPL
++#endif
++
+ namespace neuro::host {
+ using namespace std::chrono;
+ namespace {
+@@ -114,7 +126,12 @@
+         return timer.sequence() == record.seq;
+     }
+
+-    std::string lost() {
++#if defined(NEURO_PIPEFRAME72) && NEURO_PIPEFRAME72 == 1
++    using Frame = std::string_view;
++#else
++    using Frame = std::string;
++#endif
++    Frame lost() {
+         broken = true;
+         last.clear();
+         queued.clear();
+@@ -236,7 +253,8 @@
+         return false;
+     }
+
+-    std::string read_latest(Heartbeat* proof = nullptr) {
++    // In view mode the borrow ends at read_latest, discard or lost.
++    Frame read_latest(Heartbeat* proof = nullptr) {
+         if (broken) return {};
+         // Returning a hold early is safe and preserves its acknowledgement.
+         // Never admit a grant while a later revocation could be queued.
+@@ -401,7 +419,11 @@
+         throw std::logic_error("proof service outside completed compute");
+     // Only the issuer samples the heartbeat. Save the first HOLD, including
+     // its original expiry. Keep the public duty and pending resume untouched.
++#if defined(NEURO_PIPEFRAME72) && NEURO_PIPEFRAME72 == 1
++    auto frame = held_seen ? held_frame : std::string(pipe->read_latest(&heartbeat));
++#else
+     auto frame = held_seen ? held_frame : pipe->read_latest(&heartbeat);
++#endif
+     if (!frame.empty() && !pipe->still_open()) frame.clear();
+     const auto now = Clock::now();
+     const auto sample = heartbeat.accept(frame,
+@@ -439,9 +461,27 @@
+     const auto before_read = read_ns ? Clock::now() : Clock::time_point{};
+     lost_pending = false;
+     const auto captured = std::exchange(held_seen, 0);
++#if defined(NEURO_PIPEFRAME72) && NEURO_PIPEFRAME72 == 1
++    std::string owned;
++    std::string_view frame;
++    if (captured) {
++        owned = std::move(held_frame);
++        frame = owned;
++    } else if (pipe) {
++        frame = pipe->read_latest(proof_mode ? &heartbeat : nullptr);
++    } else {
++        owned = read_frame(path);
++        frame = owned;
++    }
++    if (captured && !pipe->still_open()) {
++        owned.clear();
++        frame = {};
++    }
++#else
+     auto frame = captured ? std::move(held_frame) :
+                  pipe ? pipe->read_latest(proof_mode ? &heartbeat : nullptr) : read_frame(path);
+     if (captured && !pipe->still_open()) frame.clear();
++#endif
+     now = Clock::now();
+     if (read_ns) *read_ns = duration_cast<nanoseconds>(now - before_read).count();
+     const auto sample = [&](Clock::time_point stamp) {
+@@ -452,6 +492,14 @@
+     if (pipe && grant.permille < 0) pipe->discard();
+     report_closure();
+     const bool new_hold = events && grant.permille == 0 && (captured || heartbeat.sequence() != previous);
++#if defined(NEURO_PIPEFRAME72) && NEURO_PIPEFRAME72 == 1
++    // A HOLD is sampled again after reclaim. No pipe borrow may cross
++    // that callback. Captured holds and file input already own their bytes.
++    if (new_hold && pipe && !captured) {
++        owned.assign(frame);
++        frame = owned;
++    }
++#endif
+     const auto seen = captured ? captured : new_hold ? ns(Clock::now()) : 0;
+     pacing.update(now, grant.permille);
+     poll = now + interval;
