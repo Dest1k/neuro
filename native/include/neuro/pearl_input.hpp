@@ -3,8 +3,10 @@
 #include "neuro/fullk.hpp"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <vector>
 
 namespace neuro::pearl {
@@ -109,5 +111,13 @@ void copy_cached_signal(std::uint64_t stamp, std::uint32_t attempt,
 // Copies the process-cached noisy Bt for this resident stamp. The bytes do not
 // change while the stamp is current.
 void copy_cached_noisy_bt(std::uint64_t stamp, std::vector<std::int8_t>& dest);
+
+// Returns a shared immutable snapshot of the ready cached noisy Bt generation.
+// Readiness, nonzero stamps, the requested stamp, and expected byte length are
+// checked under the existing process-cache mutex. The cache does not overwrite
+// this generation while any snapshot is held; copying or packing may proceed
+// without that mutex while the snapshot stays alive.
+std::shared_ptr<const std::vector<std::int8_t>> snapshot_cached_noisy_bt(
+    std::uint64_t stamp, std::size_t expected_bytes);
 
 } // namespace neuro::pearl

@@ -14,6 +14,7 @@
 #include <mutex>
 #include <stdexcept>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace neuro::pearl {
@@ -66,7 +67,12 @@ struct ZeroBNoise {
     bool salted = false;
     Digest b_noise_seed{};
     std::uint64_t stamp = 0;
-    std::vector<std::int8_t> noisy_bt;
+    using Bytes = std::vector<std::int8_t>;
+    Bytes noisy_bt;
+    // On first borrow move the allocation into an immutable generation.
+    // Never recycle a published vector, even if only weak readers remain.
+    std::shared_ptr<const Bytes> snapshot;
+    const Bytes& bytes() const { return snapshot ? *snapshot : noisy_bt; }
 };
 
 // The donor incremental digest keeps chunk chaining values for one buffer address.
@@ -549,8 +555,15 @@ PreparedInput prepare_zero_b(const Request& request, const std::function<void()>
         // Keep the original single fill without a controller. During a
         // controlled fill the old stamp must be invalid before any callback.
         auto& bytes = noise_b.noisy_bt;
+        // Reserve before invalidation, without copying a differently sized
+        // matrix. A moved-out generation needs the same bounded fill as a resize.
+        std::vector<std::int8_t> replacement;
+        const bool grow = control && bytes.capacity() < bt_size;
+        if (grow) replacement.reserve(bt_size);
         if (!control && bytes.size() != bt_size) bytes.assign(bt_size, 0);
         noise_b.ready = false;
+        noise_b.snapshot.reset();
+        if (grow) bytes.swap(replacement);
         if (bytes.size() != bt_size) {
             zero_with_control(bytes, bt_size, control);
         }
@@ -576,7 +589,7 @@ PreparedInput prepare_zero_b(const Request& request, const std::function<void()>
         if (next_bt_stamp == 0) ++next_bt_stamp;
         noise_b.ready = true;
     }
-    if (!narrow) result.noisy.bt = noise_b.noisy_bt;
+    if (!narrow) result.noisy.bt = noise_b.bytes();
     result.noisy.bt_resident_stamp = noise_b.stamp;
     return result;
 }
@@ -605,10 +618,10 @@ void materialize_locked(PreparedInput& prepared) {
     if (need_bt_signal) prepared.signal_bt.assign(bt_size, 0);
     if (need_bt) {
         if (!cache.noise_b.ready || cache.noise_b.stamp != prepared.noisy.bt_resident_stamp ||
-            cache.noise_b.noisy_bt.size() != bt_size) {
+            cache.noise_b.bytes().size() != bt_size) {
             throw std::invalid_argument("deferred noisy Bt is not in the process cache");
         }
-        prepared.noisy.bt = cache.noise_b.noisy_bt;
+        prepared.noisy.bt = cache.noise_b.bytes();
     }
     if (need_noisy_a) prepared.noisy.a.resize(a_size);
 }
@@ -654,7 +667,7 @@ fullk::Input materialize_proof_panel(PreparedInput& prepared, int tile_row, int 
     if (!b.ready || b.job_key != prepared.job_key || b.bytes != bt_size ||
         b.commitment != prepared.commitment_b || !bt.ready || !prepared.noisy.bt_resident_stamp ||
         bt.stamp != prepared.noisy.bt_resident_stamp || bt.job_key != prepared.job_key ||
-        bt.cols != shape.cols || bt.noisy_bt.size() != bt_size || bt.b_noise_seed != prepared.b_noise_seed)
+        bt.cols != shape.cols || bt.bytes().size() != bt_size || bt.b_noise_seed != prepared.b_noise_seed)
         throw std::invalid_argument("proof panel Bt differs from the current job");
 
     if (!prepared.signal_a.empty()) {
@@ -675,7 +688,7 @@ fullk::Input materialize_proof_panel(PreparedInput& prepared, int tile_row, int 
     fullk::Input panel{};
     panel.shape = {16, 16};
     panel.a.resize(static_cast<std::size_t>(panel.shape.rows) * fullk::inner);
-    const auto* start = bt.noisy_bt.data() + static_cast<std::size_t>(tile_col) * fullk::inner;
+    const auto* start = bt.bytes().data() + static_cast<std::size_t>(tile_col) * fullk::inner;
     panel.bt.assign(start, start + static_cast<std::size_t>(panel.shape.cols) * fullk::inner);
     if (prepared.signal_a.size() != a_size) prepared.signal_a = a.signal;
     pearl_set_cutlass_fused(0);
@@ -693,13 +706,29 @@ void copy_cached_signal(std::uint64_t stamp, std::uint32_t attempt, std::vector<
     dest = signal.signal;
 }
 
+namespace {
+ZeroBNoise& checked_bt_locked(std::uint64_t stamp) {
+    auto& bt = process_cache().noise_b;
+    if (!stamp || !bt.ready || bt.stamp != stamp || bt.bytes().empty())
+        throw std::invalid_argument("deferred noisy Bt is not in the process cache");
+    return bt;
+}
+} // namespace
+
 void copy_cached_noisy_bt(std::uint64_t stamp, std::vector<std::int8_t>& dest) {
     std::lock_guard<std::mutex> lock(donor_config_mutex);
-    const auto& noise_b = process_cache().noise_b;
-    if (!noise_b.ready || noise_b.stamp != stamp || noise_b.noisy_bt.empty())
-        throw std::invalid_argument("deferred noisy Bt is not in the process cache");
-    dest = noise_b.noisy_bt;
+    dest = checked_bt_locked(stamp).bytes();
+}
+
+std::shared_ptr<const std::vector<std::int8_t>> snapshot_cached_noisy_bt(
+    std::uint64_t stamp, std::size_t expected_bytes) {
+    std::lock_guard<std::mutex> lock(donor_config_mutex);
+    auto& bt = checked_bt_locked(stamp);
+    if (bt.bytes().size() != expected_bytes)
+        throw std::invalid_argument("cached noisy Bt does not match the bounded shape");
+    if (!bt.snapshot)
+        bt.snapshot = std::make_shared<const ZeroBNoise::Bytes>(std::move(bt.noisy_bt));
+    return bt.snapshot;
 }
 
 }  // namespace neuro::pearl
-

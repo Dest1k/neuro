@@ -321,11 +321,38 @@ void pack_compact_bt(Uploads& uploads, const std::int8_t* src, int rows) {
     uploads.bt_fallback.swap(packed);
 }
 
+// Only a device cache miss reaches this host path. Uploads stays alive
+// through stream drain in both single and batch execution.
+const std::int8_t* prepare_bt_upload(Uploads& uploads, const fullk::Input& input,
+                                    bool sparse, std::size_t bt_count) {
+    const std::int8_t* src = nullptr;
+    if (input.bt.size() == bt_count) {
+        src = input.bt.data();
+    } else if (input.bt.empty() && input.bt_resident_stamp != 0) {
+#if defined(NEURO_BTVIEW41)
+        if (sparse) {
+            // Only the synchronous pack borrows the cache. H2D reads its own output.
+            const auto view = pearl::snapshot_cached_noisy_bt(input.bt_resident_stamp, bt_count);
+            pack_compact_bt(uploads, view->data(), input.shape.cols);
+            return uploads.bt_fallback.data();
+        }
+#endif
+        pearl::copy_cached_noisy_bt(input.bt_resident_stamp, uploads.bt_fallback);
+        if (uploads.bt_fallback.size() != bt_count)
+            throw std::invalid_argument("cached noisy Bt does not match the bounded shape");
+        src = uploads.bt_fallback.data();
+    }
+    if (!src)
+        throw std::invalid_argument("CUDA backend input lengths do not match the bounded shape");
+    if (!sparse) return src;
+    pack_compact_bt(uploads, src, input.shape.cols);
+    return uploads.bt_fallback.data();
+}
+
 void enqueue_panel(Resident& resident, const fullk::Input& input, Uploads& uploads,
                    std::int8_t* staging = nullptr, const JackpotScan* previous = nullptr,
                    SampleEvents* events = nullptr) {
     auto& signal_fallback = uploads.signal_fallback;
-    auto& bt_fallback = uploads.bt_fallback;
     const auto a_count = static_cast<std::size_t>(input.shape.rows) * fullk::inner;
     const auto bt_count = static_cast<std::size_t>(input.shape.cols) * fullk::inner;
     const auto row_bytes = static_cast<std::size_t>(fullk::inner);
@@ -423,21 +450,7 @@ void enqueue_panel(Resident& resident, const fullk::Input& input, Uploads& uploa
                          resident.bt_stamp == input.bt_resident_stamp &&
                          resident.bt != nullptr;
     if (!keep_bt) {
-        const std::int8_t* bt_bytes = nullptr;
-        if (input.bt.size() == bt_count) {
-            bt_bytes = input.bt.data();
-        } else if (input.bt.empty() && input.bt_resident_stamp != 0) {
-            pearl::copy_cached_noisy_bt(input.bt_resident_stamp, bt_fallback);
-            if (bt_fallback.size() != bt_count)
-                throw std::invalid_argument("cached noisy Bt does not match the bounded shape");
-            bt_bytes = bt_fallback.data();
-        }
-        if (!bt_bytes)
-            throw std::invalid_argument("CUDA backend input lengths do not match the bounded shape");
-        if (resident.sparse) {
-            pack_compact_bt(uploads, bt_bytes, input.shape.cols);
-            bt_bytes = uploads.bt_fallback.data();
-        }
+        const auto* bt_bytes = prepare_bt_upload(uploads, input, resident.sparse, bt_count);
         check(cudaMemcpyAsync(resident.bt, bt_bytes, bt_count, cudaMemcpyHostToDevice, resident.stream),
               "upload noisy Bt");
         resident.bt_stamp = input.bt_resident_stamp;
