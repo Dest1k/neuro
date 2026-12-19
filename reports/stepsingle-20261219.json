@@ -1,0 +1,792 @@
+{
+  "diagnostics": {
+    "leading_space": {
+      "binding_checked": null,
+      "offline_binding": "client_echo",
+      "outcome": "stream failed",
+      "saved_prefix": {
+        "no_estimate": {
+          "one_chunk": 1
+        },
+        "reported_finished": false,
+        "saved_calls": 1,
+        "streams": {
+          "expected": 1,
+          "extra": 0,
+          "failed_with_ttft": 0,
+          "itl_est_present": 0,
+          "missing": 0,
+          "ok": 1,
+          "ok_single_chunk": 1,
+          "ok_with_ttft": 1,
+          "returned": 1,
+          "ttft_present": 1
+        }
+      },
+      "stream_check": "stream failed",
+      "target_call": {
+        "expected": 1,
+        "index": 0,
+        "itl_est_present": 0,
+        "no_estimate": {
+          "one_chunk": 1
+        },
+        "ok": 1,
+        "returned": 1,
+        "ttft_present": 1
+      }
+    },
+    "missing_signal": {
+      "binding_checked": "client_echo",
+      "offline_binding": "client_echo",
+      "outcome": "missing first token event",
+      "saved_prefix": {
+        "no_estimate": {},
+        "reported_finished": false,
+        "saved_calls": 1,
+        "streams": {
+          "expected": 1,
+          "extra": 0,
+          "failed_with_ttft": 0,
+          "itl_est_present": 1,
+          "missing": 0,
+          "ok": 1,
+          "ok_single_chunk": 0,
+          "ok_with_ttft": 1,
+          "returned": 1,
+          "ttft_present": 1
+        }
+      },
+      "stream_check": "pass",
+      "target_call": {
+        "expected": 1,
+        "index": 0,
+        "itl_est_present": 1,
+        "no_estimate": {},
+        "ok": 1,
+        "returned": 1,
+        "ttft_present": 1
+      }
+    },
+    "missing_usage": {
+      "binding_checked": null,
+      "offline_binding": "invalid",
+      "outcome": "stream failed",
+      "saved_prefix": {
+        "no_estimate": {
+          "failed_stream": 1
+        },
+        "reported_finished": false,
+        "saved_calls": 1,
+        "streams": {
+          "expected": 1,
+          "extra": 0,
+          "failed_with_ttft": 1,
+          "itl_est_present": 0,
+          "missing": 0,
+          "ok": 0,
+          "ok_single_chunk": 0,
+          "ok_with_ttft": 0,
+          "returned": 1,
+          "ttft_present": 1
+        }
+      },
+      "stream_check": "stream failed",
+      "target_call": {
+        "expected": 1,
+        "index": 0,
+        "itl_est_present": 0,
+        "no_estimate": {
+          "failed_stream": 1
+        },
+        "ok": 0,
+        "returned": 1,
+        "ttft_present": 1
+      }
+    },
+    "missing_usage_no_http": {
+      "binding_checked": null,
+      "offline_binding": "invalid",
+      "outcome": "stream failed",
+      "saved_prefix": {
+        "no_estimate": {
+          "failed_stream": 1
+        },
+        "reported_finished": false,
+        "saved_calls": 1,
+        "streams": {
+          "expected": 1,
+          "extra": 0,
+          "failed_with_ttft": 1,
+          "itl_est_present": 0,
+          "missing": 0,
+          "ok": 0,
+          "ok_single_chunk": 0,
+          "ok_with_ttft": 0,
+          "returned": 1,
+          "ttft_present": 1
+        }
+      },
+      "stream_check": "stream failed",
+      "target_call": {
+        "expected": 1,
+        "index": 0,
+        "itl_est_present": 0,
+        "no_estimate": {
+          "failed_stream": 1
+        },
+        "ok": 0,
+        "returned": 1,
+        "ttft_present": 1
+      }
+    },
+    "mixed": {
+      "binding_checked": null,
+      "offline_binding": "client_echo",
+      "outcome": "stream failed",
+      "saved_prefix": {
+        "no_estimate": {
+          "one_chunk": 1
+        },
+        "reported_finished": false,
+        "saved_calls": 4,
+        "streams": {
+          "expected": 5,
+          "extra": 0,
+          "failed_with_ttft": 0,
+          "itl_est_present": 4,
+          "missing": 0,
+          "ok": 5,
+          "ok_single_chunk": 1,
+          "ok_with_ttft": 5,
+          "returned": 5,
+          "ttft_present": 5
+        }
+      },
+      "stream_check": "stream failed",
+      "target_call": {
+        "expected": 2,
+        "index": 3,
+        "itl_est_present": 1,
+        "no_estimate": {
+          "one_chunk": 1
+        },
+        "ok": 2,
+        "returned": 2,
+        "ttft_present": 2
+      }
+    },
+    "one_fragment": {
+      "binding_checked": null,
+      "offline_binding": "client_echo",
+      "outcome": "stream failed",
+      "saved_prefix": {
+        "no_estimate": {
+          "one_chunk": 1
+        },
+        "reported_finished": false,
+        "saved_calls": 1,
+        "streams": {
+          "expected": 1,
+          "extra": 0,
+          "failed_with_ttft": 0,
+          "itl_est_present": 0,
+          "missing": 0,
+          "ok": 1,
+          "ok_single_chunk": 1,
+          "ok_with_ttft": 1,
+          "returned": 1,
+          "ttft_present": 1
+        }
+      },
+      "stream_check": "stream failed",
+      "target_call": {
+        "expected": 1,
+        "index": 0,
+        "itl_est_present": 0,
+        "no_estimate": {
+          "one_chunk": 1
+        },
+        "ok": 1,
+        "returned": 1,
+        "ttft_present": 1
+      }
+    },
+    "one_fragment_no_http": {
+      "binding_checked": null,
+      "offline_binding": "invalid",
+      "outcome": "stream failed",
+      "saved_prefix": {
+        "no_estimate": {
+          "one_chunk": 1
+        },
+        "reported_finished": false,
+        "saved_calls": 1,
+        "streams": {
+          "expected": 1,
+          "extra": 0,
+          "failed_with_ttft": 0,
+          "itl_est_present": 0,
+          "missing": 0,
+          "ok": 1,
+          "ok_single_chunk": 1,
+          "ok_with_ttft": 1,
+          "returned": 1,
+          "ttft_present": 1
+        }
+      },
+      "stream_check": "stream failed",
+      "target_call": {
+        "expected": 1,
+        "index": 0,
+        "itl_est_present": 0,
+        "no_estimate": {
+          "one_chunk": 1
+        },
+        "ok": 1,
+        "returned": 1,
+        "ttft_present": 1
+      }
+    },
+    "one_token": {
+      "binding_checked": null,
+      "offline_binding": "client_echo",
+      "outcome": "stream failed",
+      "saved_prefix": {
+        "no_estimate": {
+          "one_token": 1
+        },
+        "reported_finished": false,
+        "saved_calls": 1,
+        "streams": {
+          "expected": 1,
+          "extra": 0,
+          "failed_with_ttft": 0,
+          "itl_est_present": 0,
+          "missing": 0,
+          "ok": 1,
+          "ok_single_chunk": 1,
+          "ok_with_ttft": 1,
+          "returned": 1,
+          "ttft_present": 1
+        }
+      },
+      "stream_check": "stream failed",
+      "target_call": {
+        "expected": 1,
+        "index": 0,
+        "itl_est_present": 0,
+        "no_estimate": {
+          "one_token": 1
+        },
+        "ok": 1,
+        "returned": 1,
+        "ttft_present": 1
+      }
+    },
+    "one_token_no_http": {
+      "binding_checked": null,
+      "offline_binding": "invalid",
+      "outcome": "stream failed",
+      "saved_prefix": {
+        "no_estimate": {
+          "one_token": 1
+        },
+        "reported_finished": false,
+        "saved_calls": 1,
+        "streams": {
+          "expected": 1,
+          "extra": 0,
+          "failed_with_ttft": 0,
+          "itl_est_present": 0,
+          "missing": 0,
+          "ok": 1,
+          "ok_single_chunk": 1,
+          "ok_with_ttft": 1,
+          "returned": 1,
+          "ttft_present": 1
+        }
+      },
+      "stream_check": "stream failed",
+      "target_call": {
+        "expected": 1,
+        "index": 0,
+        "itl_est_present": 0,
+        "no_estimate": {
+          "one_token": 1
+        },
+        "ok": 1,
+        "returned": 1,
+        "ttft_present": 1
+      }
+    },
+    "pair": {
+      "binding_checked": "client_echo",
+      "offline_binding": "client_echo",
+      "outcome": "reached simulated drain",
+      "saved_prefix": {
+        "no_estimate": {},
+        "reported_finished": false,
+        "saved_calls": 4,
+        "streams": {
+          "expected": 5,
+          "extra": 0,
+          "failed_with_ttft": 0,
+          "itl_est_present": 5,
+          "missing": 0,
+          "ok": 5,
+          "ok_single_chunk": 0,
+          "ok_with_ttft": 5,
+          "returned": 5,
+          "ttft_present": 5
+        }
+      },
+      "stream_check": "pass",
+      "target_call": {
+        "expected": 2,
+        "index": 3,
+        "itl_est_present": 2,
+        "no_estimate": {},
+        "ok": 2,
+        "returned": 2,
+        "ttft_present": 2
+      }
+    },
+    "repeated_id": {
+      "binding_checked": "invalid",
+      "offline_binding": "invalid",
+      "outcome": "invalid request ID binding",
+      "saved_prefix": {
+        "no_estimate": {},
+        "reported_finished": false,
+        "saved_calls": 4,
+        "streams": {
+          "expected": 5,
+          "extra": 0,
+          "failed_with_ttft": 0,
+          "itl_est_present": 5,
+          "missing": 0,
+          "ok": 5,
+          "ok_single_chunk": 0,
+          "ok_with_ttft": 5,
+          "returned": 5,
+          "ttft_present": 5
+        }
+      },
+      "stream_check": "pass",
+      "target_call": {
+        "expected": 2,
+        "index": 3,
+        "itl_est_present": 2,
+        "no_estimate": {},
+        "ok": 2,
+        "returned": 2,
+        "ttft_present": 2
+      }
+    },
+    "short_batch": {
+      "binding_checked": null,
+      "offline_binding": "client_echo",
+      "outcome": "stream failed",
+      "saved_prefix": {
+        "no_estimate": {},
+        "reported_finished": false,
+        "saved_calls": 4,
+        "streams": {
+          "expected": 5,
+          "extra": 0,
+          "failed_with_ttft": 0,
+          "itl_est_present": 4,
+          "missing": 1,
+          "ok": 4,
+          "ok_single_chunk": 0,
+          "ok_with_ttft": 4,
+          "returned": 4,
+          "ttft_present": 4
+        }
+      },
+      "stream_check": "stream failed",
+      "target_call": {
+        "expected": 2,
+        "index": 3,
+        "itl_est_present": 1,
+        "no_estimate": {},
+        "ok": 1,
+        "returned": 1,
+        "ttft_present": 1
+      }
+    },
+    "split_one_token": {
+      "binding_checked": null,
+      "offline_binding": "client_echo",
+      "outcome": "stream failed",
+      "saved_prefix": {
+        "no_estimate": {
+          "one_token": 1
+        },
+        "reported_finished": false,
+        "saved_calls": 1,
+        "streams": {
+          "expected": 1,
+          "extra": 0,
+          "failed_with_ttft": 0,
+          "itl_est_present": 0,
+          "missing": 0,
+          "ok": 1,
+          "ok_single_chunk": 0,
+          "ok_with_ttft": 1,
+          "returned": 1,
+          "ttft_present": 1
+        }
+      },
+      "stream_check": "stream failed",
+      "target_call": {
+        "expected": 1,
+        "index": 0,
+        "itl_est_present": 0,
+        "no_estimate": {
+          "one_token": 1
+        },
+        "ok": 1,
+        "returned": 1,
+        "ttft_present": 1
+      }
+    },
+    "tied_marks": {
+      "binding_checked": null,
+      "offline_binding": "client_echo",
+      "outcome": "stream failed",
+      "saved_prefix": {
+        "no_estimate": {
+          "coincident_marks": 1
+        },
+        "reported_finished": false,
+        "saved_calls": 1,
+        "streams": {
+          "expected": 1,
+          "extra": 0,
+          "failed_with_ttft": 0,
+          "itl_est_present": 0,
+          "missing": 0,
+          "ok": 1,
+          "ok_single_chunk": 0,
+          "ok_with_ttft": 1,
+          "returned": 1,
+          "ttft_present": 1
+        }
+      },
+      "stream_check": "stream failed",
+      "target_call": {
+        "expected": 1,
+        "index": 0,
+        "itl_est_present": 0,
+        "no_estimate": {
+          "coincident_marks": 1
+        },
+        "ok": 1,
+        "returned": 1,
+        "ttft_present": 1
+      }
+    },
+    "tied_marks_no_http": {
+      "binding_checked": null,
+      "offline_binding": "invalid",
+      "outcome": "stream failed",
+      "saved_prefix": {
+        "no_estimate": {
+          "coincident_marks": 1
+        },
+        "reported_finished": false,
+        "saved_calls": 1,
+        "streams": {
+          "expected": 1,
+          "extra": 0,
+          "failed_with_ttft": 0,
+          "itl_est_present": 0,
+          "missing": 0,
+          "ok": 1,
+          "ok_single_chunk": 0,
+          "ok_with_ttft": 1,
+          "returned": 1,
+          "ttft_present": 1
+        }
+      },
+      "stream_check": "stream failed",
+      "target_call": {
+        "expected": 1,
+        "index": 0,
+        "itl_est_present": 0,
+        "no_estimate": {
+          "coincident_marks": 1
+        },
+        "ok": 1,
+        "returned": 1,
+        "ttft_present": 1
+      }
+    },
+    "trailing_space": {
+      "binding_checked": "client_echo",
+      "offline_binding": "client_echo",
+      "outcome": "reached simulated drain",
+      "saved_prefix": {
+        "no_estimate": {},
+        "reported_finished": false,
+        "saved_calls": 1,
+        "streams": {
+          "expected": 1,
+          "extra": 0,
+          "failed_with_ttft": 0,
+          "itl_est_present": 1,
+          "missing": 0,
+          "ok": 1,
+          "ok_single_chunk": 0,
+          "ok_with_ttft": 1,
+          "returned": 1,
+          "ttft_present": 1
+        }
+      },
+      "stream_check": "pass",
+      "target_call": {
+        "expected": 1,
+        "index": 0,
+        "itl_est_present": 1,
+        "no_estimate": {},
+        "ok": 1,
+        "returned": 1,
+        "ttft_present": 1
+      }
+    },
+    "trailing_space_no_http": {
+      "binding_checked": "invalid",
+      "offline_binding": "invalid",
+      "outcome": "invalid request ID binding",
+      "saved_prefix": {
+        "no_estimate": {},
+        "reported_finished": false,
+        "saved_calls": 1,
+        "streams": {
+          "expected": 1,
+          "extra": 0,
+          "failed_with_ttft": 0,
+          "itl_est_present": 1,
+          "missing": 0,
+          "ok": 1,
+          "ok_single_chunk": 0,
+          "ok_with_ttft": 1,
+          "returned": 1,
+          "ttft_present": 1
+        }
+      },
+      "stream_check": "pass",
+      "target_call": {
+        "expected": 1,
+        "index": 0,
+        "itl_est_present": 1,
+        "no_estimate": {},
+        "ok": 1,
+        "returned": 1,
+        "ttft_present": 1
+      }
+    },
+    "two_fragments": {
+      "binding_checked": "client_echo",
+      "offline_binding": "client_echo",
+      "outcome": "reached simulated drain",
+      "saved_prefix": {
+        "no_estimate": {},
+        "reported_finished": false,
+        "saved_calls": 1,
+        "streams": {
+          "expected": 1,
+          "extra": 0,
+          "failed_with_ttft": 0,
+          "itl_est_present": 1,
+          "missing": 0,
+          "ok": 1,
+          "ok_single_chunk": 0,
+          "ok_with_ttft": 1,
+          "returned": 1,
+          "ttft_present": 1
+        }
+      },
+      "stream_check": "pass",
+      "target_call": {
+        "expected": 1,
+        "index": 0,
+        "itl_est_present": 1,
+        "no_estimate": {},
+        "ok": 1,
+        "returned": 1,
+        "ttft_present": 1
+      }
+    },
+    "two_fragments_no_http": {
+      "binding_checked": "invalid",
+      "offline_binding": "invalid",
+      "outcome": "invalid request ID binding",
+      "saved_prefix": {
+        "no_estimate": {},
+        "reported_finished": false,
+        "saved_calls": 1,
+        "streams": {
+          "expected": 1,
+          "extra": 0,
+          "failed_with_ttft": 0,
+          "itl_est_present": 1,
+          "missing": 0,
+          "ok": 1,
+          "ok_single_chunk": 0,
+          "ok_with_ttft": 1,
+          "returned": 1,
+          "ttft_present": 1
+        }
+      },
+      "stream_check": "pass",
+      "target_call": {
+        "expected": 1,
+        "index": 0,
+        "itl_est_present": 1,
+        "no_estimate": {},
+        "ok": 1,
+        "returned": 1,
+        "ttft_present": 1
+      }
+    },
+    "visible_base": {
+      "binding_checked": null,
+      "offline_binding": "client_echo",
+      "outcome": "stream failed",
+      "saved_prefix": {
+        "no_estimate": {
+          "one_chunk": 1
+        },
+        "reported_finished": false,
+        "saved_calls": 1,
+        "streams": {
+          "expected": 1,
+          "extra": 0,
+          "failed_with_ttft": 0,
+          "itl_est_present": 0,
+          "missing": 0,
+          "ok": 1,
+          "ok_single_chunk": 1,
+          "ok_with_ttft": 1,
+          "returned": 1,
+          "ttft_present": 1
+        }
+      },
+      "stream_check": "stream failed",
+      "target_call": {
+        "expected": 1,
+        "index": 0,
+        "itl_est_present": 0,
+        "no_estimate": {
+          "one_chunk": 1
+        },
+        "ok": 1,
+        "returned": 1,
+        "ttft_present": 1
+      }
+    }
+  },
+  "original": {
+    "batch_controls": {
+      "two_fragments": {
+        "count": 2,
+        "gate": "stream failed"
+      },
+      "two_fragments+one_fragment": {
+        "count": 2,
+        "gate": "stream failed"
+      },
+      "two_fragments+trailing_space": {
+        "count": 2,
+        "gate": "pass"
+      }
+    },
+    "samples": {
+      "missing_usage": {
+        "accepted_chunks": 2,
+        "completion_tokens": null,
+        "content": [
+          "A",
+          "B "
+        ],
+        "error": "missing_usage",
+        "gate": "stream failed",
+        "itl_est_present": false,
+        "last_after_first": true,
+        "ok": false,
+        "ttft_present": true
+      },
+      "one_fragment": {
+        "accepted_chunks": 1,
+        "completion_tokens": 3,
+        "content": [
+          "AB "
+        ],
+        "error": null,
+        "gate": "stream failed",
+        "itl_est_present": false,
+        "last_after_first": false,
+        "ok": true,
+        "ttft_present": true
+      },
+      "one_token": {
+        "accepted_chunks": 1,
+        "completion_tokens": 1,
+        "content": [
+          "A"
+        ],
+        "error": null,
+        "gate": "stream failed",
+        "itl_est_present": false,
+        "last_after_first": false,
+        "ok": true,
+        "ttft_present": true
+      },
+      "tied_marks": {
+        "accepted_chunks": 2,
+        "completion_tokens": 3,
+        "content": [
+          "A",
+          "B "
+        ],
+        "error": null,
+        "gate": "stream failed",
+        "itl_est_present": false,
+        "last_after_first": false,
+        "ok": true,
+        "ttft_present": true
+      },
+      "trailing_space": {
+        "accepted_chunks": 2,
+        "completion_tokens": 3,
+        "content": [
+          "AB",
+          " "
+        ],
+        "error": null,
+        "gate": "pass",
+        "itl_est_present": true,
+        "last_after_first": true,
+        "ok": true,
+        "ttft_present": true
+      },
+      "two_fragments": {
+        "accepted_chunks": 2,
+        "completion_tokens": 3,
+        "content": [
+          "A",
+          "B "
+        ],
+        "error": null,
+        "gate": "pass",
+        "itl_est_present": true,
+        "last_after_first": true,
+        "ok": true,
+        "ttft_present": true
+      }
+    }
+  }
+}
