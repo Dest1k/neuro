@@ -1,0 +1,15 @@
+--- a/inference_gate.hpp
++++ b/inference_gate.hpp
+@@ -86,4 +86,6 @@
+     // Called after the coordinator has ruled out backend and result errors.
+     bool reports_drains() const noexcept { return events != nullptr; }
++    // Issuer only. A fresh grant cannot undo an observed interruption.
++    bool continuous_since_admission() const noexcept { return continuous; }
+     void confirm_attempt(bool check_hold = false);
+ private:
+@@ -106,4 +108,5 @@
+     Grant grant;
+     bool released = false;
++    bool continuous = false;
+     Clock::time_point poll{};
+     DutyTimer pacing;

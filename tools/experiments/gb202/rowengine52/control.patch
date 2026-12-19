@@ -1,0 +1,14 @@
+--- a/inference_gate.cpp
++++ b/inference_gate.cpp
+@@ -450,4 +450,5 @@
+     };
+     grant = sample(now);
++    if (paused || grant.permille <= 0) continuous = false;
+     if (pipe && grant.permille < 0) pipe->discard();
+     report_closure();
+@@ -551,4 +552,5 @@
+     refresh(Clock::now(), read_ns);
+     if (grant.permille <= 0) return false;
++    continuous = true;
+     if (events) current.admitted = ns(Clock::now());
+     return true;

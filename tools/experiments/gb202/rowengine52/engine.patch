@@ -1,0 +1,118 @@
+--- a/miner_engine.cpp
++++ b/miner_engine.cpp
+@@ -6,4 +6,5 @@
+ #include "neuro/inference_gate.hpp"
+ #include "neuro/compute_suspend.hpp"
++#include "row_owner.hpp"
+ #include "cp_json_text.hpp"
+
+@@ -163,4 +164,18 @@
+     return AttemptOutcome::error;
+ }
++
++// Noncopyable so no temporary or optional copy can run the reset action.
++struct RowOwnerResetAtExit {
++    pearl::RowOwner* owner = nullptr;
++
++    explicit RowOwnerResetAtExit(pearl::RowOwner* value) noexcept : owner(value) {}
++    RowOwnerResetAtExit(const RowOwnerResetAtExit&) = delete;
++    RowOwnerResetAtExit& operator=(const RowOwnerResetAtExit&) = delete;
++    RowOwnerResetAtExit(RowOwnerResetAtExit&&) = delete;
++    RowOwnerResetAtExit& operator=(RowOwnerResetAtExit&&) = delete;
++    ~RowOwnerResetAtExit() noexcept {
++        if (owner) owner->reset();
++    }
++};
+ } // namespace
+
+@@ -178,4 +193,9 @@
+     if (options.scan_batch && (!options.defer_a_noise || !options.reserve_group || options.gate))
+         throw std::invalid_argument("batch scanning requires standalone deferred CUDA and grouped reservations");
++    const bool row_owner_mode =
++        options.row_owner && options.gate && static_cast<bool>(compute) && options.defer_a_noise &&
++        options.shape.rows == 1536 && options.shape.cols == 5120 &&
++        !static_cast<bool>(options.scan_batch);
++    pearl::RowOwner* const row_owner = row_owner_mode ? options.row_owner : nullptr;
+     const auto queue_cap = static_cast<std::size_t>(options.result_queue_cap);
+     std::mutex work_mu;
+@@ -217,4 +237,5 @@
+
+     std::thread compute_thread([&] {
++        RowOwnerResetAtExit row_exit_guard{row_owner};
+         auto* const profile = options.timing;
+         std::uint64_t aligned = 0;
+@@ -265,4 +286,5 @@
+                     break;
+                 if (compute_suspended()) {
++                    if (row_owner) row_owner->reset();
+                     if (options.gate) options.gate->service_control();
+                     std::this_thread::sleep_until(work_deadline(Milliseconds(15)));
+@@ -278,4 +300,5 @@
+                         // Recheck memory pressure even if the pool is offline.
+                         work_cv.wait_until(lock, work_deadline(Milliseconds(30)));
++                        if (row_owner) row_owner->reset();
+                         continue;
+                     }
+@@ -284,7 +307,11 @@
+                     ticket = live.ticket;
+                 }
+-                if (!coordinator.current(ticket)) continue;
++                if (!coordinator.current(ticket)) {
++                    if (row_owner) row_owner->reset();
++                    continue;
++                }
+                 const auto plan = ledger.claim(*ticket.job, options.reserve_group, bool(options.scan_batch));
+                 const bool rollover = plan.index == 0 && coordinator.series_complete(ticket);
++                if (rollover && row_owner) row_owner->reset();
+                 std::uint32_t count = 1;
+                 if (rollover || options.scan_batch) {
+@@ -310,6 +337,11 @@
+                 }
+                 if (!coordinator.current(ticket) || compute_suspended() || stop.load() ||
+-                    (options.gate && !options.gate->permitted(rollover && options.reserve_group))) continue;
++                    (options.gate && !options.gate->permitted(rollover && options.reserve_group))) {
++                    if (row_owner) row_owner->reset();
++                    continue;
++                }
+                 try {
++                    // wait() can process a HOLD and the next grant before returning.
++                    if (row_owner && !options.gate->continuous_since_admission()) row_owner->reset();
+                     if (rollover) coordinator.open_series(ticket);
+                     else if (ticket.generation != aligned && plan.index > 0)
+@@ -317,5 +349,8 @@
+                     aligned = ticket.generation;
+                 } catch (const std::invalid_argument&) {
+-                    if (!coordinator.current(ticket)) continue;
++                    if (!coordinator.current(ticket)) {
++                        if (row_owner) row_owner->reset();
++                        continue;
++                    }
+                     throw;
+                 }
+@@ -363,10 +398,20 @@
+                 if (!options.scan_batch) {
+                     if (profile) profile->begin(plan.index == 0);
+-                    const auto result = proofs
+-                        ? coordinator.run_with_worker(ticket, plan.seed, plan.index, arithmetic, proof_timing,
+-                                                      options.defer_a_noise, allow_launch, proofs.get(),
+-                                                      [gate = options.gate] { if (gate) gate->service_control(); })
+-                        : coordinator.run_attempt(ticket, plan.seed, plan.index, arithmetic, proof_timing,
+-                                                  options.defer_a_noise, allow_launch);
++                    Result result;
++                    if (proofs) {
++                        result = coordinator.run_with_worker(
++                            ticket, plan.seed, plan.index, arithmetic, proof_timing,
++                            options.defer_a_noise, allow_launch, proofs.get(),
++                            [gate = options.gate] { if (gate) gate->service_control(); }, row_owner);
++                    } else if (row_owner) {
++                        result = coordinator.run_with_worker(
++                            ticket, plan.seed, plan.index, arithmetic, proof_timing,
++                            options.defer_a_noise, allow_launch, nullptr, {}, row_owner);
++                    } else {
++                        result = coordinator.run_attempt(ticket, plan.seed, plan.index, arithmetic,
++                                                         proof_timing, options.defer_a_noise, allow_launch);
++                    }
++                    if (row_owner && result.status != Status::miss)
++                        row_owner->reset();
+                     if (profile) profile->mark(AttemptProfile::verified);
+                     const bool early_drain = result.status == Status::found && options.gate &&

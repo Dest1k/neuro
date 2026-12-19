@@ -1,0 +1,15 @@
+--- a/miner_engine.hpp
++++ b/miner_engine.hpp
+@@ -14,2 +14,6 @@
+
++namespace neuro::pearl {
++class RowOwner;
++}
++
+ namespace neuro::host {
+@@ -45,2 +49,5 @@
+     bool proof_worker = false; // opt-in, private control pipe and drain reporting only
++    // Optional single-attempt row forecast owner for controlled 1536x5120
++    // deferred execution. The caller owns the owner and its pending callback.
++    pearl::RowOwner* row_owner = nullptr;
+ };
