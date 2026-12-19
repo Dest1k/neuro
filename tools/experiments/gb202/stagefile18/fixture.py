@@ -1,0 +1,51 @@
+"""Build only the opt-in CPU experiment from the current ledger implementation."""
+import sys
+from pathlib import Path
+
+
+def one(text, old, new):
+    if text.count(old) != 1:
+        raise ValueError(f"ledger fixture needs review at {old!r}")
+    return text.replace(old, new)
+
+
+def render(text):
+    # Reuse the very same record encoder for the forecast and actual checkpoint.
+    start = text.index("        const Hash hash = mix(body.data(), body.size());", text.index("    void rewrite("))
+    end = text.index("        const auto temp =", start)
+    encode = text[start:end]
+    text = one(text, encode, "        auto record = encode_record(body);\n")
+    text = one(text, "struct MinerLedger::Impl {", """
+static auto encode_record(const std::vector<std::uint8_t>& body) {
+""" + encode + """
+    return record;
+}
+#include "stagefile18.inc"
+#include "forecast.inc"
+
+struct MinerLedger::Impl {""")
+    # Keep the ledger lock through join and unlink. A crash can leave a
+    # temporary file, but the committed checkpoint is the only input.
+    text = one(text, "    State state;\n    std::set<int> archived_requests;", """
+    std::unique_ptr<StageFile> staged;
+    State state;
+    std::set<int> archived_requests;""")
+    text = one(text, "        lock_exclusive(lock.fd);", """        lock_exclusive(lock.fd);
+        require(::unlink((journal.string() + ".stage18").c_str()) == 0 || errno == ENOENT,
+                "cannot remove abandoned stage");""")
+    text = one(text, """            write_new_file(temp, record.data(), record.size());
+            replace_file(temp, path);""", """            auto pending = std::move(staged);
+            if (pending && pending->publish(record)) {
+                ++matches;
+            } else {
+                if (pending) ++fallbacks;
+                write_new_file(temp, record.data(), record.size());
+                replace_file(temp, path);
+            }
+            if (predict_next && group && !from && !precover_window)
+                staged = forecast(state, path);""")
+    return "#include <future>\n" + text
+
+
+if __name__ == "__main__":
+    Path(sys.argv[2]).write_text(render(Path(sys.argv[1]).read_text()))
