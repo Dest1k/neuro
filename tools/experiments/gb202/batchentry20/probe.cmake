@@ -1,0 +1,10 @@
+# A private executable for a synthetic, one-at-a-time CPU comparison.
+function(batchentry20_test)
+  if(NEURO_ENABLE_CUDA OR NOT NEURO_ENABLE_PROOF)
+    message(FATAL_ERROR "BATCHENTRY20 requires CPU with proof support")
+  endif()
+  add_executable(batchentry20 EXCLUDE_FROM_ALL "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/probe.cpp")
+  target_include_directories(batchentry20 PRIVATE native native/tests)
+  target_link_libraries(batchentry20 PRIVATE neuro_miner_engine)
+endfunction()
+cmake_language(DEFER CALL batchentry20_test)
