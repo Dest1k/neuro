@@ -7,6 +7,13 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#ifdef STAGEHOLD28
+namespace neuro::host {
+extern bool predict_next;
+extern unsigned matches, fallbacks;
+}
+#endif
+
 namespace {
 using Clock = std::chrono::steady_clock;
 using I = std::int64_t;
@@ -44,7 +51,12 @@ struct Trial {
     std::mutex mu;
     std::condition_variable cv;
     bool entered = false, released = false;
-    I file_entry = 0, file_return = 0, dir_entry = 0, dir_return = 0;
+#ifdef STAGEHOLD28
+    I claim_entry = 0, claim_start = 0, claim_return = 0;
+#else
+    I file_entry = 0, file_return = 0;
+#endif
+    I dir_entry = 0, dir_return = 0;
     I hold3 = 0, ack3 = 0, received3 = 0, grant4 = 0, read4 = 0, compute65 = 0;
     I hold5 = 0, ack5 = 0, received5 = 0, grant6 = 0, read6 = 0, compute66 = 0;
     I quiet_cpu[4]{-1, -1, -1, -1};
@@ -121,10 +133,19 @@ void reclaim() {
 void export_result(const fs::path& root, const Trial& t, std::uint64_t series, std::uint32_t next) {
     std::ofstream out(root / "result.json");
     check(static_cast<bool>(out), "result JSON");
+#ifdef STAGEHOLD28
+    out << "{\"schema\":\"neuro.stagehold28.result.v1\",\"mode\":\"" << t.mode << '"';
+#else
     out << "{\"schema\":\"neuro.rollwake15.result.v1\",\"mode\":\"" << t.mode << '"';
+#endif
     const auto field = [&](const char* name, I value) { out << ",\"" << name << "\":" << value; };
     for (const auto& [name, value] : std::vector<std::pair<const char*, I>>{
+#ifdef STAGEHOLD28
+        {"claim_entry", t.claim_entry}, {"claim_start", t.claim_start}, {"claim_return", t.claim_return},
+        {"staged", STAGEHOLD28}, {"matches", neuro::host::matches}, {"fallbacks", neuro::host::fallbacks},
+#else
         {"file_entry", t.file_entry}, {"file_return", t.file_return},
+#endif
         {"dir_entry", t.dir_entry}, {"dir_return", t.dir_return},
         {"hold3", t.hold3}, {"ack3", t.ack3}, {"received3", t.received3},
         {"grant4", t.grant4}, {"read4", t.read4}, {"compute65", t.compute65},
@@ -143,9 +164,10 @@ void export_result(const fs::path& root, const Trial& t, std::uint64_t series, s
     check(static_cast<bool>(events), "event export");
 }
 
-void exercise(const fs::path& root, const std::string& mode) {
+void exercise(const fs::path& root, const std::string& mode, const fs::path& initial = {}) {
     if (!fs::exists(root)) fs::create_directories(root);
     check(fs::is_directory(root) && fs::is_empty(root), "experiment directory is not empty");
+    if (!initial.empty()) fs::copy_file(initial, root / "ledger.bin");
     Trial t;
     t.mode = mode;
     test = &t;
@@ -184,7 +206,7 @@ void exercise(const fs::path& root, const std::string& mode) {
     t.send(2, 1000, false);
     {
         std::unique_lock<std::mutex> lock(t.mu);
-        check(t.cv.wait_for(lock, std::chrono::seconds(15), [&] { return t.entered; }), "fsync entry");
+        check(t.cv.wait_for(lock, std::chrono::seconds(15), [&] { return t.entered; }), "publication barrier");
     }
     t.send(3, 0, true);
     {
@@ -220,8 +242,18 @@ void exercise(const fs::path& root, const std::string& mode) {
 
     check(t.indices.size() == static_cast<std::size_t>(t.calls), "index trace size");
     for (std::size_t i = 0; i < t.indices.size() && i < 64; ++i) check(t.indices[i] == i, "first series index");
+#ifdef STAGEHOLD28
+    neuro::host::predict_next = false;
+    check(neuro::host::matches == STAGEHOLD28 && neuro::host::fallbacks == STAGEHOLD28,
+          "wrong number of forecasts or superseded checkpoints");
+    check(t.claim_entry && t.claim_entry <= t.hold3 && t.hold3 <= t.claim_start &&
+          t.claim_start <= t.dir_entry && t.dir_entry <= t.dir_return &&
+          t.dir_return <= t.claim_return && t.claim_return <= t.ack3,
+          "inconsistent claim or publication timestamps");
+#else
     check(t.file_entry && t.file_return >= t.file_entry && t.dir_return >= t.dir_entry,
           "missing publication timestamps");
+#endif
     if (mode == "hold") {
         const int cancelled = t.stats.cancelled.load();
         check(t.calls == 66 && t.stats.misses == 66 && (cancelled == 0 || cancelled == 1) &&
@@ -251,10 +283,10 @@ void exercise(const fs::path& root, const std::string& mode) {
     parsed.shape = opt.shape;
     parsed.connection = 1;
     const auto plan = reopened.claim(parsed, true, false);
-    if (mode == "hold")
-        check(plan.series == 2 && plan.index == static_cast<std::uint32_t>(2 + t.stats.cancelled.load()) &&
-              reopened.report_json().find("\"uncertain\":0") != std::string::npos,
-              "reopened prefix");
+    const auto expected = mode == "hold" ? 2 + t.stats.cancelled.load() : 0;
+    check(plan.series == 2 && plan.index == static_cast<std::uint32_t>(expected) &&
+          reopened.report_json().find("\"uncertain\":0") != std::string::npos,
+          "reopened prefix");
     export_result(root, t, plan.series, plan.index);
 }
 } // namespace
@@ -280,6 +312,9 @@ extern "C" ssize_t __wrap___read_chk(int fd, void* data, std::size_t size, std::
     errno = error;
     return result;
 }
+#ifdef STAGEHOLD28
+#include "claim.inc"
+#else
 extern "C" int __wrap_fsync(int fd) {
     if (!test || !armed || test->stats.attempts != 64) return __real_fsync(fd);
     struct stat info {};
@@ -306,6 +341,7 @@ extern "C" int __wrap_fsync(int fd) {
     if (directory && !test->dir_return) test->dir_return = stamp();
     return result;
 }
+#endif
 extern "C" bool __wrap__ZN5neuro4host13InferenceGate9permittedEb(void* gate, bool force) {
     const bool result = __real__ZN5neuro4host13InferenceGate9permittedEb(gate, force);
     if (test && force) {
@@ -327,10 +363,24 @@ extern "C" bool __wrap__ZN5neuro4host13InferenceGate4waitERKSt6atomicIbE(
 
 int main(int argc, char** argv) {
     alarm(40);
+#ifdef STAGEHOLD28
+    if (argc == 3 && std::string(argv[1]) == "init") {
+        check(!fs::exists(argv[2]), "initial ledger exists");
+        MinerLedger initial(argv[2], scope);
+        return 0;
+    }
+    check(argc == 4, "usage: stagehold28 hold|lost DIR INITIAL");
+    neuro::host::predict_next = STAGEHOLD28;
+#else
     check(argc == 3, "usage: rollwake15_probe hold|lost DIR");
+#endif
     const std::string mode = argv[1];
     check(mode == "hold" || mode == "lost", "unknown mode");
     check(::setenv("RAYON_NUM_THREADS", "2", 1) == 0, "Rayon configuration");
+#ifdef STAGEHOLD28
+    exercise(argv[2], mode, argv[3]);
+#else
     exercise(argv[2], mode);
+#endif
     return 0;
 }
