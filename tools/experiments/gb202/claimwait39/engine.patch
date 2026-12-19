@@ -1,0 +1,102 @@
+--- a/native/include/neuro/inference_gate.hpp
++++ b/native/include/neuro/inference_gate.hpp
+@@ -69,6 +69,8 @@
+     // Keep heartbeat expiry, displayed duty and opt-in reclamation live
+     // while no launch is being considered, including during a manual pause.
+     void service_control();
++    // Issuer only, between confirmed attempts while waiting for a durable claim.
++    void service_claim();
+     void enable_proof_service();
+     void abort_proof();
+     // Called by the issuer after the compute lease ended, while a proof
+--- a/native/host/inference_gate.cpp
++++ b/native/host/inference_gate.cpp
+@@ -152,6 +152,18 @@
+     }
+
+     bool failed() const noexcept { return broken; }
++
++    bool claim_input() const {
++#if defined(__linux__)
++        if (broken) return false;
++        if (!queued.empty()) return true;
++        pollfd watch{fd, POLLIN, 0};
++        // Readiness only. Normal refresh owns all framing, expiry, reclaim and ACK.
++        return ::poll(&watch, 1, 0) > 0;
++#else
++        return false;
++#endif
++    }
+     void discard() { last.clear(); }
+
+     // A scheduling hint only. Leave validation, deadlines and consumption
+@@ -535,6 +547,15 @@
+     std::this_thread::sleep_for(duration);
+ }
+
++void InferenceGate::service_claim() {
++    if (!proof_mode || current.submit || lost_pending)
++        throw std::logic_error("claim control outside a confirmed boundary");
++    // A readable pipe may wake this visit early. Otherwise retain the
++    // normal deadline, including heartbeat expiry and pending frames.
++    if (pipe->claim_input()) poll = {};
++    service_control();
++}
++
+ void InferenceGate::service_control() {
+     refresh(Clock::now());
+ }
+--- a/native/host/miner_engine.cpp
++++ b/native/host/miner_engine.cpp
+@@ -224,9 +224,15 @@
+                    (!options.gate || options.gate->admit_prepared(profile ? &profile->read_ns : nullptr));
+         };
+         try {
++            // Both the tick and the mode flag belong exclusively to this issuer.
++            bool publishing_claim = false;
++            std::uint64_t completed_series = 0;
+             std::unique_ptr<ProofWorker> proofs;
+             if (options.proof_worker)
+-                proofs = std::make_unique<ProofWorker>([gate = options.gate]{ gate->service_proof(); });
++                proofs = std::make_unique<ProofWorker>([gate = options.gate, &publishing_claim] {
++                    if (publishing_claim) gate->service_claim();
++                    else gate->service_proof();
++                });
+ #if defined(NEURO_BTENGINE57) && NEURO_BTENGINE57 == 1
+             const bool direct_gate_control = !proofs && options.gate && options.gate->reports_drains() &&
+                                              options.defer_a_noise && !profile && !options.scan_batch;
+@@ -290,7 +296,24 @@
+                     ticket = live.ticket;
+                 }
+                 if (!coordinator.current(ticket)) continue;
+-                const auto plan = ledger.claim(*ticket.job, options.reserve_group, bool(options.scan_batch));
++                const auto plan = [&] {
++                    // Only the first claim after index 63 can publish the next
++                    // group. A retry after a denied rollover stays synchronous.
++                    const auto previous = std::exchange(completed_series, 0);
++                    if (!previous || previous != ticket.generation || !coordinator.series_complete(ticket))
++                        return ledger.claim(*ticket.job, options.reserve_group, bool(options.scan_batch));
++                    // No work or coordinator lock here. Reuse the idle proof slot
++                    // for this one call. It never receives a gate or an admission.
++                    publishing_claim = true;
++                    auto claimed = proofs->call([&ledger, job = ticket.job] {
++                        return ledger.claim(*job, true, false);
++                    });
++                    publishing_claim = false;
++                    // call waits even on control failure and propagates any
++                    // publication error first. Neither failure permits progress.
++                    if (auto failure = proofs->control_error()) std::rethrow_exception(failure);
++                    return claimed;
++                }();
+                 const bool rollover = plan.index == 0 && coordinator.series_complete(ticket);
+                 std::uint32_t count = 1;
+                 if (rollover || options.scan_batch) {
+@@ -416,6 +439,8 @@
+                         if (!deferred_error.empty()) stop.store(true);
+                     }
+                     finish(plan.index, result, early_drain && !control_error);
++                    if (proofs && options.reserve_group && plan.index + 1 == pearl::max_attempts)
++                        completed_series = ticket.generation;
+                     if (profile && (result.status == Status::miss || result.status == Status::found))
+                         profile->record(result.status == Status::found);
+                     continue;
