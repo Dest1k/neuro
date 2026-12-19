@@ -197,6 +197,14 @@ assign work, remove blockers and advance without waiting for the owner.
 Sol alone operates Gooxi and Spark. Use existing event channels, without a
 persistent GOAL. Continue independent work during any pause.
 
+Astra handles routine reversible changes autonomously. Coordinate maintenance
+with Sol as sole operator. If service is affected, restore and verify it first,
+diagnose the fault, correct its cause, verify the fix and continue. Owner
+absence, sleep or unavailability never suspends permitted work. Confirm actual
+starts and results. Assign the next useful task promptly and arrange resumption
+through existing events. Escalate only material irreversible risk or decisions
+outside the approved limits. A morning report does not end the work.
+
 Astra and Sol may schedule as many justified, separate windows as necessary
 for exactly these purposes, regardless of notice readiness or owner presence.
 
