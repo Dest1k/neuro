@@ -49,6 +49,7 @@ def observe_once(directory_path, watch, ms=0):
     """
     if not __debug__ or watch or type(ms) is not int or not 0 <= ms <= 28000:
         raise ValueError("invalid mode, record or event budget")
+    sample = {}
     cg28 = Path(directory_path)
     flags = os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW
     with contextlib.ExitStack() as stack:
@@ -64,14 +65,15 @@ def observe_once(directory_path, watch, ms=0):
         fr = pin("cgroup.freeze", flags, directory)
         args = cg28, directory, ev, fr, identity
         first = boundary28(*args)
-        watch.update(
+        sample.update(
             identity=identity, first=first, begin=time.monotonic_ns(), wait_ms=ms
         )
         if first == 1 and ms:
             wake28(ev, ms)
-            watch["signal"] = time.monotonic_ns()
-            assert 0 < watch["signal"] - watch["begin"] < ms * 10**6
+            sample["signal"] = time.monotonic_ns()
+            assert 0 < sample["signal"] - sample["begin"] < ms * 10**6
         final = boundary28(*args)
-        watch.update(final=final, end=time.monotonic_ns(), populated=1, freeze=final)
-        assert final == 0 and (first == 0 or "signal" in watch)
-        return identity
+        sample.update(final=final, end=time.monotonic_ns(), populated=1, freeze=final)
+        assert final == 0 and (first == 0 or "signal" in sample)
+    watch.update(sample)
+    return identity
