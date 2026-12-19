@@ -7,6 +7,10 @@
 
 namespace neuro::host {
 extern bool predict_next;
+#ifdef STAGEFLOW31
+extern bool defer_next;
+extern unsigned claim_starts, miss_starts;
+#endif
 extern unsigned matches, fallbacks;
 }
 
@@ -21,8 +25,15 @@ std::string final_image(const fs::path& path) {
 }
 }
 
+#ifdef STAGEFLOW31
+#include "flow.inc"
+#endif
+
 int main(int argc, char** argv) {
     try {
+#ifdef STAGEFLOW31
+        return flow_main(argc, argv);
+#else
         const std::string order = argc == 2 ? argv[1] : "";
         require(order == "AB" || order == "BA", "expected AB or BA");
         TemporaryDirectory tmp;
@@ -54,6 +65,7 @@ int main(int argc, char** argv) {
         require(final_image(tmp.root / "A") == final_image(tmp.root / "B"), "journal mismatch");
         std::cout << order << ',' << a << ',' << b << '\n';
         return 0;
+#endif
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';
         return 1;

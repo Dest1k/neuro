@@ -4,9 +4,13 @@
 static_assert(STAGEWORKER29 == 0 || STAGEWORKER29 == 1, "invalid journal mode");
 static constexpr bool predict_next = STAGEWORKER29 != 0;
 #elif defined(STAGEENGINE27)
-// The compute and network threads share a single ledger. Only rewrite()
-// updates counters, under its lock. The harness reads them after join.
+// The compute and network threads share a single ledger. Its lock protects
+// all counter updates. The harness reads them after join.
 bool predict_next = false;
+#ifdef STAGEFLOW31
+bool defer_next = false;
+unsigned claim_starts = 0, miss_starts = 0;
+#endif
 unsigned matches = 0, fallbacks = 0;
 #else
 thread_local bool predict_next = false;
