@@ -530,11 +530,16 @@ PreparedInput prepare_zero_b(const Request& request, const std::function<void()>
             static constexpr std::array<std::uint8_t, 64 * 1024> zeros{};
             blake3_hasher hasher;
             blake3_hasher_init_keyed(&hasher, result.job_key.data());
+            std::size_t hashed = 0;
+            constexpr std::size_t control_step = 256 * 1024;
             for (std::size_t left = bt_size; left;) {
                 const auto count = std::min(left, zeros.size());
                 blake3_hasher_update(&hasher, zeros.data(), count);
                 left -= count;
+                hashed += count;
+                if (control && hashed % control_step == 0) control();
             }
+            if (control && hashed % control_step != 0) control();
             blake3_hasher_finalize(&hasher, zero_b.commitment.data(), zero_b.commitment.size());
         } else {
             std::vector<std::int8_t> zeros;

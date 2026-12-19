@@ -2,6 +2,7 @@
 // Linux CPU only. Inject control from the real B-noise preparation path.
 #include "fixture.hpp"
 #include <cp_noise.h>
+#include <blake3.h>
 #include <array>
 #include <chrono>
 #include <cstring>
@@ -32,6 +33,10 @@ struct Trial {
     std::atomic<I> prepare{0},read3{0},read4{0},read5{0},read_eof{0},perm_started{0},allocated{0};
     int ack[2]{-1,-1};
     I received=0,received5=0;
+    bool watch_commit = false;
+    std::atomic<I> first_chunk{0};
+    I last_chunk = 0;
+    int chunks = 0;
     bool same_read=false;
     std::string received_line,received_line5;
     I compute_when=0,compute_done=0,drops[2]{},admit=0;
@@ -94,6 +99,7 @@ struct Capture final:std::stringbuf {
 };
 Trial* test=nullptr;
 thread_local Trial* preparing=nullptr;
+thread_local Trial* committing=nullptr;
 void drop(){
     auto& t=*test;
     if(!t.job_started)return;
@@ -137,10 +143,21 @@ extern "C" void* __wrap__Znwm(std::size_t bytes){
         preparing->allocated=ns();
     return memory;
 }
+// Only track full 64 KiB updates on the issuer after the job key.
+// Keep hash inputs, scheduling and all ACK decisions in the real engine.
+extern "C" decltype(blake3_hasher_update) __real_blake3_hasher_update;
+extern "C" void __wrap_blake3_hasher_update(blake3_hasher* h,const void* bytes,size_t size){
+    __real_blake3_hasher_update(h,bytes,size);
+    if(committing && size==64*1024){
+        if(++committing->chunks==1)committing->first_chunk=ns();
+        if(committing->chunks==320)committing->last_chunk=ns();
+    }
+}
 extern "C" decltype(pearl_job_key) __real_pearl_job_key;
 extern "C" void __wrap_pearl_job_key(const uint8_t* header,int length,uint8_t* out){
     if(test && test->job_started && !test->prepare){
         if(test->scenario=="resume_alloc")preparing=test;
+        if(test->watch_commit)committing=test;
         test->prepare_owner=tid();
         test->prepare=ns();
     }
@@ -161,8 +178,9 @@ extern "C" void __wrap_pearl_build_perm_pairs_b(const uint8_t* seed,int k,int ra
     __real_pearl_build_perm_pairs_b(seed,k,rank,out);
 }
 namespace {
-void exercise(const fs::path& path,const std::string& generation,const std::string& scenario){
+void exercise(const fs::path& path,const std::string& generation,const std::string& scenario,bool watch_commit){
     Trial t;
+    t.watch_commit=watch_commit;
     I grant4=0;
     t.scenario=scenario;t.generation=generation;test=&t;
     check(::pipe(t.tap)==0,"fixture pipe");
@@ -208,6 +226,7 @@ void exercise(const fs::path& path,const std::string& generation,const std::stri
     until([&]{return stats.jobs==1;},"initial job");
     t.send(t.frame(2,1000,false));
     until([&]{return t.prepare!=0;},"real prepare entry");
+    if(watch_commit)until([&]{return t.first_chunk!=0;},"first Bt chunk");
     if(scenario=="eof"){
         t.hangup();
         until([&]{return stats.cancelled==1 && stats.attempts==0 && stats.inference_duty==-1;},"EOF cancellation");
@@ -301,6 +320,10 @@ void exercise(const fs::path& path,const std::string& generation,const std::stri
         check(t.allocated && t.allocated<t.perm_started,"missing Bt allocation interval");
         std::cout<<"allocated "<<t.allocated<<'\n';
     }
+    if(watch_commit){
+        check(t.chunks==320 && t.last_chunk>t.first_chunk,"incomplete Bt commitment");
+        std::cout<<"commit "<<t.first_chunk<<' '<<t.last_chunk<<' '<<t.chunks<<'\n';
+    }
     if(second_hold)std::cout<<"receipt5 "<<t.received5<<' '<<t.same_read<<'\n';
     std::cout<<t.commands.str()
              <<"group "<<scenario<<' '<<generation<<'\n'
@@ -327,12 +350,15 @@ int main(int argc,char** argv){
         std::cout<<seed.report_json()<<'\n';
     }else{
         check(argc==5 && std::string(argv[1])=="run","arguments");
-        const std::string scenario=argv[4];
+        const std::string request=argv[4];
+        const bool watch_commit=request=="commit_resume" || request=="commit_stop";
+        const std::string scenario=request=="commit_resume" ? "resume" :
+                                   request=="commit_stop" ? "resume_hold" : request;
         check(scenario=="cancel" || scenario=="warm" || scenario=="eof" || scenario=="drop_error" ||
               scenario=="resume" || scenario=="resume_hold" || scenario=="resume_split" || scenario=="resume_alloc","scenario");
         check(::setenv("RAYON_NUM_THREADS","2",1)==0,"Rayon configuration");
         std::cout<<"rayon 2\n";
-        exercise(argv[2],argv[3],scenario);
+        exercise(argv[2],argv[3],scenario,watch_commit);
     }
     return 0;
 }

@@ -213,6 +213,71 @@ void interrupted_replacement() {
     }
 }
 
+void interrupted_commitment(int cols) {
+    pearl::Request r;
+    r.shape = {1536, cols};
+    r.header.assign(pearl::header_bytes, 0x61);
+    r.seed.assign(pearl::attempt_seed_bytes, 0x73);
+    r.defer_a_noise = r.narrow_deferred = true;
+    r.cert_version = 3;
+    auto previous = r;
+    previous.header[0] ^= 0x7f;
+    const auto reference = pearl::prepare_zero_b(r);
+    std::vector<std::int8_t> expected_a, expected_b, saved, actual;
+    pearl::copy_cached_signal(reference.signal_stamp, 0, expected_a);
+    pearl::copy_cached_noisy_bt(reference.noisy.bt_resident_stamp, expected_b);
+    const auto old = pearl::prepare_zero_b(previous);
+    const auto stamp = old.noisy.bt_resident_stamp;
+    pearl::copy_cached_noisy_bt(stamp, saved);
+    if (saved == expected_b) throw std::runtime_error("ambiguous Bt fixture");
+
+    struct Interrupted {};
+    auto cancel = [&](int stop) {
+        int polls = 0;
+        try {
+            (void)pearl::prepare_zero_b(r, [&] {
+                if (++polls == stop) throw Interrupted{};
+            });
+            throw std::runtime_error("missing poll while committing zero Bt");
+        } catch (const Interrupted&) {}
+        pearl::copy_cached_noisy_bt(stamp, actual);
+        if (actual != saved) throw std::runtime_error("previous Bt changed on cancellation");
+    };
+
+    // Warm A only. Cold A has two common polls, 24 fill polls and at most
+    // three worker joins. Poll 30 must still precede publication of zero Bt.
+    cancel(30);
+    const int blocks = cols / 64;  // 64 rows of 4096 bytes per 256 KiB
+    for (int block : {1, blocks / 2, blocks}) cancel(2 + block);
+    // A changed before the exception. Reopening the previous job may
+    // rebuild A, but must hit the original zero commitment and noisy Bt.
+    int polls = 0;
+    const auto restored = pearl::prepare_zero_b(previous, [&] { ++polls; });
+    if (polls > 29 || restored.commitment_b != old.commitment_b ||
+        restored.noisy.bt_resident_stamp != stamp)
+        throw std::runtime_error("previous zero Bt cache lost before finalization");
+    cancel(30);
+    cancel(2 + blocks);
+    polls = 0;
+    const auto retry = pearl::prepare_zero_b(r, [&] { ++polls; });
+    // Equal-sized warm storage skips the Bt resize. Include the poll before
+    // scratch allocation and the subsequent 512-row checks.
+    if (polls != 2 + blocks + 1 + (cols + 511) / 512)
+        throw std::runtime_error("unexpected Bt commitment polling count");
+    if (retry.commitment_a != reference.commitment_a || retry.commitment_b != reference.commitment_b ||
+        retry.a_noise_seed != reference.a_noise_seed || retry.b_noise_seed != reference.b_noise_seed)
+        throw std::runtime_error("commitment retry differs from uninterrupted preparation");
+    pearl::copy_cached_signal(retry.signal_stamp, 0, actual);
+    if (actual != expected_a) throw std::runtime_error("wrong A after commitment retry");
+    expect_invalid([&] { pearl::copy_cached_noisy_bt(stamp, actual); });
+    pearl::copy_cached_noisy_bt(retry.noisy.bt_resident_stamp, actual);
+    if (actual != expected_b) throw std::runtime_error("wrong Bt after commitment retry");
+    polls = 0;
+    const auto hit = pearl::prepare_zero_b(r, [&] { ++polls; });
+    if (polls != 2 || hit.noisy.bt_resident_stamp != retry.noisy.bt_resident_stamp)
+        throw std::runtime_error("Bt commitment repeated on hit");
+}
+
 void interrupted_fill() {
     pearl::Request r;
     r.shape = {1024, 2048};
@@ -322,6 +387,10 @@ int main() {
     try {
         interrupted_replacement();
         interrupted_fill();
+        interrupted_commitment(5120);
+#ifdef NEURO_GB202GEO1
+        interrupted_commitment(6016);
+#endif
         check_change(128, 256);
         check_change(256, 128);
         snapshot_replacement();
