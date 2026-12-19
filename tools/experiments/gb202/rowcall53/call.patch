@@ -1,0 +1,43 @@
+--- a/neuro_miner.cpp
++++ b/neuro_miner.cpp
+@@ -13,4 +13,14 @@
+ #endif
+
++#if defined(NEURO_ROWCALL53)
++#if !defined(NEURO_MINER_CUDA) || !defined(NEURO_ROWUSE47) || !defined(NEURO_PININDEX44) || \
++    !defined(NEURO_ROWPEND48)
++#error "NEURO_ROWCALL53 requires NEURO_MINER_CUDA, NEURO_ROWUSE47, NEURO_PININDEX44 and NEURO_ROWPEND48"
++#endif
++#include <optional>
++#include "row_owner.hpp"
++#include "pending.hpp"
++#endif
++
+ #include <atomic>
+ #include <chrono>
+@@ -526,4 +536,14 @@
+     neuro::wire::PoolSession pool(session);
+     if (controlled && !gate) open_gate();
++#if defined(NEURO_ROWCALL53)
++    const bool row_owner_enabled =
++        use_cuda && controlled && options.gate && options.defer_a_noise && !batch &&
++        options.shape.rows == 1536 && options.shape.cols == 5120 && !options.scan_batch;
++    std::optional<neuro::pearl::RowOwner> row_owner;
++    if (row_owner_enabled) {
++        row_owner.emplace();
++        options.row_owner = &*row_owner;
++    }
++#endif
+     const auto compute = [&](const neuro::fullk::Input& input) {
+ #ifdef NEURO_MINER_CUDA
+@@ -533,4 +553,10 @@
+             const auto compute_one = [&](neuro::host::CudaSample* sample) {
+                 auto* issue = timing ? &profile.issue : nullptr;
++#if defined(NEURO_ROWCALL53)
++                if (options.row_owner && input.device_jackpot && input.device_fuse_a)
++                    return neuro::host::detail::compute_pending_winner(
++                        input, config.device, sample, issue, &neuro::pearl::RowOwner::pending,
++                        options.row_owner);
++#endif
+ #if defined(NEURO_PININDEX44)
+                 if (controlled && !batch && input.device_jackpot)
