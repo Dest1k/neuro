@@ -1,0 +1,86 @@
+{
+  "accepted_after": 1,
+  "accepted_before": 1,
+  "date_msk": "2026-12-19",
+  "decision": "BLOCK1",
+  "diagnostic": [
+    {
+      "bridge_ns": 431452281,
+      "correction_ns": [
+        619110334,
+        632606460
+      ],
+      "li": 0,
+      "margin_ns": 6730774,
+      "matched_nonce": true,
+      "matched_reply_sha256": true,
+      "ntp_version": 4,
+      "offset_ns": [
+        403323371,
+        848427999
+      ],
+      "probe": 1,
+      "read_lag_ns": 109642,
+      "root_delay_units": 429,
+      "root_dispersion_units": 30,
+      "source_stratum": 2,
+      "t1_latest_ns": 69153,
+      "t2_floor_ns": 841697224,
+      "t3_floor_ns": 841804537,
+      "t4_ns": 431750392,
+      "windows_elapsed_ms": 300
+    },
+    {
+      "bridge_ns": 336631702,
+      "correction_ns": [
+        655556173,
+        668785789
+      ],
+      "li": 0,
+      "margin_ns": 6601075,
+      "matched_nonce": true,
+      "matched_reply_sha256": true,
+      "ntp_version": 4,
+      "offset_ns": [
+        487193006,
+        837176420
+      ],
+      "probe": 2,
+      "read_lag_ns": 70256,
+      "root_delay_units": 432,
+      "root_dispersion_units": 20,
+      "source_stratum": 2,
+      "t1_latest_ns": 54929,
+      "t2_floor_ns": 830575344,
+      "t3_floor_ns": 830617094,
+      "t4_ns": 336823013,
+      "windows_elapsed_ms": 226
+    }
+  ],
+  "direct": {
+    "inbound": 0,
+    "no_drops": true,
+    "outbound": 1,
+    "route_unreachable": 4,
+    "timeout_ns": 2002279918
+  },
+  "evidence_sha256": {
+    "audit.py": "292609a95668f96ceae0d561a403cca4b21fa0b2a34075757f08d86d46639ee6",
+    "direct.json": "86ccaecf142ce68c653e89ede2aadd772462c1deabb04b59f5e0811018c6d00a",
+    "paired-result.json": "7659fe79503d9e3c29fac3050f2dbbd2124043f3d7f16b9f7f32386646e7ae7f",
+    "path-after.json": "3a06ff075d5687824816e7fedbf732a28fb6da1fa8b999a0f6621f54a0df6bc3",
+    "path-before.json": "481db2684a770c170b52a7d19f4a5e0523c4e52ed40ea7cbc9fc61047ae2cf54",
+    "preparation.sha256": "a5c1a02fe4c65a882ae8040f55a74ed070e03a59284b309858e3e133002d14c8",
+    "read-after.json": "7ebfbe8a70ef9a7c6e849de38604569d0494ed7d1dbc258304557a63108bf60c",
+    "read-before.json": "3035841ed8c1827848c3b173818c8b71c97dd5d4948844712e2b6ddc8badb415",
+    "threshold.txt": "717bc2c3ee1aac62f7f13a672f292b05eca2016dbcc562c3b7842e7e025cca4e"
+  },
+  "kernel_maxerror_us": 16000000,
+  "limit_ns": 250000000,
+  "service_replies_delivered": 0,
+  "stage": "CLOCKPATH15",
+  "threshold_ns": 400000000,
+  "timeout_count_after_marker": 92,
+  "unchanged_instances": 5,
+  "unchanged_marker": true
+}
