@@ -1,0 +1,55 @@
+diff --git a/native/host/neuro_miner.cpp b/native/host/neuro_miner.cpp
+index a44ee41..a2aaa16 100644
+--- a/native/host/neuro_miner.cpp
++++ b/native/host/neuro_miner.cpp
+@@ -10,6 +10,7 @@
+
+ #ifdef NEURO_MINER_CUDA
+ #include "neuro/mining_cuda.hpp"
++#include "exit_barrier.hpp"
+ #endif
+
+ #include <atomic>
+@@ -464,6 +465,11 @@ int run(int argc, char** argv) {
+     if (config.tls && !neuro::wire::PoolSession::tls_linked())
+         fail("В этой сборке нет TLS с проверкой сертификата. Windows-пакет проверяет имя сервера.");
+
++#ifdef NEURO_MINER_CUDA
++    if (use_cuda && (!compact || !progress || (!batch && !pipe)))
++        fail("Expected the compact B/C measurement harness.");
++    const int exit_channel = use_cuda ? bc_exit::channel() : -1;
++#endif
+     std::string device_label = use_cuda ? "GPU " + std::to_string(config.device) : "CPU";
+     std::string pci;
+ #ifdef NEURO_MINER_CUDA
+@@ -570,6 +576,10 @@ int run(int argc, char** argv) {
+     }
+     neuro::host::resume_compute();
+     worker.join();
++#ifdef NEURO_MINER_CUDA
++    if (use_cuda && !stats.fatal.load())
++        bc_exit::retire(exit_channel, neuro::host::reclaim_idle_cuda_context);
++#endif
+     if (timing && !stats.fatal.load()) profile.write(std::cout);
+     std::cout << "Сеанс завершён. Заданий " << stats.jobs.load()
+               << ", попыток " << stats.attempts.load() << ", тайлов " << stats.tiles.load()
+diff --git a/tools/bench_panel_rate.py b/tools/bench_panel_rate.py
+index ac03b47..0970904 100644
+--- a/tools/bench_panel_rate.py
++++ b/tools/bench_panel_rate.py
+@@ -214,10 +214,14 @@ def measure(exe, seconds, device, cols, wide=False, rows=1024, batch=False, comp
+             control = _control().InferencePipe().owned()
+         else:
+             control = _full_grant(root / "rate.state") if controlled else nullcontext()
++        exit_fd = int(env["NEURO_BC_EXIT_FD"])
++        if exit_fd < 3 or str(exit_fd) != env["NEURO_BC_EXIT_FD"]:
++            raise ValueError("invalid observer descriptor")
+         with control as writer, subprocess.Popen(
+-                cmd, cwd=root, env=env, stdin=writer.reader if pipe else subprocess.DEVNULL,
++                cmd, pass_fds=(exit_fd,), cwd=root, env=env, stdin=writer.reader if pipe else subprocess.DEVNULL,
+                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as proc:
+             try:
++                os.close(exit_fd)
+                 if pipe:
+                     writer.child_started()
+                 # Wait until the worker has initialized and authorized before feeding the pipe.

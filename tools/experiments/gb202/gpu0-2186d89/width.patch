@@ -1,0 +1,88 @@
+diff --git a/native/host/miner_engine.cpp b/native/host/miner_engine.cpp
+index fecbd17..bc4a110 100644
+--- a/native/host/miner_engine.cpp
++++ b/native/host/miner_engine.cpp
+@@ -290,7 +290,13 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
+                     ticket = live.ticket;
+                 }
+                 if (!coordinator.current(ticket)) continue;
+-                const auto plan = ledger.claim(*ticket.job, options.reserve_group, bool(options.scan_batch));
++                const auto plan = ledger.claim(*ticket.job, options.reserve_group,
++#if defined(NEURO_BATCHRES62)
++                                               false
++#else
++                                               bool(options.scan_batch)
++#endif
++                );
+                 const bool rollover = plan.index == 0 && coordinator.series_complete(ticket);
+                 std::uint32_t count = 1;
+                 if (rollover || options.scan_batch) {
+@@ -306,7 +312,9 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
+                         if (!live.have || live.generation != ticket.generation) continue;
+                         // Only this thread adds to the queue. Even a stop during
+                         // the scan cannot force us to discard a verified result.
+-                        count = std::min({batch_limit, pearl::max_attempts - plan.index,
++                        const auto width = fullk::compact_panel(ticket.job->shape)
++                            ? std::uint32_t{1} : batch_limit;
++                        count = std::min({width, pearl::max_attempts - plan.index,
+                                           static_cast<std::uint32_t>(queue_cap - queue.size())});
+                         if (options.max_attempts > 0) {
+                             const auto done = stats.attempts.load(std::memory_order_relaxed);
+@@ -440,7 +448,9 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
+                          static_cast<std::uint64_t>(options.max_attempts))) {
+                     pending = [&] {
+                         if (stop.load() || !coordinator.current(ticket)) return;
++#if !defined(NEURO_BATCHRES62)
+                         ledger.extend_window(plan.series);
++#endif
+                         // The final row is already staged. Winners replay their
+                         // exact prefix, even when the last attempt itself wins.
+                         if (finished_stamp) pearl::reset_finished_signal(finished_stamp);
+diff --git a/native/tests/miner_engine_test.cpp b/native/tests/miner_engine_test.cpp
+index f546e80..37ec772 100644
+--- a/native/tests/miner_engine_test.cpp
++++ b/native/tests/miner_engine_test.cpp
+@@ -1093,6 +1093,7 @@ void batch_before_wait(const fs::path& path, int limit) {
+     std::uint32_t panels = 0, calls = 0;
+     opt.scan_batch = [&](std::uint32_t count, const NextPanel& next,
+                          const std::function<void()>& before_wait) {
++        if (count != 1) throw std::runtime_error("expected one compact panel per scan");
+         std::uint64_t stamp = 0;
+         for (std::uint32_t i = 0; i < count; ++i) {
+             const auto* panel = next();
+@@ -1101,6 +1102,20 @@ void batch_before_wait(const fs::path& path, int limit) {
+             stamp = panel->signal_stamp;
+             ++panels;
+         }
++        if (limit == 513 && (panels == 1 || panels == 65)) {
++            const auto snapshot = fs::path(path.string() + ".start-" + std::to_string(panels));
++            fs::copy_file(path, snapshot);
++            auto job = parse_message(notification).job;
++            job.shape = opt.shape;
++            const auto next_plan = MinerLedger(snapshot, "window").claim(job);
++#if defined(NEURO_BATCHRES62)
++            const auto expected_series = panels == 1 ? 2u : 3u;
++#else
++            const auto expected_series = 9u;
++#endif
++            if (next_plan.series != expected_series || next_plan.index != 0)
++                throw std::runtime_error("wrong crash coverage before the first miss");
++        }
+         const bool more = !limit || panels < static_cast<std::uint32_t>(limit);
+         if (bool(before_wait) != (panels % 64 == 0 && more))
+             throw std::runtime_error("wrong compact pre-wait callback boundary");
+@@ -1145,8 +1160,13 @@ void batch_before_wait(const fs::path& path, int limit) {
+     const auto crash_before = MinerLedger(before, "window").claim(job);
+     const auto crash_after = MinerLedger(after, "window").claim(job);
+     const auto clean = MinerLedger(stopped, "window").claim(job);
++#if defined(NEURO_BATCHRES62)
++    constexpr unsigned after_renewal = 9;
++#else
++    constexpr unsigned after_renewal = 16;
++#endif
+     require(crash_before.series == 9 && crash_before.index == 0 &&
+-                crash_after.series == 16 && crash_after.index == 0 &&
++                crash_after.series == after_renewal && crash_after.index == 0 &&
+                 clean.series == 9 && clean.index == 1 && clean.seed == crash_before.seed,
+             "pre-wait renewal failed to separate crash coverage from the live prefix");
+ }

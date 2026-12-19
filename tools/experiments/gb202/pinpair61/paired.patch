@@ -1,0 +1,223 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 87a59ca..0112035 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -28,6 +28,10 @@ if(NEURO_PININDEX44 AND (NOT NEURO_ENABLE_CUDA OR NEURO_GB202GEO1 OR NEURO_ROWUP
+     OR NEURO_FUSEWIDTH38 OR NEURO_BTVIEW41 OR NEURO_STOREC42))
+   message(FATAL_ERROR "NEURO_PININDEX44 requires the standard CUDA profile without other panel experiments")
+ endif()
++option(NEURO_PINPAIR61 "Stage one compact input row in the pinned winner allocation" OFF)
++if(NEURO_PINPAIR61 AND (NOT NEURO_PININDEX44 OR NEURO_CLEARINDEX60))
++  message(FATAL_ERROR "NEURO_PINPAIR61 requires isolated NEURO_PININDEX44")
++endif()
+ option(NEURO_BTFRAG45 "Consume one packed Bt fragment at a time in the compact full-K kernel" OFF)
+ if(NEURO_BTFRAG45 AND (NOT NEURO_ENABLE_CUDA OR NEURO_GB202GEO1 OR NEURO_ROWUPLOAD37
+     OR NEURO_FUSEWIDTH38 OR NEURO_BTVIEW41 OR NEURO_STOREC42 OR NEURO_PININDEX44))
+@@ -340,6 +344,9 @@ if(NEURO_ENABLE_CUDA)
+       target_compile_definitions(neuro_miner PRIVATE NEURO_PININDEX44=1)
+     endif()
+   endif()
++  if(NEURO_PINPAIR61)
++    target_compile_definitions(neuro_mining_cuda PRIVATE NEURO_PINPAIR61=1)
++  endif()
+   target_include_directories(neuro_mining_cuda PUBLIC native/include native/cuda)
+   target_link_libraries(neuro_mining_cuda PUBLIC neuro_fullk_cuda neuro_noise_cuda neuro_pearl_input neuro_compute_suspend)
+   set_target_properties(neuro_mining_cuda PROPERTIES CUDA_STANDARD 17 CUDA_STANDARD_REQUIRED ON)
+diff --git a/native/cuda/mining_cuda.cu b/native/cuda/mining_cuda.cu
+index 1a9c851..d4f1f12 100644
+--- a/native/cuda/mining_cuda.cu
++++ b/native/cuda/mining_cuda.cu
+@@ -600,6 +600,14 @@ static fullk::Result compute_one(const fullk::Input& input, int device, Transcri
+         }
+         index_staging = resident.staging + capacity * fullk::inner;
+     }
++#if defined(NEURO_PINPAIR61)
++    // The pinned index allocation already contains row slots before the index
++    // slot. Only the actual pinned-winner selection and a single 4096-byte row
++    // input use the first row slot; the index word stays at capacity * inner.
++    const bool pinned_index_row = index_staging != nullptr && resident.sparse &&
++                                  input.shape.rows == 1536 && input.shape.cols == 5120 &&
++                                  input.device_fuse_a && input.signal_a.size() == fullk::inner;
++#endif
+     Uploads uploads;
+     std::optional<SampleEvents> timing;
+     auto* events = sample ? &timing.emplace(resident.stream) : nullptr;
+@@ -609,6 +617,10 @@ static fullk::Result compute_one(const fullk::Input& input, int device, Transcri
+ #if defined(NEURO_ROWUPLOAD37)
+     enqueue_panel(resident, input, uploads, pinned_row ? resident.staging : nullptr,
+                   nullptr, events);
++#elif defined(NEURO_PINPAIR61)
++    enqueue_panel(resident, input, uploads,
++                  pinned_index_row ? resident.staging : nullptr,
++                  nullptr, events);
+ #else
+     enqueue_panel(resident, input, uploads, nullptr, nullptr, events);
+ #endif
+diff --git a/tools/experiments/gb202/pinindex44/fake_cuda.hpp b/tools/experiments/gb202/pinindex44/fake_cuda.hpp
+index 535aa77..2cea9b2 100644
+--- a/tools/experiments/gb202/pinindex44/fake_cuda.hpp
++++ b/tools/experiments/gb202/pinindex44/fake_cuda.hpp
+@@ -14,6 +14,7 @@
+ #include <cstring>
+ #include <stdexcept>
+ #include <utility>
++#include <vector>
+ #ifdef NDEBUG
+ #error "Run with assertions enabled"
+ #endif
+@@ -26,7 +27,12 @@ constexpr unsigned miss = 0xffffffffu;
+ static unsigned result = miss, allocations, frees, launches, syncs;
+ static char* staging;
+ static void* pending;
+-static bool expect_slot, fail_alloc, fail_copy, fail_sync;
++static bool expect_slot, fail_alloc, fail_copy, fail_sync, fail_upload;
++// Hold real H2D source addresses until the stream drains. Distinguish the
++// input row, the first pinned slot and the variable-length recovery buffer.
++static const char* upload;
++static std::vector<char> snapshot;
++static unsigned signals, staged, reloads;
+
+ extern "C" {
+ cudaError_t __wrap_cudaSetDevice(int) { return cudaSuccess; }
+@@ -52,15 +58,30 @@ cudaError_t __wrap_cudaMallocHost(void** p, std::size_t n) {
+     return cudaSuccess;
+ }
+ cudaError_t __wrap_cudaFreeHost(void* p) {
+-    assert(p == staging && !pending);
++    assert(p == staging && !pending && !upload);
+     std::free(p);
+     staging = nullptr;
+     ++frees;
+     return cudaSuccess;
+ }
+ cudaError_t __wrap_cudaMemsetAsync(void*, int, std::size_t, cudaStream_t) { return cudaSuccess; }
+-cudaError_t __wrap_cudaMemcpyAsync(void* dst, const void*, std::size_t n, cudaMemcpyKind kind, cudaStream_t) {
+-    if (kind == cudaMemcpyHostToDevice) return cudaSuccess;
++cudaError_t __wrap_cudaMemcpyAsync(void* dst, const void* src, std::size_t n,
++                                  cudaMemcpyKind kind, cudaStream_t stream) {
++    assert(stream == reinterpret_cast<cudaStream_t>(&syncs));
++    if (kind == cudaMemcpyHostToDevice) {
++        if (n == shape.cols * f::inner) return cudaSuccess; // Bt
++        assert(!upload && n && n % f::inner == 0);
++        ++signals;
++        if (src == staging) {
++            assert(n == f::inner && n <= offset);
++            ++staged;
++        }
++        if (n > f::inner) ++reloads;
++        if (std::exchange(fail_upload, false)) return cudaErrorInvalidValue;
++        upload = static_cast<const char*>(src);
++        snapshot.assign(upload, upload + n);
++        return cudaSuccess;
++    }
+     assert(kind == cudaMemcpyDeviceToHost && n == sizeof(result) && !pending);
+     assert(expect_slot == (staging && dst == staging + offset));
+     if (std::exchange(fail_copy, false)) return cudaErrorInvalidValue;
+@@ -70,6 +91,10 @@ cudaError_t __wrap_cudaMemcpyAsync(void* dst, const void*, std::size_t n, cudaMe
+ cudaError_t __wrap_cudaStreamSynchronize(cudaStream_t) {
+     ++syncs;
+     if (std::exchange(fail_sync, false)) return cudaErrorUnknown;
++    if (upload) {
++        assert(!std::memcmp(upload, snapshot.data(), snapshot.size()));
++        upload = nullptr;
++    }
+     if (pending) std::memcpy(std::exchange(pending, nullptr), &result, sizeof(result));
+     return cudaSuccess;
+ }
+diff --git a/tools/experiments/gb202/pinindex44/readback.cpp b/tools/experiments/gb202/pinindex44/readback.cpp
+index 3337037..c7066c6 100644
+--- a/tools/experiments/gb202/pinindex44/readback.cpp
++++ b/tools/experiments/gb202/pinindex44/readback.cpp
+@@ -17,13 +17,67 @@ int main() {
+     const auto run = [&] { return h::detail::compute_pinned_winner(in, 0, nullptr, &issue); };
+     const auto reject = [&] {
+         issue = {};
+-        try { run(); } catch (const std::runtime_error&) { assert(!pending); return; }
++        try { run(); } catch (const std::runtime_error&) { assert(!pending && !upload); return; }
+         throw std::runtime_error("expected failure");
+     };
+     expect_slot = fail_alloc = true;
+     reject();
+     assert(!staging && !launches);
+     assert(!run().jackpot_hit && allocations == 1);
++#if defined(NEURO_PINPAIR61)
++    constexpr unsigned paired = 1;
++#else
++    constexpr unsigned paired = 0;
++#endif
++    assert(signals == 1 && staged == paired && !upload);
++    const auto next = [&](int row) {
++        ++in.signal_attempt;
++        in.signal_rows.push_back(row);
++        in.changed_row = row;
++        in.signal_a.assign(f::inner, static_cast<std::int8_t>(row));
++    };
++    next(3);
++    const auto before = syncs;
++    assert(!run().jackpot_hit && syncs == before + 1);
++    assert(staged == 2 * paired && signals == 2 && snapshot.front() == 3 && !upload);
++    const auto saved = staging[0];
++    assert(!run().jackpot_hit && signals == 2 && staging[0] == saved);
++    next(4);
++    in.signal_a.assign(shape.rows * f::inner, 7);
++    assert(!run().jackpot_hit && signals == 3 && snapshot.size() == f::inner);
++    assert(staged == 2 * paired && snapshot.front() == 7 && staging[0] == saved);
++    next(5);
++    next(6); // jump over one mutation and rebuild all five slots
++    in.signal_a.assign(shape.rows * f::inner, 8);
++    assert(!run().jackpot_hit && reloads == 1 && snapshot.size() == 5 * f::inner);
++    assert(staged == 2 * paired && staging[0] == saved);
++    next(7);
++    fail_upload = true;
++    reject();
++    assert(signals == 5 && launches == 5);
++    assert(!run().jackpot_hit && signals == 6 && staged == 4 * paired);
++    next(8);
++    fail_copy = true;
++    reject();
++    assert(signals == 7 && staged == 5 * paired && !upload);
++    next(9);
++    assert(!run().jackpot_hit && signals == 8 && staged == 6 * paired && allocations == 1);
++    next(10);
++    const auto prior_stage = staged;
++    assert(h::scan_cuda_batch(1, [&] { return &in; }, 0).front() == -1);
++    assert(staged == prior_stage + 1 && !upload);
++    next(11);
++    expect_slot = false;
++    assert(!h::compute_cuda(in, 0, h::TranscriptDownload::winner).jackpot_hit);
++    assert(staged == prior_stage + 1 && signals == 10 && snapshot.front() == 11);
++    next(12);
++    expect_slot = true;
++    assert(!run().jackpot_hit && staged == prior_stage + 1 + paired && signals == 11);
++    ++in.signal_stamp;
++    in.signal_attempt = 0;
++    in.signal_rows = {0};
++    in.changed_row = 0;
++    in.signal_a.assign(f::inner, 42);
+     result = f::tile_count(shape) - 1;
+     const auto hit = run();
+     assert(hit.jackpot_hit && hit.winner && hit.jackpot_row == 1528 && hit.jackpot_col == 5104);
+@@ -55,7 +109,9 @@ int main() {
+     h::resume_compute();
+     expect_slot = true;
+     result = miss;
++    const auto before_resume = staged;
+     assert(!run().jackpot_hit && allocations == 2);
++    assert(staged == before_resume + paired && !upload && snapshot.front() == 42);
+     h::suspend_compute();
+     assert(frees == allocations && !pending);
+     h::resume_compute();
+diff --git a/tools/experiments/gb202/pinindex44/run.sh b/tools/experiments/gb202/pinindex44/run.sh
+index d863eed..09a6888 100644
+--- a/tools/experiments/gb202/pinindex44/run.sh
++++ b/tools/experiments/gb202/pinindex44/run.sh
+@@ -8,6 +8,9 @@ trap 'rm -rf -- "$tmp"' EXIT
+ src=../../../../native
+ nv=${CUDA_HOME:-/usr/local/cuda}
+ set --
++if grep -qx 'NEURO_PINPAIR61:BOOL=ON' "$build/CMakeCache.txt"; then
++    set -- -DNEURO_PINPAIR61=1
++fi
+ for name in SetDevice GetDeviceProperties StreamCreateWithFlags Malloc Free MallocHost FreeHost \
+             MemsetAsync MemcpyAsync StreamSynchronize Memcpy2DAsync; do
+     set -- "$@" "-Wl,--wrap=cuda$name"
