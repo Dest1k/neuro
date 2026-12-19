@@ -1,0 +1,41 @@
+--- a/run.py
++++ b/run.py
+@@ -8,7 +8,7 @@
+ import subprocess
+ from pathlib import Path
+
+-MODES = ("stock", "seed")
++MODES = ("off", "on")
+ SCENARIOS = ("continuous", "first", "repeat")
+
+
+@@ -31,7 +31,9 @@
+     args = parser.parse_args()
+     if args.pairs <= 0 or args.pairs % 6:
+         parser.error("use complete blocks of six pairs")
+-    prefix = "seedpath37_late" if args.late else "seedpath37"
++    if args.late:
++        parser.error("SEEDPOLL38 only covers first and repeat HOLD")
++    prefix = "seedpoll38"
+     binaries = {name: args.build.resolve() / f"{prefix}_{name}" for name in MODES}
+     args.work.mkdir(parents=True, exist_ok=False, mode=0o700)
+     work = args.work.resolve()
+@@ -57,15 +59,15 @@
+                     check=True,
+                 )
+
+-        execute("stock", "init", "-", "initial")
++        execute("off", "init", "-", "initial")
+         start = root / "initial/ledger.bin"
+         original = digest(start)
+         for scenario in schedules[pair % len(schedules)]:
+             for mode in order(pair):
+                 execute(mode, scenario, start, f"{scenario}-{mode}")
+             for name in ("ledger.bin", "reopened.bin"):
+-                if digest(root / f"{scenario}-stock" / name) != digest(
+-                    root / f"{scenario}-seed" / name
++                if digest(root / f"{scenario}-off" / name) != digest(
++                    root / f"{scenario}-on" / name
+                 ):
+                     raise RuntimeError(f"journal mismatch: {pair} {scenario} {name}")
+         if digest(start) != original:

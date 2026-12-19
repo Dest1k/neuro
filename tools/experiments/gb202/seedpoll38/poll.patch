@@ -1,0 +1,9 @@
+--- a/pearl_input.cpp
++++ b/pearl_input.cpp
+@@ -356,5 +356,6 @@
+         if (rollover) {
+             cache.stamp = 0;
++            if (request.before_zero) request.before_zero();
+             finish_zero(cache, dirty, control);
+             dirty.clear();
+         }
