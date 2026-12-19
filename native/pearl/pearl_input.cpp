@@ -13,7 +13,9 @@
 #include <cstring>
 #include <exception>
 #include <mutex>
+#include <new>
 #include <stdexcept>
+#include <system_error>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -176,6 +178,24 @@ void hash_chunk_span(const std::uint8_t* data, std::uint8_t* cvs, const std::uin
     }
 }
 
+#if defined(NEURO_BTROWS58) && NEURO_BTROWS58 == 1
+// Borrow only until the current 512-row block has joined. Every caller
+// has private scratch space and writes a disjoint interval of whole rows.
+struct BtRows {
+    const std::uint8_t* seed;
+    const std::uint32_t* pairs;
+    std::int8_t* output;
+
+    void fuse(std::size_t begin, std::size_t end) const noexcept {
+        std::array<std::int8_t, fullk::rank> uniform{};
+        std::array<std::int8_t, fullk::inner> noise{};
+        for (auto col = begin; col < end; ++col)
+            pearl_fuse_noise_row_b_buf(static_cast<int>(col), fullk::inner, fullk::rank,
+                seed, pairs, nullptr, output + col * fullk::inner, uniform.data(), noise.data());
+    }
+};
+#endif
+
 // Three workers plus the caller. Eight-wide lost to this cap on the laptop,
 // and the threads stay up so a full tree does not pay for thread creation.
 struct ChunkSlot {
@@ -186,6 +206,9 @@ struct ChunkSlot {
     const std::uint32_t* key = nullptr;
     std::size_t begin = 0;
     std::size_t end = 0;
+#if defined(NEURO_BTROWS58) && NEURO_BTROWS58 == 1
+    const BtRows* bt = nullptr;
+#endif
     bool go = false;
     bool done = false;
 };
@@ -193,30 +216,48 @@ struct ChunkSlot {
 struct ChunkPool {
     ChunkSlot slot[3]{};
     int n = 0;
+
+    static void run(ChunkSlot* input) {
+        auto& slot = *input;
+        std::unique_lock<std::mutex> lock(slot.mu);
+        for (;;) {
+            slot.cv.wait(lock, [&] { return slot.go; });
+            slot.go = false;
+            const auto begin = slot.begin;
+            const auto end = slot.end;
+#if defined(NEURO_BTROWS58) && NEURO_BTROWS58 == 1
+            if (const auto* bt = std::exchange(slot.bt, nullptr)) {
+                lock.unlock();
+                bt->fuse(begin, end);
+            } else
+#endif
+            {
+                const auto* data = slot.data;
+                auto* cvs = slot.cvs;
+                const auto* key = slot.key;
+                lock.unlock();
+                hash_chunk_span(data, cvs, key, begin, end);
+            }
+            lock.lock();
+            slot.done = true;
+            slot.cv.notify_one();
+        }
+    }
+
     ChunkPool() {
-        unsigned cores = std::thread::hardware_concurrency();
-        if (cores > 4) cores = 4;
-        if (cores < 2) return;
-        n = static_cast<int>(cores) - 1;
-        for (int i = 0; i < n; ++i) {
-            std::thread([this, i] {
-                ChunkSlot& slot = this->slot[i];
-                std::unique_lock<std::mutex> lock(slot.mu);
-                for (;;) {
-                    slot.cv.wait(lock, [&] { return slot.go; });
-                    slot.go = false;
-                    const std::uint8_t* data = slot.data;
-                    std::uint8_t* cvs = slot.cvs;
-                    const std::uint32_t* key = slot.key;
-                    const std::size_t begin = slot.begin;
-                    const std::size_t end = slot.end;
-                    lock.unlock();
-                    hash_chunk_span(data, cvs, key, begin, end);
-                    lock.lock();
-                    slot.done = true;
-                    slot.cv.notify_one();
-                }
-            }).detach();
+        const auto cores = std::min(4u, std::thread::hardware_concurrency());
+        for (unsigned i = 1; i < cores; ++i) {
+            // Keep already running slots alive if the host cannot start another.
+            std::thread worker;
+            try {
+                worker = std::thread(run, &slot[n]);
+            } catch (const std::system_error&) {
+                break;
+            } catch (const std::bad_alloc&) {
+                break;
+            }
+            worker.detach();
+            ++n;
         }
     }
 };
@@ -226,6 +267,43 @@ ChunkPool& chunk_pool() {
     static auto* pool = new ChunkPool();
     return *pool;
 }
+
+#if defined(NEURO_BTROWS58) && NEURO_BTROWS58 == 1
+void fuse_bt_blocks(ChunkPool& pool, const BtRows& rows, std::size_t cols,
+                    const std::function<void()>& control) {
+    const auto parts = static_cast<std::size_t>(pool.n) + 1;
+    const auto wait = [&](int count) {
+        for (int i = 0; i < count; ++i) {
+            auto& slot = pool.slot[i];
+            std::unique_lock<std::mutex> lock(slot.mu);
+            slot.cv.wait(lock, [&] { return slot.done; });
+        }
+    };
+    for (std::size_t first = 0; first < cols; first += 512) {
+        // Only the issuer services HOLD, with no pending writes to the cache.
+        if (control) control();
+        const auto count = std::min<std::size_t>(512, cols - first);
+        int started = 0;
+        try {
+            for (; started < pool.n; ++started) {
+                auto& slot = pool.slot[started];
+                std::lock_guard<std::mutex> lock(slot.mu);
+                slot.bt = &rows;
+                slot.begin = first + count * started / parts;
+                slot.end = first + count * (started + 1) / parts;
+                slot.done = false;
+                slot.go = true;
+                slot.cv.notify_one();
+            }
+        } catch (...) {
+            wait(started);
+            throw;
+        }
+        rows.fuse(first + count * pool.n / parts, first + count);
+        wait(started);
+    }
+}
+#endif
 
 int rebuild_signal_wide(SignalCommitment& cache, const Digest& job_key,
                         const std::function<void()>& control) {
@@ -600,19 +678,27 @@ PreparedInput prepare_zero_b(const Request& request, const std::function<void()>
         if (bytes.size() != bt_size) {
             zero_with_control(bytes, bt_size, control);
         }
-        std::array<std::int8_t, fullk::rank> uniform_row{};
-        std::array<std::int8_t, fullk::inner> noise_row{};
         pearl_build_perm_pairs_b(result.b_noise_seed.data(), fullk::inner, fullk::rank,
                                  pairs_b.data());
-        for (int col = 0; col < request.shape.cols; ++col) {
-            if (control && col % 512 == 0) control();
-            const std::size_t offset = static_cast<std::size_t>(col) * fullk::inner;
-            // The real zero-B path permits a null signal row. Output is still Bt:
-            // cols rows of 4096 bytes, not a K-by-N row-major matrix.
-            pearl_fuse_noise_row_b_buf(
-                col, fullk::inner, fullk::rank, result.b_noise_seed.data(), pairs_b.data(),
-                nullptr, noise_b.noisy_bt.data() + offset,
-                uniform_row.data(), noise_row.data());
+#if defined(NEURO_BTROWS58) && NEURO_BTROWS58 == 1
+        if (narrow && fullk::compact_panel(request.shape) && chunk_pool().n > 0) {
+            fuse_bt_blocks(chunk_pool(), {result.b_noise_seed.data(), pairs_b.data(), bytes.data()},
+                           request.shape.cols, control);
+        } else
+#endif
+        {
+            std::array<std::int8_t, fullk::rank> uniform_row{};
+            std::array<std::int8_t, fullk::inner> noise_row{};
+            for (int col = 0; col < request.shape.cols; ++col) {
+                if (control && col % 512 == 0) control();
+                const std::size_t offset = static_cast<std::size_t>(col) * fullk::inner;
+                // The real zero-B path permits a null signal row. Output is still Bt:
+                // cols rows of 4096 bytes, not a K-by-N row-major matrix.
+                pearl_fuse_noise_row_b_buf(
+                    col, fullk::inner, fullk::rank, result.b_noise_seed.data(), pairs_b.data(),
+                    nullptr, noise_b.noisy_bt.data() + offset,
+                    uniform_row.data(), noise_row.data());
+            }
         }
         noise_b.job_key = result.job_key;
         noise_b.cols = request.shape.cols;

@@ -117,6 +117,10 @@ endif()
 add_library(neuro_pearl_input STATIC native/pearl/pearl_input.cpp)
 target_include_directories(neuro_pearl_input PUBLIC native/include)
 target_link_libraries(neuro_pearl_input PUBLIC neuro_pearl_donor)
+option(NEURO_BTROWS58 "Use the existing host workers for compact Bt rows" OFF)
+if(NEURO_BTROWS58)
+  target_compile_definitions(neuro_pearl_input PRIVATE NEURO_BTROWS58=1)
+endif()
 
 add_library(neuro_fullk_reference STATIC native/reference/fullk_reference.cpp)
 target_include_directories(neuro_fullk_reference PUBLIC native/include native)
@@ -183,6 +187,17 @@ if(NEURO_BUILD_CPU_CHECKS)
   add_executable(neuro_pearl_bt_cache_test native/tests/pearl_bt_cache_test.cpp)
   target_link_libraries(neuro_pearl_bt_cache_test PRIVATE neuro_pearl_input)
   add_test(NAME neuro_pearl_bt_cache COMMAND neuro_pearl_bt_cache_test)
+  if(NEURO_BTROWS58 AND CMAKE_SYSTEM_NAME STREQUAL "Linux"
+      AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND NOT CMAKE_INTERPROCEDURAL_OPTIMIZATION)
+    add_executable(neuro_pearl_bt_rows_test native/tests/pearl_bt_rows_test.cpp)
+    target_link_libraries(neuro_pearl_bt_rows_test PRIVATE neuro_pearl_input)
+    target_link_options(neuro_pearl_bt_rows_test PRIVATE
+      -Wl,--wrap=_ZNSt6thread20hardware_concurrencyEv,--wrap=pearl_build_perm_pairs_b,--wrap=pearl_fuse_noise_row_b_buf)
+    foreach(cores IN ITEMS 1 2 3 4)
+      add_test(NAME neuro_pearl_bt_rows_${cores} COMMAND neuro_pearl_bt_rows_test ${cores})
+      set_tests_properties(neuro_pearl_bt_rows_${cores} PROPERTIES TIMEOUT 30)
+    endforeach()
+  endif()
 
   # Explicit interval only. Ordinary ctest does not run it.
   add_executable(neuro_pearl_prepare_bench native/tests/pearl_prepare_bench.cpp)

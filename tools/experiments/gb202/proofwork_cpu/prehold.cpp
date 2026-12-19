@@ -171,7 +171,8 @@ extern "C" bool __wrap__ZN5neuro4host13InferenceGate14admit_preparedEPl(void* ga
 }
 extern "C" decltype(pearl_build_perm_pairs_b) __real_pearl_build_perm_pairs_b;
 extern "C" void __wrap_pearl_build_perm_pairs_b(const uint8_t* seed,int k,int rank,uint32_t* out){
-    if(test && (preparing || test->scenario=="resume_split") && !test->perm_started){
+    if(test && (preparing || test->scenario=="resume_split" || test->scenario=="warm") &&
+       !test->perm_started){
         test->perm_started=ns();
         preparing=nullptr;
     }
