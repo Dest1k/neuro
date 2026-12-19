@@ -1,7 +1,14 @@
 // SPDX-License-Identifier: MIT
 // Only forecasts from fully grouped, single-series reservations.
+#ifdef STAGEENGINE27
+// The compute and network threads share a single ledger. Only rewrite()
+// updates counters, under its lock. The harness reads them after join.
+bool predict_next = false;
+unsigned matches = 0, fallbacks = 0;
+#else
 thread_local bool predict_next = false;
 thread_local unsigned matches = 0, fallbacks = 0;
+#endif
 
 // Predict one new series after the selected group finishes with all misses.
 // Only the owner's byte-for-byte comparison permits publication.

@@ -6,6 +6,13 @@ function(stagefile18_tests)
     COMMAND "${Python3_EXECUTABLE}" -IBS "${src}/fixture.py"
       "${CMAKE_SOURCE_DIR}/native/host/miner_ledger.cpp" "${copy}"
     DEPENDS "${src}/fixture.py" native/host/miner_ledger.cpp VERBATIM)
+  if(NEURO_STAGEENGINE27)
+    add_executable(stageengine27 EXCLUDE_FROM_ALL "${copy}" "${src}/engine.cpp")
+    target_compile_definitions(stageengine27 PRIVATE STAGEENGINE27=1)
+    target_include_directories(stageengine27 PRIVATE "${src}" native/tests native)
+    target_link_libraries(stageengine27 PRIVATE neuro_miner_engine)
+    return()
+  endif()
   if(NEURO_STAGEPREP24)
     set(probe stageprep24)
   else()
