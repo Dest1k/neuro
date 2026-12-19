@@ -281,6 +281,39 @@ void commit_failures(const Job& job, const Compute& compute) {
     require(!stale.commit(ready, sink), "job change between proof and commit allowed stale handoff");
 }
 
+void replacement_during_prepare(const Job& job) {
+    enum class Decision { fail, throw_other, normal };
+    for (auto decision : {Decision::fail, Decision::throw_other, Decision::normal}) {
+        Coordinator coordinator;
+        const auto ticket = coordinator.publish(job);
+        auto replacement = job;
+        replacement.header.back() ^= 1;
+        Ticket next;
+        int callbacks = 0, admissions = 0, calls = 0;
+        const auto control = [&] {
+            if (++callbacks != 1) return;
+            next = coordinator.publish(replacement);
+            if (decision == Decision::fail) throw std::runtime_error("prepare reclaim failed");
+            if (decision == Decision::throw_other) throw 42;
+        };
+        const auto result = coordinator.run_with_worker(ticket, pearl_golden::fixed_seed, 0,
+            [&](const fullk::Input&) { ++calls; return fullk::Result{}; }, {}, true,
+            [&] { ++admissions; return true; }, nullptr, control);
+        require(callbacks > 0 && !admissions && !calls && !result.share &&
+                coordinator.current(next) && coordinator.cancelled(ticket),
+                "replaced job entered admission or compute");
+        if (decision == Decision::normal) {
+            require(result.status == Status::cancelled && result.error.empty(),
+                    "ordinary replacement during preparation must cancel");
+        } else {
+            const auto cause = decision == Decision::fail ? "prepare reclaim failed" : "non-standard";
+            require(callbacks == 1 && result.status == Status::error &&
+                    result.error.find(cause) != std::string::npos,
+                    "replacement hid a preparation control failure");
+        }
+    }
+}
+
 void replacement_during_admission(const Job& job) {
     enum class Decision { fail, throw_other, deny, allow };
     for (auto decision : {Decision::fail, Decision::throw_other, Decision::deny, Decision::allow}) {
@@ -501,6 +534,7 @@ int main() {
         cancellations(job, fixture_backend);
         backend_failures(job, fixture_backend, arithmetic, genuine);
         commit_failures(job, fixture_backend);
+        replacement_during_prepare(job);
         replacement_during_admission(job);
         controlled_concurrency(job, fixture_backend);
         std::cout << "{\"schema\":\"neuro.mining_job_test.v1\",\"status\":\"PASS\","

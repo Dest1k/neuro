@@ -17,6 +17,43 @@ namespace pearl = neuro::pearl;
 thread_local bool fail_pairs = false;
 constexpr std::size_t pair_bytes = 2 * neuro::fullk::inner * sizeof(std::uint32_t);
 
+void interrupted_replacement() {
+    pearl::Request request;
+    request.shape = {1024, 2048};
+    request.header.assign(pearl::header_bytes, 0x33);
+    request.seed.assign(pearl::attempt_seed_bytes, 0x5a);
+    request.defer_a_noise = request.narrow_deferred = true;
+    request.cert_version = 2;
+    auto first = pearl::prepare_zero_b(request);
+    const auto stamp = first.noisy.bt_resident_stamp;
+    std::vector<std::int8_t> saved, actual;
+    pearl::copy_cached_noisy_bt(stamp, saved);
+
+    // Keep signal A hot. Changing the certificate binding forces a Bt miss.
+    // The fourth checkpoint follows the first 1024 rows of the replacement.
+    request.cert_version = 3;
+    struct Interrupted {};
+    int callbacks = 0;
+    try {
+        (void)pearl::prepare_zero_b(request, [&] {
+            if (++callbacks == 4) throw Interrupted{};
+        });
+        throw std::runtime_error("interruption during Bt replacement was not exercised");
+    } catch (const Interrupted&) {}
+    try {
+        pearl::copy_cached_noisy_bt(stamp, actual);
+        if (actual != saved) throw std::runtime_error("partial Bt published under old stamp");
+    } catch (const std::invalid_argument&) {
+        // Invalidating the old stamp is also safe.
+    }
+    request.cert_version = 2;
+    auto replay = pearl::prepare_zero_b(request);
+    pearl::copy_cached_noisy_bt(replay.noisy.bt_resident_stamp, actual);
+    if (actual != saved) throw std::runtime_error("wrong Bt after interrupted replacement");
+    pearl::fuse_noisy_a(replay);
+    if (replay.noisy.bt != saved) throw std::runtime_error("wrong deferred Bt after retry");
+}
+
 void check_change(int from, int to) {
     pearl::Request request;
     request.shape = {128, from};
@@ -69,6 +106,7 @@ void operator delete(void* p, std::size_t) noexcept { std::free(p); }
 
 int main() {
     try {
+        interrupted_replacement();
         check_change(128, 256);
         check_change(256, 128);
         return 0;

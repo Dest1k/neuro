@@ -139,7 +139,8 @@ public:
     // Same coordinator, lifetime and single-use claim. Only the private
     // proof stages move. Checkpoints and admission remain on the issuer.
     Result run_with_worker(const Ticket&, const Seed&, std::uint32_t, const Compute&,
-                           const Checkpoint&, bool, const std::function<bool()>&, ProofWorker*);
+                           const Checkpoint&, bool, const std::function<bool()>&, ProofWorker*,
+                           const std::function<void()>& prepare_control = {});
 
     // A single, pre-reserved prefix of a series. Misses require no further
     // work. Rebuild and independently check every reported hit before commit.
@@ -163,7 +164,8 @@ private:
                       std::uint32_t count);
     Result evaluate_claimed(const Ticket& ticket, const Compute& compute, const Checkpoint& checkpoint,
                             bool defer_a_noise, const std::function<bool()>& allow_launch,
-                            ProofWorker* worker = nullptr);
+                            ProofWorker* worker = nullptr,
+                            const std::function<void()>& prepare_control = {});
     bool current_locked(const Ticket& ticket) const;
     void advance_locked();
     mutable std::mutex mutex_;

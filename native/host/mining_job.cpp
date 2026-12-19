@@ -195,7 +195,7 @@ Result Coordinator::run_attempt(const Ticket& job_ticket, const Seed& seed, std:
 Result Coordinator::run_with_worker(const Ticket& job_ticket, const Seed& seed, std::uint32_t index,
                                     const Compute& compute, const Checkpoint& checkpoint,
                                     bool defer_a_noise, const std::function<bool()>& allow_launch,
-                                    ProofWorker* worker) {
+                                    ProofWorker* worker, const std::function<void()>& prepare_control) {
     if (!allow_launch) await_compute_slot();
     Ticket ticket = job_ticket;
     bool claimed = false;
@@ -221,7 +221,7 @@ Result Coordinator::run_with_worker(const Ticket& job_ticket, const Seed& seed, 
         return result;
     }
     ticket.attempt = std::make_shared<const AttemptIdentity>(AttemptIdentity{seed, index});
-    return evaluate_claimed(ticket, compute, checkpoint, defer_a_noise, allow_launch, worker);
+    return evaluate_claimed(ticket, compute, checkpoint, defer_a_noise, allow_launch, worker, prepare_control);
 }
 
 namespace {
@@ -358,10 +358,11 @@ std::vector<Result> Coordinator::run_batch(const Ticket& ticket, const Seed& see
 
 Result Coordinator::evaluate_claimed(const Ticket& ticket, const Compute& compute, const Checkpoint& checkpoint,
                                      bool defer_a_noise, const std::function<bool()>& allow_launch,
-                                     ProofWorker* worker) {
+                                     ProofWorker* worker, const std::function<void()>& prepare_control) {
     Result result;
     result.ticket = ticket;
     bool checking_hit = false;
+    bool control_failed = false;
     const auto stale = [&] {
         if (current(ticket)) return false;
         result.status = Status::cancelled;
@@ -377,7 +378,13 @@ Result Coordinator::evaluate_claimed(const Ticket& ticket, const Compute& comput
         if (!step(Stage::before_prepare)) return result;
         if (!compute) throw std::invalid_argument("missing arithmetic backend");
         const auto request = request_for(ticket, defer_a_noise);
-        auto prepared = pearl::prepare_zero_b(request);
+        // Job replacement may cancel preparation, but it must not hide a
+        // failed reclaim or control acknowledgement from the issuer.
+        auto prepared = !prepare_control ? pearl::prepare_zero_b(request)
+            : pearl::prepare_zero_b(request, [&] {
+                try { prepare_control(); }
+                catch (...) { control_failed = true; throw; }
+            });
         if (!step(Stage::after_prepare) || !step(Stage::before_compute)) return result;
         fullk::Input arithmetic_input = defer_a_noise ? panel_for(ticket, prepared) : prepared.noisy;
         // CPU preparation can span a change in the inference budget. Cancel
@@ -505,14 +512,15 @@ Result Coordinator::evaluate_claimed(const Ticket& ticket, const Compute& comput
         result.verified_share_ = result.share;
         result.status = Status::found;
     } catch (const std::exception& error) {
-        if (checking_hit || !stale()) {
+        if (checking_hit || control_failed || !stale()) {
             result.status = Status::error;
             result.error = error.what();
         }
     } catch (...) {
-        if (checking_hit || !stale()) {
+        if (checking_hit || control_failed || !stale()) {
             result.status = Status::error;
-            result.error = "unknown backend or checkpoint exception";
+            result.error = control_failed ? "preparation control failed: non-standard exception"
+                                          : "unknown backend or checkpoint exception";
         }
     }
     return result;

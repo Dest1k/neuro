@@ -4,6 +4,7 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <vector>
 
 namespace neuro::pearl {
@@ -76,8 +77,9 @@ Digest derive_row_seed(const std::vector<std::uint8_t>& root_seed, std::uint32_t
 // Calls through this adapter are serialized around the donor's global config;
 // external direct calls to cp_noise are outside that synchronization contract.
 // The pinned donor encoding requires a little-endian host; other byte orders
-// fail explicitly. This bounded synchronous adapter does not preempt a live job.
-PreparedInput prepare_zero_b(const Request& request);
+// fail explicitly. The optional issuer callback services control at bounded
+// preparation points but never admits work; final admission stays with the caller.
+PreparedInput prepare_zero_b(const Request& request, const std::function<void()>& control = {});
 
 // Only after consuming a complete compact series. Return the keyed tree to
 // zero while the GPU uses private copies. Matching narrow inputs become stale

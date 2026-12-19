@@ -364,7 +364,8 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
                     if (profile) profile->begin(plan.index == 0);
                     const auto result = proofs
                         ? coordinator.run_with_worker(ticket, plan.seed, plan.index, arithmetic, proof_timing,
-                                                      options.defer_a_noise, allow_launch, proofs.get())
+                                                      options.defer_a_noise, allow_launch, proofs.get(),
+                                                      [gate = options.gate] { if (gate) gate->service_control(); })
                         : coordinator.run_attempt(ticket, plan.seed, plan.index, arithmetic, proof_timing,
                                                   options.defer_a_noise, allow_launch);
                     if (profile) profile->mark(AttemptProfile::verified);

@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <exception>
 #include <mutex>
 #include <stdexcept>
 #include <thread>
@@ -198,7 +199,8 @@ ChunkPool& chunk_pool() {
     return *pool;
 }
 
-int rebuild_signal_wide(SignalCommitment& cache, const Digest& job_key) {
+int rebuild_signal_wide(SignalCommitment& cache, const Digest& job_key,
+                        const std::function<void()>& control) {
     const std::size_t bytes = cache.signal.size();
     if (bytes < digest_chunk * 512 || bytes % digest_chunk != 0) return -1;
     const std::size_t chunks = bytes / digest_chunk;
@@ -227,11 +229,19 @@ int rebuild_signal_wide(SignalCommitment& cache, const Digest& job_key) {
         slot.cv.notify_one();
     }
     hash_chunk_span(data, cvs.data(), key, cursor, chunks);
+    std::exception_ptr control_error;
     for (int i = 0; i < workers; ++i) {
         ChunkSlot& slot = pool.slot[i];
-        std::unique_lock<std::mutex> lock(slot.mu);
-        slot.cv.wait(lock, [&] { return slot.done; });
+        {
+            std::unique_lock<std::mutex> lock(slot.mu);
+            slot.cv.wait(lock, [&] { return slot.done; });
+        }
+        if (control && !control_error) {
+            try { control(); }
+            catch (...) { control_error = std::current_exception(); }
+        }
     }
+    if (control_error) std::rethrow_exception(control_error);
     if (!cache.hash) cache.hash = pearl_matrix_hash_create();
     if (!cache.hash) return -1;
     return pearl_matrix_hash_from_cvs(cache.hash, cache.signal.data(), bytes, job_key.data(),
@@ -239,11 +249,11 @@ int rebuild_signal_wide(SignalCommitment& cache, const Digest& job_key) {
 }
 
 void digest_signal(SignalCommitment& cache, const Digest& job_key, const std::uint64_t* dirty,
-                   std::size_t dirty_count, bool rebuild) {
+                   std::size_t dirty_count, bool rebuild, const std::function<void()>& control = {}) {
     int rc = -1;
     if (rebuild) {
         if (cache.hash) pearl_matrix_hash_invalidate(cache.hash);
-        rc = rebuild_signal_wide(cache, job_key);
+        rc = rebuild_signal_wide(cache, job_key, control);
     }
     if (rc != 0) {
         if (!cache.hash) cache.hash = pearl_matrix_hash_create();
@@ -278,7 +288,7 @@ void clear_mutations(SignalCommitment& cache, std::vector<std::uint64_t>& dirty)
 }
 
 void replay_signal(SignalCommitment& cache, const Request& request, const Digest& job_key,
-                   const Digest& seed) {
+                   const Digest& seed, const std::function<void()>& control = {}) {
     const std::size_t bytes = static_cast<std::size_t>(request.shape.rows) * fullk::inner;
     const bool incremental = cache.hash && cache.job_key == job_key &&
         cache.rows == request.shape.rows && cache.signal.size() == bytes &&
@@ -303,7 +313,7 @@ void replay_signal(SignalCommitment& cache, const Request& request, const Digest
         mutate_cached_row(cache, request, index);
         if (incremental) mark_changed_row(dirty, cache.changed_row);
     }
-    digest_signal(cache, job_key, dirty.data(), dirty.size(), !incremental);
+    digest_signal(cache, job_key, dirty.data(), dirty.size(), !incremental, control);
     cache.attempt = request.attempt_index;
     cache.state = SignalState::prepared;
     static std::uint64_t next_signal_stamp = 1;
@@ -311,7 +321,8 @@ void replay_signal(SignalCommitment& cache, const Request& request, const Digest
     if (next_signal_stamp == 0) ++next_signal_stamp;
 }
 
-void resume_signal(SignalCommitment& cache, const Request& request, const Digest& job_key) {
+void resume_signal(SignalCommitment& cache, const Request& request, const Digest& job_key,
+                   const std::function<void()>& control = {}) {
     if (request.attempt_index == cache.attempt) return;
     std::vector<std::uint64_t> dirty;
     dirty.reserve(static_cast<std::size_t>(request.attempt_index - cache.attempt) *
@@ -321,7 +332,7 @@ void resume_signal(SignalCommitment& cache, const Request& request, const Digest
         mutate_cached_row(cache, request, index);
         mark_changed_row(dirty, cache.changed_row);
     }
-    digest_signal(cache, job_key, dirty.data(), dirty.size(), false);
+    digest_signal(cache, job_key, dirty.data(), dirty.size(), false, control);
     cache.attempt = request.attempt_index;
     cache.state = SignalState::prepared;
 }
@@ -398,7 +409,7 @@ bool reset_finished_signal(std::uint64_t stamp) {
     return true;
 }
 
-PreparedInput prepare_zero_b(const Request& request) {
+PreparedInput prepare_zero_b(const Request& request, const std::function<void()>& control) {
     // All untrusted dimensions/configuration are rejected before any donor call.
     validate_request(request);
     // cp_noise's get_random_hash copies a native int32 into a byte message.
@@ -434,6 +445,7 @@ PreparedInput prepare_zero_b(const Request& request) {
     pearl_set_contiguous_tile_shape(fullk::hash_rows, fullk::hash_cols);
 
     pearl_job_key(request.header.data(), header_bytes, result.job_key.data());
+    if (control) control();
     Digest seed{};
     std::copy(request.seed.begin(), request.seed.end(), seed.begin());
     auto& signal_cache = process_cache().signal;
@@ -442,9 +454,9 @@ PreparedInput prepare_zero_b(const Request& request) {
                            request.attempt_index >= signal_cache.attempt;
     const std::uint32_t prior_attempt = resumable ? signal_cache.attempt : 0;
     if (resumable) {
-        resume_signal(signal_cache, request, result.job_key);
+        resume_signal(signal_cache, request, result.job_key, control);
     } else {
-        replay_signal(signal_cache, request, result.job_key, seed);
+        replay_signal(signal_cache, request, result.job_key, seed, control);
     }
     if (!narrow) {
         result.signal_a = signal_cache.signal;
@@ -464,6 +476,7 @@ PreparedInput prepare_zero_b(const Request& request) {
     result.changed_row = signal_cache.changed_row;
     result.mutation_rows = signal_cache.mutation_rows;
     result.row_seed = signal_cache.row_seed;
+    if (control) control();
 
     // Signal Bt is all zeros. Its commitment depends only on the job key and length.
     if (!zero_b.ready || zero_b.job_key != result.job_key || zero_b.bytes != bt_size) {
@@ -517,11 +530,15 @@ PreparedInput prepare_zero_b(const Request& request) {
         // A failed scratch allocation must leave the previous stamp's bytes intact.
         std::vector<std::uint32_t> pairs_b(static_cast<std::size_t>(fullk::inner) * 2);
         if (noise_b.noisy_bt.size() != bt_size) noise_b.noisy_bt.assign(bt_size, 0);
+        // A control error may interrupt the in-place rebuild. The previous
+        // stamp must never expose resized or partially overwritten bytes.
+        noise_b.ready = false;
         std::array<std::int8_t, fullk::rank> uniform_row{};
         std::array<std::int8_t, fullk::inner> noise_row{};
         pearl_build_perm_pairs_b(result.b_noise_seed.data(), fullk::inner, fullk::rank,
                                  pairs_b.data());
         for (int col = 0; col < request.shape.cols; ++col) {
+            if (control && col % 1024 == 0) control();
             const std::size_t offset = static_cast<std::size_t>(col) * fullk::inner;
             // The real zero-B path permits a null signal row. Output is still Bt:
             // cols rows of 4096 bytes, not a K-by-N row-major matrix.
