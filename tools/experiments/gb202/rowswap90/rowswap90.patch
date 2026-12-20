@@ -1,0 +1,139 @@
+--- a/native/include/neuro/mining_job.hpp
++++ b/native/include/neuro/mining_job.hpp
+@@ -162,10 +162,12 @@
+ private:
+     bool claim_locked(const Ticket& ticket, const Seed& seed, std::uint32_t index,
+                       std::uint32_t count);
++    // single_path distinguishes a direct attempt from a batch replay.
+     Result evaluate_claimed(const Ticket& ticket, const Compute& compute, const Checkpoint& checkpoint,
+                             bool defer_a_noise, const std::function<bool()>& allow_launch,
+                             ProofWorker* worker = nullptr,
+-                            const std::function<void()>& prepare_control = {});
++                            const std::function<void()>& prepare_control = {},
++                            bool single_path = false);
+     bool current_locked(const Ticket& ticket) const;
+     void advance_locked();
+     mutable std::mutex mutex_;
+--- a/native/host/mining_job.cpp
++++ b/native/host/mining_job.cpp
+@@ -11,6 +11,20 @@
+ #include <stdexcept>
+ #include <utility>
+
++#if defined(NEURO_ROWSWAP90)
++#define NEURO_RS90_STRINGIFY_IMPL(value) #value
++#define NEURO_RS90_STRINGIFY(value) NEURO_RS90_STRINGIFY_IMPL(value)
++namespace {
++constexpr bool rowswap90_literal(const char* value) {
++    return (value[0] == '0' || value[0] == '1') && value[1] == '\0';
++}
++}
++static_assert(rowswap90_literal(NEURO_RS90_STRINGIFY(NEURO_ROWSWAP90)),
++              "NEURO_ROWSWAP90 must be exactly 0 or 1");
++#undef NEURO_RS90_STRINGIFY
++#undef NEURO_RS90_STRINGIFY_IMPL
++#endif
++
+ namespace neuro::host {
+ namespace {
+
+@@ -221,7 +235,8 @@
+         return result;
+     }
+     ticket.attempt = std::make_shared<const AttemptIdentity>(AttemptIdentity{seed, index});
+-    return evaluate_claimed(ticket, compute, checkpoint, defer_a_noise, allow_launch, worker, prepare_control);
++    return evaluate_claimed(ticket, compute, checkpoint, defer_a_noise, allow_launch, worker, prepare_control,
++                            true);
+ }
+
+ namespace {
+@@ -238,7 +253,7 @@
+     return request;
+ }
+
+-fullk::Input panel_for(const Ticket& ticket, pearl::PreparedInput& prepared) {
++fullk::Input panel_for(const Ticket& ticket, pearl::PreparedInput& prepared, bool swap_rows = false) {
+     fullk::Input input = prepared.noisy;
+     input.device_fuse_a = true;
+     input.device_jackpot = true;
+@@ -249,7 +264,12 @@
+     input.signal_stamp = prepared.signal_stamp;
+     input.signal_attempt = ticket.attempt->index;
+     input.changed_row = prepared.changed_row;
+-    if (fullk::compact_panel(input.shape)) input.signal_rows = prepared.mutation_rows;
++    if (fullk::compact_panel(input.shape)) {
++        if (swap_rows)
++            input.signal_rows.swap(prepared.mutation_rows);
++        else
++            input.signal_rows = prepared.mutation_rows;
++    }
+     return input;
+ }
+
+@@ -346,7 +366,7 @@
+                     throw std::runtime_error("batch winner changed during replay");
+                 return arithmetic;
+             };
+-            result = evaluate_claimed(result.ticket, replay, {}, true, allow_launch);
++            result = evaluate_claimed(result.ticket, replay, {}, true, allow_launch, nullptr, {}, false);
+             if (result.status == Status::error) break;
+         }
+         // The entire scan was validated before the first publication.
+@@ -358,7 +378,8 @@
+
+ Result Coordinator::evaluate_claimed(const Ticket& ticket, const Compute& compute, const Checkpoint& checkpoint,
+                                      bool defer_a_noise, const std::function<bool()>& allow_launch,
+-                                     ProofWorker* worker, const std::function<void()>& prepare_control) {
++                                     ProofWorker* worker, const std::function<void()>& prepare_control,
++                                     bool single_path) {
+     Result result;
+     result.ticket = ticket;
+     bool checking_hit = false;
+@@ -386,7 +407,36 @@
+                 catch (...) { control_failed = true; throw; }
+             });
+         if (!step(Stage::after_prepare) || !step(Stage::before_compute)) return result;
+-        fullk::Input arithmetic_input = defer_a_noise ? panel_for(ticket, prepared) : prepared.noisy;
++        bool swap_rows = false;
++#if defined(NEURO_ROWSWAP90) && NEURO_ROWSWAP90 == 1
++        // Only the direct deferred target path moves the history; batch and
++        // batch replay keep panel_for's copy.
++        swap_rows = single_path && defer_a_noise &&
++                    ticket.job->shape.rows == 1536 && ticket.job->shape.cols == 5120 &&
++                    prepared.noisy.shape.rows == 1536 && prepared.noisy.shape.cols == 5120 &&
++                    fullk::compact_panel(prepared.noisy.shape);
++#else
++        (void)single_path;
++#endif
++        fullk::Input arithmetic_input =
++            defer_a_noise ? panel_for(ticket, prepared, swap_rows) : prepared.noisy;
++#if defined(NEURO_ROWSWAP90) && NEURO_ROWSWAP90 == 1
++        struct RowHistoryLease {
++            std::vector<int>* prepared_rows;
++            std::vector<int>* input_rows;
++            bool active;
++            ~RowHistoryLease() noexcept {
++                if (active) prepared_rows->swap(*input_rows);
++            }
++            void restore() noexcept {
++                if (active) {
++                    prepared_rows->swap(*input_rows);
++                    active = false;
++                }
++            }
++        };
++        RowHistoryLease row_history{&prepared.mutation_rows, &arithmetic_input.signal_rows, swap_rows};
++#endif
+         // CPU preparation can span a change in the inference budget. Cancel
+         // the reserved index without submitting work on a newly busy GPU.
+         std::optional<ComputeLease> admission;
+@@ -415,6 +465,9 @@
+             arithmetic = compute(arithmetic_input);
+             admission.reset();
+             if (defer_a_noise) prepared.signal_a.swap(arithmetic_input.signal_a);
++#if defined(NEURO_ROWSWAP90) && NEURO_ROWSWAP90 == 1
++            row_history.restore();
++#endif
+         } catch (const std::exception& error) {
+             // Compute is not preempted by ticket invalidation. In particular,
+             // a concurrent new job must not hide a failed CUDA context behind
