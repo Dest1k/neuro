@@ -1,0 +1,114 @@
+--- a/pearl_input.cpp
++++ b/pearl_input.cpp
+@@ -244,22 +244,7 @@
+         }
+     }
+
+-    ChunkPool() {
+-        const auto cores = std::min(4u, std::thread::hardware_concurrency());
+-        for (unsigned i = 1; i < cores; ++i) {
+-            // Keep already running slots alive if the host cannot start another.
+-            std::thread worker;
+-            try {
+-                worker = std::thread(run, &slot[n]);
+-            } catch (const std::system_error&) {
+-                break;
+-            } catch (const std::bad_alloc&) {
+-                break;
+-            }
+-            worker.detach();
+-            ++n;
+-        }
+-    }
++    ChunkPool() = default;
+ };
+
+ ChunkPool& chunk_pool() {
+@@ -462,10 +447,14 @@
+ // Function-local so the donor hash tree is not constructed before main and is
+ // destroyed with the other process-local adapter state.
+ struct ProcessCache {
+-    SignalCommitment signal;
++    std::unique_ptr<SignalCommitment> signal = std::make_unique<SignalCommitment>();
++    SignalCommitment& active_signal() { return *signal; }
++    const SignalCommitment& active_signal() const { return *signal; }
+     ZeroBCommitment zero_b;
+     ZeroBNoise noise_b;
+     std::uint64_t next_bt_stamp = 1;
++    // The new owner is ready on the host. Its first row is still due to the caller.
++    std::uint64_t unread_stamp = 0;
+ };
+
+ ProcessCache& process_cache() {
+@@ -513,7 +502,7 @@
+
+ bool reset_finished_signal(std::uint64_t stamp) {
+     std::lock_guard<std::mutex> lock(donor_config_mutex);
+-    auto& cache = process_cache().signal;
++    auto& cache = process_cache().active_signal();
+     if (!stamp || stamp != cache.stamp || !cache.hash || cache.rows != 1536 ||
+         cache.attempt != max_attempts - 1 || !valid_mutations(cache) ||
+         cache.signal.size() != static_cast<std::size_t>(cache.rows) * fullk::inner)
+@@ -570,7 +559,7 @@
+     if (control) control();
+     Digest seed{};
+     std::copy(request.seed.begin(), request.seed.end(), seed.begin());
+-    auto& signal_cache = process_cache().signal;
++    auto& signal_cache = process_cache().active_signal();
+     auto& zero_b = process_cache().zero_b;
+     const bool resumable = same_signal(signal_cache, result.job_key, seed, request.shape.rows) &&
+                            request.attempt_index >= signal_cache.attempt;
+@@ -582,7 +571,8 @@
+     }
+     if (!narrow) {
+         result.signal_a = signal_cache.signal;
+-    } else if ((!resumable && request.attempt_index == 0) ||
++    } else if ((request.attempt_index == 0 &&
++                (!resumable || process_cache().unread_stamp == signal_cache.stamp)) ||
+                (resumable && request.attempt_index == prior_attempt + 1)) {
+         const int row = signal_cache.changed_row;
+         if (row < 0 || row >= request.shape.rows)
+@@ -710,6 +700,7 @@
+     }
+     if (!narrow) result.noisy.bt = noise_b.bytes();
+     result.noisy.bt_resident_stamp = noise_b.stamp;
++    process_cache().unread_stamp = 0;
+     return result;
+ }
+
+@@ -727,12 +718,13 @@
+     if (need_signal) {
+         // The stamp survives resume, so the attempt has to match too. A later
+         // attempt's matrix must not be fused into an earlier proof.
+-        if (!cache.signal.ready() || cache.signal.stamp != prepared.signal_stamp ||
+-            cache.signal.attempt != prepared.signal_attempt ||
+-            cache.signal.signal.size() != a_size) {
++        const auto& signal_cache = cache.active_signal();
++        if (!signal_cache.ready() || signal_cache.stamp != prepared.signal_stamp ||
++            signal_cache.attempt != prepared.signal_attempt ||
++            signal_cache.signal.size() != a_size) {
+             throw std::invalid_argument("deferred signal is not in the process cache");
+         }
+-        prepared.signal_a = cache.signal.signal;
++        prepared.signal_a = signal_cache.signal;
+     }
+     if (need_bt_signal) prepared.signal_bt.assign(bt_size, 0);
+     if (need_bt) {
+@@ -771,7 +763,7 @@
+         throw std::invalid_argument("proof panel requires a narrow deferred input");
+
+     const auto& cache = process_cache();
+-    const auto& a = cache.signal;
++    const auto& a = cache.active_signal();
+     const auto& b = cache.zero_b;
+     const auto& bt = cache.noise_b;
+     const auto a_size = static_cast<std::size_t>(shape.rows) * fullk::inner;
+@@ -819,7 +811,7 @@
+
+ void copy_cached_signal(std::uint64_t stamp, std::uint32_t attempt, std::vector<std::int8_t>& dest) {
+     std::lock_guard<std::mutex> lock(donor_config_mutex);
+-    const auto& signal = process_cache().signal;
++    const auto& signal = process_cache().active_signal();
+     if (!signal.ready() || signal.stamp != stamp || signal.attempt != attempt || signal.signal.empty())
+         throw std::invalid_argument("deferred signal is not in the process cache");
+     dest = signal.signal;
