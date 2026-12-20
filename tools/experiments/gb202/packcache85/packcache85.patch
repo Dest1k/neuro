@@ -1,0 +1,85 @@
+--- a/native/cuda/mining_cuda.cu
++++ b/native/cuda/mining_cuda.cu
+@@ -15,6 +15,7 @@
+ #include <cstdint>
+ #include <cstring>
+ #include <exception>
++#include <memory>
+ #include <mutex>
+ #include <optional>
+ #include <stdexcept>
+@@ -106,6 +107,13 @@
+     std::mutex mutex;
+     Resident resident;
+     int checked_device = -1;
++#if defined(NEURO_PACKCACHE85) && NEURO_PACKCACHE85 == 1
++    // One ready packed Bt for the last validated target generation. Every reuse
++    // checks the process cache first; Uploads leases it until async drain.
++    std::shared_ptr<const std::vector<std::int8_t>> packed_bt;
++    std::uint64_t packed_bt_stamp = 0;
++    fullk::Shape packed_bt_shape{};
++#endif
+ };
+
+ Cache& cache() {
+@@ -307,6 +315,10 @@
+     std::vector<std::int8_t> signal_fallback;
+     std::vector<std::int8_t> packed_fallback;
+     std::vector<std::int8_t> bt_fallback;
++#if defined(NEURO_PACKCACHE85) && NEURO_PACKCACHE85 == 1
++    // Keeps the ready packed copy alive through the asynchronous Bt upload.
++    std::shared_ptr<const std::vector<std::int8_t>> bt_packed;
++#endif
+ };
+
+ // Pack only on a Bt cache miss. Walk consecutive 128-row K64 panels.
+@@ -325,6 +337,37 @@
+     uploads.bt_fallback.swap(packed);
+ }
+
++#if defined(NEURO_PACKCACHE85) && NEURO_PACKCACHE85 == 1
++const std::int8_t* prepare_cached_bt(Uploads& uploads, const fullk::Input& input,
++                                     std::size_t bt_count) {
++    auto& state = cache();
++    // Validate the process-cache generation before using any packed copy,
++    // including a cache hit. The reader is local and never kept between calls.
++    const auto view = pearl::snapshot_cached_noisy_bt(input.bt_resident_stamp, bt_count);
++    const bool hit = state.packed_bt &&
++                     state.packed_bt_stamp == input.bt_resident_stamp &&
++                     state.packed_bt_shape.rows == input.shape.rows &&
++                     state.packed_bt_shape.cols == input.shape.cols &&
++                     state.packed_bt->size() == bt_count;
++    if (hit) {
++        uploads.bt_packed = state.packed_bt;
++        return uploads.bt_packed->data();
++    }
++    // Drop the cache's lease only. Earlier Uploads leases keep their generation
++    // alive until the batch's asynchronous copies have drained.
++    state.packed_bt.reset();
++    state.packed_bt_stamp = 0;
++    auto packed = std::make_shared<std::vector<std::int8_t>>();
++    pack_compact_bt(uploads, view->data(), input.shape.cols);
++    packed->swap(uploads.bt_fallback);
++    state.packed_bt_shape = input.shape;
++    state.packed_bt_stamp = input.bt_resident_stamp;
++    state.packed_bt = packed;
++    uploads.bt_packed = state.packed_bt;
++    return uploads.bt_packed->data();
++}
++#endif
++
+ // Only a device cache miss reaches this host path. Uploads stays alive
+ // through stream drain in both single and batch execution.
+ const std::int8_t* prepare_bt_upload(Uploads& uploads, const fullk::Input& input,
+@@ -333,6 +376,11 @@
+     if (input.bt.size() == bt_count) {
+         src = input.bt.data();
+     } else if (input.bt.empty() && input.bt_resident_stamp != 0) {
++#if defined(NEURO_PACKCACHE85) && NEURO_PACKCACHE85 == 1
++        if (sparse && input.shape.rows == 1536 && input.shape.cols == 5120 &&
++            fullk::inner == 4096)
++            return prepare_cached_bt(uploads, input, bt_count);
++#endif
+ #if defined(NEURO_BTVIEW41)
+         if (sparse) {
+             // Only the synchronous pack borrows the cache. H2D reads its own output.
