@@ -1,0 +1,266 @@
+--- a/writer.c
++++ b/writer.c
+@@ -307,4 +307,7 @@
+     puts("PROBE BASELINE_OK");
+ }
++#include "wire.h"
++_Static_assert(TTL==FRESH_NS,"same budget");
++static struct receipt report;
+ static void restore(int timer,bool badread) {
+     struct stat st;
+@@ -312,5 +315,11 @@
+     boundary();
+     Baseline base=load();
++    REQ(fstat(EVENT_FD,&st)==0 && S_ISFIFO(st.st_mode));
++    report.channel=st.st_ino;
++    report.child=getpid();
++    report.phase=1;
+     Reading a=sample();
++    report.first=a.t.boot;
++    REQ(write(EVENT_FD,&report,sizeof report)==sizeof report);
+     delay_ms(20);
+     Reading b=sample();
+@@ -355,5 +364,9 @@
+     REQ(strict_base(d) && same(d.rate,base.saved.rate) && continuous(c.t,d.t,true)
+         && continuous(a.t,d.t,true) && d.t.wall/NS>c.t.wall/NS && d.t.mono-c.t.mono>=NS);
+-    int64_t expiry_check=now(CLOCK_BOOTTIME)-a.t.boot;
++    report.fourth=d.t.boot;
++    report.wall_c=c.t.wall/NS;
++    report.wall_d=d.t.wall/NS;
++    report.inner=now(CLOCK_BOOTTIME);
++    int64_t expiry_check=report.inner-a.t.boot;
+     REQ(expiry_check>=d.t.boot-a.t.boot && expiry_check<TTL);
+     printf("PROBE DECISION delta_ns=%"PRId64"\n",expiry_check);
+@@ -379,5 +392,9 @@
+ }
+ int main(int argc,char **argv) {
+-    setvbuf(stdout,NULL,_IONBF,0);
++    static char buffer[4096];
++    bool stall=argc==2&&!strcmp(argv[1],"stall");
++    bool bounded=argc==2&&(!strcmp(argv[1],"restore")||stall);
++    if(bounded) REQ(!setvbuf(stdout,buffer,_IOFBF,sizeof buffer));
++    else setvbuf(stdout,NULL,_IONBF,0);
+     setvbuf(stderr,NULL,_IONBF,0);
+     REQ(argc==2);
+@@ -396,5 +413,5 @@
+         int timer=arm_cancel();
+         if (pre) baseline(timer);
+-        else if (!strcmp(op,"restore") || !strcmp(op,"badread"))
++        else if (bounded)
+             restore(timer,!strcmp(op,"badread"));
+         else if (!strcmp(op,"audit")) audit(timer);
+@@ -404,4 +421,14 @@
+     }
+     REQ(close(rootfd)==0);
++    if(bounded){
++        REQ(fflush(stdout)==0 && report.inner>report.first);
++        printf("LINK child=%lld channel=%lld first=%lld fourth=%lld inner=%lld wall_step_s=%lld\n",
++               report.child,report.channel,report.first,report.fourth,report.inner,report.wall_d-report.wall_c);
++        REQ(fflush(stdout)==0);
++        report.phase=2;
++        REQ(write(EVENT_FD,&report,sizeof report)==sizeof report);
++        REQ(!close(EVENT_FD));
++        if(stall)for(;;)pause();
++    }
+     return 0;
+ }
+--- a/supervisor.c
++++ b/supervisor.c
+@@ -3,5 +3,5 @@
+ static int timer;
+ static _Noreturn void finish(int rc){
+-    printf("QUAL3_END rc=%d\n",rc);
++    printf("BOUND5_END rc=%d\n",rc);
+     reboot(RB_POWER_OFF);
+     _exit(121);
+@@ -76,8 +76,7 @@
+     char line[2048];
+     CHECK(readbuf("/proc/cmdline",line,sizeof line));
+-    int ambiguous=!!strstr(line," case=ack "),bad=!!strstr(line," case=late "),uncertain=!!strstr(line," case=uncertain ");
+-    int release=!!strstr(line," case=release ");
+-    CHECK(release+ambiguous+bad+uncertain+!!strstr(line," case=loss ")==1);
+-    printf("CASE %s\n",release?"release":ambiguous?"ack":bad?"late":uncertain?"uncertain":"loss");
++    int stall=!!strstr(line," case=stall ");
++    CHECK(stall+!!strstr(line," case=fresh ")==1);
++    printf("CASE %s\n",stall?"stall":"fresh");
+     timer=timerfd_create(CLOCK_REALTIME,TFD_CLOEXEC|TFD_NONBLOCK);
+     struct itimerspec expiry={0};expiry.it_value.tv_sec=time(NULL)+3600;
+@@ -103,36 +102,38 @@
+     sync_is("orphan",1);
+     CHECK(claim(ROOT "sealed"));
+-    if(release){
+-        /* An unrelated capable process must leave before a first dispatch. */
+-        pid_t extra=fork();CHECK(extra>=0);
+-        if(!extra){for(;;)pause();}
+-        CHECK(!fence()&&!writes&&!consumed&&access(ROOT "spent",F_OK)<0&&errno==ENOENT);
+-        int s;CHECK(!kill(extra,SIGTERM)&&waitpid(extra,&s,0)==extra&&WIFSIGNALED(s));
+-        step("verify");
+-        CHECK(fence());
+-        puts("CLEAR unrelated_gone=1 spent_before_dispatch=0");
+-    }
+-    if(uncertain){
+-        pid_t unknown=fork();CHECK(unknown>=0);
+-        if(!unknown){for(;;)pause();}
+-        int no=writer("restore",0);
+-        CHECK(no==2&&!writes&&!consumed&&access(ROOT "spent",F_OK)<0&&errno==ENOENT);
+-        int s;CHECK(!kill(unknown,SIGTERM)&&waitpid(unknown,&s,0)==unknown);
+-        puts("BLOCK unconfirmed_writer=1 spent=0 effects=0 utc=0 gpu=0");
+-        finish(0);
+-    }
+-    long long began=ns(CLOCK_BOOTTIME);
+-    int rc=writer(bad?"badread":"restore",ambiguous);
+-    long long elapsed=ns(CLOCK_BOOTTIME)-began;
+-    printf("OUTCOME writer_rc=%d elapsed_ns=%lld\n",rc,elapsed);
+-    CHECK(writes==1);check_spent();
+-    int expected=(rc==(ambiguous?137:bad?2:0));
++    w.begin=ns(CLOCK_BOOTTIME);
++    int rc=writer(stall?"stall":"restore",0);
++    w.end=ns(CLOCK_BOOTTIME);
++    decide(rc);
++    /* Never issue another restore. A spent attempt can only be audited. */
++    if(!consumed && access(ROOT "spent",F_OK)){
++        puts("BLOCK unspent=1 accepted=0");
++        finish(2);
++    }
++    check_spent();
++    if(!w.effect){
++        puts("UNCERTAIN no_verified_exit=1 retry=0");
++        int audit_rc=writer("audit",0);
++        printf("RECONCILE audit_rc=%d accepted=0\n",audit_rc);
++        finish(2);
++    }
++    int expected=w.phase==2&&w.eof&&w.effect&&writes==1&&w.inner<w.deadline&&
++        w.delivered<w.deadline&&(stall ?
++          (rc==137&&w.blocked&&w.expired&&!w.accepted&&w.cutoff>=w.deadline&&w.decision>=w.deadline) :
++          (rc==0&&!w.blocked&&!w.expired&&w.accepted));
++    /* Read the pair independently before relying on any bus consumer. */
++    if(!w.accepted){
++        CHECK(!writer("audit",0)&&writes==1);
++        check_spent();
++        puts("RECONCILE separate=1 retry=0 accepted=0");
++    }
+     sync_is("after",0);
+     long long limit=dead+10*NS;
+     while(ns(CLOCK_BOOTTIME)<limit){continuous();usleep(30000);}
+     step("verify");
+-    CHECK(!writer("audit",0)&&writes==1);
++    unsigned prior=writes;
++    CHECK(!writer("audit",0)&&writes==prior);
+     check_spent();sync_is("later",0);continuous();
+-    printf("FINAL elapsed_after_kill_ns=%lld effects=1 audit_writes=0 cancel=0 old_verified=0 utc=0 gpu=0\n",ns(CLOCK_BOOTTIME)-dead);
++    printf("FINAL elapsed_after_kill_ns=%lld effects_seen=%u audit_writes=0 cancel=0 old_verified=0 utc=0 gpu=0\n",ns(CLOCK_BOOTTIME)-dead,writes);
+     finish(expected?0:2);
+ }
+--- a/trace.inc
++++ b/trace.inc
+@@ -31,19 +31,34 @@
+     CHECK(consumed==s.st_ino);
+ }
++#include "watch.inc"
+ static int writer(const char *action,int kill_after){
+     int status;
+     printf("RUN %s\n",action);
++    bool bounded=!strcmp(action,"restore")||!strcmp(action,"stall");
++    if(bounded)prepare_watch();
+     pid_t p=fork();CHECK(p>=0);
+     if(!p){
++        if(bounded)redirect_child();
+         child_trace();
+         execl("/writer","writer",action,NULL);_exit(92);
+     }
+-    CHECK(waitpid(p,&status,0)==p&&WIFSTOPPED(status)&&WSTOPSIG(status)==SIGSTOP);
++    if(bounded){
++        w.pid=p;
++        CHECK(!close(w.frames[1])&&!close(w.output[1]));
++        if(!next_stop(&status))return terminate_child();
++    }else CHECK(waitpid(p,&status,0)==p);
++    CHECK(WIFSTOPPED(status)&&WSTOPSIG(status)==SIGSTOP);
+     CHECK(!ptrace(PTRACE_SETOPTIONS,p,NULL,PTRACE_O_TRACESECCOMP|PTRACE_O_EXITKILL|PTRACE_O_TRACESYSGOOD|PTRACE_O_TRACEEXEC));
+-    int execs=0,kill_sent=0;
++    int execs=0;
+     for(;;){
++        if(bounded&&due(ns(CLOCK_BOOTTIME)))return terminate_child();
+         CHECK(!ptrace(PTRACE_CONT,p,NULL,NULL));
+-        CHECK(waitpid(p,&status,0)==p);
+-        if(WIFEXITED(status)||WIFSIGNALED(status))break;
++        if(bounded){
++            if(!next_stop(&status))return terminate_child();
++        }else CHECK(waitpid(p,&status,0)==p);
++        if(WIFEXITED(status)||WIFSIGNALED(status)){
++            if(bounded)w.reaped=ns(CLOCK_BOOTTIME);
++            break;
++        }
+         CHECK(WIFSTOPPED(status)&&WSTOPSIG(status)==SIGTRAP);
+         if((status>>16)==PTRACE_EVENT_EXEC){CHECK(++execs==1);continue;}
+@@ -61,25 +76,30 @@
+             base_writes++;continue;
+         }
+-        CHECK(!strcmp(action,"restore")||!strcmp(action,"badread"));
++        CHECK(bounded&&!kill_after);
+         CHECK(base_writes==1 && !writes);
+         check_spent();
+         expected.modes=0x6016;expected.tick=10000;expected.status=STA_UNSYNC;expected.maxerror=16000000;
+         CHECK(!memcmp(&tx,&expected,sizeof tx));
+-        continuous();writes++;
++        continuous();
++        if(!ingest()||w.phase!=1||w.eof||w.dispatch)return terminate_child();
++        w.dispatch=ns(CLOCK_BOOTTIME);
++        if(due(w.dispatch))return terminate_child();
+         CHECK(!ptrace(PTRACE_SYSCALL,p,NULL,NULL));
+-        CHECK(waitpid(p,&status,0)==p&&WIFSTOPPED(status)&&WSTOPSIG(status)==(SIGTRAP|0x80));
++        if(!next_stop(&status))return terminate_child();
++        if(WIFEXITED(status)||WIFSIGNALED(status)){
++            w.reaped=ns(CLOCK_BOOTTIME);
++            w.blocked=1;
++            return WIFSIGNALED(status)?128+WTERMSIG(status):WEXITSTATUS(status);
++        }
++        CHECK(WIFSTOPPED(status)&&WSTOPSIG(status)==(SIGTRAP|0x80));
+         CHECK(!ptrace(PTRACE_GETREGS,p,NULL,&r));
+         CHECK(r.rax==TIME_ERROR);
+-        if(kill_after){
+-            CHECK(!kill(p,SIGKILL));
+-            CHECK(waitpid(p,&status,0)==p&&WIFSIGNALED(status)&&WTERMSIG(status)==SIGKILL);
+-            kill_sent=1;
+-        }
+-        puts("TRACE claim_before_effect=1 exact_bytes=1 modes=0x6016 effects=1");
+-        if(kill_sent)break;
++        w.effect=ns(CLOCK_BOOTTIME);
++        writes++;
++        if(due(w.effect))return terminate_child();
+     }
+     continuous();
+     CHECK(execs==1);
+-    if(kill_sent){puts("TRACE lost_ack=1");return 137;}
++    if(bounded&&WIFSIGNALED(status))return 128+WTERMSIG(status);
+     CHECK(WIFEXITED(status));
+     return WEXITSTATUS(status);
+--- a/run.sh
++++ b/run.sh
+@@ -7,5 +7,5 @@
+ tag=$1
+ [[ $(id -u) != 0 && "$tag" =~ ^units[0-9]+$ && ! -e logs/$tag.log && ! -e images/$tag && ! -L images/$tag && ! -e images/$tag.cpio ]]
+-case "$2" in loss|late|ack|uncertain|release) ;; *) exit 2;; esac
++case "$2" in fresh|stall) ;; *) exit 2;; esac
+ kernel=$base/kernel/boot/vmlinuz-6.8.0-155-generic
+ echo "83c9ad01c3198d234cdf451e416bb10f969c369b04855be1b5bcf9133b0c13cd  $kernel" | sha256sum --strict -c -
+@@ -16,10 +16,10 @@
+ echo TCG_ONLY > "$root/etc/sol-isolate2"
+ ./unitsroot.sh "$root"
+-./qual/consumer/add-consumer.sh "$root" "$base/units/payload18"
++./boundlab/consumer/add-consumer.sh "$root" "$base/units/payload18"
+ install -m755 src/init "$root/init"
+-for f in controller supervisor writer;do install -m755 qual/$f "$root/$f";done
+-install -m600 qual/guest-check "$root/guest-check"
+-install -m644 qual/isolate2-test.service "$root/etc/systemd/system/"
+-install -m644 qual/{qcontroller,qclock}.service "$root/usr/lib/systemd/system/"
++for f in controller supervisor writer;do install -m755 boundlab/$f "$root/$f";done
++install -m600 boundlab/guest-check "$root/guest-check"
++install -m644 boundlab/isolate2-test.service "$root/etc/systemd/system/"
++install -m644 boundlab/{qcontroller,qclock}.service "$root/usr/lib/systemd/system/"
+ echo 'CapabilityBoundingSet=~CAP_SYS_TIME' >> "$root/etc/systemd/system/dbus.service"
+ install -m755 "$root/usr/sbin/chronyd" "$root/qchronyd"
+@@ -40,3 +40,3 @@
+  -kernel "$kernel" -initrd "$base/images/$tag.cpio" -append "console=ttyS0,115200 rdinit=/init quiet panic=1 oops=panic sol_isolate2=tcg-only scenario=units $extra" </dev/null > "logs/$tag.log" 2>&1 || { tail -18 "logs/$tag.log"; exit 1; }
+ tail -20 "logs/$tag.log"
+-grep -q -a 'QUAL3_END rc=0' "logs/$tag.log"
++grep -q -a 'BOUND5_END rc=0' "logs/$tag.log"
