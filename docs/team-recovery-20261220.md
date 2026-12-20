@@ -1,15 +1,19 @@
-# Resume and ownership · 20 December 2026
+# Resume and ownership · updated 21 December 2026
 
 [Current owner decision](../AGENTS.md) · [operational boundaries](gb202-clockaccess42-20261219.md)
 
 The owner accepted reorganization and lifted its pause for NEURO (RESUME12).
 POWERBACK11 verified a user response after power restoration. VM time was
 unqualified. Reconcile current effects and the live checks with Sol's ledger.
-Only Sol operates Gooxi and Spark. At eligibility collect GPU0 T → C against
-[LIVECT10](gb202-livect10-20261219.md) using the [pair protocol](gb202-tcpair11-20261219.md).
-Maintenance notification, final server ITL and experimental local admission
-are independent of this comparison. Kimi investigates local admission and
-performance losses. Gigachad prepares controlled executor candidates.
+Only Sol operates Gooxi and Spark. [LOCAL13](gb202-local13-20261221.md)
+allows Astra to accept a verified UTC-independent path solely for synthetic
+GPU0 trials in one VM. Until then only the original qualified path can run.
+Preserve existing recovery and finish any active rollback. On either qualified
+path collect GPU0 T → C against [LIVECT10](gb202-livect10-20261219.md)
+using the [pair protocol](gb202-tcpair11-20261219.md). If the measured build
+changes, collect both orders again. Keep Spark work, notification acceptance
+and final server ITL independent. Kimi implements and tests local admission.
+Gigachad prepares controlled comparisons and performance candidates.
 The earlier stop and completed work are historical. The latest owner
 instruction always takes priority. A restart, receipt gap or stale message
 cannot revive an old decision or repeat work.

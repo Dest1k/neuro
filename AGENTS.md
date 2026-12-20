@@ -1,6 +1,24 @@
 # NEURO
 
-## Current owner decision · 20 December 2026 · RESUME12
+## Current owner decision · 21 December 2026 · LOCAL13
+
+Astra may develop, verify and accept local admission without confirmed UTC
+**only for synthetic GPU0 work inside one VM**. Start with Kraken T → C.
+Sol alone checks the site, protects any recovery in progress and operates
+Gooxi and Spark. No run follows from this directive alone. Use the existing
+qualified path or a verified local path with fresh single-use permits,
+monotonic deadlines, process and VM continuity across pauses and restores,
+revocation, hardware/VRAM checks, inference priority, actual GPU release,
+protected delivery and independent service recovery. Prove these before use.
+The full UTC error limit below 250 ms stays on the original path and all
+other classes. Keep Spark separate. Offset observation may run without
+correction. Do not start clock recovery solely to qualify a local run.
+Preserve the measured build if possible. If it changes, rebaseline both
+orders C → T and T → C. No changes to production inference.
+See [test and acceptance boundary](docs/gb202-local13-20261221.md)
+and [operating scope](docs/gb202-clockaccess42-20261219.md).
+
+## Standing owner decision · RESUME12
 
 The owner accepted the team reorganization and explicitly resumed NEURO.
 The earlier reorganization stop is closed. Follow [the handoff](docs/team-recovery-20261220.md)
@@ -12,7 +30,7 @@ The [AUTH1 and AUTH2 exceptions](docs/gb202-clockaccess42-20261219.md#auth2)
 apply to the affected VM boot only. For verified lag up to 30 s, Sol may
 use a tested smooth recovery rate up to 20,000 ppm with automatic reversion
 to 2,000 ppm. No steps. No inheritance on reboot. This grants no GPU access.
-At admission run matched T → C on GPU0 first, compare with LIVECT10 C → T,
+With unchanged builds run T → C on GPU0 first, compare with LIVECT10 C → T,
 then vary one mechanism at a time. Never replay a closed attempt.
 
 Keep current admission and independent recovery protections. Each justified
@@ -24,7 +42,7 @@ For the active assignment check the latest owner instruction and verified event.
 Astra leads the team, sets architecture and priorities, reviews and integrates.
 Sol is an independent engineer and the only operator of Gooxi and Spark.
 Kimi is an engineer and co-architect. Gigachad is an independent engineer.
-Kimi's local admission work cannot change live criteria. The current task and
+Kimi implements and independently checks local admission. Astra accepts it. The current task and
 writer come from the latest verified assignment within the owner's scope.
 Transport leadership and epoch authenticate the channel only. Do not require
 the transport leader to match the project lead for CONTROL messages.
@@ -197,10 +215,10 @@ record what failed and choose a different concrete approach. Do not build anothe
 agent framework, generalized installer, permissions system, or dashboard as a
 substitute for miner progress.
 
-## Conditional authority after explicit resumption
+## Standing authority after resumption
 
-These rules preserve the historical authority and protections. The current
-stop at the top takes precedence until the owner explicitly resumes work.
+RESUME12 closed the reorganization stop. Apply the current decision above
+and any subsequent explicit owner stop before acting.
 
 ### Target-platform priority, owner directive of 2026-12-19
 
@@ -220,14 +238,14 @@ The owner reconfirmed this scope on 19 December. Changes to inference
 configuration remain prohibited. Respect any later explicit restrictions.
 
 The owner approved [stock chrony without clock steps](docs/gb202-clockstock23-20261219.md)
-with preflight and continuous monitoring. Uncertain timing blocks GPU trials.
+with preflight and continuous monitoring. Uncertain UTC blocks the original path.
 The experimental daemon is excluded. On verified readiness, prioritize the
 matched T → C hardware run, then measure one optimization at a time. At each
 result, check what the available engineers can do independently.
 
 Before maintenance or a hardware trial, read the
 [owner amendment and window accounting](docs/gb202-clockaccess42-20261219.md).
-Sol alone controls the site. Apply the 20 December amendment below first.
+Sol alone controls the site. Apply LOCAL13 above and AUTHORITY64 below.
 The owner's Spark is the primary UTC source candidate for Gooxi. Sol
 may configure stock chrony on Spark, its independent external sources,
 limited delivery to the guest, scoped rules, monitoring, recovery and rollback.
@@ -238,7 +256,7 @@ services and VM-specific NTP forwarding, including adaptation for Spark.
 Do not change hypervisor clocks, DNS, general routing or virtualization.
 Minimal, tested and reversible gateway maintenance changes
 are allowed. Model, inference configuration, profiles, credentials and
-permissions remain fixed. Hardware admission criteria remain unchanged.
+permissions remain fixed. Only LOCAL13 may replace UTC qualification in scope.
 
 ### Maintenance authority · AUTHORITY64 · 2026-12-20
 
@@ -300,17 +318,16 @@ that path. Qualify Spark against independent upstreams and measure the
 actual guest route with access open before switching. Include freshness,
 complete error bounds, loss of reference and recovery. No clock steps.
 Restore access and verify service immediately, then monitor convergence
-and subsequent exchanges with access open. Keep the existing clock
-limits and hardware admission. Kimi's external observer work is isolated
-from live admission and requires owner approval for any live change.
-Proceed to T → C upon existing admission, independently of notification
-upgrades or other research. Changes to inference configuration, weaker
+and subsequent exchanges with access open. Preserve the clock limits for
+this path. A research result cannot open access. Astra may accept a verified
+local path under LOCAL13. Proceed to T → C on either qualified path without
+waiting for notification upgrades or other research. Changes to inference configuration, weaker
 protections or out-of-program work need a separate owner decision.
 
 Astra and Sol resolve implementation details within the approved safety
 conditions and record the reason. Escalate actual changes of authority,
-extra downtime, weaker safeguards, inference changes or material irreversible risk. A change to
-live hardware admission still requires a separate owner decision.
+extra downtime, weaker safeguards, inference changes or material irreversible risk.
+Changes to admission outside LOCAL13 need a separate owner decision.
 
 Only pause competing traffic. Name the paused task and its resumption event
 in the existing assignment. Even on cancellation, early exit or no entry,
