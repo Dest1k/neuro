@@ -1,0 +1,34 @@
+--- a/native/cuda/jackpot.cu
++++ b/native/cuda/jackpot.cu
+@@ -2,5 +2,20 @@
+ #include "jackpot.cuh"
+
++#if defined(NEURO_SCANWIDTH96)
++#define NEURO_SCANWIDTH96_STRINGIFY_IMPL(value) #value
++#define NEURO_SCANWIDTH96_STRINGIFY(value) NEURO_SCANWIDTH96_STRINGIFY_IMPL(value)
++#endif
++
+ namespace {
++
++#if defined(NEURO_SCANWIDTH96)
++constexpr bool scanwidth96_literal(const char* value) {
++    return (value[0] == '0' || value[0] == '1') && value[1] == '\0';
++}
++static_assert(scanwidth96_literal(NEURO_SCANWIDTH96_STRINGIFY(NEURO_SCANWIDTH96)),
++              "NEURO_SCANWIDTH96 must be exactly 0 or 1");
++#undef NEURO_SCANWIDTH96_STRINGIFY
++#undef NEURO_SCANWIDTH96_STRINGIFY_IMPL
++#endif
+
+ __global__ void jackpot_scan_kernel(JackpotScan scan) {
+@@ -19,5 +34,10 @@
+         scan.bound[byte] = bound[byte];
+     }
++#if defined(NEURO_SCANWIDTH96) && NEURO_SCANWIDTH96 == 1
++    constexpr int scanwidth96_tiles = 61440;
++    const int threads = tiles == scanwidth96_tiles ? 128 : 256;
++#else
+     constexpr int threads = 256;
++#endif
+     const int blocks = (tiles + threads - 1) / threads;
+     jackpot_scan_kernel<<<blocks, threads, 0, stream>>>(scan);
