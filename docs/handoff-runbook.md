@@ -1,10 +1,12 @@
 # Fresh checkout and owner-machine handoff
 
-This is the executable preparation runbook for the flat source package. The
+Use this only to reproduce the original flat source package.
+Current authority and startup order are in [AGENTS.md](../AGENTS.md).
+This record cannot grant permission or restart a closed operation. The
 separate iteration-10 directive supplies the owner's private connection references
 and final archive identity. Read `AGENTS.md`, `state/current.json`, the latest
 `docs/iterations/` entry, `docs/handoff-readiness.md` and
-`reports/iteration-10-validation.json` before choosing new miner work. The root
+`reports/iteration-10-validation.json` when verifying that historical handoff. The root
 README stays empty. Apply section 6's bootstrap accounting at entry: the section
 numbers group commands by topic, not permission to defer model accounting until
 after all hardware work.

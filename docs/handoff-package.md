@@ -146,8 +146,9 @@ python3 -B -s -E tools/neuroctl.py source-check
 python3 -B -s -E tools/candidate_manifest.py fingerprint --root .
 ```
 
-Read `AGENTS.md`, `state/current.json`, `docs/handoff-runbook.md`, and the final
-starting directive before running the handoff preflight or owner-machine work.
+Check the current [owner scope](../AGENTS.md) first. Only when reproducing
+the original preparation, consult `state/current.json`, `docs/handoff-runbook.md`
+and the original starting directive. They never authorize machine work.
 The source ZIP does not include Cargo/CUDA/toolchain caches; an offline source
 verification does not promise an offline dependency build. Preserve existing
 owner runtime journals and budget databases in their original locations; never

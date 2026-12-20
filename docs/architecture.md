@@ -1,7 +1,8 @@
 # Architecture and current implementation
 
-Current preparation: iteration 10 of 10, the final source handoff. Read `state/current.json` for the next
-task and the latest entry in `docs/iterations/` for observed evidence. Build commands live in
+For current authority and status start at [AGENTS.md](../AGENTS.md).
+The iteration-10 records in `state/current.json` and `docs/iterations/`
+document the original source handoff and are needed only to reproduce it. Build commands live in
 `docs/development.md`; the root README is intentionally empty at the owner's request.
 
 The source handoff includes durable bounded-search recovery, real

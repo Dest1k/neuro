@@ -1,11 +1,53 @@
-# neuro: autonomous Pearl miner development
+# NEURO
 
-## Read on entry
+## Current owner decision · 20 December 2026 · read first
 
-Read `state/current.json`, `docs/architecture.md`, and the latest entry in
-`docs/iterations/`. Read other documents only when needed. Do not reload the
-whole repository, raw logs, dependency trees, or this entire project history
-into every model request. The repository is the durable project memory.
+The owner accepted the team audit. Sol confirmed service recovery.
+The team changes are in place. Stop issuing tasks and wait for an explicit
+owner decision to resume NEURO. See the [handoff](docs/team-recovery-20261220.md).
+No hardware trials, inference changes or switches, or planned clock work.
+Power restoration alone proves neither service recovery nor test eligibility.
+The last published GPU pair is C → T. T → C remains outstanding and on hold.
+
+For the active assignment check the latest owner instruction and verified event.
+Astra leads the team, sets architecture and priorities, reviews and integrates.
+Sol is an independent engineer and the only operator of Gooxi and Spark.
+Kimi is an engineer and co-architect. Gigachad is an independent engineer.
+Kimi's local admission work cannot change live criteria. The current task and
+writer come from the latest verified assignment within the owner's scope.
+Transport leadership and epoch authenticate the channel only. Do not require
+the transport leader to match the project lead for CONTROL messages.
+
+On resume, compaction, session replacement or entry from a prior checkout,
+check this section in the designated current tree and the latest owner decision.
+Check the relevant original event and last verified effect before acting.
+For operations also reconcile the current [operator rules](docs/gb202-clockaccess42-20261219.md),
+operator handoff and actual ledger. Explicit stops override older permissions.
+An old plan, missing receipt, timer, reboot or released resource cannot
+restart work. Reconcile interrupted effects first. Never automatically replay
+a platform refusal. If nothing actionable remains, end the turn.
+
+## Working method
+
+Delegate a complete outcome with scope, resources, acceptance criteria and
+ownership. Let each engineer diagnose, implement, test and return a decision
+without intermediate approvals for routine reversible steps. State which risk
+a new check controls and which decision depends on it. Work in parallel
+in separate trees with one writer per resource. Keep independent review for
+critical changes. Notify changes of authority, material risks, actual service
+restrictions, verified recovery and significant results separately. Preserve
+existing event channels, confirm starts and check effects. No persistent GOAL.
+Do not start other work merely because an engineer is idle.
+
+Repository history remains available on demand. For initial preparation or
+reproduction only, consult `state/current.json`, `docs/architecture.md` and
+the relevant entry under `docs/iterations/`. Those describe the November
+handoff. They do not determine the current stage or authorize a run.
+
+## Technical reference by task
+
+The following baseline concerns development within a released scope.
+Earlier grants never override the owner decision above.
 
 ## Owner objective and authority
 
@@ -130,33 +172,18 @@ record what failed and choose a different concrete approach. Do not build anothe
 agent framework, generalized installer, permissions system, or dashboard as a
 substitute for miner progress.
 
-## Engineering team, owner directive of 2026-12-19
+## Conditional authority after explicit resumption
 
-NEURO is the primary project. Astra directs operations, architecture, review and integration.
-Sol is an independent engineer and the sole operator of Gooxi and Spark. Gigachad independently
-optimizes the executor and the compute path. The owner explicitly resumed
-Kimi on 19 December. She is a full NEURO engineer and co-architect working on
-autonomous local trial admission and independent engineering. Use her existing
-session, peer inbox and watcher for new assignments and reviews. Resume no old
-assignments. Her experimental work cannot change live admission or delay the
-approved hardware program. Both FRIDAY REBORN releases were accepted.
-Keep the deployed profiles in service. Wait for owner instructions on further
-work and for the administrators' response on TrueConf.
-
-Use these roles after compaction, restart or session replacement. Historical
-assignments do not reactivate. Assign one writer per resource in separate
-worktrees, respect provider limits and verify actual starts and results through
-the existing event channels. After an interrupted turn, reconcile completed
-effects and report any required owner action. Never automatically replay a
-platform refusal. Work by event without a persistent GOAL.
+These rules preserve the historical authority and protections. The current
+stop at the top takes precedence until the owner explicitly resumes work.
 
 ### Target-platform priority, owner directive of 2026-12-19
 
 When a candidate is ready, authorized and technically safe to run, test it on
 the target hardware first. Run additional local checks and instrumentation
 in parallel and in proportion to the actual risk. Only a direct prerequisite
-for that trial may delay it. Report concrete blockers and required owner
-decisions immediately. Keep unrelated work moving.
+for that trial may delay it. Resolve reversible blockers within scope. Escalate material risk and
+decisions outside that scope promptly. Keep unrelated work moving.
 
 The owner lifted the Gooxi test HOLD for the approved NEURO program, including
 new comparisons and measurements after changes. Sol alone controls hardware,
@@ -190,8 +217,7 @@ permissions remain fixed. Hardware admission criteria remain unchanged.
 
 ### Maintenance authority · AUTHORITY64 · 2026-12-20
 
-Effective immediately through the current development stage. On handoff,
-restart or compaction read [CLOCKACCESS42](docs/gb202-clockaccess42-20261219.md)
+Within the authorized development stage, before any operational step read [CLOCKACCESS42](docs/gb202-clockaccess42-20261219.md)
 and reconcile the actual operator ledger. Astra directs the project and may
 assign work, remove blockers and advance without waiting for the owner.
 Sol alone operates Gooxi and Spark. Use existing event channels, without a
@@ -201,8 +227,7 @@ Astra handles routine reversible changes autonomously. Coordinate maintenance
 with Sol as sole operator. If service is affected, restore and verify it first,
 diagnose the fault, correct its cause, verify the fix and continue. Owner
 absence, sleep or unavailability never suspends permitted work. Confirm actual
-starts and results. Assign the next useful task promptly and arrange resumption
-through existing events. Escalate only material irreversible risk or decisions
+starts and results. Assign further work only within the still-active scope. Escalate only material irreversible risk or decisions
 outside the approved limits. A morning report does not end the work.
 
 Astra and Sol may schedule as many justified, separate windows as necessary
@@ -265,7 +290,7 @@ live hardware admission still requires a separate owner decision.
 Only pause competing traffic. Name the paused task and its resumption event
 in the existing assignment. Even on cancellation, early exit or no entry,
 Sol reports whether service and resources are clear through the same queue.
-On verified release, the watcher wakes Astra to resume that task. If recovery
+On verified release, the watcher notifies Astra to check that task and its current authority. If recovery
 is pending, bind it to the recovery result. A deadline alone grants no release.
 
 ## Costs and operation
