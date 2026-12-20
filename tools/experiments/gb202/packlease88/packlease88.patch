@@ -1,0 +1,124 @@
+--- a/native/cuda/mining_cuda.cu
++++ b/native/cuda/mining_cuda.cu
+@@ -20,6 +20,30 @@
+ #include <optional>
+ #include <stdexcept>
+ #include <string>
++#include <utility>
++
++#if defined(NEURO_PACKLEASE88)
++#define NEURO_PLE88_STRINGIFY_IMPL(value) #value
++#define NEURO_PLE88_STRINGIFY(value) NEURO_PLE88_STRINGIFY_IMPL(value)
++namespace {
++constexpr bool packlease88_literal(const char* value) {
++    return (value[0] == '0' || value[0] == '1') && value[1] == '\0';
++}
++}
++static_assert(packlease88_literal(NEURO_PLE88_STRINGIFY(NEURO_PACKLEASE88)),
++              "NEURO_PACKLEASE88 must be exactly 0 or 1");
++#if NEURO_PACKLEASE88 == 1
++#ifndef NEURO_PACKCACHE85
++#error "NEURO_PACKLEASE88=1 requires NEURO_PACKCACHE85=1"
++#else
++static_assert(packlease88_literal(NEURO_PLE88_STRINGIFY(NEURO_PACKCACHE85)) &&
++              NEURO_PLE88_STRINGIFY(NEURO_PACKCACHE85)[0] == '1',
++              "NEURO_PACKLEASE88=1 requires NEURO_PACKCACHE85=1");
++#endif
++#endif
++#undef NEURO_PLE88_STRINGIFY
++#undef NEURO_PLE88_STRINGIFY_IMPL
++#endif
+
+ namespace neuro::host {
+ namespace {
+@@ -103,6 +127,26 @@
+     item.cols = 0;
+ }
+
++#if defined(NEURO_PACKCACHE85) && NEURO_PACKCACHE85 == 1
++#if defined(NEURO_PACKLEASE88) && NEURO_PACKLEASE88 == 1
++// One filled packed Bt allocation. The length travels with the owner so both
++// Cache and Uploads validate and lease the same immutable bytes.
++struct PackedBt {
++    PackedBt(std::unique_ptr<std::int8_t[]> storage, std::size_t length) noexcept
++        : storage_(std::move(storage)), length_(length) {}
++    const std::int8_t* data() const noexcept { return storage_.get(); }
++    std::size_t size() const noexcept { return length_; }
++
++private:
++    std::unique_ptr<std::int8_t[]> storage_;
++    std::size_t length_;
++};
++using PackedBtOwner = PackedBt;
++#else
++using PackedBtOwner = std::vector<std::int8_t>;
++#endif
++#endif
++
+ struct Cache {
+     std::mutex mutex;
+     Resident resident;
+@@ -110,7 +154,7 @@
+ #if defined(NEURO_PACKCACHE85) && NEURO_PACKCACHE85 == 1
+     // One ready packed Bt for the last validated target generation. Every reuse
+     // checks the process cache first; Uploads leases it until async drain.
+-    std::shared_ptr<const std::vector<std::int8_t>> packed_bt;
++    std::shared_ptr<const PackedBtOwner> packed_bt;
+     std::uint64_t packed_bt_stamp = 0;
+     fullk::Shape packed_bt_shape{};
+ #endif
+@@ -317,23 +361,27 @@
+     std::vector<std::int8_t> bt_fallback;
+ #if defined(NEURO_PACKCACHE85) && NEURO_PACKCACHE85 == 1
+     // Keeps the ready packed copy alive through the asynchronous Bt upload.
+-    std::shared_ptr<const std::vector<std::int8_t>> bt_packed;
++    std::shared_ptr<const PackedBtOwner> bt_packed;
+ #endif
+ };
+
+ // Pack only on a Bt cache miss. Walk consecutive 128-row K64 panels.
+ // The source can be the row-major copy currently owned by bt_fallback.
+-void pack_compact_bt(Uploads& uploads, const std::int8_t* src, int rows) {
+-    std::vector<std::int8_t> packed(static_cast<std::size_t>(rows) * fullk::inner);
++void pack_compact_rows(std::int8_t* destination, const std::int8_t* src, int rows) {
+     for (int base = 0; base < rows; base += 128) {
+         for (int k0 = 0; k0 < fullk::inner; k0 += 64) {
+             for (int p = base; p < base + 128; ++p) {
+                 const auto* row = src + compact::bt_row(p) * fullk::inner;
+                 for (int k = k0; k < k0 + 64; k += 16)
+-                    std::memcpy(packed.data() + compact::offset(p, k), row + k, 16);
++                    std::memcpy(destination + compact::offset(p, k), row + k, 16);
+             }
+         }
+     }
++}
++
++void pack_compact_bt(Uploads& uploads, const std::int8_t* src, int rows) {
++    std::vector<std::int8_t> packed(static_cast<std::size_t>(rows) * fullk::inner);
++    pack_compact_rows(packed.data(), src, rows);
+     uploads.bt_fallback.swap(packed);
+ }
+
+@@ -357,12 +405,20 @@
+     // alive until the batch's asynchronous copies have drained.
+     state.packed_bt.reset();
+     state.packed_bt_stamp = 0;
+-    auto packed = std::make_shared<std::vector<std::int8_t>>();
++#if defined(NEURO_PACKLEASE88) && NEURO_PACKLEASE88 == 1
++    // Fill a default-initialized array directly, then publish the immutable
++    // owner. No zero-fill of the target buffer and no whole-buffer copy.
++    std::unique_ptr<std::int8_t[]> bytes(new std::int8_t[bt_count]);
++    pack_compact_rows(bytes.get(), view->data(), input.shape.cols);
++    auto packed = std::make_shared<const PackedBtOwner>(std::move(bytes), bt_count);
++#else
++    auto packed = std::make_shared<PackedBtOwner>();
+     pack_compact_bt(uploads, view->data(), input.shape.cols);
+     packed->swap(uploads.bt_fallback);
++#endif
+     state.packed_bt_shape = input.shape;
+     state.packed_bt_stamp = input.bt_resident_stamp;
+-    state.packed_bt = packed;
++    state.packed_bt = std::move(packed);
+     uploads.bt_packed = state.packed_bt;
+     return uploads.bt_packed->data();
+ }
