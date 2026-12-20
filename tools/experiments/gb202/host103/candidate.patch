@@ -1,0 +1,12 @@
+diff --git a/native/host/miner_engine.cpp b/native/host/miner_engine.cpp
+--- a/native/host/miner_engine.cpp
++++ b/native/host/miner_engine.cpp
+@@ -266,7 +266,7 @@
+                     ticket = live.ticket;
+                 }
+                 if (!coordinator.current(ticket)) continue;
+-                const auto plan = ledger.claim(*ticket.job, options.reserve_group, bool(options.scan_batch));
++                const auto plan = ledger.claim(*ticket.job, options.reserve_group, false);
+                 const bool rollover = plan.index == 0 && coordinator.series_complete(ticket);
+                 std::uint32_t count = 1;
+                 if (rollover || options.scan_batch) {
