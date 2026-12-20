@@ -1,0 +1,12 @@
+[Unit]
+Description=Independent single-boot recovery observer
+DefaultDependencies=no
+Requires=dbus.service
+After=dbus.service
+[Service]
+Type=simple
+ExecStart=/supervisor
+Restart=no
+StandardOutput=tty
+StandardError=tty
+TTYPath=/dev/console

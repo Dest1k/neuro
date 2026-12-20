@@ -1,0 +1,13 @@
+[Unit]
+Description=One-shot synthetic source and manager
+DefaultDependencies=no
+ConditionPathExists=!/run/qual3/manager
+[Service]
+Type=simple
+ExecStart=/controller manage
+KillMode=control-group
+Restart=no
+CapabilityBoundingSet=~CAP_SYS_TIME
+StandardOutput=tty
+StandardError=tty
+TTYPath=/dev/console

@@ -1,0 +1,43 @@
+#!/bin/busybox sh
+# Inside the private TCG instance only.
+set -eu
+[ "$(cat /etc/sol-isolate2)" = TCG_ONLY ] && grep -qw 'qual3=lab' /proc/cmdline || exit 99
+export PATH=/bin:/usr/bin SYSTEMD_COLORS=0 SYSTEMD_PAGER=cat LC_ALL=C
+ctl() { /usr/bin/systemctl --system --no-pager "$@"; }
+case "$1" in
+ prepare)
+  mkdir -m 750 /run/chrony
+  chown 102:102 /run/chrony /var/lib/chrony
+  /bin/busybox sha256sum -c /consumer.sha256 >/dev/null
+  /bin/busybox sha256sum -c /isolate2-pins.sha256 >/dev/null
+  ;;
+ start) ctl start qcontroller.service ;;
+ pending)
+  value=$(ctl show qclock.service -p SubState --value)
+  echo "PENDING clock=$value"
+  [ "$value" = auto-restart ]
+  ;;
+ seal)
+  ctl stop qcontroller.service qclock.service
+  for s in qcontroller qclock;do if ctl is-failed --quiet "$s.service";then ctl reset-failed "$s.service";fi;done
+  for s in qcontroller qclock;do ln -s /dev/null /etc/systemd/system/$s.service;done
+  ctl daemon-reload
+  for s in qclock qcontroller; do
+    if reply=$(ctl start "$s.service" 2>&1);then exit 92;fi
+    echo "$reply" | grep -q 'is masked' || { echo "$reply";exit 93; }
+  done
+  echo 'SEAL guest_start_refused=2'
+  ;;
+ verify)
+  for s in qclock qcontroller systemd-timesyncd dbus-org.freedesktop.timesync1 chrony chronyd;do
+    status=$(ctl show --all "$s.service" -p LoadState -p ActiveState -p MainPID -p Job -p NRestarts) || exit 94
+    for field in LoadState=masked ActiveState=inactive MainPID=0 Job= NRestarts=0;do
+      echo "$status"|grep -qx "$field" || { echo "INVALID $s [$status]";exit 95; }
+    done
+  done
+  jobs=$(ctl list-jobs --no-legend --plain) || exit 96
+  [ -z "$jobs" ] || exit 97
+  echo 'SEAL masked=6 jobs=0 main=0 restarts=0'
+  ;;
+ *) exit 99;;
+esac

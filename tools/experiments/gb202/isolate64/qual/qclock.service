@@ -1,0 +1,14 @@
+[Unit]
+Description=One launch of stock chronyd under guest systemd
+DefaultDependencies=no
+ConditionPathExists=/run/qual3/permit
+[Service]
+Type=simple
+ExecStart=/controller launch
+KillMode=control-group
+Restart=on-failure
+RestartSec=8s
+TimeoutStopSec=2s
+StandardOutput=tty
+StandardError=tty
+TTYPath=/dev/console

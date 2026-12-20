@@ -1,0 +1,18 @@
+#!/bin/busybox sh
+# Disposable QEMU guest only. A failed read is never a negative answer.
+set -eu
+[ -f /etc/sol-isolate2 ] && [ -f /consumer.sha256 ] || exit 99
+IFS= read -r mode </etc/sol-isolate2
+IFS= read -r vendor </sys/class/dmi/id/sys_vendor
+IFS= read -r options </proc/cmdline
+[ "$mode" = TCG_ONLY ] && [ "$vendor" = QEMU ] || exit 99
+case " $options " in *" sol_isolate2=tcg-only "*) ;; *) exit 99 ;; esac
+set -- /sys/class/net/*
+[ "$#" = 1 ] && [ "$1" = /sys/class/net/lo ] || exit 99
+unset DBUS_SYSTEM_BUS_ADDRESS SYSTEMD_BUS_ADDRESS SYSTEMD_HOST SYSTEMD_MACHINE SYSTEMD_OFFLINE
+export LC_ALL=C SYSTEMD_COLORS=0 SYSTEMD_PAGER=cat
+answer=$(/usr/bin/busctl --system --no-pager --timeout=6s get-property org.freedesktop.timedate1 /org/freedesktop/timedate1 org.freedesktop.timedate1 NTPSynchronized) || exit 70
+case "$answer" in
+    "b true"|"b false") printf '%s\n' "$answer" ;;
+    *) exit 71 ;;
+esac
