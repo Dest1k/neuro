@@ -1,0 +1,185 @@
+--- a/include/neuro/mining_job.hpp
++++ b/include/neuro/mining_job.hpp
+@@ -85,6 +85,7 @@
+ using Sink = std::function<bool(const Share&)>;
+
+ class ProofWorker;
++struct MinerPlan;
+
+ class Coordinator {
+ public:
+@@ -134,7 +135,10 @@
+     Result run_attempt(const Ticket& job_ticket, const Seed& root_seed, std::uint32_t index,
+                        const Compute& compute, const Checkpoint& checkpoint = {},
+                        bool defer_a_noise = false,
+-                       const std::function<bool()>& allow_launch = {});
++                       const std::function<bool()>& allow_launch = {},
++                       const MinerPlan* forecast_plan = nullptr);
++    void prepare_forecast(const Ticket&, const MinerPlan&, bool defer_a_noise = false);
++    bool forecast_pending() const;
+
+     // Same coordinator, lifetime and single-use claim. Only the private
+     // proof stages move. Checkpoints and admission remain on the issuer.
+@@ -162,10 +166,28 @@
+ private:
+     bool claim_locked(const Ticket& ticket, const Seed& seed, std::uint32_t index,
+                       std::uint32_t count);
++    struct Forecast {
++        Ticket ticket;
++        std::uint64_t series;
++        Seed seed;
++        pearl::PreparedInput input;
++    };
++    // Only the explicit run_attempt path creates this single-call context.
++    struct Adoption {
++        std::unique_ptr<Forecast> slot;
++        std::uint64_t series;
++        Seed seed;
++        std::uint32_t index;
++    };
++    std::unique_ptr<Forecast> forecast_;
++    Result run_impl(const Ticket&, const Seed&, std::uint32_t, const Compute&, const Checkpoint&,
++                    bool, const std::function<bool()>&, ProofWorker*, const std::function<void()>&,
++                    Adoption*);
+     Result evaluate_claimed(const Ticket& ticket, const Compute& compute, const Checkpoint& checkpoint,
+                             bool defer_a_noise, const std::function<bool()>& allow_launch,
+                             ProofWorker* worker = nullptr,
+-                            const std::function<void()>& prepare_control = {});
++                            const std::function<void()>& prepare_control = {},
++                            Adoption* adoption = nullptr);
+     bool current_locked(const Ticket& ticket) const;
+     void advance_locked();
+     mutable std::mutex mutex_;
+--- a/host/mining_job.cpp
++++ b/host/mining_job.cpp
+@@ -1,5 +1,6 @@
+ // SPDX-License-Identifier: MIT
+ #include "neuro/mining_job.hpp"
++#include "neuro/miner_ledger.hpp"
+ #include "proof_worker.hpp"
+ #include "neuro/compute_suspend.hpp"
+ #include "neuro/selected_tile.hpp"
+@@ -113,6 +114,7 @@
+ void Coordinator::advance_locked() {
+     if (generation_ == std::numeric_limits<std::uint64_t>::max())
+         throw std::overflow_error("job generation exhausted");
++    forecast_.reset();
+     ++generation_;
+ }
+
+@@ -188,14 +190,31 @@
+
+ Result Coordinator::run_attempt(const Ticket& job_ticket, const Seed& seed, std::uint32_t index,
+                                 const Compute& compute, const Checkpoint& checkpoint,
+-                                bool defer_a_noise, const std::function<bool()>& allow_launch) {
+-    return run_with_worker(job_ticket, seed, index, compute, checkpoint, defer_a_noise, allow_launch, nullptr);
++                                bool defer_a_noise, const std::function<bool()>& allow_launch,
++                                const MinerPlan* forecast_plan) {
++    if (!forecast_plan)
++        return run_with_worker(job_ticket, seed, index, compute, checkpoint, defer_a_noise, allow_launch, nullptr);
++    Adoption use{nullptr, forecast_plan->series, forecast_plan->seed, forecast_plan->index};
++    {
++        std::lock_guard<std::mutex> lock(mutex_);
++        use.slot = std::move(forecast_);
++    }
++    return run_impl(job_ticket, seed, index, compute, checkpoint, defer_a_noise, allow_launch,
++                    nullptr, {}, &use);
+ }
+
+ Result Coordinator::run_with_worker(const Ticket& job_ticket, const Seed& seed, std::uint32_t index,
+                                     const Compute& compute, const Checkpoint& checkpoint,
+                                     bool defer_a_noise, const std::function<bool()>& allow_launch,
+                                     ProofWorker* worker, const std::function<void()>& prepare_control) {
++    return run_impl(job_ticket, seed, index, compute, checkpoint, defer_a_noise, allow_launch,
++                    worker, prepare_control, nullptr);
++}
++
++Result Coordinator::run_impl(const Ticket& job_ticket, const Seed& seed, std::uint32_t index,
++                             const Compute& compute, const Checkpoint& checkpoint, bool defer_a_noise,
++                             const std::function<bool()>& allow_launch, ProofWorker* worker,
++                             const std::function<void()>& prepare_control, Adoption* adoption) {
+     if (!allow_launch) await_compute_slot();
+     Ticket ticket = job_ticket;
+     bool claimed = false;
+@@ -221,7 +240,8 @@
+         return result;
+     }
+     ticket.attempt = std::make_shared<const AttemptIdentity>(AttemptIdentity{seed, index});
+-    return evaluate_claimed(ticket, compute, checkpoint, defer_a_noise, allow_launch, worker, prepare_control);
++    return evaluate_claimed(ticket, compute, checkpoint, defer_a_noise, allow_launch, worker,
++                            prepare_control, adoption);
+ }
+
+ namespace {
+@@ -255,6 +275,28 @@
+
+ } // namespace
+
++void Coordinator::prepare_forecast(const Ticket& ticket, const MinerPlan& plan, bool defer_a_noise) {
++    {
++        std::lock_guard<std::mutex> lock(mutex_);
++        if (!current_locked(ticket) || ticket.attempt || !plan.series || plan.index != 0 ||
++            ticket.job->shape.rows != 128 || ticket.job->shape.cols != 128 || defer_a_noise)
++            throw std::invalid_argument("forecast requires a current unbound full 128x128 first attempt");
++        if (forecast_) throw std::invalid_argument("a forecast is already pending");
++    }
++    Ticket bound = ticket;
++    bound.attempt = std::make_shared<const AttemptIdentity>(AttemptIdentity{plan.seed, plan.index});
++    auto slot = std::make_unique<Forecast>(Forecast{
++        ticket, plan.series, plan.seed, pearl::prepare_zero_b(request_for(bound, false))});
++    std::lock_guard<std::mutex> lock(mutex_);
++    if (!current_locked(ticket) || forecast_) throw std::logic_error("forecast superseded");
++    forecast_ = std::move(slot);
++}
++
++bool Coordinator::forecast_pending() const {
++    std::lock_guard<std::mutex> lock(mutex_);
++    return static_cast<bool>(forecast_);
++}
++
+ std::vector<Result> Coordinator::run_batch(const Ticket& ticket, const Seed& seed, std::uint32_t first,
+                                            std::uint32_t count, const ScanBatch& scan, const Compute& compute,
+                                            const std::function<bool()>& allow_launch,
+@@ -358,7 +400,8 @@
+
+ Result Coordinator::evaluate_claimed(const Ticket& ticket, const Compute& compute, const Checkpoint& checkpoint,
+                                      bool defer_a_noise, const std::function<bool()>& allow_launch,
+-                                     ProofWorker* worker, const std::function<void()>& prepare_control) {
++                                     ProofWorker* worker, const std::function<void()>& prepare_control,
++                                     Adoption* adoption) {
+     Result result;
+     result.ticket = ticket;
+     bool checking_hit = false;
+@@ -380,11 +423,27 @@
+         const auto request = request_for(ticket, defer_a_noise);
+         // Job replacement may cancel preparation, but it must not hide a
+         // failed reclaim or control acknowledgement from the issuer.
+-        auto prepared = !prepare_control ? pearl::prepare_zero_b(request)
+-            : pearl::prepare_zero_b(request, [&] {
+-                try { prepare_control(); }
+-                catch (...) { control_failed = true; throw; }
+-            });
++        pearl::PreparedInput prepared;
++        if (adoption) {
++            if (!allow_launch) throw std::invalid_argument("forecast requires launch admission");
++            const auto& slot = adoption->slot;
++            if (!slot || defer_a_noise || worker || prepare_control ||
++                slot->ticket.generation != ticket.generation || slot->ticket.job != ticket.job ||
++                slot->series != adoption->series || slot->seed != adoption->seed ||
++                adoption->seed != ticket.attempt->root_seed || adoption->index != 0 ||
++                ticket.attempt->index != 0) {
++                result.status = Status::cancelled;
++                return result;
++            }
++            prepared = std::move(slot->input);
++            adoption->slot.reset();
++        } else {
++            prepared = !prepare_control ? pearl::prepare_zero_b(request)
++                : pearl::prepare_zero_b(request, [&] {
++                    try { prepare_control(); }
++                    catch (...) { control_failed = true; throw; }
++                });
++        }
+         if (!step(Stage::after_prepare) || !step(Stage::before_compute)) return result;
+         fullk::Input arithmetic_input = defer_a_noise ? panel_for(ticket, prepared) : prepared.noisy;
+         // CPU preparation can span a change in the inference budget. Cancel
