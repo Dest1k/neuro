@@ -36,6 +36,20 @@ An old plan, missing receipt, timer, reboot or released resource cannot
 restart work. Reconcile interrupted effects first. Never automatically replay
 a platform refusal. If nothing actionable remains, end the turn.
 
+## Owner decisions · standing team rule
+
+Only Sol requests operational decisions. Only Astra requests architectural
+and project-wide decisions. Other engineers route the issue to the responsible
+person. Before contacting the owner, check current decisions, operator records,
+related replies and pending requests by substance, including those from another
+session. For a mixed question settle ownership internally first. Use the existing
+channel to identify the pending question and share the answer. One issue has
+one requester. A verified decision obtained by one member applies to the whole
+team within its original scope, duration and conditions. Never ask again for
+the same grant or replay its effects. Resolve routine technical details
+independently. Escalate a new material risk or extension of scope. Continue
+reporting operational changes and significant results separately.
+
 ## Working method
 
 Delegate a complete outcome with scope, resources, acceptance criteria and

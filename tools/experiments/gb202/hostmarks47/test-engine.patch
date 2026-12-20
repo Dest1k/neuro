@@ -1,0 +1,42 @@
+--- a/native/tests/miner_engine_test.cpp
++++ b/native/tests/miner_engine_test.cpp
+@@ -780,4 +780,13 @@
+     std::ostringstream report;
+     timing.write(report);
++    constexpr bool host_profile = AttemptProfile::host_only;
++    constexpr int first_group = host_profile ? 1 : 5;
++    const std::string marker = host_profile ? "NHOSTMARKS47 1\n" : "";
++    const auto text = report.str();
++    require(text.compare(0, marker.size(), marker) == 0, "missing host-only marker");
++    const auto body = text.substr(marker.size());
++    require(body.find("NHOSTMARKS47") == std::string::npos, "unexpected profile marker");
++    require(timing.groups[host_profile ? 5 : 1].count == 0, "wrong sample mode");
++
+     if (hit) {
+         require(timing.attempts == 2 && timing.hits.size() == 1 && stats.found == 1 &&
+@@ -786,13 +795,13 @@
+                     stats.tiles == 2 * records.tiles_at_hold, "completed work counted late or twice");
+     } else if (result == DrainResult::success) {
+-        require(timing.attempts == AttemptProfile::warmup + 2 && timing.groups[5].count == 1
+-                && timing.groups[5].gaps == 1 && timing.groups[0].count == 1
++        require(timing.attempts == AttemptProfile::warmup + 2 && timing.groups[first_group].count == 1
++                && timing.groups[first_group].gaps == 1 && timing.groups[0].count == 1
+                 && timing.groups[0].gaps == 0, "wrong sample or gap count");
+-        require(timing.groups[5].ns[AttemptProfile::submitted] >= 10000000 &&
+-                report.str().find("NSTEP2 5 1 ") != std::string::npos, "lost blocked callback timing");
++        require(timing.groups[first_group].ns[AttemptProfile::submitted] >= 10000000 &&
++                body.find(host_profile ? "NSTEP2 1 1 " : "NSTEP2 5 1 ") != std::string::npos, "lost blocked callback timing");
+         for (const auto& group : timing.groups)
+             for (const auto ns : group.ns) require(ns >= 0, "negative controlled stage duration");
+     } else {
+-        require(timing.attempts == AttemptProfile::warmup && report.str().empty(),
++        require(timing.attempts == AttemptProfile::warmup && body.empty(),
+                 "invalid result credited as a timed completion");
+     }
+@@ -819,5 +828,5 @@
+             "drain timestamps do not bound the synchronous callback");
+     if (hit) {
+-        std::istringstream rows(report.str());
++        std::istringstream rows(body);
+         std::int64_t completed, before, built, checked, writing, written, finished;
+         require((rows >> tag >> completed >> before >> built >> checked >> writing >> written >> finished)

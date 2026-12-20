@@ -24,7 +24,7 @@ StreamQuery в тесте, добавила проверку границ и с�
 
 ## Проверка
 
-В отдельной копии на базе `1e05c13` выполнить `git apply tools/experiments/gb202/pipe99/query.patch`.
+В отдельной копии на базе `5f48c2f` (исходники те же, что в `1e05c13`) выполнить `git apply tools/experiments/gb202/pipe99/query.patch`.
 По [рецепту SM120](../../../../docs/cycle1-linux-sm120.md) задать два новых
 каталога сборки под build, в обоих `-DNEURO_PININDEX44=ON`, отдельно
 `-DNEURO_PIPE99=0` и `-DNEURO_PIPE99=1`. Собрать neuro_miner и
