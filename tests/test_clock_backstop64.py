@@ -7,7 +7,7 @@ from tools import clock_backstop64 as rate
 from tools.clock_backstop64 import Guard, Snapshot, review
 
 S = rate.SCALE
-BASE = rate.Baseline("event-01", "boot-01", rate.Rate(10000, -8 * S), True)
+BASE = rate.Baseline("event-01", "boot-01", rate.Rate(10000, -8 * S), True, 0x40)
 GUARD = Guard(BASE.window, BASE.boot, "fence-01", *([True] * 9))
 
 
@@ -28,7 +28,7 @@ def snapshot(i, speed=BASE.rate):
         True,
         True,
     )
-    return Snapshot(GUARD.generation, r, 0, 0, True)
+    return Snapshot(GUARD.generation, r, 0, 0, True, span_ns=20_000)
 
 
 NOMINAL = tuple(snapshot(i) for i in range(1, 5))
@@ -176,6 +176,66 @@ def case_interrupted_chronyd_initialisation():
 
 
 class TestBackstop(unittest.TestCase):
+    def test_missing_or_slow_sample(self):
+        for i in range(4):
+            self.assertTrue(check(modified(i, span_ns=499_999)).unresolved)
+            for span in (None, False, -1, 500_000, 673_401):
+                reject("read-span", modified(i, span_ns=span))
+
+    def test_stale_sync_after_rate_return_or_orderly_exit(self):
+        for confirmed in (False, True):
+            speed = rate.Rate(10020, 0) if confirmed else BASE.rate
+            before = tuple(
+                replace(
+                    row,
+                    reading=replace(
+                        row.reading,
+                        rate=speed,
+                        state=0,
+                        status=0,
+                        maxerror_us=1_607_652,
+                    ),
+                )
+                for row in NOMINAL[:2]
+            )
+            self.assertTrue(
+                check((*before, *NOMINAL[2:]), confirmed=confirmed).unresolved
+            )
+            for index in (2, 3):
+                for state, status, error, reason in (
+                    (0, 0, 1_609_152, "stale-kernel-sync"),
+                    (0, 0x40, 16_000_000, "stale-kernel-sync"),
+                    (5, 0, 16_000_000, "stale-kernel-sync"),
+                    (5, 0x2040, 16_000_000, "stale-kernel-sync"),
+                    (5, 0x40, 1_539_894, "stale-timedated-sync"),
+                    (5, 0x40, 15_999_999, "stale-timedated-sync"),
+                ):
+                    after = modified(
+                        index, state=state, status=status, maxerror_us=error
+                    )[2:]
+                    reject(reason, (*before, *after), confirmed=confirmed)
+
+    def test_status_matches_saved_units(self):
+        rows = tuple(
+            replace(row, reading=replace(row.reading, status=0x2040)) for row in NOMINAL
+        )
+        for status in (None, 0, True, 0x2040, 0x2041):
+            with self.subTest(status=status):
+                base = replace(BASE, status=status)
+                if status != 0x2040:
+                    with self.assertRaisesRegex(rate.Blocked, "baseline-status"):
+                        review(
+                            base, GUARD, rows, write_confirmed=False, now_boot_ns=NOW
+                        )
+                    continue
+                result = review(
+                    base, GUARD, rows, write_confirmed=False, now_boot_ns=NOW
+                )
+                self.assertTrue(result.unresolved)
+                self.assertFalse(
+                    result.synchronized or result.gpu_ok or result.full_rollback
+                )
+
     test_temporary_only = staticmethod(case_temporary_only)
     test_failed_stop_phase_queues = staticmethod(case_failed_stop_phase_queues)
     test_counterexample_no_write = staticmethod(case_counterexample_no_write)

@@ -12,6 +12,10 @@ MS = 1_000_000
 TTL = 1300 * MS
 SCALE = 1 << 16
 RATE_ONLY = 0x4000 | 0x0002  # ADJ_TICK | ADJ_FREQUENCY on Linux
+TIME_ERROR = 5
+STA_UNSYNC = 0x40
+STA_NANO = 0x2000
+MAXERROR_US = 16_000_000
 
 
 class Blocked(ValueError):
@@ -50,6 +54,7 @@ class Baseline:
     boot: str
     rate: Rate
     sealed: bool
+    status: int | None = None  # Required for review of a stopped regulator.
 
 
 @dataclass(frozen=True)
@@ -90,7 +95,7 @@ def check(base, r):
         "leap-or-clock-error",
     )
     require(
-        type(r.maxerror_us) is int and 0 <= r.maxerror_us <= 16_000_000,
+        type(r.maxerror_us) is int and 0 <= r.maxerror_us <= MAXERROR_US,
         "kernel-maxerror",
     )
     for name in ("boot_ns", "mono_ns", "wall_ns", "raw_ns"):
@@ -178,6 +183,7 @@ class Snapshot:
     single_remaining_us: int | None
     # Independent corroboration of the paired read, not the offset itself.
     same_identity_state_rate: bool
+    span_ns: int | None = None
 
 
 @dataclass(frozen=True)
@@ -210,6 +216,7 @@ def review(base, guard, rows, *, write_confirmed, now_boot_ns):
     for row in rows:
         require(row.generation == guard.generation, "stale-generation")
         require(row.same_identity_state_rate, "inconsistent-phase-pair")
+        require(type(row.span_ns) is int and 0 <= row.span_ns < MS // 2, "read-span")
         r = row.reading
         check(base, r)
         # In particular check all four samples in the no-write branch too.
@@ -229,5 +236,14 @@ def review(base, guard, rows, *, write_confirmed, now_boot_ns):
     # Conservative fixture. A different rate after an unclean exit might still
     # include an outstanding slew even if the absolute rate is below 100.1 ppm.
     require(expected == base.rate, "changed-base-or-residual-slew")
+    # CLOCK2: even with no residual slew, the kernel or timedated can still
+    # report sync without a source. This only inspects the two post-stop reads.
+    require(
+        type(base.status) is int and base.status in (STA_UNSYNC, STA_UNSYNC | STA_NANO),
+        "baseline-status",
+    )
+    for r in (c, d):
+        require(r.state == TIME_ERROR and r.status == base.status, "stale-kernel-sync")
+        require(r.maxerror_us == MAXERROR_US, "stale-timedated-sync")
     require(d.boot_ns <= number(now_boot_ns) < a.boot_ns + TTL, "expired")
     return Result()
