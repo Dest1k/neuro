@@ -1,0 +1,13 @@
+[Unit]
+Description=Isolated application without timesync1
+DefaultDependencies=no
+Requires=dbus.service
+After=dbus.service
+[Service]
+Type=simple
+ExecStart=/bin/busybox sh /api-test
+Restart=no
+StandardOutput=tty
+StandardError=tty
+TTYPath=/dev/console
+CapabilityBoundingSet=~CAP_SYS_TIME

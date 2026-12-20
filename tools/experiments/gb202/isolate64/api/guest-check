@@ -1,0 +1,32 @@
+#!/bin/sh
+set -eu
+export PATH=/bin:/usr/bin SYSTEMD_COLORS=0 SYSTEMD_PAGER=cat LC_ALL=C
+[ "$(cat /etc/sol-isolate2)" = TCG_ONLY ] && grep -qw 'clockapi4=lab' /proc/cmdline &&
+    [ "$(cat /sys/class/dmi/id/sys_vendor)" = QEMU ] && [ "$(ls /sys/class/net)" = lo ] || exit 99
+end_trial() {
+    code=$?
+    echo "CLOCKAPI4_END rc=$code"
+    /bin/busybox poweroff -f
+}
+trap end_trial EXIT
+ip link set lo up
+observe() {
+    owner=$(busctl --system --no-pager --timeout=6s call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus NameHasOwner s org.freedesktop.timesync1)
+    [ "$owner" = 'b false' ]
+    snapshot=$(systemctl --no-pager --system show --all systemd-timesyncd.service -p LoadState -p ActiveState -p MainPID -p Job -p NRestarts -p ExecMainStartTimestampMonotonic)
+    for pair in LoadState=masked ActiveState=inactive MainPID=0 Job= NRestarts=0 ExecMainStartTimestampMonotonic=0; do
+        echo "$snapshot" | grep -Fxq "$pair" || { echo "$snapshot"; exit 91; }
+    done
+    [ ! -x /usr/lib/systemd/systemd-timesyncd ]
+    echo "BUS $1 owner=0 masked=1 inactive=1 pid=0 job=0 restarts=0 last_start=0"
+}
+observe before
+mkfifo /run/phase /run/permit
+/usr/bin/python3 -IBS -u /app/trial.py 3>/run/phase &
+trial=$!
+while read -r point; do
+    observe "$point"
+    echo "$point" >/run/permit
+done </run/phase
+wait "$trial"
+observe after

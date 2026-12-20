@@ -1,0 +1,13 @@
+{
+  "log_sha256": "91aa1bd3abeadac9c03022b8c64f120bdc23af5a71cab44266645635e2b8ea13",
+  "retry_ms": 1024,
+  "resume_after_deadline_ms": 89,
+  "bus_samples": 5,
+  "deliveries": [
+    "DELIVERY delegated bytes 3745 sha256 66c7709e3ad030fd93cae7de7e3a5b0c70f6df1240a04a51a2a1375268c59a5d",
+    "DELIVERY paused bytes 3553 sha256 3e9ee858f8d0483288beec93227a84aa7728533e9b5f94385d5989d8a5e3acff"
+  ],
+  "scope": "guest-application-only",
+  "utc_verified": false,
+  "hardware_admitted": false
+}
