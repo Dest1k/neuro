@@ -1,0 +1,843 @@
+{
+  "guests": [
+    {
+      "unit": 1209,
+      "case": "fresh",
+      "log_sha256": "74858292b787c09aa01bd6e976d682f55a0c1553bb0daf0cf59cd108832a083c",
+      "process_start_ns": 11264939908,
+      "process_end_ns": 12442754863,
+      "process_duration_ns": 1177814955,
+      "first_ns": 11285971788,
+      "deadline_ns": 12585971788,
+      "external_ns": 12443030195,
+      "from_first_ns": {
+        "received": 5690334,
+        "dispatch": 66674466,
+        "effect_exit": 67073407,
+        "fourth": 1141951439,
+        "inner": 1154534159,
+        "delivered": 1156510376,
+        "cutoff": null,
+        "reaped": 1156748477,
+        "read_done": 1156790705,
+        "decision": 1157058407
+      },
+      "margin_ns": 142941593,
+      "accepted": true,
+      "read_stops_ns": [
+        11285400292,
+        11285705074,
+        11285900700,
+        11318841178,
+        11319182855,
+        11319378188,
+        11340543002,
+        11340808478,
+        11341004332,
+        11364563155,
+        11364795930,
+        11364990517,
+        12427057291,
+        12427633316,
+        12427812594
+      ],
+      "age_from_first_stop_ns": 1157629903,
+      "margin_from_first_stop_ns": 142370097,
+      "max_reported_stamp_span_ns": 42506,
+      "observed_resets": 1,
+      "audit_writes": 0,
+      "audit_intervals_ns": [
+        30910393
+      ],
+      "final_since_kill_ns": 10827691061,
+      "result": "fresh",
+      "offset_us": 24000036,
+      "guest_clocksource": "tsc-early",
+      "orphan_ntp_synchronized": false,
+      "residual_tick_us": 10198,
+      "rate_freq_scaled": [
+        -655360
+      ],
+      "residual_freq_scaled": -635009,
+      "profile": "fast",
+      "maxslewrate_ppm": 19790,
+      "maxdrift_ppm": 100,
+      "offset_matches_24s_fixture": true,
+      "shutdown_stamp_us": 20437047,
+      "slopes": {
+        "active": {
+          "n": 99,
+          "raw_min_ns": 2016187677,
+          "raw_max_ns": 2016220684,
+          "mono_ns": 2056113329,
+          "wall_ns": 2056105613,
+          "boot_ns": 2056097653,
+          "ppm_interval": [
+            19785.852469,
+            19802.54738
+          ],
+          "tick_us": 10198,
+          "freq_scaled": [
+            -655360,
+            -635009
+          ],
+          "net_scaled": [
+            1296957440,
+            1296977791
+          ],
+          "net_ppm": [
+            19790.0,
+            19790.31053161621
+          ]
+        }
+      },
+      "exact_target_tick_us": 10000,
+      "exact_target_freq_scaled": 0,
+      "initial_state": 5,
+      "initial_flags": "0x40",
+      "initial_maxerror_us": 16000000,
+      "baseline_phase": 0,
+      "baseline_queue_us": 0,
+      "masked": 6,
+      "gpu": false,
+      "utc": false,
+      "restore_mask": "0x5016",
+      "returned_exact": true,
+      "residual_ppm": 19790.31053161621,
+      "first_read_deadline_ns": 12585400292
+    },
+    {
+      "unit": 1210,
+      "profile": "fast",
+      "maxslewrate_ppm": 19790,
+      "maxdrift_ppm": 100,
+      "offset_matches_24s_fixture": true,
+      "shutdown_stamp_us": 13057262,
+      "slopes": {
+        "active": {
+          "n": 99,
+          "raw_min_ns": 2013926855,
+          "raw_max_ns": 2013962315,
+          "mono_ns": 2053807834,
+          "wall_ns": 2053800726,
+          "boot_ns": 2053793066,
+          "ppm_interval": [
+            19784.639813,
+            19802.595562
+          ],
+          "tick_us": 10198,
+          "freq_scaled": [
+            -655360,
+            -638377
+          ],
+          "net_scaled": [
+            1296957440,
+            1296974423
+          ],
+          "net_ppm": [
+            19790.0,
+            19790.25914001465
+          ]
+        }
+      },
+      "exact_target_tick_us": 10000,
+      "exact_target_freq_scaled": 0,
+      "initial_state": 5,
+      "initial_flags": "0x40",
+      "initial_maxerror_us": 16000000,
+      "baseline_phase": 0,
+      "baseline_queue_us": 0,
+      "masked": 6,
+      "gpu": false,
+      "utc": false,
+      "case": "clean",
+      "guest_clocksource": "tsc",
+      "log_sha256": "b263e1808d11f18018297c365baa40589c1d354c00dc3856c40877a3f1f471de",
+      "offset_us": 24000032,
+      "rate_freq_scaled": [
+        -655360
+      ],
+      "residual_tick_us": 10000,
+      "residual_freq_scaled": 16653,
+      "residual_ppm": 0.2541046142578125,
+      "returned_exact": false,
+      "accepted": false,
+      "observed_resets": 0,
+      "restore_mask": null,
+      "audit_writes": 0,
+      "max_reported_stamp_span_ns": 58048,
+      "margin_from_first_stop_ns": null,
+      "age_from_first_stop_ns": null,
+      "result": "clean_residual_rejected"
+    },
+    {
+      "unit": 1211,
+      "case": "loss",
+      "log_sha256": "811a67c0c0b824c6739af14d0af0b48d1cd529e1c491c4ec8015c4ed18caad2e",
+      "process_start_ns": 14320837803,
+      "process_end_ns": 15503295039,
+      "process_duration_ns": 1182457236,
+      "first_ns": 14339930051,
+      "deadline_ns": 15639930051,
+      "external_ns": 15503546497,
+      "from_first_ns": {
+        "received": 4949546,
+        "dispatch": 74914794,
+        "effect_exit": 75428974,
+        "fourth": 1152119323,
+        "inner": 1160956035,
+        "delivered": 1161560702,
+        "cutoff": null,
+        "reaped": 1163318996,
+        "read_done": 1163373945,
+        "decision": 1163616446
+      },
+      "margin_ns": 136383554,
+      "accepted": true,
+      "read_stops_ns": [
+        14339459621,
+        14339713093,
+        14339871986,
+        14372606297,
+        14372861991,
+        14373020115,
+        14403761729,
+        14404142680,
+        14404312902,
+        14428637050,
+        14428869558,
+        14429031493,
+        15491599405,
+        15491834443,
+        15491982124
+      ],
+      "age_from_first_stop_ns": 1164086876,
+      "margin_from_first_stop_ns": 135913124,
+      "max_reported_stamp_span_ns": 202066,
+      "observed_resets": 1,
+      "audit_writes": 0,
+      "audit_intervals_ns": [
+        32271286
+      ],
+      "final_since_kill_ns": 10987139682,
+      "result": "fresh_after_loss",
+      "offset_us": 24000027,
+      "guest_clocksource": "tsc",
+      "orphan_ntp_synchronized": false,
+      "residual_tick_us": 10198,
+      "rate_freq_scaled": [
+        -655360
+      ],
+      "residual_freq_scaled": -645076,
+      "profile": "fast",
+      "maxslewrate_ppm": 19790,
+      "maxdrift_ppm": 100,
+      "offset_matches_24s_fixture": true,
+      "shutdown_stamp_us": 23544592,
+      "slopes": {
+        "active": {
+          "n": 99,
+          "raw_min_ns": 2016043926,
+          "raw_max_ns": 2016081143,
+          "mono_ns": 2055970333,
+          "wall_ns": 2055961934,
+          "boot_ns": 2055952030,
+          "ppm_interval": [
+            19785.508206,
+            19804.333867
+          ],
+          "tick_us": 10198,
+          "freq_scaled": [
+            -655360,
+            -644137
+          ],
+          "net_scaled": [
+            1296957440,
+            1296968663
+          ],
+          "net_ppm": [
+            19790.0,
+            19790.17124938965
+          ]
+        },
+        "no_source": {
+          "n": 148,
+          "raw_min_ns": 3011520788,
+          "raw_max_ns": 3011523766,
+          "mono_ns": 3071121374,
+          "wall_ns": 3071121139,
+          "boot_ns": 3071121029,
+          "ppm_interval": [
+            19789.85146,
+            19790.8599
+          ],
+          "tick_us": 10198,
+          "freq_scaled": [
+            -650665,
+            -645076
+          ],
+          "net_scaled": [
+            1296962135,
+            1296967724
+          ],
+          "net_ppm": [
+            19790.07164001465,
+            19790.15692138672
+          ]
+        }
+      },
+      "exact_target_tick_us": 10000,
+      "exact_target_freq_scaled": 0,
+      "initial_state": 5,
+      "initial_flags": "0x40",
+      "initial_maxerror_us": 16000000,
+      "baseline_phase": 0,
+      "baseline_queue_us": 0,
+      "masked": 6,
+      "gpu": false,
+      "utc": false,
+      "restore_mask": "0x5016",
+      "returned_exact": true,
+      "residual_ppm": 19790.15692138672,
+      "first_read_deadline_ns": 15639459621
+    },
+    {
+      "unit": 1212,
+      "case": "stall",
+      "log_sha256": "b5855cb5aab7357b7811896d50e1aa3a836b91e581ec92f0425663c0865c8a10",
+      "process_start_ns": 11515842005,
+      "process_end_ns": 12838856829,
+      "process_duration_ns": 1323014824,
+      "first_ns": 11536391859,
+      "deadline_ns": 12836391859,
+      "external_ns": 12839279729,
+      "from_first_ns": {
+        "received": 5206128,
+        "dispatch": 69620995,
+        "effect_exit": 70047032,
+        "fourth": 1143864593,
+        "inner": 1157164802,
+        "delivered": 1157772955,
+        "cutoff": 1300493594,
+        "reaped": 1302417790,
+        "read_done": 1302474229,
+        "decision": 1302887870
+      },
+      "margin_ns": -2887870,
+      "accepted": false,
+      "read_stops_ns": [
+        11535710946,
+        11536027444,
+        11536318018,
+        11568675213,
+        11568866544,
+        11569124583,
+        11592461183,
+        11592706903,
+        11592883342,
+        11615665038,
+        11615934305,
+        11616179461,
+        12678831345,
+        12679472829,
+        12679938830
+      ],
+      "age_from_first_stop_ns": 1303568783,
+      "margin_from_first_stop_ns": -3568783,
+      "max_reported_stamp_span_ns": 48693,
+      "observed_resets": 1,
+      "audit_writes": 0,
+      "audit_intervals_ns": [
+        31172752,
+        32847115
+      ],
+      "final_since_kill_ns": 10928145183,
+      "result": "post_check_timeout",
+      "offset_us": 24000029,
+      "guest_clocksource": "tsc",
+      "orphan_ntp_synchronized": false,
+      "residual_tick_us": 10198,
+      "rate_freq_scaled": [
+        -655360
+      ],
+      "residual_freq_scaled": -627516,
+      "profile": "fast",
+      "maxslewrate_ppm": 19790,
+      "maxdrift_ppm": 100,
+      "offset_matches_24s_fixture": true,
+      "shutdown_stamp_us": 20860115,
+      "slopes": {
+        "active": {
+          "n": 99,
+          "raw_min_ns": 2011893877,
+          "raw_max_ns": 2011924993,
+          "mono_ns": 2051733470,
+          "wall_ns": 2051726448,
+          "boot_ns": 2051719430,
+          "ppm_interval": [
+            19786.262976,
+            19802.035016
+          ],
+          "tick_us": 10198,
+          "freq_scaled": [
+            -655360,
+            -627516
+          ],
+          "net_scaled": [
+            1296957440,
+            1296985284
+          ],
+          "net_ppm": [
+            19790.0,
+            19790.424865722656
+          ]
+        }
+      },
+      "exact_target_tick_us": 10000,
+      "exact_target_freq_scaled": 0,
+      "initial_state": 5,
+      "initial_flags": "0x40",
+      "initial_maxerror_us": 16000000,
+      "baseline_phase": 0,
+      "baseline_queue_us": 0,
+      "masked": 6,
+      "gpu": false,
+      "utc": false,
+      "restore_mask": "0x5016",
+      "returned_exact": true,
+      "residual_ppm": 19790.424865722656,
+      "first_read_deadline_ns": 12835710946
+    },
+    {
+      "unit": 1213,
+      "profile": "zero",
+      "maxslewrate_ppm": 19970,
+      "maxdrift_ppm": 0,
+      "offset_matches_24s_fixture": true,
+      "shutdown_stamp_us": 13617180,
+      "slopes": {
+        "active": {
+          "n": 99,
+          "raw_min_ns": 2019882681,
+          "raw_max_ns": 2019920378,
+          "mono_ns": 2060247876,
+          "wall_ns": 2060238861,
+          "boot_ns": 2060230126,
+          "ppm_interval": [
+            19964.894873,
+            19983.930443
+          ],
+          "tick_us": 10200,
+          "freq_scaled": [
+            -1966080,
+            -1966080
+          ],
+          "net_scaled": [
+            1308753920,
+            1308753920
+          ],
+          "net_ppm": [
+            19970.0,
+            19970.0
+          ]
+        }
+      },
+      "exact_target_tick_us": 10000,
+      "exact_target_freq_scaled": 0,
+      "initial_state": 5,
+      "initial_flags": "0x40",
+      "initial_maxerror_us": 16000000,
+      "baseline_phase": 0,
+      "baseline_queue_us": 0,
+      "masked": 6,
+      "gpu": false,
+      "utc": false,
+      "case": "clean",
+      "guest_clocksource": "tsc",
+      "log_sha256": "26afb783536189c1593409944f78864cf1904de870e6466c3dd3b4342c1380e0",
+      "offset_us": 24000038,
+      "rate_freq_scaled": [
+        -1966080
+      ],
+      "residual_tick_us": 10000,
+      "residual_freq_scaled": 0,
+      "residual_ppm": 0.0,
+      "returned_exact": true,
+      "accepted": true,
+      "observed_resets": 0,
+      "restore_mask": null,
+      "audit_writes": 0,
+      "max_reported_stamp_span_ns": 68893,
+      "margin_from_first_stop_ns": null,
+      "age_from_first_stop_ns": null,
+      "result": "clean_exact"
+    },
+    {
+      "unit": 1214,
+      "case": "fresh",
+      "log_sha256": "72246d80b065da5225a3446ea5b5c0f1642f4e92939950460f5c5bee8fde8b7a",
+      "process_start_ns": 11202246667,
+      "process_end_ns": 12382309637,
+      "process_duration_ns": 1180062970,
+      "first_ns": 11220935494,
+      "deadline_ns": 12520935494,
+      "external_ns": 12382494963,
+      "from_first_ns": {
+        "received": 5250097,
+        "dispatch": 67920660,
+        "effect_exit": 68401749,
+        "fourth": 1148630169,
+        "inner": 1159031781,
+        "delivered": 1159611684,
+        "cutoff": null,
+        "reaped": 1161282746,
+        "read_done": 1161382341,
+        "decision": 1161559469
+      },
+      "margin_ns": 138440531,
+      "accepted": true,
+      "read_stops_ns": [
+        11220443434,
+        11220714900,
+        11220852975,
+        11253227163,
+        11253438237,
+        11253577461,
+        11276289546,
+        11276536541,
+        11276721775,
+        11300375955,
+        11300591879,
+        11300755312,
+        12368825614,
+        12369298853,
+        12369514941
+      ],
+      "age_from_first_stop_ns": 1162051529,
+      "margin_from_first_stop_ns": 137948471,
+      "max_reported_stamp_span_ns": 50054,
+      "observed_resets": 1,
+      "audit_writes": 0,
+      "audit_intervals_ns": [
+        31352748
+      ],
+      "final_since_kill_ns": 10800169433,
+      "result": "fresh",
+      "offset_us": 24000028,
+      "guest_clocksource": "tsc",
+      "orphan_ntp_synchronized": false,
+      "residual_tick_us": 10200,
+      "rate_freq_scaled": [
+        -1966080
+      ],
+      "residual_freq_scaled": -1966080,
+      "profile": "zero",
+      "maxslewrate_ppm": 19970,
+      "maxdrift_ppm": 0,
+      "offset_matches_24s_fixture": true,
+      "shutdown_stamp_us": 20421844,
+      "slopes": {
+        "active": {
+          "n": 99,
+          "raw_min_ns": 2017979708,
+          "raw_max_ns": 2018011685,
+          "mono_ns": 2058303174,
+          "wall_ns": 2058295318,
+          "boot_ns": 2058287720,
+          "ppm_interval": [
+            19965.934439,
+            19982.096867
+          ],
+          "tick_us": 10200,
+          "freq_scaled": [
+            -1966080,
+            -1966080
+          ],
+          "net_scaled": [
+            1308753920,
+            1308753920
+          ],
+          "net_ppm": [
+            19970.0,
+            19970.0
+          ]
+        }
+      },
+      "exact_target_tick_us": 10000,
+      "exact_target_freq_scaled": 0,
+      "initial_state": 5,
+      "initial_flags": "0x40",
+      "initial_maxerror_us": 16000000,
+      "baseline_phase": 0,
+      "baseline_queue_us": 0,
+      "masked": 6,
+      "gpu": false,
+      "utc": false,
+      "restore_mask": "0x5016",
+      "returned_exact": true,
+      "residual_ppm": 19970.0,
+      "first_read_deadline_ns": 12520443434
+    },
+    {
+      "unit": 1215,
+      "case": "loss",
+      "log_sha256": "cc2cef3c42de012a185ccb9558632709f42e39c6675b29ffa6fcef9fd2406421",
+      "process_start_ns": 14399748911,
+      "process_end_ns": 15576201256,
+      "process_duration_ns": 1176452345,
+      "first_ns": 14421169033,
+      "deadline_ns": 15721169033,
+      "external_ns": 15576400517,
+      "from_first_ns": {
+        "received": 5435511,
+        "dispatch": 65608443,
+        "effect_exit": 66054167,
+        "fourth": 1140658200,
+        "inner": 1152708164,
+        "delivered": 1154464029,
+        "cutoff": null,
+        "reaped": 1154996247,
+        "read_done": 1155039531,
+        "decision": 1155231484
+      },
+      "margin_ns": 144768516,
+      "accepted": true,
+      "read_stops_ns": [
+        14420532554,
+        14420798934,
+        14421032376,
+        14451989348,
+        14452267758,
+        14452483847,
+        14474303629,
+        14474558628,
+        14474719324,
+        14497462585,
+        14497662271,
+        14497887440,
+        15561297321,
+        15561606775,
+        15561743335
+      ],
+      "age_from_first_stop_ns": 1155867963,
+      "margin_from_first_stop_ns": 144132037,
+      "max_reported_stamp_span_ns": 50520,
+      "observed_resets": 1,
+      "audit_writes": 0,
+      "audit_intervals_ns": [
+        30513598
+      ],
+      "final_since_kill_ns": 10813025786,
+      "result": "fresh_after_loss",
+      "offset_us": 24000056,
+      "guest_clocksource": "tsc",
+      "orphan_ntp_synchronized": false,
+      "residual_tick_us": 10200,
+      "rate_freq_scaled": [
+        -1966080
+      ],
+      "residual_freq_scaled": -1966080,
+      "profile": "zero",
+      "maxslewrate_ppm": 19970,
+      "maxdrift_ppm": 0,
+      "offset_matches_24s_fixture": true,
+      "shutdown_stamp_us": 23551201,
+      "slopes": {
+        "active": {
+          "n": 99,
+          "raw_min_ns": 2010827489,
+          "raw_max_ns": 2010858098,
+          "mono_ns": 2051007024,
+          "wall_ns": 2050999691,
+          "boot_ns": 2050992456,
+          "ppm_interval": [
+            19966.066248,
+            19981.592265
+          ],
+          "tick_us": 10200,
+          "freq_scaled": [
+            -1966080,
+            -1966080
+          ],
+          "net_scaled": [
+            1308753920,
+            1308753920
+          ],
+          "net_ppm": [
+            19970.0,
+            19970.0
+          ]
+        },
+        "no_source": {
+          "n": 148,
+          "raw_min_ns": 3001314592,
+          "raw_max_ns": 3001317042,
+          "mono_ns": 3061252891,
+          "wall_ns": 3061252743,
+          "boot_ns": 3061252553,
+          "ppm_interval": [
+            19969.849289,
+            19970.681901
+          ],
+          "tick_us": 10200,
+          "freq_scaled": [
+            -1966080,
+            -1966080
+          ],
+          "net_scaled": [
+            1308753920,
+            1308753920
+          ],
+          "net_ppm": [
+            19970.0,
+            19970.0
+          ]
+        }
+      },
+      "exact_target_tick_us": 10000,
+      "exact_target_freq_scaled": 0,
+      "initial_state": 5,
+      "initial_flags": "0x40",
+      "initial_maxerror_us": 16000000,
+      "baseline_phase": 0,
+      "baseline_queue_us": 0,
+      "masked": 6,
+      "gpu": false,
+      "utc": false,
+      "restore_mask": "0x5016",
+      "returned_exact": true,
+      "residual_ppm": 19970.0,
+      "first_read_deadline_ns": 15720532554
+    },
+    {
+      "unit": 1216,
+      "case": "stall",
+      "log_sha256": "f11da7f0e35d39b045a7e8902c3a6f861f9035b47d24dfa27d992ffb059a7cae",
+      "process_start_ns": 11576772031,
+      "process_end_ns": 12902133977,
+      "process_duration_ns": 1325361946,
+      "first_ns": 11599673949,
+      "deadline_ns": 12899673949,
+      "external_ns": 12902626984,
+      "from_first_ns": {
+        "received": 6332567,
+        "dispatch": 76689668,
+        "effect_exit": 77129159,
+        "fourth": 1154936429,
+        "inner": 1164811025,
+        "delivered": 1165348472,
+        "cutoff": 1300580349,
+        "reaped": 1302423803,
+        "read_done": 1302468508,
+        "decision": 1302953035
+      },
+      "margin_ns": -2953035,
+      "accepted": false,
+      "read_stops_ns": [
+        11598859421,
+        11599420686,
+        11599582184,
+        11636138547,
+        11636428783,
+        11636626809,
+        11662988136,
+        11663386055,
+        11663526240,
+        11688235303,
+        11688524211,
+        11688742521,
+        12753834114,
+        12754374550,
+        12754543200
+      ],
+      "age_from_first_stop_ns": 1303767563,
+      "margin_from_first_stop_ns": -3767563,
+      "max_reported_stamp_span_ns": 55207,
+      "observed_resets": 1,
+      "audit_writes": 0,
+      "audit_intervals_ns": [
+        34927872,
+        29757340
+      ],
+      "final_since_kill_ns": 10783030680,
+      "result": "post_check_timeout",
+      "offset_us": 24001232,
+      "guest_clocksource": "tsc",
+      "orphan_ntp_synchronized": false,
+      "residual_tick_us": 10200,
+      "rate_freq_scaled": [
+        -1966080
+      ],
+      "residual_freq_scaled": -1966080,
+      "profile": "zero",
+      "maxslewrate_ppm": 19970,
+      "maxdrift_ppm": 0,
+      "offset_matches_24s_fixture": false,
+      "shutdown_stamp_us": 20587755,
+      "slopes": {
+        "active": {
+          "n": 99,
+          "raw_min_ns": 2016678938,
+          "raw_max_ns": 2016712887,
+          "mono_ns": 2056977863,
+          "wall_ns": 2056969385,
+          "boot_ns": 2056961671,
+          "ppm_interval": [
+            19965.646205,
+            19982.816422
+          ],
+          "tick_us": 10200,
+          "freq_scaled": [
+            -1966080,
+            -1966080
+          ],
+          "net_scaled": [
+            1308753920,
+            1308753920
+          ],
+          "net_ppm": [
+            19970.0,
+            19970.0
+          ]
+        }
+      },
+      "exact_target_tick_us": 10000,
+      "exact_target_freq_scaled": 0,
+      "initial_state": 5,
+      "initial_flags": "0x40",
+      "initial_maxerror_us": 16000000,
+      "baseline_phase": 0,
+      "baseline_queue_us": 0,
+      "masked": 6,
+      "gpu": false,
+      "utc": false,
+      "restore_mask": "0x5016",
+      "returned_exact": true,
+      "residual_ppm": 19970.0,
+      "first_read_deadline_ns": 12898859421
+    }
+  ],
+  "ttl_ns": 1300000000,
+  "reset_count": 6,
+  "timely_resets": [
+    1209,
+    1211,
+    1214,
+    1215
+  ],
+  "late_resets": [
+    1212,
+    1216
+  ],
+  "rejected_clean": [
+    1210
+  ],
+  "exact_clean": [
+    1213
+  ],
+  "fixture_mismatch": [
+    1216
+  ],
+  "live_qualified": false,
+  "gpu": false
+}

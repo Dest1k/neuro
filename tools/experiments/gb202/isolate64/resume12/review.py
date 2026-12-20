@@ -14,9 +14,18 @@ def require(ok, why):
         raise ValueError(why)
 
 
-def verify(data, *, long_offset=False, reserve=False):
+def verify(data, *, long_offset=False, reserve=False, auth2=None):
+    require(auth2 in (None, "fast", "zero") and not (reserve and auth2), "profile")
+    long_offset = long_offset or bool(auth2)
     require(not reserve or long_offset, "--reserve requires --long-offset")
     residual_tick = 10019 if reserve else 10020
+    if auth2:
+        zero = auth2 == "zero"
+        residual_tick = 10200 if zero else 10198
+        slew = 19970 if zero else 19790
+        lo_ppm, hi_ppm = (19969, 19971) if zero else (19788, 19792)
+        lo_freq, hi_freq = (-30, -30) if zero else (-12, -8)
+        base_scaled = (residual_tick - 10000) * 6553600
     text = re.sub(r"\r{1,2}\n", "\n", data.decode())
     require("\r" not in text and "\0" not in text, "unexpected control byte")
     require("FAIL " not in text, "guest error")
@@ -53,7 +62,9 @@ def verify(data, *, long_offset=False, reserve=False):
         require(match, "expected positive offset")
         offset_us = int(match[1]) * 1_000_000 + int(match[2])
         # Match the 24 s fixture to the nearest millisecond. Offline only.
-        require(abs(offset_us - 24_000_000) < 500, "offset not 24 s")
+        offset_match = abs(offset_us - 24_000_000) < 500
+        if not auth2:
+            require(offset_match, "offset not 24 s")
         require(
             text.index("Selected source FAKE") < match.start()
             < text.find(f"RATE rc=5 tick={residual_tick}") < text.index("LOSS controller=gone"),
@@ -85,6 +96,10 @@ def verify(data, *, long_offset=False, reserve=False):
         "RATE",
         "RECONCILE",
         "UNCERTAIN",
+        "SLOPE",
+        "STOP",
+        "CLEAN",
+        "BRANCH",
     )
     rows = []
     for line in reversed(text.splitlines()):
@@ -111,18 +126,23 @@ def verify(data, *, long_offset=False, reserve=False):
 
     # Keep CLOCKQUAL3 sample and clock checks, using the virgin microsecond mode.
     def residual_freq(value):
+        if auth2:
+            require(lo_freq * 65536 <= value <= hi_freq * 65536, "AUTH2 frequency")
+            return
         require(abs(value) <= (131072 if reserve else 0), "residual frequency")
 
-    def sample(name, *, residual=False):
+    def sample(name, *, residual=False, clean_exit=False):
         tick = residual_tick if residual else 10000
         flags = 0 if residual and not long_offset else 0x40
         state = 5 if flags else 0
         freq, scaled, error, span, ok = nums(
-            rf"PROBE {name} tick={tick} freq_scaled=(-?\d+) net_scaled=(\d+) state={state} flags={flags:#x} "
+            rf"PROBE {name} tick={tick} freq_scaled=(-?\d+) net_scaled=(-?\d+) state={state} flags={flags:#x} "
             r"phase=0 queue_us=0 maxerror_us=(\d+) stamp_span_ns=(\d+) safe=([01])"
         )
         if residual:
             residual_freq(freq)
+        elif clean_exit:
+            require(abs(freq) <= (0 if zero else 100 * 65536), "clean base")
         else:
             require(freq == 0, name)
         require(scaled == (tick - 10000) * 6553600 + freq, "net frequency")
@@ -138,7 +158,13 @@ def verify(data, *, long_offset=False, reserve=False):
         require(0 < mono and abs(wall) < 3000000 and abs(boot) < 1000000, name)
         require(mono + wall > 0 and mono + boot > 0, name)
         require(0 < mono - raw < 3600 * 10**9, name)
-        require(abs(raw) * 1000000 <= (mono - raw) * 2101 + 10**12, name)
+        if auth2:
+            require(-(mono - raw) * 100 - 10**12 <= raw * 1000000
+                    <= (mono - raw) * 20000 + 10**12, name)
+            if name in ("POST", "AUDIT"):
+                require(abs(raw) < 1000000, name)
+        else:
+            require(abs(raw) * 1000000 <= (mono - raw) * 2101 + 10**12, name)
         if name != "BASE_TO_EXIT":
             require(max(mono, mono + boot) < TTL, name)
         if name == "POST":
@@ -146,8 +172,12 @@ def verify(data, *, long_offset=False, reserve=False):
         return mono + boot, mono + wall
 
     (clocksource,) = expect(r"GUEST 6\.8\.0-155-generic (tsc|tsc-early) lo")
+    clean = loss = 0
+    if auth2:
+        clean, loss = nums("BRANCH clean=([01]) loss=([01])")
     (case,) = expect("CASE (fresh|stall)")
     stall = case == "stall"
+    require(clean + loss + stall <= 1, "overlapping branches")
     expect("SYNC baseline b false")
     expect("RUN observe")
     sample("OBSERVE")
@@ -163,8 +193,9 @@ def verify(data, *, long_offset=False, reserve=False):
             (rate,) = nums(
                 rf"RATE rc=5 tick={residual_tick} freq=(-?\d+) status=0x40 err=16000000"
             )
-            require((residual_tick - 10000) * 6553600 + rate <= 2000 * 65536,
-                    "observed rate above +2000 ppm")
+            ceiling = 20000 if auth2 else 2000
+            require((residual_tick - 10000) * 6553600 + rate <= ceiling * 65536,
+                    f"observed rate above +{ceiling} ppm")
             residual_freq(rate)
         else:
             (error,) = nums(r"RATE rc=0 tick=10020 freq=0 status=0x0 err=(\d+)")
@@ -172,12 +203,75 @@ def verify(data, *, long_offset=False, reserve=False):
             rate = 0
         transitions.append(rate)
     require(transitions, "missing residual rate")
+
+    def slope(label, duration):
+        n, low, high, mono, rmin, rmax, wall, boot = nums(
+            rf"SLOPE {label} n=(\d+) low=(\d+) high=(\d+) mono=(\d+) "
+            r"raw_min=(\d+) raw_max=(\d+) wall=(\d+) boot=(\d+)"
+        )
+        require(n > 0 and low <= high, "sample count or extrema")
+        for bound in (low, high):
+            residual_freq(bound - base_scaled)
+        require(duration <= rmin <= rmax and rmax - rmin < 1000000, "RAW range")
+        require(rmin < duration + 151000000 and rmin < n * 151000000, "RAW steps")
+        require(abs(wall - mono) < 3000000 and abs(boot - mono) < 1000000, "slope clocks")
+        require(rmin * (1000000 + lo_ppm) <= mono * 1000000
+                <= rmax * (1000000 + hi_ppm), "slope ppm")
+        # Conservative endpoint interval, rounded outwards to 10^-6 ppm.
+        lower = (mono - rmax) * 10**12 // rmax
+        upper = -((rmin - mono) * 10**12 // rmin)
+        require(0 < lower <= upper <= 20000 * 10**6, "AUTH2 slope envelope")
+        return dict(n=n, raw_min_ns=rmin, raw_max_ns=rmax, mono_ns=mono,
+                    wall_ns=wall, boot_ns=boot, ppm_interval=[lower / 1e6, upper / 1e6],
+                    tick_us=residual_tick, freq_scaled=[low-base_scaled, high-base_scaled],
+                    net_scaled=[low, high], net_ppm=[low/65536, high/65536])
+
+    if auth2:
+        # A stall can be reported as a rejection even if its measured offset
+        # missed the 24 s fixture. The caller pins the exact log and offset.
+        require(offset_match or (stall and 0 < offset_us <= 30_000_000),
+                "unexpected offset fixture")
+        slopes = {"active": slope("active", 2_000_000_000)}
+        uptime, = re.findall(r"^\[ *(\d+\.\d{6})\] reboot: Power down$", text, flags=re.MULTILINE)
+        shutdown_us = int(uptime.replace(".", ""))
+        require(shutdown_us > 0, "powerdown")
+        metadata = dict(profile=auth2, maxslewrate_ppm=slew, maxdrift_ppm=0 if zero else 100,
+                        offset_matches_24s_fixture=offset_match, shutdown_stamp_us=shutdown_us,
+                        slopes=slopes, exact_target_tick_us=10000, exact_target_freq_scaled=0,
+                        initial_state=5, initial_flags="0x40", initial_maxerror_us=16000000,
+                        baseline_phase=0, baseline_queue_us=0, masked=6, gpu=False, utc=False)
     expect("LOSS controller=gone")
-    expect("PENDING clock=auto-restart")
+    if loss:
+        slopes["no_source"] = slope("no_source", 3_000_000_000)
+    if clean:
+        require(text.count("chronyd exiting") == 1, "missing clean exit")
+        expect("STOP qclock=success")
+    else:
+        expect("PENDING clock=auto-restart")
     expect("SEAL guest_start_refused=2")
     seal = "SEAL masked=6 jobs=0 main=0 restarts=0"
     expect(seal)
     expect("SYNC orphan b false" if long_offset else "SYNC orphan b true")
+    if clean:
+        samples = []
+        for _ in range(2):
+            expect("RUN observe")
+            samples.append(sample("OBSERVE", clean_exit=True))
+        require(samples[0] == samples[1], "unstable clean frequency")
+        expect(seal)
+        expect("SYNC later b false")
+        expect("CLEAN observation_only=1 writes=0 utc=0 gpu=0")
+        expect("BOUND5_END rc=0")
+        require(not rows, "extra clean records")
+        exact = samples == [0, 0]
+        return dict(**metadata, case="clean", guest_clocksource=clocksource,
+                    log_sha256=hashlib.sha256(data).hexdigest(), offset_us=offset_us,
+                    rate_freq_scaled=transitions, residual_tick_us=10000,
+                    residual_freq_scaled=samples[0], residual_ppm=samples[0]/65536,
+                    returned_exact=exact, accepted=exact, observed_resets=0, restore_mask=None,
+                    audit_writes=0, max_reported_stamp_span_ns=max(spans),
+                    margin_from_first_stop_ns=None, age_from_first_stop_ns=None,
+                    result="clean_exact" if exact else "clean_residual_rejected")
     expect("RUN stall" if stall else "RUN restore")
     has_probes = pending("PROBE FIRST ")
     require(has_probes or not stall, "stall without verified delivery")
@@ -338,6 +432,20 @@ def verify(data, *, long_offset=False, reserve=False):
             rate_freq_scaled=transitions,
             residual_freq_scaled=freq if has_probes else None,
         )
+    if auth2:
+        require(has_probes and len(reads) == 15, "missing complete trace")
+        require(offset_match or not accepted, "offset profile cannot qualify")
+        require(bool(accepted) == (decision - reads[0] < TTL and not stopped),
+                "first READS deadline")
+        require((stall and stopped and decision - reads[0] >= TTL) or
+                (not stall and not stopped and accepted), "AUTH2 outcome")
+        report.update(metadata, case="loss" if loss else case,
+                      restore_mask="0x5016", returned_exact=True,
+                      residual_ppm=(base_scaled + freq) / 65536,
+                      first_read_deadline_ns=reads[0] + TTL)
+        if loss:
+            report["result"] = "fresh_after_loss"
+        del report["reserve_profile"]
     return report
 
 

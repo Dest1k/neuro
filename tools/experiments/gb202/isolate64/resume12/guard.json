@@ -1,0 +1,30 @@
+[
+  {
+    "unit": 1220,
+    "active_samples": 99,
+    "mono_ns": 2052291950,
+    "raw_min_ns": 2012075088,
+    "raw_max_ns": 2012119970,
+    "trigger_ns": 4513237,
+    "exit_ns": 22499161,
+    "raw_exit_ns": 22389009,
+    "loss": 1,
+    "expiry": 0
+  },
+  {
+    "unit": 1221,
+    "active_samples": 99,
+    "mono_ns": 2045283471,
+    "raw_min_ns": 2005214709,
+    "raw_max_ns": 2005248735,
+    "trigger_ns": 702510092,
+    "exit_ns": 719949457,
+    "raw_exit_ns": 706174625,
+    "loss": 0,
+    "expiry": 1
+  },
+  {
+    "unit": 1222,
+    "accelerated": false
+  }
+]
