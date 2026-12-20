@@ -1,0 +1,293 @@
+--- a/native/cuda/noise_fuse.cuh
++++ b/native/cuda/noise_fuse.cuh
+@@ -2,6 +2,24 @@
+
+ #include <cuda_runtime_api.h>
+ #include <cstdint>
++#if defined(NEURO_ROWARG91) && NEURO_ROWARG91 == 1
++#include <cstddef>
++#endif
++
++#if defined(NEURO_ROWARG91)
++#define NEURO_ROWARG91_STRINGIFY_IMPL(value) #value
++#define NEURO_ROWARG91_STRINGIFY(value) NEURO_ROWARG91_STRINGIFY_IMPL(value)
++namespace noise_fuse_rowarg91_detail {
++constexpr bool literal(const char* value) {
++    return (value[0] == '0' || value[0] == '1') && value[1] == '\0';
++}
++}
++static_assert(noise_fuse_rowarg91_detail::literal(
++                  NEURO_ROWARG91_STRINGIFY(NEURO_ROWARG91)),
++              "NEURO_ROWARG91 must be exactly 0 or 1");
++#undef NEURO_ROWARG91_STRINGIFY
++#undef NEURO_ROWARG91_STRINGIFY_IMPL
++#endif
+
+ struct JackpotScan;
+
+@@ -25,3 +43,17 @@
+                                 std::uint32_t* pairs, std::int8_t* uniform, std::int8_t* noisy,
+                                 cudaStream_t stream, const CompactRows* packed = nullptr,
+                                 bool packed_output = false, const JackpotScan* previous = nullptr);
++
++#if defined(NEURO_ROWARG91) && NEURO_ROWARG91 == 1
++// One next compact packed step without a previous transcript. `row` is the
++// host row, row_bytes must equal 4096; attempt is the 1..63 device slot
++// index. The changed row must map to CompactRows slot attempt+1, with no entry
++// addressing a later slot. Nonzero slots are unique.
++// The row is stored into that device signal slot
++// before the ordinary packed apply runs on the same stream.
++cudaError_t launch_fuse_noisy_a_rowarg(
++    std::int8_t* signal, const std::uint8_t key[32], const std::uint8_t label[32],
++    int rows, int inner, int rank, std::uint32_t* pairs, std::int8_t* uniform,
++    std::int8_t* noisy, cudaStream_t stream, const CompactRows* packed,
++    const std::int8_t* row, std::size_t row_bytes, int attempt, int changed_row);
++#endif
+--- a/native/cuda/noise_fuse.cu
++++ b/native/cuda/noise_fuse.cu
+@@ -5,6 +5,9 @@
+ #include "neuro/noise_row.hpp"
+
+ #include <cuda_runtime.h>
++#if defined(NEURO_ROWARG91) && NEURO_ROWARG91 == 1
++#include <cstring>
++#endif
+ #include <type_traits>
+
+ namespace {
+@@ -69,6 +72,33 @@
+     fuse_uniform_item<PackedOutput>(index, words, rows, inner, uniform, pairs);
+ }
+
++#if defined(NEURO_ROWARG91) && NEURO_ROWARG91 == 1
++constexpr int compact_attempts = 64;
++constexpr int signal_row_words = neuro::noise::kInner / sizeof(std::uint32_t);
++static_assert(signal_row_words == 1024);
++
++struct SignalRowArg {
++    std::uint32_t words[signal_row_words];
++};
++static_assert(sizeof(SignalRowArg) == neuro::noise::kInner);
++
++// The first 1024 global threads also fill this attempt's signal slot. The
++// apply kernel follows on the same stream, so no intra-grid synchronization
++// is needed. The row travels as a grid-constant kernel argument.
++__global__ void fuse_uniform_row_kernel(NoiseWords words, int rows, int inner,
++                                        std::int8_t* uniform, std::uint32_t* pairs,
++                                        std::int8_t* signal, int attempt,
++                                        const __grid_constant__ SignalRowArg row) {
++    const int index = static_cast<int>(blockIdx.x * blockDim.x + threadIdx.x);
++    fuse_uniform_item<true>(index, words, rows, inner, uniform, pairs);
++    if (index < signal_row_words) {
++        auto* destination = reinterpret_cast<std::uint32_t*>(
++            signal + static_cast<std::size_t>(attempt) * static_cast<std::size_t>(inner));
++        destination[index] = row.words[index];
++    }
++}
++#endif
++
+ // The two ranges have disjoint outputs. The next GEMM cannot overwrite
+ // the previous transcript until the entire grid has finished on this stream.
+ __global__ void scan_and_uniform_kernel(JackpotScan previous, NoiseWords words,
+@@ -259,3 +289,53 @@
+     }
+     return cudaGetLastError();
+ }
++
++#if defined(NEURO_ROWARG91) && NEURO_ROWARG91 == 1
++cudaError_t launch_fuse_noisy_a_rowarg(
++    std::int8_t* signal, const std::uint8_t key[32], const std::uint8_t label[32],
++    int rows, int inner, int rank, std::uint32_t* pairs, std::int8_t* uniform,
++    std::int8_t* noisy, cudaStream_t stream, const CompactRows* packed,
++    const std::int8_t* row, std::size_t row_bytes, int attempt, int changed_row) {
++    if (!signal || !key || !label || !pairs || !uniform || !noisy || !packed || !row ||
++        row_bytes != sizeof(SignalRowArg) || rows != compact_rows || inner != neuro::noise::kInner ||
++        rank != neuro::noise::kRank || attempt < 1 || attempt >= compact_attempts ||
++        changed_row < 0 || changed_row >= rows)
++        return cudaErrorInvalidValue;
++    const bool vectorized = rows % 4 == 0 && rows / 4 <= 65535 &&
++        reinterpret_cast<std::uintptr_t>(pairs) % 16 == 0 &&
++        reinterpret_cast<std::uintptr_t>(signal) % 4 == 0 &&
++        reinterpret_cast<std::uintptr_t>(uniform) % 4 == 0 &&
++        reinterpret_cast<std::uintptr_t>(noisy) % 4 == 0;
++    if (!vectorized) return cudaErrorInvalidValue;
++    if (packed->slot[changed_row] != static_cast<std::uint8_t>(attempt + 1))
++        return cudaErrorInvalidValue;
++    // Zero denotes an untouched row. Overwrites leave gaps, never aliases.
++    std::uint64_t used = 0;
++    for (const auto slot : packed->slot) {
++        if (!slot) continue;
++        if (slot > attempt + 1) return cudaErrorInvalidValue;
++        const auto bit = std::uint64_t{1} << (slot - 1);
++        if (used & bit) return cudaErrorInvalidValue;
++        used |= bit;
++    }
++
++    NoiseWords words{};
++    for (int i = 0; i < 32; ++i) {
++        words.key[i] = key[i];
++        words.label[i] = label[i];
++    }
++    SignalRowArg row_arg;
++    std::memcpy(row_arg.words, row, sizeof(row_arg.words));
++    const int groups = inner / 8;
++    const int hashes = rows * 4;
++    const int work = hashes > groups ? hashes : groups;
++    fuse_uniform_row_kernel<<<(work + 63) / 64, 64, 0, stream>>>(
++        words, rows, inner, uniform, pairs, signal, attempt, row_arg);
++    const cudaError_t uniform_error = cudaGetLastError();
++    if (uniform_error != cudaSuccess) return uniform_error;
++    fuse_apply_quad_kernel<fused_packed_stripes, CompactRows, true>
++        <<<dim3(fused_packed_stripes, rows / 4), 256, 0, stream>>>(
++            rows, inner, signal, pairs, uniform, noisy, *packed);
++    return cudaGetLastError();
++}
++#endif
+--- a/native/cuda/mining_cuda.cu
++++ b/native/cuda/mining_cuda.cu
+@@ -8,6 +8,11 @@
+ #include "compact_layout.cuh"
+ #include "jackpot.cuh"
+ #include "noise_fuse.cuh"
++#if defined(NEURO_ROWARG91) && NEURO_ROWARG91 == 1
++#if defined(NEURO_ROWUPLOAD37) || defined(NEURO_PININDEX44)
++#error "Compare ROWARG91 without other row upload or index staging experiments"
++#endif
++#endif
+
+ #include <cuda_runtime.h>
+
+@@ -355,7 +360,11 @@
+
+ void enqueue_panel(Resident& resident, const fullk::Input& input, Uploads& uploads,
+                    std::int8_t* staging = nullptr, const JackpotScan* previous = nullptr,
++#if defined(NEURO_ROWARG91) && NEURO_ROWARG91 == 1
++                   SampleEvents* events = nullptr, bool row_arg = false) {
++#else
+                    SampleEvents* events = nullptr) {
++#endif
+     auto& signal_fallback = uploads.signal_fallback;
+     const auto a_count = static_cast<std::size_t>(input.shape.rows) * fullk::inner;
+     const auto bt_count = static_cast<std::size_t>(input.shape.cols) * fullk::inner;
+@@ -375,6 +384,9 @@
+             map.slot[input.signal_rows[slot]] = static_cast<std::uint8_t>(slot + 1);
+         const bool have_signal = resident.signal_stamp != 0 &&
+                                  resident.signal_stamp == input.signal_stamp && resident.signal;
++#if defined(NEURO_ROWARG91) && NEURO_ROWARG91 == 1
++        bool fused = false;
++#endif
+         bool signal_ready = false;
+         if (have_signal && resident.signal_attempt == input.signal_attempt) {
+             signal_ready = true;
+@@ -400,9 +412,24 @@
+             else if (input.signal_a.size() == a_count) row = input.signal_a.data() + offset;
+             if (row) {
+                 const auto dest = resident.sparse ? input.signal_attempt * row_bytes : offset;
+-                check(cudaMemcpyAsync(resident.signal + dest, stage(row), row_bytes,
+-                                      cudaMemcpyHostToDevice, resident.stream),
+-                      "upload changed signal row");
++#if defined(NEURO_ROWARG91) && NEURO_ROWARG91 == 1
++                if (row_arg && !staging && !previous && resident.sparse &&
++                    input.shape.rows == 1536 && input.shape.cols == 5120 &&
++                    input.signal_a.size() == row_bytes && input.signal_attempt > 0) {
++                    check(launch_fuse_noisy_a_rowarg(
++                              resident.signal, input.a_noise_seed.data(), input.a_noise_label.data(),
++                              input.shape.rows, fullk::inner, fullk::rank, resident.pairs,
++                              resident.uniform, resident.a, resident.stream, &map, row,
++                              input.signal_a.size(), input.signal_attempt, input.changed_row),
++                          "fuse changed signal row");
++                    fused = true;
++                } else
++#endif
++                {
++                    check(cudaMemcpyAsync(resident.signal + dest, stage(row), row_bytes,
++                                          cudaMemcpyHostToDevice, resident.stream),
++                          "upload changed signal row");
++                }
+                 resident.signal_attempt = input.signal_attempt;
+                 signal_ready = true;
+             }
+@@ -437,11 +464,16 @@
+             resident.signal_stamp = input.signal_stamp;
+             resident.signal_attempt = input.signal_attempt;
+         }
+-        check(launch_fuse_noisy_a(resident.signal, input.a_noise_seed.data(), input.a_noise_label.data(),
+-                                  input.shape.rows, fullk::inner, fullk::rank, resident.pairs,
+-                                  resident.uniform, resident.a, resident.stream, resident.sparse ? &map : nullptr,
+-                                  resident.sparse, previous),
+-              "fuse noisy A");
++#if defined(NEURO_ROWARG91) && NEURO_ROWARG91 == 1
++        if (!fused)
++#endif
++        {
++            check(launch_fuse_noisy_a(resident.signal, input.a_noise_seed.data(), input.a_noise_label.data(),
++                                      input.shape.rows, fullk::inner, fullk::rank, resident.pairs,
++                                      resident.uniform, resident.a, resident.stream, resident.sparse ? &map : nullptr,
++                                      resident.sparse, previous),
++                  "fuse noisy A");
++        }
+     } else {
+         check(cudaMemcpyAsync(resident.a, input.a.data(), a_count, cudaMemcpyHostToDevice, resident.stream),
+               "upload noisy A");
+@@ -556,7 +588,11 @@
+ }
+
+ static fullk::Result compute_one(const fullk::Input& input, int device, TranscriptDownload download,
++#if defined(NEURO_ROWARG91) && NEURO_ROWARG91 == 1
++                                 CudaSample* sample, HostSubmission* issue, bool pin_index, bool row_arg = false) {
++#else
+                                  CudaSample* sample, HostSubmission* issue, bool pin_index) {
++#endif
+     if ((sample || issue) && download != TranscriptDownload::winner)
+         throw std::invalid_argument("CUDA attempt timing requires winning transcript mode");
+     if (download != TranscriptDownload::full &&
+@@ -609,6 +645,8 @@
+ #if defined(NEURO_ROWUPLOAD37)
+     enqueue_panel(resident, input, uploads, pinned_row ? resident.staging : nullptr,
+                   nullptr, events);
++#elif defined(NEURO_ROWARG91) && NEURO_ROWARG91 == 1
++    enqueue_panel(resident, input, uploads, nullptr, nullptr, events, row_arg);
+ #else
+     enqueue_panel(resident, input, uploads, nullptr, nullptr, events);
+ #endif
+@@ -666,6 +704,12 @@
+     return compute_one(input, device, download, sample, issue, false);
+ }
+
++#if defined(NEURO_ROWARG91) && NEURO_ROWARG91 == 1
++fullk::Result detail::compute_rowarg_winner(const fullk::Input& input, int device) {
++    return compute_one(input, device, TranscriptDownload::winner, nullptr, nullptr, false, true);
++}
++#endif
++
+ #if defined(NEURO_PININDEX44)
+ fullk::Result detail::compute_pinned_winner(const fullk::Input& input, int device,
+                                              CudaSample* sample, HostSubmission* issue) {
+--- a/native/include/neuro/mining_cuda.hpp
++++ b/native/include/neuro/mining_cuda.hpp
+@@ -45,6 +45,12 @@
+ fullk::Result compute_cuda(const fullk::Input& input, int device,
+                            TranscriptDownload download = TranscriptDownload::full,
+                            CudaSample* sample = nullptr, HostSubmission* issue = nullptr);
++#if defined(NEURO_ROWARG91) && NEURO_ROWARG91 == 1
++namespace detail {
++// Only the unprofiled controlled worker opts in. Replay uses compute_cuda.
++fullk::Result compute_rowarg_winner(const fullk::Input& input, int device);
++}
++#endif
+ #if defined(NEURO_PININDEX44)
+ namespace detail {
+ // Explicit opt-in. The regular entry point also replays batch winners.
+--- a/native/host/neuro_miner.cpp
++++ b/native/host/neuro_miner.cpp
+@@ -532,6 +532,10 @@
+             const auto download = input.device_jackpot ? TranscriptDownload::winner : TranscriptDownload::full;
+             const auto compute_one = [&](neuro::host::CudaSample* sample) {
+                 auto* issue = timing ? &profile.issue : nullptr;
++#if defined(NEURO_ROWARG91) && NEURO_ROWARG91 == 1
++                if (controlled && !batch && !timing && input.device_jackpot)
++                    return neuro::host::detail::compute_rowarg_winner(input, config.device);
++#endif
+ #if defined(NEURO_PININDEX44)
+                 if (controlled && !batch && input.device_jackpot)
+                     return neuro::host::detail::compute_pinned_winner(input, config.device, sample, issue);
