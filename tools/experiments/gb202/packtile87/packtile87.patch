@@ -1,0 +1,87 @@
+--- a/native/cuda/mining_cuda.cu
++++ b/native/cuda/mining_cuda.cu
+@@ -21,6 +21,29 @@
+ #include <stdexcept>
+ #include <string>
+
++#if defined(NEURO_PACKTILE87)
++#define NEURO_PT87_STRINGIFY_IMPL(value) #value
++#define NEURO_PT87_STRINGIFY(value) NEURO_PT87_STRINGIFY_IMPL(value)
++namespace {
++constexpr bool packtile87_literal(const char* value) {
++    return (value[0] == '0' || value[0] == '1') && value[1] == '\0';
++}
++}
++static_assert(packtile87_literal(NEURO_PT87_STRINGIFY(NEURO_PACKTILE87)),
++              "NEURO_PACKTILE87 must be exactly 0 or 1");
++#if NEURO_PACKTILE87 == 1
++#ifndef NEURO_PACKINIT84
++#error "NEURO_PACKTILE87=1 requires NEURO_PACKINIT84=1"
++#else
++static_assert(packtile87_literal(NEURO_PT87_STRINGIFY(NEURO_PACKINIT84)) &&
++              NEURO_PT87_STRINGIFY(NEURO_PACKINIT84)[0] == '1',
++              "NEURO_PACKTILE87=1 requires NEURO_PACKINIT84=1");
++#endif
++#endif
++#undef NEURO_PT87_STRINGIFY
++#undef NEURO_PT87_STRINGIFY_IMPL
++#endif
++
+ namespace neuro::host {
+ namespace {
+
+@@ -318,6 +341,21 @@
+ // Pack only on a Bt cache miss. Walk consecutive 128-row K64 panels.
+ // The source can be the row-major copy currently owned by bt_fallback.
+ #if defined(NEURO_PACKINIT84) && NEURO_PACKINIT84 == 1
++template<int RowBlock>
++inline void pack_compact_rows(std::int8_t* destination, const std::int8_t* src, int rows) {
++    for (int base = 0; base < rows; base += 128) {
++        for (int block = base; block < base + 128; block += RowBlock) {
++            for (int k0 = 0; k0 < fullk::inner; k0 += 64) {
++                for (int p = block; p < block + RowBlock; ++p) {
++                    const auto* row = src + compact::bt_row(p) * fullk::inner;
++                    for (int k = k0; k < k0 + 64; k += 16)
++                        std::memcpy(destination + compact::offset(p, k), row + k, 16);
++                }
++            }
++        }
++    }
++}
++
+ const std::int8_t* pack_compact_bt(Uploads& uploads, const std::int8_t* src, int rows) {
+     const auto count = static_cast<std::size_t>(rows) * fullk::inner;
+     const bool target = rows == 5120 && fullk::inner == 4096;
+@@ -326,22 +364,22 @@
+     std::int8_t* destination = nullptr;
+     if (target) {
+         // new int8_t[count] default-initializes (no zero-fill). Every byte is
+-        // overwritten exactly once by the loop below before this can be read.
++        // overwritten exactly once by pack_compact_rows before this can be read.
+         target_storage.reset(new std::int8_t[count]);
+         destination = target_storage.get();
+     } else {
+         packed.resize(count);
+         destination = packed.data();
+     }
+-    for (int base = 0; base < rows; base += 128) {
+-        for (int k0 = 0; k0 < fullk::inner; k0 += 64) {
+-            for (int p = base; p < base + 128; ++p) {
+-                const auto* row = src + compact::bt_row(p) * fullk::inner;
+-                for (int k = k0; k < k0 + 64; k += 16)
+-                    std::memcpy(destination + compact::offset(p, k), row + k, 16);
+-            }
+-        }
+-    }
++#if defined(NEURO_PACKTILE87) && NEURO_PACKTILE87 == 1
++    // Keep the 16-row order on the isolated target no-zero-fill path.
++    if (target)
++        pack_compact_rows<16>(destination, src, rows);
++    else
++        pack_compact_rows<128>(destination, src, rows);
++#else
++    pack_compact_rows<128>(destination, src, rows);
++#endif
+     if (target) {
+         uploads.packed_bt = std::move(target_storage);
+         // The row-major member was only the source for this miss. Match the
