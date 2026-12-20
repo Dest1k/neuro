@@ -8,6 +8,8 @@ and AUTHORITY64. Development, Spark synchronization, gateway maintenance
 and hardware trials are authorized within those limits. Sol checks the live
 site first. Service recovery, clock convergence and GPU eligibility are
 separate facts. The previous service check gave no GPU admission.
+The [AUTH1 exception](docs/gb202-clockaccess42-20261219.md#auth1)
+is for the affected VM boot only. It never grants GPU access.
 At admission run matched T → C on GPU0 first, compare with LIVECT10 C → T,
 then vary one mechanism at a time. Never replay a closed attempt.
 

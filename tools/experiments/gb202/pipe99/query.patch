@@ -1,0 +1,131 @@
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -23,4 +23,8 @@
+ if(NEURO_STOREC42 AND (NOT NEURO_ENABLE_CUDA OR NEURO_GB202GEO1 OR NEURO_ROWUPLOAD37 OR NEURO_FUSEWIDTH38 OR NEURO_BTVIEW41))
+   message(FATAL_ERROR "NEURO_STOREC42 requires the standard CUDA profile without other panel experiments")
++endif()
++set(NEURO_PIPE99 "0" CACHE STRING "Query the pinned index stream once before the wait (0 or 1)")
++if(NOT "${NEURO_PIPE99}" MATCHES "^[01]$" OR (NEURO_PIPE99 AND NOT NEURO_PININDEX44))
++  message(FATAL_ERROR "NEURO_PIPE99 must be 0 or 1 and requires NEURO_PININDEX44 when enabled")
+ endif()
+ option(NEURO_PININDEX44 "Use a pinned index destination for controlled compact winners" OFF)
+@@ -336,5 +340,5 @@
+   endif()
+   if(NEURO_PININDEX44)
+-    target_compile_definitions(neuro_mining_cuda PRIVATE NEURO_PININDEX44=1)
++    target_compile_definitions(neuro_mining_cuda PRIVATE NEURO_PININDEX44=1 NEURO_PIPE99=${NEURO_PIPE99})
+     if(TARGET neuro_miner)
+       target_compile_definitions(neuro_miner PRIVATE NEURO_PININDEX44=1)
+--- a/native/cuda/mining_cuda.cu
++++ b/native/cuda/mining_cuda.cu
+@@ -236,4 +236,12 @@
+     if (issue) issue->mark(HostSubmission::sync);
+     if (events) events->record(4);
++#if defined(NEURO_PIPE99) && NEURO_PIPE99 == 1
++    if (pinned_index) {
++        // Give the driver one nonblocking submission opportunity before the
++        // mandatory synchronization, without replacing that synchronization.
++        const cudaError_t state = cudaStreamQuery(resident.stream);
++        if (state != cudaErrorNotReady) check(state, "query jackpot scan");
++    }
++#endif
+     check(cudaStreamSynchronize(resident.stream), "complete jackpot scan");
+     // Include the host read in sync_index. Never consume a failed transfer.
+--- a/tools/experiments/gb202/pinindex44/fake_cuda.hpp
++++ b/tools/experiments/gb202/pinindex44/fake_cuda.hpp
+@@ -24,8 +24,8 @@
+ constexpr auto offset = h::batch_capacity(shape) * f::inner;
+ constexpr unsigned miss = 0xffffffffu;
+-static unsigned result = miss, allocations, frees, launches, syncs;
++static unsigned result = miss, allocations, frees, launches, queries, syncs;
+ static char* staging;
+ static void* pending;
+-static bool expect_slot, fail_alloc, fail_copy, fail_sync;
++static bool expect_slot, fail_alloc, fail_copy, fail_query, fail_sync, query_success;
+
+ extern "C" {
+@@ -74,4 +74,13 @@
+     return cudaSuccess;
+ }
++cudaError_t __wrap_cudaStreamQuery(cudaStream_t s) {
++    assert(pending && expect_slot && s == reinterpret_cast<cudaStream_t>(&syncs));
++    ++queries;
++    if (std::exchange(fail_query, false)) return cudaErrorUnknown;
++    // A ready answer still does not fill the receiver: only synchronization
++    // does, so the caller's mandatory sync remains observable in the test.
++    if (std::exchange(query_success, false)) return cudaSuccess;
++    return pending ? cudaErrorNotReady : cudaSuccess;
++}
+ cudaError_t __wrap_cudaMemcpy2DAsync(void* dst, std::size_t pitch, const void*, std::size_t,
+                                     std::size_t width, std::size_t rows, cudaMemcpyKind, cudaStream_t) {
+--- a/tools/experiments/gb202/pinindex44/readback.cpp
++++ b/tools/experiments/gb202/pinindex44/readback.cpp
+@@ -25,4 +25,5 @@
+     assert(!staging && !launches);
+     assert(!run().jackpot_hit && allocations == 1);
++    assert(queries == NEURO_PIPE99);
+     result = f::tile_count(shape) - 1;
+     const auto hit = run();
+@@ -42,13 +43,17 @@
+     // A one-panel batch shares the index slot. Its returned result owns its
+     // value even when the next controlled call overwrites the slot.
++    const auto before_batch = queries;
+     result = 123;
+     const auto batch = h::scan_cuda_batch(1, [&] { return &in; }, 0);
++    assert(queries == before_batch);
+     result = miss;
+     assert(!run().jackpot_hit && allocations == 1);
+     assert(batch.size() == 1 && batch.front() == 123);
+     result = 0;
++    const auto before_plain = queries;
+     expect_slot = false;
+     assert(h::compute_cuda(in, 0, h::TranscriptDownload::winner).jackpot_hit);
+     assert(h::scan_resident_jackpot(in.a_noise_seed.data(), in.jackpot_bound.data(), shape, 0) == 0);
++    assert(queries == before_plain);
+     h::suspend_compute();
+     assert(frees == 1 && !staging);
+@@ -57,4 +62,27 @@
+     result = miss;
+     assert(!run().jackpot_hit && allocations == 2);
++#if defined(NEURO_PIPE99) && NEURO_PIPE99 == 1
++    // A ready query must not bypass the mandatory synchronization: index zero
++    // is a valid hit, and the receiver is still filled only by that sync.
++    result = 0;
++    query_success = true;
++    const auto before_queries = queries;
++    const auto before_syncs = syncs;
++    const auto zero = run();
++    assert(zero.jackpot_hit && zero.winner && zero.jackpot_row == 0 && zero.jackpot_col == 0);
++    assert(queries == before_queries + 1 && syncs > before_syncs);
++    assert(!pending && !query_success);
++
++    // A query error must reject without consuming the pinned word; exception
++    // drain synchronizes and clears the pending transfer.
++    result = f::tile_count(shape) - 1;
++    fail_query = true;
++    const auto failure_queries = queries;
++    const auto failure_syncs = syncs;
++    reject();
++    assert(queries == failure_queries + 1 && syncs > failure_syncs);
++    assert(!pending && !fail_query);
++    assert(issue.marks[h::HostSubmission::done] == h::HostSubmission::Clock::time_point{});
++#endif
+     h::suspend_compute();
+     assert(frees == allocations && !pending);
+--- a/tools/experiments/gb202/pinindex44/run.sh
++++ b/tools/experiments/gb202/pinindex44/run.sh
+@@ -8,10 +8,12 @@
+ src=../../../../native
+ nv=${CUDA_HOME:-/usr/local/cuda}
++mode=${2:?specify expected PIPE99 mode}
++case "$mode" in 0|1) ;; *) exit 2 ;; esac
+ set --
+ for name in SetDevice GetDeviceProperties StreamCreateWithFlags Malloc Free MallocHost FreeHost \
+-            MemsetAsync MemcpyAsync StreamSynchronize Memcpy2DAsync; do
++            MemsetAsync MemcpyAsync StreamQuery StreamSynchronize Memcpy2DAsync; do
+     set -- "$@" "-Wl,--wrap=cuda$name"
+ done
+-"${CXX:-c++}" -std=c++17 -O2 -Wall -Wextra -Werror -DNEURO_PININDEX44=1 \
++"${CXX:-c++}" -std=c++17 -O2 -Wall -Wextra -Werror -DNEURO_PININDEX44=1 -DNEURO_PIPE99="$mode" \
+     -I"$src/include" -I"$src/cuda" -I"$nv/include" readback.cpp "$@" -L"$build" \
+     -lneuro_mining_cuda -lneuro_pearl_input -lneuro_pearl_donor -lneuro_blake3 \

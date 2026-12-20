@@ -31,8 +31,50 @@ task. The required documentation set previously included the charter, November
 state, architecture and iteration 10. Its combined size was 52,392 bytes.
 This measures source bytes only. No inference speed or GPU claim follows.
 
-The existing entry was checked from a previous working directory and on
-fresh isolated reads. Participants agreed on project ownership and the stop.
+During reorganization the entry was checked from a previous working directory and on
+fresh isolated reads. Participants agreed on project ownership and the then-active stop.
 The previous docs remain in Git. For rollback, restore only the affected
 documents from the parent revision after checking local edits. Preserve the
-latest owner stop and all recorded effects independently of the revision.
+latest owner decision and all recorded effects independently of the revision.
+
+## RESUME12 verification
+
+The three participants received distinct new assignments. Sol and Kimi
+recorded started receipts. Gigachad began a separate DSH turn. Queue pointers
+and assignment content matched both digest checks. Re-rendering five notices
+from old and new messages, including DSH, resolved to the current decision.
+No replay, additional watcher, session replacement or forced compact occurred.
+
+For recovery from a stale working tree use the current NEURO charter and
+the latest original assignment. The short rotation entries and Astra's
+second handoff point to the current entry. Kimi's start and task documents,
+Sol's operator instructions, handoff and checkpoint, and the isolated DSH
+topic now identify the resumed phase. Pre-resumption texts were preserved
+separately. Never restore their pause as a side effect of a software rollback.
+
+The installed notification now asks for the latest NEURO decision at each
+entry. The [template change](neuro-notice-resume12.patch) is limited to the
+NEURO text. Other projects and routing are unchanged. Keep a single service
+and its existing state. If rollback is needed, preserve the current wording
+and check pending effects before reloading the service.
+
+## First observations after resumption
+
+Sol verified a complete user response at 22:34:41 MSK. The model returned
+64 tokens with HTTP 200. First content took 473.6 ms and completion took
+630.9 ms. Four GPUs and the ordinary miner were present. There was no
+cutoff. Two Spark readings reported two good sources each with uncertainty
+bounds of 49.589 and 44.987 ms. The VM reported TIME_ERROR and 16 s
+maxerror. Three administrative comparisons put Spark ahead by roughly
+22.05–25.78 s. These bounds cannot qualify the time delivery path.
+
+[AUTH1](gb202-clockaccess42-20261219.md#auth1) applies to that boot only.
+In isolation, the external return decision took 1153.021364 ms in the
+first case and 1303.115219 ms with a stall. The second decision missed
+the strict 1300 ms deadline and was rejected without repeating the write.
+Neither case establishes production recovery or a new GPU measurement.
+
+The [host profile reader](../tools/experiments/gb202/hostmarks47/README.md),
+[updated row check](gb202-rowready8-20261220.md) and
+[PIPE99](../tools/experiments/gb202/pipe99/README.md) stay separate
+from the unchanged mirror pair.
