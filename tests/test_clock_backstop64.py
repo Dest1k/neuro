@@ -176,6 +176,33 @@ def case_interrupted_chronyd_initialisation():
 
 
 class TestBackstop(unittest.TestCase):
+    def test_units64_post_interval_does_not_identify_the_failure(self):
+        # Only the c->d deltas come from units64. Earlier stamps are synthetic.
+        def at(index, mono, boot_delta=0, wall_delta=0, raw_delta=0):
+            return modified(
+                index,
+                mono_ns=mono,
+                boot_ns=mono + boot_delta,
+                wall_ns=100 * rate.NS + mono + wall_delta,
+                raw_ns=mono + raw_delta,
+            )[index]
+
+        c = at(2, rate.NS)
+        d = at(3, rate.NS + 1_124_772_853, 650, -2050, 3150)
+        b = at(1, rate.NS - 140 * rate.MS, -500_000)
+        # BOOTTIME reaches 1.3 s 650 ns before MONOTONIC does.
+        first = d.reading.boot_ns - rate.TTL
+        inside = (at(0, first + 1), b, c, d)
+        self.assertTrue(check(inside, now=d.reading.boot_ns).unresolved)
+        reject("expired", inside, now=d.reading.boot_ns + 1)
+        for a, reason in (
+            (at(0, first), "interval-expired"),
+            (at(0, rate.NS - 165 * rate.MS, -999_500), "gap-or-suspend"),
+        ):
+            for left, right in ((a, b), (b, c), (c, d)):
+                rate.continuity(left.reading, right.reading)
+            reject(reason, (a, b, c, d), now=d.reading.boot_ns)
+
     def test_missing_or_slow_sample(self):
         for i in range(4):
             self.assertTrue(check(modified(i, span_ns=499_999)).unresolved)

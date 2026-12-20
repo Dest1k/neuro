@@ -108,9 +108,8 @@ def continuity(a, b):
     boot = b.boot_ns - a.boot_ns
     raw = b.raw_ns - a.raw_ns
     wall = b.wall_ns - a.wall_ns
-    require(
-        0 < mono < TTL and 0 < boot < TTL and abs(mono - boot) < MS, "gap-or-suspend"
-    )
+    require(mono < TTL and boot < TTL, "interval-expired")
+    require(0 < mono and 0 < boot and abs(mono - boot) < MS, "gap-or-suspend")
     require(wall >= 0 and abs(wall - mono) < 3 * MS, "wall-discontinuity")
     require(
         raw >= 0 and abs(raw - mono) * 1_000_000 <= raw * 2101 + MS * 1_000_000,
