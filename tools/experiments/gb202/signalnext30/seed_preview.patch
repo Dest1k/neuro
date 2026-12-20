@@ -1,0 +1,28 @@
+--- a/include/neuro/miner_ledger.hpp
++++ b/include/neuro/miner_ledger.hpp
+@@ -39,6 +39,9 @@
+     std::uint64_t next_connection();
+     std::uint64_t connection() const;
+
++    // Read-only preview for an already hot job. No checkpoint, counter or
++    // reservation changes. Empty when the job has no hot next-series counter.
++    std::optional<Seed> preview_next_seed(const Job& job) const;
+     // Continues an open series for this job or durably reserves the next seed.
+     // Connection and gzip are transport and do not change the job identity.
+     // With precover_new, publish a new seed and its on-disk group reservation
+--- a/miner_ledger.cpp
++++ b/miner_ledger.cpp
+@@ -819,1 +819,13 @@
++std::optional<Seed> MinerLedger::preview_next_seed(const Job& job) const {
++    std::lock_guard<std::mutex> lock(impl_->mutex);
++    require(!impl_->poisoned, "ledger is poisoned");
++    validate_job(job);
++    const auto fp = fingerprint(job);
++    const auto& state = impl_->state;
++    const auto progress = std::find_if(state.jobs.begin(), state.jobs.end(),
++                                       [&](const JobProgress& item) { return item.fingerprint == fp; });
++    if (progress == state.jobs.end()) return std::nullopt;
++    return derive_seed(state.root, fp, progress->next_series);
++}
++
+ MinerPlan MinerLedger::claim(const Job& job, bool precover_new, bool precover_window) {
