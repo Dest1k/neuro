@@ -1,0 +1,32 @@
+--- a/native/include/neuro/attempt_profile.hpp
++++ b/native/include/neuro/attempt_profile.hpp
+@@ -33,4 +33,16 @@
+         std::uint64_t gaps = 0;
+     };
++#ifdef NEURO_HOSTMARKS47
++#define NEURO_H47_STR_IMPL(x) #x
++#define NEURO_H47_STR(x) NEURO_H47_STR_IMPL(x)
++    static_assert(sizeof(NEURO_H47_STR(NEURO_HOSTMARKS47)) == 2 &&
++                  (NEURO_H47_STR(NEURO_HOSTMARKS47)[0] == '0' || NEURO_H47_STR(NEURO_HOSTMARKS47)[0] == '1'),
++                  "NEURO_HOSTMARKS47 must be exactly 0 or 1");
++#undef NEURO_H47_STR
++#undef NEURO_H47_STR_IMPL
++    static constexpr bool host_only = NEURO_HOSTMARKS47 == 1;
++#else
++    static constexpr bool host_only = false;
++#endif
+     static constexpr std::uint64_t warmup = 256;
+     static constexpr std::uint64_t stride = 61; // Coprime to the 64-attempt series.
+@@ -59,5 +71,5 @@
+
+     void begin(bool first_in_series) {
+-        sample = attempts >= warmup && (attempts - warmup) % stride == 0;
++        sample = !host_only && attempts >= warmup && (attempts - warmup) % stride == 0;
+         rollover = first_in_series;
+         sample_us = {};
+@@ -100,4 +112,5 @@
+
+     void write(std::ostream& out) const {
++        if constexpr (host_only) out << "NHOSTMARKS47 1\n";
+         for (const auto& h : hits) {
+             out << "NHIT1";
