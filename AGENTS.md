@@ -2,14 +2,25 @@
 
 ## Current owner decision · 21 December 2026 · LOCAL13
 
-Astra may develop, verify and accept local admission without confirmed UTC
-**only for synthetic GPU0 work inside one VM**. Start with Kraken T → C.
-Sol alone checks the site, protects any recovery in progress and operates
-Gooxi and Spark. No run follows from this directive alone. Use the existing
-qualified path or a verified local path with fresh single-use permits,
-monotonic deadlines, process and VM continuity across pauses and restores,
-revocation, hardware/VRAM checks, inference priority, actual GPU release,
-protected delivery and independent service recovery. Prove these before use.
+**Engineering sufficiency.** First measure Kraken T → C on GPU0. Then
+optimize throughput and test coexistence with inference. For any proposed
+blocker identify the concrete harm, whether it can occur on this installation,
+how [LIVECT10](docs/gb202-livect10-20261219.md) handled it and whether a
+standard control or an operational restriction during the trial suffices.
+Remove redundant team rules. Require stronger local safeguards only for a
+specific additional risk. Do not expand experiments unless the result can
+change the next launch decision. If an owner requirement really must change,
+describe the practical risk and the smallest change in plain language.
+
+Astra may accept a verified alternative to UTC qualification **only for
+synthetic GPU0 work inside one VM**. Distinguish a disk rollback, a live
+restore including VFIO device state, and an ordinary pause. Assess each
+against the actual configuration. No blanket requirement for an external
+GPU interlock. Preserve fresh single-use authority, monotonic deadlines,
+revocation, current boot and process identity, hardware and VRAM limits,
+data and access controls, protected delivery, inference priority, actual
+GPU release and independent automatic service recovery with verification.
+Sol alone checks and operates Gooxi and Spark. Verify operational readiness before launch.
 The full UTC error limit below 250 ms stays on the original path and all
 other classes. Keep Spark separate. Offset observation may run without
 correction. Do not start clock recovery solely to qualify a local run.

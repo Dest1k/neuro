@@ -2,6 +2,13 @@
 
 [Current owner decision](../AGENTS.md) · [operational boundaries](gb202-clockaccess42-20261219.md)
 
+On every resume apply the current engineering sufficiency rule in AGENTS.md.
+For a new blocker compare harm, local feasibility, the successful LIVECT10
+controls and the simplest sufficient remedy. Distinguish pause from disk
+rollback and live VFIO restore. Earlier proposals for an unconditional
+device interlock are historical. Only risks added by the local path can
+justify stricter checks. Keep owner protections and prioritize T → C.
+
 The owner accepted reorganization and lifted its pause for NEURO (RESUME12).
 POWERBACK11 verified a user response after power restoration. VM time was
 unqualified. Reconcile current effects and the live checks with Sol's ledger.
