@@ -1,0 +1,84 @@
+--- a/native/cuda/mining_cuda.cu
++++ b/native/cuda/mining_cuda.cu
+@@ -45,6 +45,36 @@
+ #undef NEURO_PLE88_STRINGIFY_IMPL
+ #endif
+
++#if defined(NEURO_LEASETILE89)
++#define NEURO_LT89_STRINGIFY_IMPL(value) #value
++#define NEURO_LT89_STRINGIFY(value) NEURO_LT89_STRINGIFY_IMPL(value)
++namespace {
++constexpr bool leasetile89_literal(const char* value) {
++    return (value[0] == '0' || value[0] == '1') && value[1] == '\0';
++}
++}
++static_assert(leasetile89_literal(NEURO_LT89_STRINGIFY(NEURO_LEASETILE89)),
++              "NEURO_LEASETILE89 must be exactly 0 or 1");
++#if NEURO_LEASETILE89 == 1
++#ifndef NEURO_PACKCACHE85
++#error "NEURO_LEASETILE89=1 requires NEURO_PACKCACHE85=1"
++#else
++static_assert(leasetile89_literal(NEURO_LT89_STRINGIFY(NEURO_PACKCACHE85)) &&
++              NEURO_LT89_STRINGIFY(NEURO_PACKCACHE85)[0] == '1',
++              "NEURO_LEASETILE89=1 requires NEURO_PACKCACHE85=1");
++#endif
++#ifndef NEURO_PACKLEASE88
++#error "NEURO_LEASETILE89=1 requires NEURO_PACKLEASE88=1"
++#else
++static_assert(leasetile89_literal(NEURO_LT89_STRINGIFY(NEURO_PACKLEASE88)) &&
++              NEURO_LT89_STRINGIFY(NEURO_PACKLEASE88)[0] == '1',
++              "NEURO_LEASETILE89=1 requires NEURO_PACKLEASE88=1");
++#endif
++#endif
++#undef NEURO_LT89_STRINGIFY
++#undef NEURO_LT89_STRINGIFY_IMPL
++#endif
++
+ namespace neuro::host {
+ namespace {
+
+@@ -367,13 +397,16 @@
+
+ // Pack only on a Bt cache miss. Walk consecutive 128-row K64 panels.
+ // The source can be the row-major copy currently owned by bt_fallback.
+-void pack_compact_rows(std::int8_t* destination, const std::int8_t* src, int rows) {
++template<int RowBlock>
++inline void pack_compact_rows(std::int8_t* destination, const std::int8_t* src, int rows) {
+     for (int base = 0; base < rows; base += 128) {
+-        for (int k0 = 0; k0 < fullk::inner; k0 += 64) {
+-            for (int p = base; p < base + 128; ++p) {
+-                const auto* row = src + compact::bt_row(p) * fullk::inner;
+-                for (int k = k0; k < k0 + 64; k += 16)
+-                    std::memcpy(destination + compact::offset(p, k), row + k, 16);
++        for (int block = base; block < base + 128; block += RowBlock) {
++            for (int k0 = 0; k0 < fullk::inner; k0 += 64) {
++                for (int p = block; p < block + RowBlock; ++p) {
++                    const auto* row = src + compact::bt_row(p) * fullk::inner;
++                    for (int k = k0; k < k0 + 64; k += 16)
++                        std::memcpy(destination + compact::offset(p, k), row + k, 16);
++                }
+             }
+         }
+     }
+@@ -381,7 +414,7 @@
+
+ void pack_compact_bt(Uploads& uploads, const std::int8_t* src, int rows) {
+     std::vector<std::int8_t> packed(static_cast<std::size_t>(rows) * fullk::inner);
+-    pack_compact_rows(packed.data(), src, rows);
++    pack_compact_rows<128>(packed.data(), src, rows);
+     uploads.bt_fallback.swap(packed);
+ }
+
+@@ -409,7 +442,11 @@
+     // Fill a default-initialized array directly, then publish the immutable
+     // owner. No zero-fill of the target buffer and no whole-buffer copy.
+     std::unique_ptr<std::int8_t[]> bytes(new std::int8_t[bt_count]);
+-    pack_compact_rows(bytes.get(), view->data(), input.shape.cols);
++#if defined(NEURO_LEASETILE89) && NEURO_LEASETILE89 == 1
++    pack_compact_rows<16>(bytes.get(), view->data(), input.shape.cols);
++#else
++    pack_compact_rows<128>(bytes.get(), view->data(), input.shape.cols);
++#endif
+     auto packed = std::make_shared<const PackedBtOwner>(std::move(bytes), bt_count);
+ #else
+     auto packed = std::make_shared<PackedBtOwner>();
