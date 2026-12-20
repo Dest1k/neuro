@@ -1,0 +1,78 @@
+[
+  {
+    "unit": 1241,
+    "accepted": true,
+    "return_ns": 1180552949,
+    "margin_ns": 119447051,
+    "full_ns": 21312181513,
+    "external_first_to_decision_ns": 1160698204,
+    "pause_to_exit_ns": 1755966146,
+    "pause_to_decision_ns": 2843368595,
+    "final_response_ns": 13348258608,
+    "upper_millippm": 19971600
+  },
+  {
+    "unit": 1242,
+    "accepted": false,
+    "return_ns": 1302512887,
+    "margin_ns": -2512887,
+    "full_ns": 21356143696,
+    "external_first_to_decision_ns": 1283373771,
+    "pause_to_exit_ns": 1669628575,
+    "pause_to_decision_ns": 2881678746,
+    "final_response_ns": 13516383168,
+    "upper_millippm": 19971778
+  },
+  {
+    "unit": 1243,
+    "accepted": true,
+    "return_ns": 1191146010,
+    "margin_ns": 108853990,
+    "full_ns": 21343733757,
+    "external_first_to_decision_ns": 1171157574,
+    "pause_to_exit_ns": 1811942768,
+    "pause_to_decision_ns": 2905470687,
+    "final_response_ns": 13392366487,
+    "upper_millippm": 19971961,
+    "pause_to_response_ns": 831483301
+  },
+  {
+    "unit": 1244,
+    "accepted": true,
+    "return_ns": 1214133233,
+    "margin_ns": 85866767,
+    "full_ns": 21367737089,
+    "external_first_to_decision_ns": 1187062045,
+    "pause_to_exit_ns": 3295810079,
+    "pause_to_decision_ns": 4394870709,
+    "final_response_ns": 14977977693,
+    "upper_millippm": 19971473,
+    "pause_to_response_ns": 748249230,
+    "from_regulator_fault_ns": {
+      "absence_check": [
+        742972939,
+        744931405
+      ],
+      "response": [
+        744959832,
+        746918298
+      ],
+      "rate_syscall": [
+        3291953305,
+        3294479147
+      ],
+      "exit": [
+        3292520681,
+        3294479147
+      ],
+      "fourth": [
+        4375329237,
+        4377287703
+      ],
+      "decision": [
+        4391581311,
+        4393539777
+      ]
+    }
+  }
+]

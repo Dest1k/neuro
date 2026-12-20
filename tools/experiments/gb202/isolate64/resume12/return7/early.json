@@ -1,0 +1,72 @@
+[
+  {
+    "unit": 1245,
+    "accepted": true,
+    "return_ns": 1206671660,
+    "margin_ns": 93328340,
+    "full_ns": 21369438325,
+    "external_first_to_decision_ns": 1183926407,
+    "pause_to_exit_ns": 3256682122,
+    "pause_to_decision_ns": 4355302215,
+    "final_response_ns": 15290967719,
+    "upper_millippm": 19971765,
+    "from_regulator_fault_ns": {
+      "delete_syscall_and_ack": [
+        4788038974,
+        4805144709
+      ],
+      "response": [
+        4795042587,
+        4806763114
+      ],
+      "rate_syscall": [
+        3242634511,
+        3254890898
+      ],
+      "decision": [
+        4341790464,
+        4353510991
+      ],
+      "independent_confirmation_complete": [
+        4935074394,
+        4946794921
+      ]
+    },
+    "revoke_to_confirmation_ns": 4348167092
+  },
+  {
+    "unit": 1246,
+    "accepted": true,
+    "return_ns": 1207442206,
+    "margin_ns": 92557794,
+    "full_ns": 21341662532,
+    "external_first_to_decision_ns": 1183307619,
+    "pause_to_exit_ns": 3257507853,
+    "pause_to_decision_ns": 4355691998,
+    "final_response_ns": 15290535764,
+    "upper_millippm": 19971524,
+    "from_regulator_fault_ns": {
+      "delete_syscall_and_ack": [
+        596921844,
+        604389147
+      ],
+      "response": [
+        4804799510,
+        4806942685
+      ],
+      "rate_syscall": [
+        3254132870,
+        3256586719
+      ],
+      "decision": [
+        4352627689,
+        4354770864
+      ],
+      "independent_confirmation_complete": [
+        4927009482,
+        4929152657
+      ]
+    },
+    "revoke_to_confirmation_ns": 4330285141
+  }
+]
