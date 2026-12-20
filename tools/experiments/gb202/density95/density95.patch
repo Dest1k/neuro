@@ -1,0 +1,103 @@
+--- a/native/cuda/noise_probe.cu
++++ b/native/cuda/noise_probe.cu
+@@ -19,6 +19,21 @@
+ #include <vector>
+
++#if defined(NEURO_DENSITY95)
++#define NEURO_DENSITY95_STRINGIFY_IMPL(value) #value
++#define NEURO_DENSITY95_STRINGIFY(value) NEURO_DENSITY95_STRINGIFY_IMPL(value)
++#endif
++
+ namespace {
+
++#if defined(NEURO_DENSITY95)
++constexpr bool density95_literal(const char* value) {
++    return (value[0] == '0' || value[0] == '1') && value[1] == '\0';
++}
++static_assert(density95_literal(NEURO_DENSITY95_STRINGIFY(NEURO_DENSITY95)),
++              "NEURO_DENSITY95 must be exactly 0 or 1");
++#undef NEURO_DENSITY95_STRINGIFY
++#undef NEURO_DENSITY95_STRINGIFY_IMPL
++#endif
++
+ void check_cuda(cudaError_t error, const char* operation) {
+     if (error != cudaSuccess)
+@@ -58,4 +73,9 @@
+
+ constexpr int compact_repeats = 64;
++#if defined(NEURO_DENSITY95) && NEURO_DENSITY95 == 1
++constexpr std::uint32_t compact_timed_attempt = 63u;
++#else
++constexpr std::uint32_t compact_timed_attempt = 7u;
++#endif
+
+ struct EventPair {
+@@ -116,5 +136,9 @@
+ }
+
++#if defined(NEURO_DENSITY95) && NEURO_DENSITY95 == 1
++int check_compact(double* timed_seconds, std::uint32_t& nonempty_quads) {
++#else
+ int check_compact(double* timed_seconds = nullptr) {
++#endif
+     constexpr int rows = 1536, cols = 5120, inner = neuro::fullk::inner;
+     constexpr int slots = 64;
+@@ -197,5 +221,5 @@
+         };
+         verify("compact noisy A");
+-        if (attempt == 7) {
++        if (attempt == compact_timed_attempt) {
+             if (timed_seconds) {
+                 check_cuda(launch(true), "warm compact packed fuse");
+@@ -220,5 +244,16 @@
+                 }
+                 verify_packed("post-interval compact noisy A");
++#if defined(NEURO_DENSITY95) && NEURO_DENSITY95 == 1
++                nonempty_quads = 0;
++                // Repeated rows leave old slots unmapped. Count each group once.
++                for (int row = 0; row < rows; row += 4) {
++                    if (map.slot[row] || map.slot[row + 1] ||
++                        map.slot[row + 2] || map.slot[row + 3])
++                        ++nonempty_quads;
++                }
++#endif
+             }
++        }
++        if (attempt == 7) {
+             // Force a repeated logical row even when this seed has no collisions.
+             assign(prepared.mutation_rows.back(), slots);
+@@ -301,15 +336,34 @@
+             throw std::runtime_error("noise fuse probe expects SM120");
+         double compact_seconds = 0.0;
++#if defined(NEURO_DENSITY95) && NEURO_DENSITY95 == 1
++        std::uint32_t nonempty_quads = 0;
++#endif
+         const int compared = check_shape(device, 128, 128, 0) + check_shape(device, 1024, 1024, 0) +
+                              check_shape(device, 1024, 1024, 7) +
+                              (tall ? check_shape(device, 8192, 8192, 63, true) : 0) +
++#if defined(NEURO_DENSITY95) && NEURO_DENSITY95 == 1
++                             (compact ? check_compact(time_compact ? &compact_seconds : nullptr,
++                                                      nonempty_quads) : 0);
++#else
+                              (compact ? check_compact(time_compact ? &compact_seconds : nullptr) : 0);
++#endif
+         if (time_compact) {
+             if (!(compact_seconds > 0) || !std::isfinite(compact_seconds))
+                 throw std::runtime_error("invalid compact CUDA event interval");
++#if defined(NEURO_DENSITY95) && NEURO_DENSITY95 == 1
++            if (!nonempty_quads || nonempty_quads > compact_timed_attempt + 1)
++                throw std::runtime_error("invalid compact nonempty quad count");
++#endif
+             std::cout << "{\"schema\":\"neuro.noise_fuse_probe.v1\",\"status\":\"PASS\",\"exact\":true,"
+                       << "\"compared\":" << compared
+                       << ",\"mode\":\"time-compact\","
++#if defined(NEURO_DENSITY95) && NEURO_DENSITY95 == 1
++                      << "\"workload\":\"resident packed_output 1536x5120 attempt "
++                      << compact_timed_attempt << " original map\","
++                      << "\"attempt_index\":" << compact_timed_attempt << ','
++                      << "\"nonempty_quads\":" << nonempty_quads << ','
++#else
+                       << "\"workload\":\"resident packed_output 1536x5120 attempt 7 normal map\","
++#endif
+                       << "\"timer\":\"cuda_events\","
+                       << "\"timed_fuse_calls\":" << compact_repeats << ','
