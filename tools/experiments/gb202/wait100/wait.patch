@@ -1,0 +1,476 @@
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -28,6 +28,10 @@
+     OR NEURO_FUSEWIDTH38 OR NEURO_BTVIEW41 OR NEURO_STOREC42))
+   message(FATAL_ERROR "NEURO_PININDEX44 requires the standard CUDA profile without other panel experiments")
+ endif()
++set(NEURO_WAIT100 "0" CACHE STRING "Wait for a completion event after pinned index transfer (0 or 1)")
++if(NOT "${NEURO_WAIT100}" MATCHES "^[01]$" OR (NEURO_WAIT100 AND NOT NEURO_PININDEX44))
++  message(FATAL_ERROR "NEURO_WAIT100 must be 0 or 1 and requires NEURO_PININDEX44 when enabled")
++endif()
+ option(NEURO_BTFRAG45 "Consume one packed Bt fragment at a time in the compact full-K kernel" OFF)
+ if(NEURO_BTFRAG45 AND (NOT NEURO_ENABLE_CUDA OR NEURO_GB202GEO1 OR NEURO_ROWUPLOAD37
+     OR NEURO_FUSEWIDTH38 OR NEURO_BTVIEW41 OR NEURO_STOREC42 OR NEURO_PININDEX44))
+@@ -335,7 +339,7 @@
+     target_compile_definitions(neuro_mining_cuda PRIVATE NEURO_BTVIEW41=1)
+   endif()
+   if(NEURO_PININDEX44)
+-    target_compile_definitions(neuro_mining_cuda PRIVATE NEURO_PININDEX44=1)
++    target_compile_definitions(neuro_mining_cuda PRIVATE NEURO_PININDEX44=1 NEURO_WAIT100=${NEURO_WAIT100})
+     if(TARGET neuro_miner)
+       target_compile_definitions(neuro_miner PRIVATE NEURO_PININDEX44=1)
+     endif()
+--- a/native/cuda/mining_cuda.cu
++++ b/native/cuda/mining_cuda.cu
+@@ -38,6 +38,10 @@
+     int cols = 0;
+     bool sparse = false;
+     cudaStream_t stream = nullptr;
++#if defined(NEURO_WAIT100) && NEURO_WAIT100 == 1
++    cudaEvent_t index_wait_event = nullptr;
++    cudaError_t index_cleanup = cudaSuccess;
++#endif
+     std::int8_t* a = nullptr;
+     std::int8_t* bt = nullptr;
+     std::int8_t* signal = nullptr;
+@@ -68,6 +72,10 @@
+     if (item.final_c) record(cudaFree(item.final_c));
+     if (item.jackpot) record(cudaFree(item.jackpot));
+     if (item.staging) record(cudaFreeHost(item.staging));
++#if defined(NEURO_WAIT100) && NEURO_WAIT100 == 1
++    record(item.index_cleanup);
++    if (item.index_wait_event) record(cudaEventDestroy(item.index_wait_event));
++#endif
+     if (item.stream) record(cudaStreamDestroy(item.stream));
+     item = {};
+     return first;
+@@ -86,6 +94,14 @@
+     if (item.pairs) cudaFree(item.pairs);
+     if (item.jackpot) cudaFree(item.jackpot);
+     if (item.staging) cudaFreeHost(item.staging);
++#if defined(NEURO_WAIT100) && NEURO_WAIT100 == 1
++    if (item.index_wait_event) {
++        // The suspend hook is noexcept. Report cleanup failure on the next
++        // use or full release, without a second destroy of an uncertain handle.
++        item.index_cleanup = cudaEventDestroy(item.index_wait_event);
++        item.index_wait_event = nullptr;
++    }
++#endif
+     item.a = nullptr;
+     item.bt = nullptr;
+     item.signal = nullptr;
+@@ -123,13 +139,33 @@
+     if (item.device == device && item.rows == shape.rows && item.cols == shape.cols && item.sparse == sparse && item.a &&
+         item.signal && item.uniform && item.pairs && item.transcript && item.jackpot)
+         return;
++#if defined(NEURO_WAIT100) && NEURO_WAIT100 == 1
++    check(item.index_cleanup, "previous jackpot index cleanup");
++#endif
+     if (item.device != device || item.stream == nullptr) {
+-        check(release(item), "release old CUDA buffers");
++#if defined(NEURO_WAIT100) && NEURO_WAIT100 == 1
++        if (item.device >= 0 && item.device != device && item.index_wait_event) {
++            const int previous = item.device;
++            check(cudaSetDevice(previous), "select previous wait device");
++            const auto freed = release(item);
++            if (freed != cudaSuccess) {
++                // Preserve the reclaim target. Never retry a failed destroy.
++                item.device = previous;
++                item.index_cleanup = freed;
++            }
++            check(cudaSetDevice(device), "select new wait device");
++            check(freed, "release previous wait device");
++        } else
++#endif
++            check(release(item), "release old CUDA buffers");
+         check(cudaStreamCreateWithFlags(&item.stream, cudaStreamNonBlocking),
+               "cudaStreamCreateWithFlags");
+         item.device = device;
+     } else {
+         release_memory(item);
++#if defined(NEURO_WAIT100) && NEURO_WAIT100 == 1
++        check(item.index_cleanup, "destroy jackpot index wait event");
++#endif
+     }
+     const bool matrices = cudaMalloc(reinterpret_cast<void**>(&item.a), a_count) == cudaSuccess
+         && cudaMalloc(reinterpret_cast<void**>(&item.bt), bt_count) == cudaSuccess
+@@ -235,7 +271,22 @@
+           "download jackpot index");
+     if (issue) issue->mark(HostSubmission::sync);
+     if (events) events->record(4);
+-    check(cudaStreamSynchronize(resident.stream), "complete jackpot scan");
++#if defined(NEURO_WAIT100) && NEURO_WAIT100 == 1
++    if (pinned_index) {
++        if (!resident.index_wait_event) {
++            cudaEvent_t event = nullptr;
++            constexpr unsigned flags = cudaEventDisableTiming | cudaEventBlockingSync;
++            check(cudaEventCreateWithFlags(&event, flags),
++                  "create jackpot index wait event");
++            resident.index_wait_event = event;
++        }
++        check(cudaEventRecord(resident.index_wait_event, resident.stream),
++              "record jackpot index wait event");
++        check(cudaEventSynchronize(resident.index_wait_event),
++              "complete jackpot index transfer");
++    } else
++#endif
++        check(cudaStreamSynchronize(resident.stream), "complete jackpot scan");
+     // Include the host read in sync_index. Never consume a failed transfer.
+     if (pinned_index) std::memcpy(&index, pinned_index, sizeof(index));
+     if (issue) issue->mark(HostSubmission::done);
+--- a/tools/experiments/gb202/pinindex44/fake_cuda.hpp
++++ b/tools/experiments/gb202/pinindex44/fake_cuda.hpp
+@@ -24,18 +24,43 @@
+ constexpr auto offset = h::batch_capacity(shape) * f::inner;
+ constexpr unsigned miss = 0xffffffffu;
+ static unsigned result = miss, allocations, frees, launches, syncs;
++static unsigned event_creates, event_destroys, event_records, event_waits;
+ static char* staging;
+ static void* pending;
+ static bool expect_slot, fail_alloc, fail_copy, fail_sync;
++static bool fail_event_create, fail_event_record, fail_event_sync;
++static bool event_live, event_recorded;
++static char event_token, stream_tokens[2], sample_tokens[6];
++static int device, event_device;
++static unsigned marks, sampled, measured, retired, resets;
++static bool fail_destroy, stream_live;
++static cudaStream_t pending_stream;
++static cudaStream_t current() { return reinterpret_cast<cudaStream_t>(&stream_tokens[device]); }
++static cudaEvent_t mark(unsigned i) {
++    assert(i < 6);
++    return reinterpret_cast<cudaEvent_t>(&sample_tokens[i]);
++}
+
+ extern "C" {
+-cudaError_t __wrap_cudaSetDevice(int) { return cudaSuccess; }
++cudaError_t __wrap_cudaSetDevice(int d) { assert(d == 0 || d == 1); device = d; return cudaSuccess; }
++cudaError_t __wrap_cudaDeviceReset() {
++    assert(!event_live && !pending && !staging && !stream_live);
++    ++resets;
++    return cudaSuccess;
++}
++cudaError_t __wrap_cudaStreamDestroy(cudaStream_t s) {
++    assert(stream_live && s && !event_live && !pending && !staging);
++    stream_live = false;
++    return cudaSuccess;
++}
+ cudaError_t __wrap_cudaGetDeviceProperties(cudaDeviceProp* p, int) {
+     p->major = 12; p->minor = 0; p->warpSize = 32;
+     return cudaSuccess;
+ }
+ cudaError_t __wrap_cudaStreamCreateWithFlags(cudaStream_t* s, unsigned) {
+-    *s = reinterpret_cast<cudaStream_t>(&syncs);
++    assert(!stream_live);
++    stream_live = true;
++    *s = current();
+     return cudaSuccess;
+ }
+ cudaError_t __wrap_cudaMalloc(void** p, std::size_t n) {
+@@ -59,20 +84,82 @@
+     return cudaSuccess;
+ }
+ cudaError_t __wrap_cudaMemsetAsync(void*, int, std::size_t, cudaStream_t) { return cudaSuccess; }
+-cudaError_t __wrap_cudaMemcpyAsync(void* dst, const void*, std::size_t n, cudaMemcpyKind kind, cudaStream_t) {
++cudaError_t __wrap_cudaMemcpyAsync(void* dst, const void*, std::size_t n, cudaMemcpyKind kind, cudaStream_t stream) {
+     if (kind == cudaMemcpyHostToDevice) return cudaSuccess;
+     assert(kind == cudaMemcpyDeviceToHost && n == sizeof(result) && !pending);
+     assert(expect_slot == (staging && dst == staging + offset));
+     if (std::exchange(fail_copy, false)) return cudaErrorInvalidValue;
++    assert(stream_live && stream == current() && !event_recorded);
++    pending_stream = stream;
+     pending = dst;
+     return cudaSuccess;
+ }
+-cudaError_t __wrap_cudaStreamSynchronize(cudaStream_t) {
++cudaError_t __wrap_cudaStreamSynchronize(cudaStream_t stream) {
++    assert(stream_live && stream == current() && (!pending || stream == pending_stream));
++    event_recorded = false;
+     ++syncs;
+     if (std::exchange(fail_sync, false)) return cudaErrorUnknown;
+     if (pending) std::memcpy(std::exchange(pending, nullptr), &result, sizeof(result));
+     return cudaSuccess;
+ }
++cudaError_t __wrap_cudaEventCreate(cudaEvent_t* event) {
++    if (retired == 6) marks = sampled = measured = retired = 0;
++    *event = mark(marks++);
++    return cudaSuccess;
++}
++cudaError_t __wrap_cudaEventElapsedTime(float* ms, cudaEvent_t a, cudaEvent_t b) {
++    assert(!pending && marks == 6 && measured + 1 < sampled);
++    assert(a == mark(measured) && b == mark(measured + 1));
++    *ms = static_cast<float>(++measured);
++    return cudaSuccess;
++}
++cudaError_t __wrap_cudaEventCreateWithFlags(cudaEvent_t* event, unsigned flags) {
++    assert(event && !event_live && flags == (cudaEventDisableTiming | cudaEventBlockingSync));
++    if (std::exchange(fail_event_create, false)) return cudaErrorUnknown;
++    *event = reinterpret_cast<cudaEvent_t>(&event_token);
++    event_device = device;
++    event_live = true;
++    event_recorded = false;
++    ++event_creates;
++    return cudaSuccess;
++}
++cudaError_t __wrap_cudaEventRecord(cudaEvent_t event, cudaStream_t stream) {
++    assert(stream_live && stream == current());
++    if (event != reinterpret_cast<cudaEvent_t>(&event_token)) {
++        assert(marks == 6 && !retired && event == mark(sampled));
++        assert((sampled == 4) == (pending != nullptr));
++        ++sampled;
++        return cudaSuccess;
++    }
++    assert(event_live && event_device == device && pending && !event_recorded);
++    assert(stream == pending_stream && (marks == retired || sampled == 5));
++    if (std::exchange(fail_event_record, false)) return cudaErrorUnknown;
++    event_recorded = true;
++    ++event_records;
++    return cudaSuccess;
++}
++cudaError_t __wrap_cudaEventSynchronize(cudaEvent_t event) {
++    assert(event == reinterpret_cast<cudaEvent_t>(&event_token) && event_live && event_recorded && pending);
++    assert(event_device == device);
++    event_recorded = false;
++    ++event_waits;
++    if (std::exchange(fail_event_sync, false)) return cudaErrorUnknown;
++    std::memcpy(std::exchange(pending, nullptr), &result, sizeof(result));
++    return cudaSuccess;
++}
++cudaError_t __wrap_cudaEventDestroy(cudaEvent_t event) {
++    if (event != reinterpret_cast<cudaEvent_t>(&event_token)) {
++        assert(marks == 6 && event == mark(retired));
++        ++retired;
++        return cudaSuccess;
++    }
++    assert(event_live && event_device == device && !pending);
++    event_live = false;
++    event_recorded = false;
++    ++event_destroys;
++    if (std::exchange(fail_destroy, false)) return cudaErrorUnknown;
++    return cudaSuccess;
++}
+ cudaError_t __wrap_cudaMemcpy2DAsync(void* dst, std::size_t pitch, const void*, std::size_t,
+                                     std::size_t width, std::size_t rows, cudaMemcpyKind, cudaStream_t) {
+     assert(!pending && width == pitch && pitch == sizeof(unsigned) && rows == f::milestones);
+--- a/tools/experiments/gb202/pinindex44/readback.cpp
++++ b/tools/experiments/gb202/pinindex44/readback.cpp
+@@ -2,7 +2,11 @@
+ #include "fake_cuda.hpp"
+
+ cudaError_t f::launch_fullk(const std::int8_t*, const std::int8_t*, std::uint32_t*,
+-                           std::int32_t*, Shape, cudaStream_t) { std::abort(); }
++                           std::int32_t*, Shape panel, cudaStream_t) {
++    assert(!expect_slot && panel.rows == 128 && panel.cols == 128);
++    ++launches;
++    return cudaSuccess;
++}
+
+ int main() {
+     f::Input in{};
+@@ -23,9 +27,22 @@
+     expect_slot = fail_alloc = true;
+     reject();
+     assert(!staging && !launches);
+-    assert(!run().jackpot_hit && allocations == 1);
++    constexpr unsigned via_event = NEURO_WAIT100;
++    const auto profiled = [&](bool winner) {
++        const auto waits = event_waits, records = event_records, streams = syncs;
++        h::CudaSample sample{};
++        auto answer = h::detail::compute_pinned_winner(in, 0, &sample, &issue);
++        assert(answer.jackpot_hit == winner && !pending && !event_recorded);
++        assert(event_waits == waits + via_event && event_records == records + via_event);
++        assert(syncs == streams + 1 - via_event + winner);
++        assert(retired == 6 && measured == 4u + winner && sampled == 5u + winner);
++        assert(sample.index_us == 4000 && sample.winner_us == (winner ? 5000 : 0));
++        return answer;
++    };
++    profiled(false);
++    assert(allocations == 1);
+     result = f::tile_count(shape) - 1;
+-    const auto hit = run();
++    const auto hit = profiled(true);
+     assert(hit.jackpot_hit && hit.winner && hit.jackpot_row == 1528 && hit.jackpot_col == 5104);
+     assert(hit.winner->words.back() == 0x5a5a5a5au);
+     ++result;
+@@ -34,30 +51,162 @@
+     fail_copy = true;
+     reject();
+     assert(issue.marks[h::HostSubmission::done] == h::HostSubmission::Clock::time_point{});
++#if defined(NEURO_WAIT100) && NEURO_WAIT100 == 1
++    const auto prior_waits = event_waits;
++    fail_event_sync = true;
++#else
+     fail_sync = true;
++#endif
+     const auto prior = syncs;
+     reject();
++#if defined(NEURO_WAIT100) && NEURO_WAIT100 == 1
++    assert(event_waits == prior_waits + 1);
++#endif
+     assert(syncs >= prior + 2 && issue.marks[h::HostSubmission::done] == h::HostSubmission::Clock::time_point{});
+     assert(run().jackpot_hit && allocations == 1);
++#if defined(NEURO_WAIT100) && NEURO_WAIT100 == 1
++    // A failed record leaves no completed transfer and no consumed result.
++    result = 0;
++    fail_event_record = true;
++    const auto prior_records = event_records;
++    reject();
++    assert(event_records == prior_records && event_live && !pending);
++    assert(issue.marks[h::HostSubmission::done] == h::HostSubmission::Clock::time_point{});
++    // The ordinary post-index stream wait still reports its own failure.
++    fail_sync = true;
++    const auto prior_stream_syncs = syncs;
++    reject();
++    assert(syncs >= prior_stream_syncs + 2);
++    assert(event_creates == 1 && event_live);
++#endif
+     // A one-panel batch shares the index slot. Its returned result owns its
+     // value even when the next controlled call overwrites the slot.
++#if defined(NEURO_WAIT100) && NEURO_WAIT100 == 1
++    const auto batch_creates = event_creates;
++    const auto batch_destroys = event_destroys;
++    const auto batch_records = event_records;
++    const auto batch_waits = event_waits;
++#endif
+     result = 123;
+     const auto batch = h::scan_cuda_batch(1, [&] { return &in; }, 0);
++#if defined(NEURO_WAIT100) && NEURO_WAIT100 == 1
++    assert(event_creates == batch_creates && event_destroys == batch_destroys &&
++           event_records == batch_records && event_waits == batch_waits);
++#endif
+     result = miss;
+     assert(!run().jackpot_hit && allocations == 1);
+     assert(batch.size() == 1 && batch.front() == 123);
++#if defined(NEURO_WAIT100) && NEURO_WAIT100 == 1
++    const auto ordinary_creates = event_creates;
++    const auto ordinary_destroys = event_destroys;
++    const auto ordinary_records = event_records;
++    const auto ordinary_waits = event_waits;
++#endif
+     result = 0;
+     expect_slot = false;
+     assert(h::compute_cuda(in, 0, h::TranscriptDownload::winner).jackpot_hit);
+     assert(h::scan_resident_jackpot(in.a_noise_seed.data(), in.jackpot_bound.data(), shape, 0) == 0);
++#if defined(NEURO_WAIT100) && NEURO_WAIT100 == 1
++    assert(event_creates == ordinary_creates && event_destroys == ordinary_destroys &&
++           event_records == ordinary_records && event_waits == ordinary_waits);
++    const auto suspend_destroys = event_destroys;
++    assert(event_live);
++#endif
+     h::suspend_compute();
+     assert(frees == 1 && !staging);
++#if defined(NEURO_WAIT100) && NEURO_WAIT100 == 1
++    assert(!event_live && event_destroys == suspend_destroys + 1);
++#endif
+     h::resume_compute();
+     expect_slot = true;
+     result = miss;
++#if defined(NEURO_WAIT100) && NEURO_WAIT100 == 1
++    // A new event is created lazily after the old one was released.
++    fail_event_create = true;
++    const auto failed_creates = event_creates;
++    reject();
++    assert(event_creates == failed_creates && !event_live && !pending);
++    assert(issue.marks[h::HostSubmission::done] == h::HostSubmission::Clock::time_point{});
++    const auto final_creates = event_creates;
++#endif
+     assert(!run().jackpot_hit && allocations == 2);
++#if defined(NEURO_WAIT100) && NEURO_WAIT100 == 1
++    assert(event_creates == final_creates + 1 && event_live);
++    const auto final_destroys = event_destroys;
++#endif
+     h::suspend_compute();
+     assert(frees == allocations && !pending);
++#if defined(NEURO_WAIT100) && NEURO_WAIT100 == 1
++    assert(!event_live && event_destroys == final_destroys + 1);
++    assert(event_creates == 2 && event_destroys == 2);
++#else
++    assert(event_creates == 0 && event_destroys == 0);
++#endif
++    h::resume_compute();
++    // A different shape must fall back even through the opt-in entry.
++    assert(!run().jackpot_hit);
++    const auto records = event_records;
++    f::Input small{};
++    small.shape = {128, 128};
++    small.a.resize(128 * f::inner);
++    small.bt.resize(128 * f::inner);
++    small.device_jackpot = true;
++    expect_slot = false;
++    assert(!h::detail::compute_pinned_winner(small, 0, nullptr, nullptr).jackpot_hit);
++    assert(event_records == records && !event_live && !staging);
++    expect_slot = true;
++    assert(!run().jackpot_hit);
++    const auto created = event_creates, destroyed = event_destroys;
++    assert(!h::detail::compute_pinned_winner(in, 1, nullptr, nullptr).jackpot_hit);
++    assert(device == 1 && event_creates == created + via_event && event_destroys == destroyed + via_event);
++    h::suspend_compute(false);
++    h::reclaim_idle_cuda_context();
+     h::resume_compute();
++    assert(resets == 1 && !event_live && !staging && !stream_live);
++#if NEURO_WAIT100
++    // A failed destroy must surface, including from the noexcept suspend hook.
++    for (bool partial : {false, true}) {
++        assert(!run().jackpot_hit);
++        const auto before = event_destroys;
++        fail_destroy = true;
++        h::suspend_compute(partial);
++        if (partial) {
++            h::resume_compute();
++            const auto prior_launches = launches;
++            reject();
++            assert(launches == prior_launches);
++            h::suspend_compute(false);
++        }
++        bool refused = false;
++        try { h::reclaim_idle_cuda_context(); } catch (const std::runtime_error&) { refused = true; }
++        assert(refused && event_destroys == before + 1 && !fail_destroy);
++        h::resume_compute();
++    }
++    for (bool partial : {false, true}) {
++        assert(!run().jackpot_hit);
++        const auto before = event_destroys;
++        fail_destroy = true;
++        if (partial) {
++            h::suspend_compute();
++            h::resume_compute();
++        }
++        const auto count = launches;
++        for (int d : {1, 0}) {
++            bool refused = false;
++            try { h::detail::compute_pinned_winner(in, d, nullptr, nullptr); }
++            catch (const std::runtime_error&) { refused = true; }
++            assert(refused && launches == count);
++        }
++        const auto before_reset = resets;
++        h::suspend_compute(false);
++        bool refused = false;
++        try { h::reclaim_idle_cuda_context(); } catch (const std::runtime_error&) { refused = true; }
++        assert(refused && device == 0 && resets == before_reset + 1);
++        assert(event_destroys == before + 1 && !fail_destroy);
++        h::resume_compute();
++    }
++    assert(resets == 5);
++#endif
++    assert(frees == allocations && event_creates == event_destroys && !pending && !stream_live);
+     std::puts("PASS simulated readback, host only");
+ }
+--- a/tools/experiments/gb202/pinindex44/run.sh
++++ b/tools/experiments/gb202/pinindex44/run.sh
+@@ -7,12 +7,15 @@
+ trap 'rm -rf -- "$tmp"' EXIT
+ src=../../../../native
+ nv=${CUDA_HOME:-/usr/local/cuda}
++mode=${2:?specify expected WAIT100 mode}
++case "$mode" in 0|1) ;; *) exit 2 ;; esac
+ set --
+ for name in SetDevice GetDeviceProperties StreamCreateWithFlags Malloc Free MallocHost FreeHost \
+-            MemsetAsync MemcpyAsync StreamSynchronize Memcpy2DAsync; do
++            MemsetAsync MemcpyAsync StreamSynchronize Memcpy2DAsync \
++            StreamDestroy DeviceReset EventCreate EventElapsedTime EventCreateWithFlags EventRecord EventSynchronize EventDestroy; do
+     set -- "$@" "-Wl,--wrap=cuda$name"
+ done
+-"${CXX:-c++}" -std=c++17 -O2 -Wall -Wextra -Werror -DNEURO_PININDEX44=1 \
++"${CXX:-c++}" -std=c++17 -O2 -Wall -Wextra -Werror -DNEURO_PININDEX44=1 -DNEURO_WAIT100="$mode" \
+     -I"$src/include" -I"$src/cuda" -I"$nv/include" readback.cpp "$@" -L"$build" \
+     -lneuro_mining_cuda -lneuro_pearl_input -lneuro_pearl_donor -lneuro_blake3 \
+     -lneuro_compute_suspend -L"$nv/lib64" -lcudart_static -lrt -pthread -ldl -o "$tmp/readback"
