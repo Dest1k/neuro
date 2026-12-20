@@ -1,0 +1,11 @@
+[Unit]
+Description=Mask assertions in isolated guest
+DefaultDependencies=no
+Wants=dbus.service
+After=dbus.service
+[Service]
+Type=simple
+ExecStart=/bin/busybox sh /isolate2-run.sh
+StandardOutput=tty
+StandardError=tty
+TTYPath=/dev/console

@@ -1,0 +1,14 @@
+/packages/
+/snap/
+/kernel/
+/chronypkg/
+/local/
+/libstree/
+/logs/
+/images/
+/tmp/
+/units/payload18/
+/tcp_residue
+/checked/*
+!/checked/*.c
+!/checked/*.inc

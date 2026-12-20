@@ -1,0 +1,5 @@
+[Unit]
+Description=Isolated TCG mask verification
+DefaultDependencies=no
+Requires=isolate2-test.service
+Wants=systemd-timesyncd.service dbus-org.freedesktop.timesync1.service chrony.service chronyd.service

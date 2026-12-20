@@ -1,0 +1,5 @@
+[Unit]
+Description=Isolated message bus socket
+DefaultDependencies=no
+[Socket]
+ListenStream=/run/dbus/system_bus_socket

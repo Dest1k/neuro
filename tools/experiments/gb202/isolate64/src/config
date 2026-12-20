@@ -1,0 +1,12 @@
+refclock SOCK /run/chrony/iso.sock refid FAKE precision 0.000001 poll 0 filter 1
+port 0
+cmdport 0
+leapsecmode slew
+maxslewrate 2000
+maxdrift 100
+maxchange 1 0 0
+maxupdateskew 100
+rtcsync
+driftfile /var/lib/chrony/chrony.drift
+pidfile /run/chrony/chronyd.pid
+bindcmdaddress /run/chrony/chronyd.sock

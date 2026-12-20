@@ -1,0 +1,20 @@
+#!/bin/sh
+[ "$$" = 1 ] && [ -f /etc/sol-isolate2 ] || exit 99
+export PATH=/bin:/sbin:/usr/sbin:/usr/bin
+/bin/busybox --install -s /bin
+mount -t proc proc /proc && mount -t devtmpfs devtmpfs /dev && mount -t sysfs sysfs /sys || exit 98
+mount -t tmpfs -o mode=755 tmpfs /run
+exec </dev/console >/dev/console 2>&1
+grep -qw 'sol_isolate2=tcg-only' /proc/cmdline && [ "$(cat /sys/class/dmi/id/sys_vendor)" = QEMU ] || exit 97
+[ "$(ls /sys/class/net)" = lo ] || exit 96
+echo "GUEST $(uname -r) $(cat /sys/devices/system/clocksource/clocksource0/current_clocksource) $(ls /sys/class/net)"
+scenario=$(sed -n 's/^.*scenario=\([^ ]*\).*$/\1/p' /proc/cmdline)
+case "$scenario" in
+ tcp) ip link set lo up && /tcp;rc=$?;;
+ selftest|selftest-minus) /probe "$scenario";rc=$?;;
+ real|normal) . /test-chrony;;
+ units) exec /usr/lib/systemd/systemd;;
+ *) rc=99;;
+esac
+echo "ISOLATE2_END rc=$rc"
+poweroff -f

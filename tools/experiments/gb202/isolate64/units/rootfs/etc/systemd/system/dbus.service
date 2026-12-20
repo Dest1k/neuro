@@ -1,0 +1,11 @@
+[Unit]
+Description=Isolated D-Bus system bus
+DefaultDependencies=no
+Requires=dbus.socket
+After=dbus.socket
+[Service]
+Type=simple
+ExecStart=/usr/bin/dbus-daemon --system --address=systemd: --nofork --nopidfile --systemd-activation
+StandardOutput=tty
+StandardError=tty
+TTYPath=/dev/console
