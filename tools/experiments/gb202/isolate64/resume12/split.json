@@ -1,0 +1,30 @@
+[
+  {
+    "unit": 1233,
+    "frozen": true,
+    "age_ns": null,
+    "count": 27,
+    "samples": 99,
+    "trigger_ns": 703432490,
+    "exit_ns": 714728825,
+    "exit_raw_max_ns": 700924023,
+    "mono_ns": 2046532539,
+    "raw_min_ns": 2006451662,
+    "raw_max_ns": 2006476603,
+    "upper_millippm": 19976000
+  },
+  {
+    "unit": 1234,
+    "frozen": false,
+    "age_ns": 96842702,
+    "count": 27,
+    "samples": 99,
+    "trigger_ns": 299465647,
+    "exit_ns": 307668295,
+    "exit_raw_max_ns": 301793882,
+    "mono_ns": 2048128580,
+    "raw_min_ns": 2008018260,
+    "raw_max_ns": 2008036215,
+    "upper_millippm": 19975078
+  }
+]
