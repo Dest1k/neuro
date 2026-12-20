@@ -68,7 +68,8 @@ bounds of 49.589 and 44.987 ms. The VM reported TIME_ERROR and 16 s
 maxerror. Three administrative comparisons put Spark ahead by roughly
 22.05–25.78 s. These bounds cannot qualify the time delivery path.
 
-[AUTH1](gb202-clockaccess42-20261219.md#auth1) applies to that boot only.
+[AUTH1](gb202-clockaccess42-20261219.md#auth1) and the temporary rate
+exception [AUTH2](gb202-clockaccess42-20261219.md#auth2) apply to that boot only.
 In isolation, the external return decision took 1153.021364 ms in the
 first case and 1303.115219 ms with a stall. The second decision missed
 the strict 1300 ms deadline and was rejected without repeating the write.
