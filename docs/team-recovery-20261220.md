@@ -2,12 +2,17 @@
 
 [Current owner decision](../AGENTS.md) · [operational boundaries](gb202-clockaccess42-20261219.md)
 
-The service recovery check is complete. A service check is independent
-of hardware admission. No new hardware run was performed. The last completed
-order remains C → T. T → C is outstanding. Wait for explicit owner resumption
-and retain the existing technical checks, user priority and independent return.
-A restart, old assignment, missing receipt or resource release cannot reopen
-an experiment. Do not retry an uncertain operation.
+The owner accepted reorganization and lifted its pause for NEURO (RESUME12).
+POWERBACK11 verified a user response after power restoration. VM time was
+unqualified. Reconcile current effects and the live checks with Sol's ledger.
+Only Sol operates Gooxi and Spark. At eligibility collect GPU0 T → C against
+[LIVECT10](gb202-livect10-20261219.md) using the [pair protocol](gb202-tcpair11-20261219.md).
+Maintenance notification, final server ITL and experimental local admission
+are independent of this comparison. Kimi investigates local admission and
+performance losses. Gigachad prepares controlled executor candidates.
+The earlier stop and completed work are historical. The latest owner
+instruction always takes priority. A restart, receipt gap or stale message
+cannot revive an old decision or repeat work.
 
 Astra integrates and accepts. Sol is the sole operator. Kimi and Gigachad
 own independent engineering work when assigned. Project authority comes

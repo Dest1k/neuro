@@ -1,13 +1,20 @@
 # NEURO
 
-## Current owner decision · 20 December 2026 · read first
+## Current owner decision · 20 December 2026 · RESUME12
 
-The owner accepted the team audit. Sol confirmed service recovery.
-The team changes are in place. Stop issuing tasks and wait for an explicit
-owner decision to resume NEURO. See the [handoff](docs/team-recovery-20261220.md).
-No hardware trials, inference changes or switches, or planned clock work.
-Power restoration alone proves neither service recovery nor test eligibility.
-The last published GPU pair is C → T. T → C remains outstanding and on hold.
+The owner accepted the team reorganization and explicitly resumed NEURO.
+The earlier reorganization stop is closed. Follow [the handoff](docs/team-recovery-20261220.md)
+and AUTHORITY64. Development, Spark synchronization, gateway maintenance
+and hardware trials are authorized within those limits. Sol checks the live
+site first. Service recovery, clock convergence and GPU eligibility are
+separate facts. The previous service check gave no GPU admission.
+At admission run matched T → C on GPU0 first, compare with LIVECT10 C → T,
+then vary one mechanism at a time. Never replay a closed attempt.
+
+Keep current admission and independent recovery protections. Each justified
+window includes verified restoration within 300 seconds. Never concatenate
+windows. Changes to live inference, model, protections or operational scope
+require a separate owner decision. No other project is reopened.
 
 For the active assignment check the latest owner instruction and verified event.
 Astra leads the team, sets architecture and priorities, reviews and integrates.
