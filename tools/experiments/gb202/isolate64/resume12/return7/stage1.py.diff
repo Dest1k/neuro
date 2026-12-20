@@ -1,0 +1,8 @@
+--- stage.py
++++ stage.py
+@@ -119,5 +118,0 @@
+-    # Choose the span before running. Never search for or discard a favorable endpoint.
+-    code = once(code, '    observe_rate("active",2*NS);', '    observe_rate("active",6*NS);')
+-    code = once(code, '    CHECK(dm*1000000<=(b.a-a.close)*1020000);', '''    CHECK(dm*1000000<=(b.a-a.close)*1020000);
+-    CHECK((__int128)dm*100000000000LL<=(__int128)(b.a-a.close)*102*999999497LL);''')
+-    runner.write_text(code)

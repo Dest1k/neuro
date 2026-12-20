@@ -1,0 +1,64 @@
+[
+  {
+    "unit": 1235,
+    "rc": 0
+  },
+  {
+    "unit": 1236,
+    "rc": 0,
+    "samples": 99,
+    "upper_millippm": 19974923,
+    "open_ns": 7460096749,
+    "removal_ns": 352006704,
+    "release_ns": 104619543,
+    "revoke_ns": 103051404
+  },
+  {
+    "unit": 1237,
+    "rc": 2,
+    "samples": 99,
+    "upper_millippm": 20040457
+  },
+  {
+    "unit": 1238,
+    "rc": 0,
+    "samples": 296,
+    "upper_millippm": 19971834,
+    "open_ns": 11458556621,
+    "removal_ns": 302340699,
+    "release_ns": 705489260,
+    "revoke_ns": 707415499,
+    "accepted": true,
+    "return_ns": 1179431683,
+    "margin_ns": 120568317,
+    "full_ns": 21375908957
+  },
+  {
+    "unit": 1239,
+    "rc": 2,
+    "samples": 296,
+    "upper_millippm": 19971768,
+    "open_ns": 11508278528,
+    "removal_ns": 317393488,
+    "release_ns": 700966472,
+    "revoke_ns": 702938765,
+    "accepted": true,
+    "return_ns": 1194805540,
+    "margin_ns": 105194460,
+    "full_ns": 21465516473
+  },
+  {
+    "unit": 1240,
+    "rc": 0,
+    "samples": 295,
+    "upper_millippm": 19971355,
+    "open_ns": 11414616547,
+    "removal_ns": 313348897,
+    "release_ns": 700631383,
+    "revoke_ns": 702603876,
+    "accepted": false,
+    "return_ns": 1175505948,
+    "margin_ns": 124494052,
+    "full_ns": 21350085608
+  }
+]

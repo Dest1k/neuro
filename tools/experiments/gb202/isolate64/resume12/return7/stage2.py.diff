@@ -1,0 +1,5 @@
+--- stage.py
++++ stage.py
+@@ -38 +38 @@
+-    child.write_text(once(writer, "        report.phase=2;", '''        if(!access(ROOT "/noack",F_OK))_exit(74);
++    child.write_text(once(writer, "        report.phase=2;", '''        if(!access(ROOT "noack",F_OK))_exit(74);

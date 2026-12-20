@@ -1,0 +1,6 @@
+7b3efd79bd3a70d72275b7bbfe19f2234a837968a3c0ad5528126a396a00d42f  /usr/sbin/nft
+4d437083e4d63aadf082800e5b4dfecf8e36ee82e3845cedfebb73b44b6a0f87  /usr/lib/x86_64-linux-gnu/libnftables.so.1
+0bd12b709aee94f2d58d57a33cb7a027a1b4f2a3d849dd56a1935c846771d86f  /usr/lib/x86_64-linux-gnu/libmnl.so.0
+855dae38a6eb5656ebca07479f630028d5c25616ba26f47fa42c143e415610af  /usr/lib/x86_64-linux-gnu/libnftnl.so.11
+ec7a3b03501b76fafa19b3688c966597e579d9a464688f1f56de0db024705a28  /usr/lib/x86_64-linux-gnu/libxtables.so.12
+8061b955f9d6bf15c6302470323c5cec3d7109482f306707ed019780cf0e7b33  /usr/lib/x86_64-linux-gnu/libjansson.so.4

@@ -1,0 +1,2 @@
+PAUSE new=0 old_expired=1 refused=0 elapsed_ns=200185751
+PAUSE new=1 old_expired=1 refused=1 elapsed_ns=200171585

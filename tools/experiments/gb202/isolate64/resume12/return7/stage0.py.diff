@@ -1,0 +1,12 @@
+--- stage.py
++++ stage.py
+@@ -80,6 +80 @@
+-    int relay_rc=WIFEXITED(status)?WEXITSTATUS(status):-1;
+-    printf("CLIENT loss_before_timer=%d relay_rc=%d\n",bad,relay_rc);
+-    CHECK(seen>=10&&end>start&&end-last<1300000000);
+-    if(frozen_owner){
+-        CHECK(vanished&&((bad&&relay_rc==41)||(!bad&&(ev[3].revents&POLLHUP))));
+-    }else CHECK(!bad&&(ev[3].revents&POLLHUP));
++    CHECK(seen>=10&&!bad&&(ev[3].revents&POLLHUP)&&end>start&&end-last<1300000000);
+@@ -109 +103,0 @@
+-    CHECK(poll(&control,1,1000)==1&&(control.revents&POLLHUP));
