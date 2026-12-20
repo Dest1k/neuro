@@ -1,0 +1,197 @@
+"""Independent negative cases for a temporary stop. All inputs are synthetic."""
+
+import unittest
+from dataclasses import replace
+
+from tools import clock_backstop64 as rate
+from tools.clock_backstop64 import Guard, Snapshot, review
+
+S = rate.SCALE
+BASE = rate.Baseline("event-01", "boot-01", rate.Rate(10000, -8 * S), True)
+GUARD = Guard(BASE.window, BASE.boot, "fence-01", *([True] * 9))
+
+
+def snapshot(i, speed=BASE.rate):
+    t = i * rate.MS * 20
+    r = rate.Reading(
+        BASE.window,
+        BASE.boot,
+        t,
+        t,
+        100 * rate.NS + t,
+        t,
+        speed,
+        5,
+        0x40,
+        16_000_000,
+        True,
+        True,
+        True,
+    )
+    return Snapshot(GUARD.generation, r, 0, 0, True)
+
+
+NOMINAL = tuple(snapshot(i) for i in range(1, 5))
+NOW = 90 * rate.MS
+
+
+def modified(index, **fields):
+    rows = list(NOMINAL)
+    row = rows[index]
+    update = {k: fields.pop(k) for k in tuple(fields) if k in vars(row.reading)}
+    rows[index] = replace(row, reading=replace(row.reading, **update), **fields)
+    return tuple(rows)
+
+
+def check(rows=NOMINAL, guard=GUARD, confirmed=False, now=NOW):
+    return review(BASE, guard, rows, write_confirmed=confirmed, now_boot_ns=now)
+
+
+def reject(reason, *args, **kwargs):
+    try:
+        check(*args, **kwargs)
+    except rate.Blocked as exc:
+        assert str(exc) == reason, (reason, str(exc))
+    else:
+        raise AssertionError(reason)
+
+
+def case_temporary_only():
+    result = check()
+    assert result.unresolved and not result.old_verified and not result.full_rollback
+    assert not result.gpu_ok and not result.synchronized
+    assert result.state == "temporary-regulators-stopped"
+
+
+def case_failed_stop_phase_queues():
+    for index in range(4):
+        for value in (1, -1, None, False):
+            reject("offset", modified(index, offset_native=value))
+            reject("single-shot", modified(index, single_remaining_us=value))
+        reject(
+            "inconsistent-phase-pair", modified(index, same_identity_state_rate=False)
+        )
+        for flag in (1, 2, 4, 8):
+            reject("pll-pps-fll", modified(index, status=0x40 | flag))
+        for flag in (0x10, 0x20, 0x800):
+            reject("leap-or-clock-error", modified(index, status=0x40 | flag))
+        for phase in (1, 2, 3, 4):
+            reject("kernel-state", modified(index, state=phase))
+
+
+def case_counterexample_no_write():
+    for speed, flag in ((rate.Rate(10000, 70 * S), 0x40), (BASE.rate, 0x41)):
+        rows = tuple(
+            replace(x, reading=replace(x.reading, rate=speed, status=flag))
+            for x in NOMINAL
+        )
+        a, b, c, d = (x.reading for x in rows)
+        # Existing low-rate helper returns success if the caller overclaims
+        # no_pending_change. It alone cannot establish that precondition.
+        assert (
+            rate._rate_only_check(BASE, (a, b), (c, d), write_confirmed=False) == speed
+        )
+        reject("pll-pps-fll" if flag == 0x41 else "changed-base-or-residual-slew", rows)
+
+
+def case_authorized_readback_trace_only():
+    for sign in (-1, 1):
+        high = rate.Rate(10000 + 21 * sign, sign * S // 4)
+        rows = (snapshot(1, high), snapshot(2, high), *NOMINAL[2:])
+        assert check(rows, confirmed=True).unresolved
+        for bad in (False, None, 1):
+            reject("write-indeterminate", rows, confirmed=bad)
+        reject("readback-mismatch", (*rows[:3], snapshot(4, high)), confirmed=True)
+        reject("pll-pps-fll", (*rows[:3], modified(3, status=0x41)[3]), confirmed=True)
+        reject(
+            "single-shot",
+            (*rows[:3], modified(3, single_remaining_us=-10)[3]),
+            confirmed=True,
+        )
+
+
+def case_delayed_restart_and_competing_writer():
+    for key in vars(GUARD):
+        if type(getattr(GUARD, key)) is bool:
+            for no_proof in (False, None, 1):
+                reject(key, guard=replace(GUARD, **{key: no_proof}))
+    for index in range(4):
+        reject("writer-not-gone", modified(index, writers_absent=False))
+        reject("job-or-phase-pending", modified(index, no_pending_change=False))
+        reject("lease-still-valid", modified(index, fenced=False))
+        reject("wrong-boot", modified(index, boot="rebooted"))
+        reject("wrong-window", modified(index, window="another"))
+        reject("stale-generation", modified(index, generation="obsolete"))
+
+
+def case_scope_and_expiry():
+    reject("scope", guard=replace(GUARD, boot="old"))
+    reject("generation", guard=replace(GUARD, generation=""))
+    reject("expired", now=NOMINAL[0].reading.boot_ns + rate.TTL)
+    reject("expired", now=0)
+    reject("four-snapshots", NOMINAL[:3])
+    reject("gap-or-suspend", modified(2, boot_ns=61 * rate.MS))
+    reject("wall-discontinuity", modified(2, wall_ns=100 * rate.NS + 63 * rate.MS))
+
+
+def case_same_observables_are_not_proof():
+    # The same paired readback can occur with a stale launch job or an
+    # in-flight kernel adjustment. They are separate evidence obligations.
+    assert check().unresolved
+    for missing in (
+        "persistent_holds",
+        "other_writers_excluded",
+        "kernel_residual_excluded",
+        "no_scheduled_jump",
+    ):
+        reject(missing, NOMINAL, guard=replace(GUARD, **{missing: False}))
+
+
+def case_late_answer_after_safe_first_response():
+    # Deterministic branch model for a non-spike response in 255.4 manager.
+    def branch(offset_ns):
+        return "slew" if abs(offset_ns) < 400 * rate.MS else "step"
+
+    for sign in (-1, 1):
+        for later in (400 * rate.MS, 837 * rate.MS):
+            assert [branch(x) for x in (sign * 399 * rate.MS, sign * later)] == [
+                "slew",
+                "step",
+            ]
+            reject(
+                "old_start_paths_excluded",
+                guard=replace(GUARD, old_start_paths_excluded=False),
+            )
+    reject("no_scheduled_jump", guard=replace(GUARD, no_scheduled_jump=False))
+
+
+def case_interrupted_chronyd_initialisation():
+    # sys_timex.c uses separate calls for enabling the PLL at zero offset
+    # and clearing it. Failure between these calls cannot be elided.
+    midway = tuple(replace(x, reading=replace(x.reading, status=0x41)) for x in NOMINAL)
+    reject("pll-pps-fll", midway)
+    assert all(x.offset_native == 0 and x.single_remaining_us == 0 for x in midway)
+    # A missing read must not be transformed into a fictitious zero.
+    reject("single-shot", modified(2, single_remaining_us=None))
+
+
+class TestBackstop(unittest.TestCase):
+    test_temporary_only = staticmethod(case_temporary_only)
+    test_failed_stop_phase_queues = staticmethod(case_failed_stop_phase_queues)
+    test_counterexample_no_write = staticmethod(case_counterexample_no_write)
+    test_authorized_readback_trace_only = staticmethod(
+        case_authorized_readback_trace_only
+    )
+    test_delayed_restart_and_competing_writer = staticmethod(
+        case_delayed_restart_and_competing_writer
+    )
+    test_scope_and_expiry = staticmethod(case_scope_and_expiry)
+    test_same_observables_are_not_proof = staticmethod(
+        case_same_observables_are_not_proof
+    )
+    test_late_answer_after_safe_first_response = staticmethod(
+        case_late_answer_after_safe_first_response
+    )
+    test_interrupted_chronyd_initialisation = staticmethod(
+        case_interrupted_chronyd_initialisation
+    )
