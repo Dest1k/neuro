@@ -1,0 +1,123 @@
+[
+  {
+    "case": "fresh",
+    "log_sha256": "3acef0c48aa22a5a950c17e6cf8680fdc76e00ee72f6267bf299e8f07b2257bc",
+    "process_start_ns": 8873450464,
+    "process_end_ns": 10049638587,
+    "process_duration_ns": 1176188123,
+    "first_ns": 8893602100,
+    "deadline_ns": 10193602100,
+    "external_ns": 10049848261,
+    "from_first_ns": {
+      "received": 5277116,
+      "dispatch": 67906868,
+      "effect_exit": 68255446,
+      "fourth": 1142685420,
+      "inner": 1153847335,
+      "delivered": 1154510160,
+      "cutoff": null,
+      "reaped": 1156005207,
+      "read_done": 1156044701,
+      "decision": 1156246161
+    },
+    "margin_ns": 143753839,
+    "accepted": true,
+    "read_stops_ns": [
+      8892962921,
+      8893339622,
+      8893533213,
+      8926844291,
+      8927158623,
+      8927330050,
+      8949851429,
+      8950217449,
+      8950489920,
+      8973123517,
+      8973376984,
+      8973612964,
+      10035698069,
+      10035975934,
+      10036217096
+    ],
+    "age_from_first_stop_ns": 1156885340,
+    "margin_from_first_stop_ns": 143114660,
+    "max_reported_stamp_span_ns": 43168,
+    "observed_resets": 1,
+    "audit_writes": 0,
+    "audit_intervals_ns": [
+      35332676
+    ],
+    "final_since_kill_ns": 10959995054,
+    "result": "fresh",
+    "offset_us": 24000037,
+    "guest_clocksource": "tsc-early",
+    "orphan_ntp_synchronized": false,
+    "reserve_profile": true,
+    "residual_tick_us": 10019,
+    "rate_freq_scaled": [
+      -62361
+    ],
+    "residual_freq_scaled": -62361
+  },
+  {
+    "case": "stall",
+    "log_sha256": "a489444363ae4d5f57750c2e49764bb45a1ce19ee530c65d3b312344ace6f6f5",
+    "process_start_ns": 9692312735,
+    "process_end_ns": 11016938051,
+    "process_duration_ns": 1324625316,
+    "first_ns": 9714809236,
+    "deadline_ns": 11014809236,
+    "external_ns": 11017294303,
+    "from_first_ns": {
+      "received": 6964415,
+      "dispatch": 75737781,
+      "effect_exit": 76103436,
+      "fourth": 1153414006,
+      "inner": 1167648320,
+      "delivered": 1168302194,
+      "cutoff": 1300413804,
+      "reaped": 1302093872,
+      "read_done": 1302137490,
+      "decision": 1302485067
+    },
+    "margin_ns": -2485067,
+    "accepted": false,
+    "read_stops_ns": [
+      9714336377,
+      9714600935,
+      9714753258,
+      9749666814,
+      9749893500,
+      9750127988,
+      9776177934,
+      9776457157,
+      9776614153,
+      9802719151,
+      9802990346,
+      9803288055,
+      10867602735,
+      10867885697,
+      10868154449
+    ],
+    "age_from_first_stop_ns": 1302957926,
+    "margin_from_first_stop_ns": -2957926,
+    "max_reported_stamp_span_ns": 44296,
+    "observed_resets": 1,
+    "audit_writes": 0,
+    "audit_intervals_ns": [
+      32197857,
+      33347680
+    ],
+    "final_since_kill_ns": 10996595292,
+    "result": "post_check_timeout",
+    "offset_us": 24000031,
+    "guest_clocksource": "tsc",
+    "orphan_ntp_synchronized": false,
+    "reserve_profile": true,
+    "residual_tick_us": 10019,
+    "rate_freq_scaled": [
+      -55592
+    ],
+    "residual_freq_scaled": -55592
+  }
+]

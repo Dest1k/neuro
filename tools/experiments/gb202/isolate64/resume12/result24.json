@@ -1,0 +1,62 @@
+[
+  {
+    "case": "fresh",
+    "log_sha256": "1a9cecfa5240afb0d7855da8390787fc5359ce16481465542b2c88754645c967",
+    "process_start_ns": 9866959521,
+    "process_end_ns": 11056129013,
+    "process_duration_ns": 1189169492,
+    "first_ns": 9889895459,
+    "deadline_ns": 11189895459,
+    "external_ns": 11056727846,
+    "from_first_ns": {
+      "received": 5319133,
+      "dispatch": 73804210,
+      "effect_exit": 74172474,
+      "fourth": 1149393235,
+      "inner": 1161506797,
+      "delivered": 1163124785,
+      "cutoff": null,
+      "reaped": 1166173828,
+      "read_done": 1166522676,
+      "decision": 1166832387
+    },
+    "margin_ns": 133167613,
+    "accepted": true,
+    "read_stops_ns": [
+      9889422801,
+      9889671526,
+      9889824098,
+      9923328604,
+      9923663442,
+      9923865432,
+      9949654243,
+      9950009296,
+      9950911402,
+      9976070182,
+      9976413252,
+      9976571665,
+      11038727566,
+      11038995396,
+      11039221169
+    ],
+    "age_from_first_stop_ns": 1167305045,
+    "margin_from_first_stop_ns": 132694955,
+    "max_reported_stamp_span_ns": 49011,
+    "observed_resets": 1,
+    "audit_writes": 0,
+    "audit_intervals_ns": [
+      31182337
+    ],
+    "final_since_kill_ns": 10899676249,
+    "result": "fresh",
+    "offset_us": 24000028,
+    "guest_clocksource": "tsc",
+    "orphan_ntp_synchronized": false,
+    "reserve_profile": false,
+    "residual_tick_us": 10020,
+    "rate_freq_scaled": [
+      0
+    ],
+    "residual_freq_scaled": 0
+  }
+]
