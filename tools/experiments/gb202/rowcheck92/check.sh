@@ -10,6 +10,8 @@ cxx=${CXX:-g++}
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 cd "$tmp"
+"$cxx" -std=c++17 -O2 -Wall -Wextra -Werror "$src/oracle_check.cpp" -o oracle_check
+timeout 10s ./oracle_check
 for file in cuda/noise_fuse.cu cuda/noise_fuse.cuh cuda/mining_cuda.cu include/neuro/mining_cuda.hpp host/neuro_miner.cpp; do
     mkdir -p "native/$(dirname "$file")"
     cp "$root/native/$file" "native/$file"

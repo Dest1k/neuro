@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "noise_fuse.cuh"
+#include "roworacle93.hpp"
 
 #include <cuda_runtime.h>
 
@@ -142,17 +143,6 @@ void check_not_left_at_poison(const std::vector<std::int8_t>& bytes, std::size_t
     throw std::runtime_error("ROWCHECK92: " + std::string(what) +
                              " remained entirely at its poison value at attempt " +
                              std::to_string(attempt));
-}
-
-void check_indices(const std::vector<std::int8_t>& pairs, int attempt) {
-    for (std::size_t i = 0; i < pairs.size(); i += 2) {
-        const auto a = static_cast<std::uint8_t>(pairs[i]);
-        const auto b = static_cast<std::uint8_t>(pairs[i + 1]);
-        if (a >= rowcheck_rank || b >= rowcheck_rank || a == b)
-            throw std::runtime_error("ROWCHECK92: invalid pair at column " +
-                                     std::to_string(i / 2) + " of attempt " +
-                                     std::to_string(attempt));
-    }
 }
 
 // Use distinct host sentinels for the two paths and refresh them every
@@ -321,16 +311,19 @@ void check_rowarg92(cudaStream_t stream) {
         check_equal(host_noisy_ref.data(), host_noisy_new.data(), rowcheck_noisy_bytes,
                     "packed noisy A", attempt);
 
-        for (const auto sample : host_uniform_ref)
-            if (sample < -16 || sample > 47)
-                throw std::runtime_error("ROWCHECK92: invalid uniform at attempt " +
-                                         std::to_string(attempt));
         check_equal(host_uniform_ref.data(), host_uniform_new.data(), rowcheck_uniform_bytes,
                     "uniform", attempt);
 
-        check_indices(host_pairs_ref, attempt);
         check_equal(host_pairs_ref.data(), host_pairs_new.data(), rowcheck_pairs_used_bytes,
                     "used pairs", attempt);
+
+        // These arrays are equal across the two paths. Check the common
+        // apply against the CPU signal, once per attempt in physical order.
+        std::array<std::uint8_t, rowcheck_rows> slots{};
+        static_assert(sizeof(map.slot) == slots.size());
+        std::memcpy(slots.data(), map.slot, slots.size());
+        check_packed93(cpu_signal, host_uniform_ref, host_pairs_ref,
+                       host_noisy_ref, slots, attempt);
     }
 
     // Final synchronization succeeded. Check cleanup on the normal path.
