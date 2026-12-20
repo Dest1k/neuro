@@ -1,0 +1,65 @@
+--- a/native/cuda/noise_fuse.cu
++++ b/native/cuda/noise_fuse.cu
+@@ -102,4 +102,16 @@
+ }
+
++#if defined(NEURO_EMPTYQUAD94)
++#define NEURO_EQ94_TEXT_IMPL(x) #x
++#define NEURO_EQ94_TEXT(x) NEURO_EQ94_TEXT_IMPL(x)
++constexpr bool emptyquad94_literal(const char* x) {
++    return (x[0] == '0' || x[0] == '1') && x[1] == '\0';
++}
++static_assert(emptyquad94_literal(NEURO_EQ94_TEXT(NEURO_EMPTYQUAD94)),
++              "NEURO_EMPTYQUAD94 must be exactly 0 or 1");
++#undef NEURO_EQ94_TEXT
++#undef NEURO_EQ94_TEXT_IMPL
++#endif
++
+ // b contains four independently biased signed deltas, (pos - neg) + 128.
+ // Clear the high bit before addition to prevent carry into the next byte.
+@@ -136,4 +148,11 @@
+     __syncthreads();
+
++#if defined(NEURO_EMPTYQUAD94) && NEURO_EMPTYQUAD94 == 1
++    bool empty_quad = false;
++    if constexpr (PackedOutput)
++        empty_quad = layout.slot[row] == 0 && layout.slot[row + 1] == 0 &&
++                     layout.slot[row + 2] == 0 && layout.slot[row + 3] == 0;
++#endif
++
+     const auto* src = reinterpret_cast<const unsigned*>(signal);
+     const int begin = static_cast<int>(blockIdx.x) * (stride / Stripes) + tid;
+@@ -157,4 +176,7 @@
+         // uniform across threads. No traffic for untouched signal rows.
+         unsigned sg[4];
++#if defined(NEURO_EMPTYQUAD94) && NEURO_EMPTYQUAD94 == 1
++        if (!empty_quad) {
++#endif
+         #pragma unroll
+         for (int i = 0; i < 4; ++i) {
+@@ -166,4 +188,7 @@
+             }
+         }
++#if defined(NEURO_EMPTYQUAD94) && NEURO_EMPTYQUAD94 == 1
++        }
++#endif
+
+         // 4 rows in each word. Each (pos - neg + 128) lies in 65..191,
+@@ -190,4 +215,17 @@
+             dst = reinterpret_cast<unsigned*>(noisy) + row * stride + col;
+         }
++#if defined(NEURO_EMPTYQUAD94) && NEURO_EMPTYQUAD94 == 1
++        if constexpr (PackedOutput) {
++            if (empty_quad) {
++                // With zero signal, quad_noise_add(0, b) is b ^ hi:
++                // each biased byte (pos - neg + 128) loses its 128 bias.
++                dst[0]            = __byte_perm(a01, b01, 0x5410) ^ hi;
++                dst[row_step]     = __byte_perm(a01, b01, 0x7632) ^ hi;
++                dst[2 * row_step] = __byte_perm(a23, b23, 0x5410) ^ hi;
++                dst[3 * row_step] = __byte_perm(a23, b23, 0x7632) ^ hi;
++                continue;
++            }
++        }
++#endif
+         dst[0]            = quad_noise_add(sg[0], __byte_perm(a01, b01, 0x5410));
+         dst[row_step]     = quad_noise_add(sg[1], __byte_perm(a01, b01, 0x7632));
