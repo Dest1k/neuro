@@ -1,0 +1,40 @@
+--- a/native/cuda/fullk_lane.cuh
++++ b/native/cuda/fullk_lane.cuh
+@@ -5,6 +5,18 @@
+ // Group=1 or 2 K32 fragments in registers. Tree selects a local XOR tree.
+ // Each lane owns an entire logical 8x16 transcript tile in its 128 accumulators.
+
++#if defined(NEURO_STRIPEADDR86)
++#define NEURO_SA86_STRINGIFY_IMPL(value) #value
++#define NEURO_SA86_STRINGIFY(value) NEURO_SA86_STRINGIFY_IMPL(value)
++constexpr bool stripeaddr86_literal(const char* value) {
++    return (value[0] == '0' || value[0] == '1') && value[1] == '\0';
++}
++static_assert(stripeaddr86_literal(NEURO_SA86_STRINGIFY(NEURO_STRIPEADDR86)),
++              "NEURO_STRIPEADDR86 must be exactly 0 or 1");
++#undef NEURO_SA86_STRINGIFY
++#undef NEURO_SA86_STRINGIFY_IMPL
++#endif
++
+ #if defined(NEURO_REINDEX76)
+ #define NEURO_RI76_STRINGIFY_IMPL(value) #value
+ #define NEURO_RI76_STRINGIFY(value) NEURO_RI76_STRINGIFY_IMPL(value)
+@@ -299,9 +311,17 @@
+                     for (int s = 0; s < Group; ++s) {
+                         const int k = (first + s) * 32;
+ #if defined(NEURO_REINDEX76) && NEURO_REINDEX76 == 1
++                        // S4 uses the same address form only in the explicit
++                        // STRIPE74+REINDEX76 comparison selected by STRIPEADDR86.
+                         constexpr bool reindex76 =
+                             Packed && Rows == 128 && Cols == 128 && Group == 1 &&
+-                            !Tree && Stripe == 2 && Transcript;
++                            !Tree && Transcript &&
++                            (Stripe == 2
++#if defined(NEURO_STRIPEADDR86) && NEURO_STRIPEADDR86 == 1 && \
++    defined(NEURO_STRIPE74) && NEURO_STRIPE74 == 1
++                             || Stripe == 4
++#endif
++                            );
+                         unsigned ap, bp;
+                         if constexpr (reindex76) {
+                             ap = lanek_reindex76_address(cur, static_cast<unsigned>(ao),
