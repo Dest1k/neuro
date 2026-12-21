@@ -24,6 +24,18 @@ class ResidueObservation(unittest.TestCase):
                         owners=[True, True], paired=True)
         self.assertEqual(check_service(self.row), "paired")
 
+    def test_residue14_paired_tail_cannot_clear_sender(self):
+        # Relative nanoseconds from the independent check after retirement.
+        reads = [("sender", 38_224_788), ("paired", 83_767_684),
+                 ("paired", 129_202_240)]
+        owners = [False, True, True]
+        self.row.update(reads=reads, owners=owners, paired=True)
+        with self.assertRaisesRegex(ValueError, "unverified owner"):
+            check_service(self.row)
+        # Dropping the first observation would silently change the decision.
+        tail = dict(self.row, reads=reads[1:], owners=owners[1:])
+        self.assertEqual(check_service(tail), "paired")
+
     def test_known_transition_not_a_completed_check(self):
         for state in ("transition", "unmatched", "receive-queue"):
             self.row.update(reads=[(state, 10), ("paired", 250_000_000)],
