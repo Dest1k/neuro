@@ -10,8 +10,8 @@ import sys
 import time
 
 NS = 10**9
-BASE = Path("/example/runtime")
-UNIT = "sol-pair8-window1"
+BASE = Path("/example/runtime-window1")
+UNIT = "runtime-window1"
 SCRIPT = BASE/"window.py"
 TRIAL = Path("/example/trial-archive")
 NFT = "/usr/sbin/nft"

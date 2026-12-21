@@ -1,5 +1,5 @@
 def window8(n,limit=80,reader=False):
- p=P('/example/runtime')
+ p=P('/example/runtime-window1')
  a=json.loads((p/'plan.json').read_bytes())
  r=json.loads((p/'drained.json').read_bytes())
  need(a['issue']==n and a['boot']==CONFIG['boot'] and 0<boot_ns()-r['start']<limit*NS,'window')

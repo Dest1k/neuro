@@ -31,8 +31,8 @@ def build(root, private, destination):
     change("control.py",b"PAIR8-WINDOW1-READY1",b"PAIR8-WINDOW1-READY2")
     change("control.py",b"authority64/local13/pair8",b"authority64/local13/pair8b")
     change("control.py",b"local13-pair8-window1",b"local13-pair8-window2")
-    change("window.py",b"example/runtime",b"example/runtime2",2)
-    change("guest.py",b"example/runtime",b"example/runtime2")
+    change("window.py",b"runtime-window1",b"runtime-window2",2)
+    change("guest.py",b"runtime-window1",b"runtime-window2")
     prefix, sep, _ = units["wire.py"].partition(b"def exchange(")
     assert sep
     units["wire.py"] = prefix+(HERE/"exchange.inc").read_bytes()
