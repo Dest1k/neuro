@@ -37,6 +37,8 @@ def save(p, data):
 
 
 class Operation(unittest.TestCase):
+    briefs = "briefs"
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -62,7 +64,7 @@ class Operation(unittest.TestCase):
 
     def message(self, event, task, text, kind="CONTROL", sender="astra", recipient="sol",
                 parent=None, epoch=5, directory="inbox"):
-        payload = self.home/"briefs"/(event+".md")
+        payload = self.home/self.briefs/(event+".md")
         ref = write(payload, text.encode())
         m = save(self.home/"messages"/(event+".json"), dict(
             schema="friday.team.peer-message.v1", sender=sender, recipient=recipient,

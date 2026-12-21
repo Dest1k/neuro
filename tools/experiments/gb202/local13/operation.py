@@ -147,6 +147,17 @@ def prepare(units):
     done = '    save(folder/"result.json",op["report"](status,folder))'
     assert ctrl.count(done) == 1
     ctrl = ctrl.replace(done, done + "\n    finish(slot, lock)")
+    # Revoke first, including ambiguous launches. PAIR9's independent window
+    # finalizer owns the exit check and the bounded return even if cancel fails.
+    opening = ('            reopen()\n'
+               '            print("exchange stopped",type(exc).__name__,flush=True)\n'
+               '            cancel()')
+    assert ctrl.count(opening) == 1
+    ctrl = ctrl.replace(opening, """            try:
+                cancel()
+            finally:
+                reopen()
+            print("exchange stopped",type(exc).__name__,flush=True)""")
     i = ctrl.index("def run(")
     ctrl = (ctrl[:i] + inspect.getsource(reserve) + "\n\n"
             + inspect.getsource(finish) + "\n\n" + inspect.getsource(scoped_history) + "\n\n" + ctrl[i:])
