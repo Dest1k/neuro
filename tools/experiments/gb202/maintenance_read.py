@@ -57,14 +57,22 @@ def _schedules(raw, end):
         seen.add(name)
         _require(fields["Result"] == "success" and fields["Job"] == "")
         state = (fields["ActiveState"], fields["SubState"])
-        # Legacy snapshots omit LoadState. Only an explicit mask can retire
-        # a timer's timestamp, and masking alone does not stop a running unit.
+        # Legacy snapshots omit LoadState. A mask alone cannot stop a unit.
         load = fields.get("LoadState", "loaded")
         _require(load in ("loaded", "masked"))
         if name.endswith(".service"):
             _require(state == ("inactive", "dead"))
             continue
-        if load == "masked":
+        # POLICY2 disables only the installer. Keep checking the schedule of
+        # a still-running timer even if its boot-time activation was disabled.
+        stopped_installer = (
+            name == "apt-daily-upgrade.timer"
+            and state == ("inactive", "dead")
+            and fields.get("LoadState") == "loaded"
+            and fields.get("UnitFileState") == "disabled"
+            and fields.get("Persistent") == "no"
+        )
+        if load == "masked" or stopped_installer:
             _require(state == ("inactive", "dead"))
             last = fields.get("LastTriggerUSec") or None
             if last is not None:
@@ -114,8 +122,8 @@ def check(end, source, first, notify=None):
     """Observe once. Use a fresh dict per call and never serialize the exception.
 
     snapshot() and table() return (text, complete) and (bytes, EOF). stat()
-    receives a slot in 1..6. A None next time denotes a masked, inactive
-    timer at this instant. This snapshot cannot prove window isolation.
+    receives a slot in 1..6. A None next time denotes a stopped timer
+    under the observed policy. This snapshot cannot prove window isolation.
     """
     _require(type(first) is dict and not first)
     stage, number, line_no = "schedule.read", None, None

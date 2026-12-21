@@ -1,4 +1,4 @@
-"""MAINTREAD1 masked-timer contract using the existing synthetic Source.
+"""MAINTREAD1 managed timer observations using the existing synthetic Source.
 
 Each check observes one instant. A timer masked now cannot prove that
 the whole maintenance window is quiet. These cases only distinguish a
@@ -46,7 +46,7 @@ def _schedule(
     return "\n\n".join(units) + "\n"
 
 
-class MaskedTimerTests(unittest.TestCase):
+class ManagedTimerTests(unittest.TestCase):
     def make(self, **kwargs):
         source = Source()
         source.raw = _schedule(**kwargs)
@@ -120,6 +120,31 @@ class MaskedTimerTests(unittest.TestCase):
         ):
             with self.subTest(kwargs=kwargs):
                 self.failed(self.make(**kwargs), "schedule.parse")
+
+    def test_disabled_installer_keeps_metadata_timer_independent(self):
+        source = self.make(modes=("active", "inactive"), lasts=(LAST, ""))
+        header = "Id=apt-daily-upgrade.timer\n"
+        source.raw = source.raw.replace(header, header + "UnitFileState=disabled\nPersistent=no\n")
+        source.raw = source.raw.replace(
+            f"NextElapseUSecRealtime={NEXT}\nLastTriggerUSec=\n",
+            "NextElapseUSecRealtime=\nLastTriggerUSec=\n",
+        )
+        self.assertEqual(
+            check(WHEN - 1, source, {}),
+            {"apt-daily.timer": (WHEN, LAST), "apt-daily-upgrade.timer": (None, None)},
+        )
+        self.failed(source, "schedule.parse", end=WHEN)
+        for key, value in (
+            ("Persistent=no", "Persistent=yes"),
+            ("UnitFileState=disabled", "UnitFileState=enabled"),
+            ("LoadState=loaded\n", ""),
+            ("Job=\n", "Job=start\n"),
+        ):
+            with self.subTest(key=key):
+                other = Source()
+                before, after = source.raw.split(header)
+                other.raw = before + header + after.replace(key, value, 1)
+                self.failed(other, "schedule.parse")
 
     def test_controlled_timers_still_see_service_work(self):
         for kwargs in (
