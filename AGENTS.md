@@ -19,6 +19,15 @@ service within 300 seconds of the first restriction. Keep hardware, thermal,
 memory and access safeguards. Preserve production inference and the permanent
 miner. A new directive does not issue a GPU grant.
 
+Prepare and verify the whole trial with public access open. Pin the build,
+authority and generation, keep a history of counter changes and take the
+final occupancy baseline only after maintenance closes admission and accepted
+work drains through delivery. Ordinary traffic during preparation does not
+invalidate the build. Resolve ambiguous outcomes before using the GPU or
+sending a control request. Reserve time for recovery inside the same window.
+After a failure reconcile the effect and use a fresh grant for a justified
+new attempt. Kimi's parallel review never gates this path.
+
 The gateway, VM policy, PATH61, ACCEPT15, ACCEPT16, ACCEPT22 and the single
 DEMAND18 request without Kraken are complete. Preserve spent grants and
 evidence. The previous request alone cannot establish a matched comparison.

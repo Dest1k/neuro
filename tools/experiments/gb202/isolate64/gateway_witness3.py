@@ -36,14 +36,25 @@ def check(row, pid, generation, begin, end):
 class Barrier:
     """One generation. Any bad observation permanently ends this barrier."""
 
-    def __init__(self, pid, generation, before, begin, end, *, reconciled=None):
+    def __init__(self, pid, generation, before, begin, end, *, reconciled=None,
+                 prepared=None):
         require(type(pid) is int and pid > 1)
         require(type(generation) is str and re.fullmatch("[a-f0-9]{32}", generation))
         check(before, pid, generation, begin, end)
         require(before["interval"] is None)
-        # Reconciliation belongs to the caller. Bind it to this exact open
-        # sample after separately checking engine and delivery evidence.
-        if before["unknown"] or reconciled is not None:
+        # A previous open observation is a lower bound for history. It proves
+        # no delivery. Only the fresh edge below is used throughout the drain.
+        if prepared is not None:
+            require(reconciled is None and type(prepared) is tuple and len(prepared) == 3)
+            prior, lo, hi = prepared
+            check(prior, pid, generation, lo, hi)
+            require(hi < begin and prior["interval"] is None)
+            require(prior["revision"] == before["revision"])
+            for field in ("admitted", "completed", "unknown", "refused"):
+                require(before[field] >= prior[field])
+        elif before["unknown"] or reconciled is not None:
+            # Callers with an already reconciled snapshot must still bind it
+            # to that exact read. Never synthesize a proof of delivery.
             require(type(reconciled) is tuple and len(reconciled) == 4)
             require(all(type(reconciled[i]) is int for i in (0, 2, 3)))
             require(reconciled == (pid, generation, before["at"], before["unknown"]))
