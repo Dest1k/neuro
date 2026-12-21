@@ -63,6 +63,16 @@ class Tests(unittest.TestCase):
         self.assertEqual(late["max_ns"] - late["limit_ns"], 17_968_927)
         self.assertLessEqual(late["max_ns"], late["cycle_ns"])
 
+    def test_memory7_records_v2_while_pending_and_after_return(self):
+        r = FirstFault()
+        api = "nvmlDeviceGetMemoryInfo_v2"
+        r.record("stale or inactive sampler", "retiring", current_api=api, current_gpu=0)
+        r.record("slow NVML", "retiring", max_api=api, max_gpu=0)
+        data = self.read(r)
+        first, late = data["first"], data["later"][0]
+        self.assertEqual((first["current_api"], first["current_gpu"]), (api, 0))
+        self.assertEqual((late["max_api"], late["max_gpu"]), (api, 0))
+
     def test_sticky(self):
         r = FirstFault()
         r.record("thermal", "stock", gpu=0)
