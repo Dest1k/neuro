@@ -21,7 +21,7 @@ def main():
         for test in (here.parent / "pair8_front" / "test_commit.py",
                      here.parent / "pair8_series" / "test_boundaries.py",
                      here.parent / "pair8_gate" / "test_gate.py",
-                     here / "test_identity.py"):
+                     here / "test_identity.py", here / "test_eligible_limit.py"):
             subprocess.run([sys.executable, "-IBS", test, path], check=True)
 
 
