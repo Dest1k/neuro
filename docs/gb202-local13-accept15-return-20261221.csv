@@ -1,0 +1,11 @@
+sample,start_from_post_ns,end_from_post_ns,state,hold,busy,miner,generation_delta,deferred,restored
+1,-7746341565,-7163186024,active,1,0,stopped,0,0,0
+2,-3629037776,-3052465290,active,1,0,stopped,0,0,0
+3,588429093,1183996343,deactivating,0,0,stopped,0,0,0
+4,4708915434,5308478092,deactivating,0,0,stopped,0,0,0
+5,8925041630,9529596073,deactivating,0,0,stopped,0,0,0
+6,13241488404,13845341193,deactivating,0,0,starting,1,0,0
+7,17355197856,17933205066,deactivating,0,0,running,1,0,0
+8,21271731347,21874332411,deactivating,0,0,running,1,1,0
+9,25495516888,26094997932,deactivating,0,0,running,1,1,0
+10,29598738053,30261320849,inactive,0,0,running,1,1,1
