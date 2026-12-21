@@ -30,11 +30,14 @@ class DrainTimeout(unittest.TestCase):
         self.assertEqual(self.path.step(lease=tuple(self.feed.interval)), "draining")
         self.assertEqual(self.a.decide(lambda: (self.feed.interval, b"503")), (None, b"503"))
 
-    def wait_to_deadline(self):
+    def sample_before(self, until):
         # Synthetic 10 ms gaps, below the strict 50 ms sampling limit.
-        while self.feed.at + 10_000_000 < CUTOFF:
+        while self.feed.at + 10_000_000 < until:
             self.feed.at += 9_000_000
             self.assertEqual(self.path.step(), "draining")
+
+    def wait_to_deadline(self):
+        self.sample_before(CUTOFF)
         self.assertEqual(CUTOFF - LEASE_START, 23_873_427_375)
         self.assertEqual(self.path.last["active"], 1)
         self.assertEqual(self.path.last["revision"], 9)
@@ -66,6 +69,22 @@ class DrainTimeout(unittest.TestCase):
         self.wait_to_deadline()
         with self.assertRaises(ValueError):
             self.path.step("headers")
+
+    def test_late_delivery_with_admission_still_closed(self):
+        # Counterfactual only. Keep the same request through the old deadline
+        # and model its acknowledgement at the upper observed time bound.
+        self.wait_to_deadline()
+        self.sample_before(FINAL_CHECK - 1_000_000)
+        self.a.finish(self.token, True)
+        self.feed.pending = 1
+        self.feed.at = FINAL_CHECK - 2_000_000
+        self.assertEqual(self.path.step(), "draining")
+        self.feed.pending = 0
+        self.assertEqual(self.path.step(), "idle")
+        idle = self.path.isolated
+        self.assertEqual((idle["at"], idle["admitted"], idle["completed"], idle["unknown"]),
+                         (FINAL_CHECK, 1235, 1226, 9))
+        self.assertEqual(LEASE_START + 55 * SECOND - idle["at"], 8_565_601_766)
 
     def test_ambiguous_finish_must_stop(self):
         self.a.finish(self.token, False)

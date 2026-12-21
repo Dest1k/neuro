@@ -50,6 +50,17 @@ class AdmissionTests(unittest.TestCase):
         for count in (0, 2, 4):
             self.assertEqual(self.reasons(admitted=30, unknown=count), ["unknown_reset"])
 
+    def test_each_open_observation_must_extend_its_predecessor(self):
+        # All snapshots balance and every other cumulative counter advances.
+        for first, middle, final in ((4, 6, 9), (4, 6, 4), (6, 4, 6)):
+            with self.subTest(history=(first, middle, final)):
+                floor = dict(self.floor, unknown=first, completed=20 - first)
+                last = dict(self.last, admitted=30, completed=30 - middle, active=0,
+                            refused=4, unknown=middle)
+                sample = self.sample(admitted=40, active=0, refused=5, unknown=final)
+                expected = [] if first <= middle <= final else ["unknown_reset"]
+                self.assertEqual(stage_reasons(*sample, floor, last), expected)
+
     def test_independent_failures_preserved(self):
         row, begin, end = self.sample(interval=[2500, 10000], revision=9,
                                       pending=1, admitted=22, unknown=7, refused=2)
