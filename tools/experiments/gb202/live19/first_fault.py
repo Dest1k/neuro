@@ -18,8 +18,12 @@ _APIS = frozenset({
     "nvmlDeviceGetComputeRunningProcesses_v3", "nvmlDeviceGetClockInfo",
 })
 _PHASES = frozenset({"stock", "retiring", "held", "trial"})
+_ACTIONS = frozenset({"sample", "retiring", "held", "begin", "stop"})
 _LIMITS = {"gpu": 3, "rc": 2**31 - 1, "age_ns": 2**63 - 1,
            "gap_ns": 2**63 - 1, "limit_ns": 2**63 - 1, "samples": 2**63 - 1}
+_LIMITS.update(current_gpu=3, max_gpu=3, worker_gpu=3, finished=1)
+_LIMITS.update(dict.fromkeys(("wall_ns", "cpu_ns", "outside_ns", "outside_cpu_ns",
+                              "cycle_ns", "current_ns", "current_cpu_ns", "max_ns", "max_cpu_ns"), 2**63-1))
 
 
 def _label(value, allowed):
@@ -46,6 +50,9 @@ class FirstFault:
         row = dict(phase=_label(phase, _PHASES), code=_label(reason, _CODES))
         if api != "other":
             row.update(code="NVML", api=api)
+        for key in ("current_api", "max_api", "action"):
+            if key in values:
+                row[key] = _label(values[key], _ACTIONS if key == "action" else _APIS)
         for key, maximum in _LIMITS.items():
             value = values.get(key)
             if type(value) is int and 0 <= value <= maximum:
