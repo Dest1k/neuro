@@ -28,6 +28,28 @@ yield, adaptive batching, recovery and useful throughput. Routine yield
 is separate from exclusive maintenance. Report actual installation, first
 maintenance use and new hardware results separately.
 
+## Managed operation of the Gooxi inference VM · 21 December 2026 · VMOPS14
+
+The owner extends AUTHORITY64. Sol alone may reversibly change OS maintenance
+schedules and installation behavior **inside the inference VM**. The earlier
+requirement to ask again for these changes is closed. Keep security notices,
+timely planned and urgent patching and recovery. Prevent unscheduled installs,
+service restarts, reboots and automatic catch-up after an outage. Preserve
+the running model, inference configuration, drivers, compute stack versions
+and existing Proxmox boundaries.
+
+Use the existing gateway and OS controls to exclude all competing activity
+throughout an exclusive window, including our own clients and background jobs.
+Protect accepted work through delivery. Never interrupt a package transaction.
+Preserve management, emergency access, connectivity, monitoring and independent
+return. Automatically restore the actual prior state of temporary changes on
+success, cancellation or loss of control. Once a competing start is demonstrably
+excluded for the operation, its old APT schedule alone cannot veto the window.
+Keep checks for actual work and conflicts. The [operating rules](docs/gb202-clockaccess42-20261219.md)
+apply. Inventory and independent criticism run alongside the gateway and GPU
+program. Longer OS outages require separate planning. No extension of the
+300-second budget.
+
 ## LOCAL13 · engineering sufficiency
 
 For any proposed blocker identify the concrete harm, whether it can occur on this installation,
@@ -320,7 +342,9 @@ starts and results. Assign further work only within the still-active scope. Esca
 outside the approved limits. A morning report does not end the work.
 
 Astra and Sol may schedule as many justified, separate windows as necessary
-for exactly these purposes, regardless of notice readiness or owner presence.
+for these three AUTHORITY64 purposes regardless of notice readiness or
+owner presence. VMOPS14 governs OS maintenance inside the VM, including
+temporary isolation during each of these windows.
 
 1. Implement, correct and accept time synchronization via Spark.
 2. Install, correct and accept gateway maintenance mode.

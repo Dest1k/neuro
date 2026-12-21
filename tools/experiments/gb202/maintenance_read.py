@@ -57,8 +57,19 @@ def _schedules(raw, end):
         seen.add(name)
         _require(fields["Result"] == "success" and fields["Job"] == "")
         state = (fields["ActiveState"], fields["SubState"])
+        # Legacy snapshots omit LoadState. Only an explicit mask can retire
+        # a timer's timestamp, and masking alone does not stop a running unit.
+        load = fields.get("LoadState", "loaded")
+        _require(load in ("loaded", "masked"))
         if name.endswith(".service"):
             _require(state == ("inactive", "dead"))
+            continue
+        if load == "masked":
+            _require(state == ("inactive", "dead"))
+            last = fields.get("LastTriggerUSec") or None
+            if last is not None:
+                _stamp(last)
+            times[name] = None, last
             continue
         _require(state == ("active", "waiting"))
         next_time = _stamp(fields["NextElapseUSecRealtime"])
@@ -103,7 +114,8 @@ def check(end, source, first, notify=None):
     """Observe once. Use a fresh dict per call and never serialize the exception.
 
     snapshot() and table() return (text, complete) and (bytes, EOF). stat()
-    receives a slot in 1..6. The result is a timer snapshot for comparison only.
+    receives a slot in 1..6. A None next time denotes a masked, inactive
+    timer at this instant. This snapshot cannot prove window isolation.
     """
     _require(type(first) is dict and not first)
     stage, number, line_no = "schedule.read", None, None

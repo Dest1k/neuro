@@ -4,6 +4,10 @@
 
 The owner accepted GATEAUDIT58. Sol deploys gateway maintenance first.
 Reconcile installation, first use and any completed trials separately.
+VMOPS14 extends AUTHORITY64 for Sol inside the inference VM. Apply the
+[current operator rules](gb202-clockaccess42-20261219.md) before relying
+on any old schedule or approval requirement. Keep all competing work out
+of exclusive windows. The inventory and independent critique run in parallel.
 Then measure the missing GPU0 pair with unchanged BCEXIT7. Follow the
 permanent role in the current charter for Kimi (Independent Architecture
 Critic, Джагатай Хан). Critique runs in parallel with no approval step.
