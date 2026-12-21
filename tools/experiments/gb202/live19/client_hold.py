@@ -4,6 +4,7 @@ Use the existing serialized RequestGate publisher and an observer opened on
 the actual worker output files. No device launch, restart or inference here.
 A failed check leaves demand asserted. Do not send, retry or resume on error.
 """
+from copy import deepcopy
 from time import perf_counter_ns
 
 from bench_resident_loopback import _check_hold_ack, _NIF1_TTL_NS
@@ -32,6 +33,7 @@ def hold_for_body(gate, observer, frames, outputs, generations, *, deadline_ns, 
             or frame["duty"] != [0] * len(keys) or frame["epoch"] != ticket.epoch
             or frame["start_ns"] < ticket.request_in_ns):
         raise ValueError("missing request HOLD")
+    original = deepcopy(frame)
     limit = min(deadline_ns, frame["start_ns"] + _NIF1_TTL_NS)
     reads = {}
     observer.wait((limit - perf_counter_ns()) / 1e9, frame["sequences"], reads,
@@ -62,6 +64,7 @@ def hold_for_body(gate, observer, frames, outputs, generations, *, deadline_ns, 
         reads[key].update(ack_ns=ack, done_ns=done, tiles=snapshots[seq])
     if check() is not True:
         raise RuntimeError("operator check failed")
-    if gate.failed or len(frames) != before + 1 or perf_counter_ns() >= limit:
+    if (gate.failed or len(frames) != before + 1 or frames[-1] is not frame
+            or frame != original or perf_counter_ns() >= limit):
         raise TimeoutError("stale request HOLD")
     return ticket, reads

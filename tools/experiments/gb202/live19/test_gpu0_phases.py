@@ -26,7 +26,8 @@ from inference_control import RequestGate, Policy
 GEN = "c"*32
 OFFSET = 10_000
 LEASE = (1, 120_000_000_000)
-FINAL_FAULTS = ("check_ttl", "check_budget", "check_revoke", "check_failed_gate", "check_frame")
+FINAL_FAULTS = ("check_ttl", "check_budget", "check_revoke", "check_failed_gate",
+                "check_frame", "check_mutation")
 
 
 def require(ok):
@@ -59,6 +60,10 @@ def replay(fault=None):
     def check():
         nonlocal checks, elapsed
         checks += 1
+        if checks == 1 and fault == "initial_copy":
+            frames[-1] = dict(frames[-1])
+        if checks == 1 and fault == "initial_mutation":
+            frames[-1]["sequences"]["0"] += 1
         if checks == 2:
             if fault == "check_ttl":
                 elapsed = client_hold._NIF1_TTL_NS
@@ -70,6 +75,8 @@ def replay(fault=None):
                 gate.failed = True
             if fault == "check_frame":
                 frame(4, 107, 0, frames[-1]["epoch"])
+            if fault == "check_mutation":
+                frames[-1]["start_ns"] += 1
         return fault != "revoked"
 
     confirm = bridge.After100(client_hold.hold_for_body, gate, observer, frames,
@@ -99,6 +106,7 @@ def replay(fault=None):
                 require("confirmed_boot_ns" not in confirm.trace)
             raise
     read = confirm.reads["0"]
+    require(confirm.current(120, OFFSET+120))
     require(read["done_ns"] <= read["ack_ns"] <= read["read_ns"] < confirm.trace["confirmed_perf_ns"])
     require(len(frames)==2 and frames[-1]["duty"]==[0])
     ctl.observe(*sample(120),event="body",proof=True)
@@ -136,6 +144,11 @@ def replay(fault=None):
 class Phases(unittest.TestCase):
     def test_delivery_before_fresh_resume(self):
         self.assertEqual(replay(),(103,104,260,61440))
+
+    def test_original_frame_through_first_check(self):
+        for fault in ("initial_copy", "initial_mutation"):
+            with self.subTest(fault=fault), self.assertRaisesRegex(TimeoutError, "stale request HOLD"):
+                replay(fault)
 
     def test_final_operator_check(self):
         for fault in FINAL_FAULTS:

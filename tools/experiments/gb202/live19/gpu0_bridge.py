@@ -1,4 +1,5 @@
 """Offline bridge for the second window. Does not launch, grant or resume."""
+from copy import deepcopy
 import time
 
 from bench_resident_loopback import _NIF1_TTL_NS
@@ -20,6 +21,7 @@ class After100:
         self.hold = hold_for_body
         self.args = gate, observer, frames, outputs, generations
         self.check = check
+        self._confirmed = None
 
     def __call__(self, t100, until):
         if self.used:
@@ -42,14 +44,31 @@ class After100:
         # The final check can block. Keep the original frame's expiry even
         # if a newer frame is published while the operator checks the gate.
         frame = frames[-1]
+        original = deepcopy(frame)
         expiry = min(deadline, frame["start_ns"] + _NIF1_TTL_NS)
         if self.check() is not True:
             raise RuntimeError("unverified HOLD")
         after = time.perf_counter_ns()
         end = boot()
         if (gate.failed or len(frames) != before + 1 or frames[-1] is not frame
+                or frame != original or frame["epoch"] != self.ticket.epoch
+                or frame["duty"] != [0] or frame["start_ns"] > after
                 or not hi <= after < expiry or not stamp <= end < until - 50_000_000
                 or abs((end - stamp) - (after - hi)) > 2_000_000):
             raise RuntimeError("unverified HOLD")
+        # Pin the frame here. Looking up the latest one after returning to
+        # the caller can silently renew a different command during handoff.
+        self._confirmed = (before + 1, frame, original, after, end, expiry, until - 50_000_000)
         self.trace.update(confirmed_boot_ns=end, confirmed_perf_ns=after)
         return True
+
+    def current(self, perf_ns, boot_ns):
+        """Check the same HOLD after a fresh operator check, before writing."""
+        if self._confirmed is None:
+            return False
+        count, frame, original, perf, stamp, expiry, cutoff = self._confirmed
+        gate, _, frames, _, _ = self.args
+        return (not gate.failed and len(frames) == count and frames[-1] is frame
+                and frame == original and frame["epoch"] == self.ticket.epoch
+                and perf <= perf_ns < expiry and stamp <= boot_ns < cutoff
+                and abs((boot_ns - stamp) - (perf_ns - perf)) <= 2_000_000)
