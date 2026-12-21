@@ -1,0 +1,12 @@
+diff --git a/native/host/miner_engine.cpp b/native/host/miner_engine.cpp
+--- a/native/host/miner_engine.cpp
++++ b/native/host/miner_engine.cpp
+@@ -306,7 +306,7 @@
+                         if (!live.have || live.generation != ticket.generation) continue;
+                         // Only this thread adds to the queue. Even a stop during
+                         // the scan cannot force us to discard a verified result.
+-                        count = std::min({batch_limit, pearl::max_attempts - plan.index,
++                        count = std::min({batch_limit, std::uint32_t{16}, pearl::max_attempts - plan.index,
+                                           static_cast<std::uint32_t>(queue_cap - queue.size())});
+                         if (options.max_attempts > 0) {
+                             const auto done = stats.attempts.load(std::memory_order_relaxed);
