@@ -2,12 +2,18 @@
 
 [Current owner decision](../AGENTS.md) · [operational boundaries](gb202-clockaccess42-20261219.md)
 
+The owner accepted GATEAUDIT58. Sol deploys gateway maintenance first.
+Reconcile installation, first use and any completed trials separately.
+Then measure the missing GPU0 pair with unchanged BCEXIT7. Follow the
+permanent role in the current charter for Kimi (Independent Architecture
+Critic, Джагатай Хан). Critique runs in parallel with no approval step.
+
 On every resume apply the current engineering sufficiency rule in AGENTS.md.
 For a new blocker compare harm, local feasibility, the successful LIVECT10
 controls and the simplest sufficient remedy. Distinguish pause from disk
 rollback and live VFIO restore. Earlier proposals for an unconditional
 device interlock are historical. Only risks added by the local path can
-justify stricter checks. Keep owner protections and prioritize T → C.
+justify stricter checks. Keep owner protections and preserve the measurement order.
 
 The owner accepted reorganization and lifted its pause for NEURO (RESUME12).
 POWERBACK11 verified a user response after power restoration. VM time was
@@ -19,8 +25,8 @@ Preserve existing recovery and finish any active rollback. On either qualified
 path collect GPU0 T → C against [LIVECT10](gb202-livect10-20261219.md)
 using the [pair protocol](gb202-tcpair11-20261219.md). If the measured build
 changes, collect both orders again. Keep Spark work, notification acceptance
-and final server ITL independent. Kimi implements and tests local admission.
-Gigachad prepares controlled comparisons and performance candidates.
+and final server ITL independent. Current tasks come from the verified assignments, including independent
+critique of the first installation and gateway behavior tests.
 The earlier stop and completed work are historical. The latest owner
 instruction always takes priority. A restart, receipt gap or stale message
 cannot revive an old decision or repeat work.

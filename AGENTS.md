@@ -1,10 +1,36 @@
 # NEURO
 
-## Current owner decision · 21 December 2026 · LOCAL13
+## Current owner decision · 21 December 2026 · GATEAUDIT58
 
-**Engineering sufficiency.** First measure Kraken T → C on GPU0. Then
-optimize throughput and test coexistence with inference. For any proposed
-blocker identify the concrete harm, whether it can occur on this installation,
+**First deploy application maintenance.** Sol owns the transition, operation,
+rollback and hardware trials. Preserve work already in progress. Stage a
+reversible gateway upgrade and independent automatic return before restricting
+access. A controlled gateway restart is authorized after safe drain. Keep
+each AUTHORITY64 window within 300 s from the first restriction through
+verified recovery. Reopen immediately on completion or abort. Never extend
+an outage by joining windows. Do not change live inference.
+
+Serialize closure and admission at the gateway. Track every admitted request
+through upload, processing, cleanup and delivery. During maintenance refuse
+new work for all clients including owner, local and automated callers with
+HTTP 503, Retry-After and a configurable human message. Keep access controls.
+Confirm idle application and engine, including direct routes, before switching.
+Use [the existing evidence](docs/gb202-gateaudit58-decision-20261221.md).
+Do not pursue TCP reconstruction or diagnostic READY iterations as the main path.
+
+Scope execution to the operation, generation, expiry and explicit recall.
+Separate concurrent messages, checkouts and experiments. Preserve global STOP,
+single use, hardware limits, accounting and independent return. Reconcile
+actual effects before changing course. After the gateway transition, if still
+outstanding, measure T → C on GPU0 with unchanged BCEXIT7 under LOCAL13.
+Then follow ARCH56 and DONOR57. Keep the process and CUDA context, measure
+yield, adaptive batching, recovery and useful throughput. Routine yield
+is separate from exclusive maintenance. Report actual installation, first
+maintenance use and new hardware results separately.
+
+## LOCAL13 · engineering sufficiency
+
+For any proposed blocker identify the concrete harm, whether it can occur on this installation,
 how [LIVECT10](docs/gb202-livect10-20261219.md) handled it and whether a
 standard control or an operational restriction during the trial suffices.
 Remove redundant team rules. Require stronger local safeguards only for a
@@ -41,7 +67,7 @@ The [AUTH1 and AUTH2 exceptions](docs/gb202-clockaccess42-20261219.md#auth2)
 apply to the affected VM boot only. For verified lag up to 30 s, Sol may
 use a tested smooth recovery rate up to 20,000 ppm with automatic reversion
 to 2,000 ppm. No steps. No inheritance on reboot. This grants no GPU access.
-With unchanged builds run T → C on GPU0 first, compare with LIVECT10 C → T,
+Compare the first hardware pair with LIVECT10 C → T,
 then vary one mechanism at a time. Never replay a closed attempt.
 
 Keep current admission and independent recovery protections. Each justified
@@ -52,8 +78,17 @@ require a separate owner decision. No other project is reopened.
 For the active assignment check the latest owner instruction and verified event.
 Astra leads the team, sets architecture and priorities, reviews and integrates.
 Sol is an independent engineer and the only operator of Gooxi and Spark.
-Kimi is an engineer and co-architect. Gigachad is an independent engineer.
-Kimi implements and independently checks local admission. Astra accepts it. The current task and
+Gigachad is an independent engineer. Kimi remains an engineer, researcher
+and co-architect and permanently serves as Independent Architecture Critic
+(Джагатай Хан). She may proactively challenge any decisions, including
+her own, and owner assumptions while preserving actual requirements. She
+may propose radical alternatives, study open implementations and prototype
+in isolation. Involve her for recurring failures, prolonged stalls, growing
+complexity, costly choices and unproductive loops. Astra decides in scope.
+Critique runs in parallel, without veto, mandatory review, sign-off, recurring
+audit, reports or delays. Existing emergency protections apply.
+
+The current task and
 writer come from the latest verified assignment within the owner's scope.
 Transport leadership and epoch authenticate the channel only. Do not require
 the transport leader to match the project lead for CONTROL messages.
