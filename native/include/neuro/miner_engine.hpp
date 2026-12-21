@@ -46,6 +46,13 @@ struct EngineOptions {
     // Optional per-call scan_batch bound. Zero keeps the normal queue,
     // series and max_attempts bounds; a larger value never raises them.
     std::uint32_t scan_batch_limit = 0;
+    // Optional observation of one scan_batch transfer. requested is the count
+    // passed to that call; delivered is how many non-null panels its next()
+    // returned, including a partial transfer before cancellation or error.
+    // Called after run_batch on the compute thread. Never infer GPU completion
+    // from this count. A throwing observer invalidates the report only.
+    std::function<void(std::uint32_t requested, std::uint32_t delivered)>
+        scan_batch_issued;
 };
 
 struct EngineStats {
@@ -65,6 +72,7 @@ struct EngineStats {
     std::atomic<std::uint64_t> jobs{0};
     std::atomic<std::uint64_t> unmatched_responses{0};
     std::atomic<std::uint64_t> errors{0};
+    std::atomic<bool> batch_report_failed{false};
     std::atomic<bool> fatal{false};
     std::atomic<int> retry_ms{0};
     std::mutex text_mu;

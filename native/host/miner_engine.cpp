@@ -448,14 +448,25 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
                         if (finished_stamp) pearl::reset_finished_signal(finished_stamp);
                     };
                 }
+                std::uint32_t requested = 0, handed = 0;
                 const auto scan = [&](std::uint32_t n, const NextPanel& next) {
-                    if (!pending) return options.scan_batch(n, next, pending);
-                    return options.scan_batch(n, [&]() {
+                    const auto invoke = [&](const NextPanel& pull) {
+                        if (!options.scan_batch_issued) return options.scan_batch(n, pull, pending);
+                        const NextPanel counted = [&] {
+                            const auto* panel = pull();
+                            if (panel) ++handed;
+                            return panel;
+                        };
+                        requested = n;
+                        return options.scan_batch(n, counted, pending);
+                    };
+                    if (!pending) return invoke(next);
+                    return invoke([&]() {
                         const auto* panel = next();
                         if (panel && panel->signal_attempt == pearl::max_attempts - 1)
                             finished_stamp = panel->signal_stamp;
                         return panel;
-                    }, pending);
+                    });
                 };
                 std::vector<Result> results;
                 try {
@@ -468,6 +479,15 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
                 } catch (...) {
                     if (publishing) throw;
                     deferred_error = "unknown batch execution failure";
+                }
+                // No observer inside the compute lease. run_batch also returns
+                // here on a scanner fault, retaining the original error.
+                if (requested) {
+                    try {
+                        options.scan_batch_issued(requested, handed);
+                    } catch (...) {
+                        stats.batch_report_failed.store(true, std::memory_order_relaxed);
+                    }
                 }
                 if (!deferred_error.empty()) {
                     for (std::uint32_t i = delivered; i < count; ++i)

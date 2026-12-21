@@ -1053,6 +1053,13 @@ void batch_prefix(const fs::path& path, int capacity, const std::vector<std::uin
             if (index == neuro::pearl::max_attempts) index = 0;
             return std::vector<int>(count, -1);
         };
+        std::size_t observed = 0;
+        opt.scan_batch_issued = [&](std::uint32_t requested, std::uint32_t delivered) {
+            if (observed >= sizes.size() || requested != sizes[observed] ||
+                delivered != sizes[observed])
+                throw std::runtime_error("dispatch accounting differs from scanner panels");
+            ++observed;
+        };
         std::atomic<bool> returned{false};
         std::thread worker([&] {
             run_miner(coordinator, ledger, pool, miss_result, opt, stop, stats);
@@ -1066,14 +1073,89 @@ void batch_prefix(const fs::path& path, int capacity, const std::vector<std::uin
                     "attempt cap must terminate without an external console");
         stop.store(true);
         worker.join();
-        const auto expected = limit == 5 ? std::vector<std::uint32_t>{5}
-                                         : after_restart;
+        require(!stats.batch_report_failed && observed == sizes.size(),
+                "batch dispatch was not reported once per call");
+        std::vector<std::uint32_t> first_sizes;
+        for (std::uint32_t left = 5; left > 0;) {
+            const std::uint32_t take = width > 0 && width < left ? width : left;
+            first_sizes.push_back(take);
+            left -= take;
+        }
+        const auto expected = limit == 5 ? first_sizes : after_restart;
         require(!stats.fatal && sizes == expected && !stats.cancelled && !stats.submits &&
                     stats.misses == static_cast<unsigned>(limit) &&
                     stats.tiles == stats.misses * neuro::fullk::tile_count(opt.shape),
                 "batch lost progress, exceeded its limit or crossed the series boundary");
         require(report_field(ledger.report_json(), "batch", "next") == (limit == 5 ? 5 : 9),
                 "clean shutdown must persist the actual reserved prefix");
+    }
+}
+
+enum class DispatchCase { empty, cancel, invalid, scanner_fault, observer_fault };
+
+void batch_dispatch(const fs::path& path, DispatchCase scenario) {
+    ScriptPool pool;
+    pool.push(notify("dispatch", miss_target()));
+    Coordinator coordinator;
+    MinerLedger ledger(path, "dispatch");
+    auto opt = options();
+    opt.defer_a_noise = opt.reserve_group = true;
+    opt.result_queue_cap = 48;
+    opt.scan_batch_limit = 16;
+    opt.max_attempts = 16;
+    std::atomic<bool> stop{false};
+    EngineStats stats;
+    int reports = 0;
+    std::uint32_t requested = 0, delivered = 99;
+    const bool fail_observer = scenario == DispatchCase::observer_fault ||
+                               scenario == DispatchCase::scanner_fault;
+    opt.scan_batch_issued = [&](std::uint32_t asked, std::uint32_t got) {
+        requested = asked;
+        delivered = got;
+        ++reports;
+        if (fail_observer) throw std::runtime_error("observer fault");
+    };
+    opt.scan_batch = [&](std::uint32_t count, const NextPanel& next,
+                         const std::function<void()>&) {
+        if (count != 16) throw std::runtime_error("unexpected requested width");
+        if (scenario == DispatchCase::observer_fault) {
+            for (std::uint32_t i = 0; i < count; ++i)
+                if (!next()) throw std::runtime_error("missing panel");
+            return std::vector<int>(count, -1);
+        }
+        const bool empty = scenario == DispatchCase::empty;
+        if (!empty && !next()) throw std::runtime_error("missing initial panel");
+        if (scenario == DispatchCase::scanner_fault) throw std::runtime_error("scan fault");
+        stop.store(true);
+        if (next()) throw std::runtime_error("cancelled batch still issued a panel");
+        // Only the negative control fabricates results for unissued panels.
+        if (scenario == DispatchCase::invalid) return std::vector<int>(count, -1);
+        return std::vector<int>(empty ? 0 : 1, -1);
+    };
+    std::thread worker([&] { run_miner(coordinator, ledger, pool, miss_result, opt, stop, stats); });
+    StopJoin join{stop, worker};
+    require(wait_until([&] { return stop.load() || stats.attempts == 16; }, 15000),
+            "batch did not stop or complete");
+    worker.join();
+    const unsigned expected = scenario == DispatchCase::empty ? 0 :
+                              scenario == DispatchCase::observer_fault ? 16 : 1;
+    require(reports == 1 && requested == 16 && delivered == expected &&
+                stats.batch_report_failed == fail_observer,
+            "wrong transfer count or observer state");
+    require(report_field(ledger.report_json(), "dispatch", "next") == 16 && !stats.submits,
+            "dispatch reporting changed the reserved prefix");
+    if (scenario == DispatchCase::invalid || scenario == DispatchCase::scanner_fault) {
+        const auto error = scenario == DispatchCase::invalid ? "incomplete batch result" : "scan fault";
+        require(stats.fatal && stats.errors == 1 && !stats.attempts && !stats.tiles &&
+                    stats.last_error.find(error) != std::string::npos,
+                "observer masked a scanner error or counted failed work");
+    } else {
+        require(!stats.fatal && !stats.errors && stats.attempts <= expected &&
+                    stats.attempts + stats.cancelled == 16 && stats.misses == stats.attempts &&
+                    stats.tiles == stats.misses * neuro::fullk::tile_count(opt.shape),
+                "cancelled batch inflated throughput or lost work");
+        if (scenario == DispatchCase::observer_fault)
+            require(stats.attempts == 16, "observer interrupted a successful batch");
     }
 }
 
@@ -1800,11 +1882,17 @@ int main() {
         batch_prefix(dir.root / "batch-prefix.ledger", 8, {8, 8, 8, 8, 8, 8, 8, 3, 8, 1});
         batch_prefix(dir.root / "batch-16.ledger", 16, {16, 16, 16, 11, 9});
         batch_prefix(dir.root / "batch-32.ledger", 48, {32, 27, 9});
-        // Same queue capacity 48, observed widths 16 and 32; width 32
-        // must not enlarge a smaller 16-slot queue.
+        // Same queue capacity 48 and restored prefix for widths 1 and 16;
+        // width 32 must not enlarge a smaller 16-slot queue.
+        batch_prefix(dir.root / "batch-q48-width1.ledger", 48, std::vector<std::uint32_t>(68, 1), 1);
         batch_prefix(dir.root / "batch-q48-width16.ledger", 48, {16, 16, 16, 11, 9}, 16);
         batch_prefix(dir.root / "batch-q48-width32.ledger", 48, {32, 27, 9}, 32);
         batch_prefix(dir.root / "batch-q16-width32.ledger", 16, {16, 16, 16, 11, 9}, 32);
+        batch_dispatch(dir.root / "dispatch-cancel.ledger", DispatchCase::cancel);
+        batch_dispatch(dir.root / "dispatch-empty.ledger", DispatchCase::empty);
+        batch_dispatch(dir.root / "dispatch-invalid.ledger", DispatchCase::invalid);
+        batch_dispatch(dir.root / "dispatch-error.ledger", DispatchCase::scanner_fault);
+        batch_dispatch(dir.root / "dispatch-observer.ledger", DispatchCase::observer_fault);
         batch_before_wait(dir.root / "batch-window.ledger", 513);
         batch_before_wait(dir.root / "batch-capped.ledger", 64);
         batch_before_wait(dir.root / "batch-unlimited.ledger", 0);
