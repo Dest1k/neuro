@@ -1,11 +1,8 @@
-"""Offline client contract for the a2167a60 gateway through the old AF_UNIX fixture.
+"""Offline client contract. Pass the original fixture directory or --staged DIR.
 
-One sequential Lab scenario: while closed, an allowed request gets the configured
-Russian JSON notice as 503 with one Retry-After and exact Content-Length; no
-authentication still gives 401 and a denied source gives 403 without leaking the
-notice; no case dispatches to the engine. After reopening, the same allowed
-bytes are delivered in full. Only _notice_text and profiles.resolve are patched.
-This does not exercise live connections, gateway replacement, or active uploads.
+Use the same AF_UNIX harness for both revisions. Simulate the text source
+and the denied profile. The staged run also checks registry outcomes for
+delivery and disconnect. Neither test reaches the site or installs a gateway.
 """
 import asyncio
 import hashlib
@@ -64,8 +61,32 @@ async def notice110(lab):
     assert lab.events.count("dispatch:" + f.CHAT) == 1 and lab.drained()
 
 
-async def main(candidate):
-    await f.Lab(candidate).exercise(notice110)
+async def main(candidate, staged):
+    lab = f.Lab(candidate)
+    await lab.exercise(notice110)
+    if staged:
+        a = lab.gateway.admission
+        assert (a.admitted, a.completed, a.refused, a.unknown, len(a.live)) == (1, 1, 1, 0, 0)
+        lab = f.Lab(candidate)
+        await lab.exercise(f.incomplete_delivery)
+        a = lab.gateway.admission
+        assert (a.admitted, a.completed, a.refused, a.unknown, len(a.live)) == (1, 0, 0, 1, 0)
+        print("registry: delivered=1, disconnect classified unknown=1")
+
+
+def staged_handler(base):
+    for name in ("inference_profiles.py", "cli.py", "__init__.py", "inference_proxy.py"):
+        p = base / "server_control" / name
+        expected = ("c58c23eaabbc5fa9a39141c091478c94f9890e6c573578bcdb108c7c437c16eb"
+                    if name == "inference_proxy.py" else f.DIGEST["work/server_control/" + name])
+        assert p.resolve() == p and hashlib.sha256(p.read_bytes()).hexdigest() == expected
+    sys.path.insert(0, str(base))
+    try:
+        from server_control import inference_proxy
+    finally:
+        sys.path.pop(0)
+    assert Path(inference_proxy.__file__).resolve() == base / "server_control/inference_proxy.py"
+    return inference_proxy
 
 
 if __name__ == "__main__":
@@ -76,8 +97,11 @@ if __name__ == "__main__":
     )
     f = SimpleNamespace(**runpy.run_path(str(fixture)))
     sys.addaudithook(f.guard)
-    _, candidate, _ = f.fixtures(Path(sys.argv[1]).resolve())
-    asyncio.run(main(candidate))
+    staged = sys.argv[1:2] == ["--staged"]
+    assert len(sys.argv) == (3 if staged else 2)
+    root = Path(sys.argv[-1]).resolve()
+    candidate = staged_handler(root) if staged else f.fixtures(root)[1]
+    asyncio.run(main(candidate, staged))
     assert f.COUNTS["blocked"] == 0 and f.COUNTS["unix"] > 0
     print("PASS", "notice110", "AF_UNIX sockets", f.COUNTS["unix"],
           "unexpected operations", f.COUNTS["blocked"])
