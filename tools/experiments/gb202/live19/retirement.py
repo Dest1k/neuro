@@ -1,11 +1,21 @@
-"""Four bounded inputs to a single retirement sample. No driver or site policy."""
+"""Four cards, with an optional independent memory reader per card. No driver or site policy."""
 from queue import Queue
-from threading import Thread, get_ident
+from threading import Event, Lock, Thread, get_ident
 from time import clock_gettime_ns, monotonic_ns, pthread_getcpuclockid, thread_time_ns
+
+
+# Six slots per GPU in this order, then SM clock on GPU0 in slot 24.
+SLOTS = ("MemoryInfo_v2", "Temperature", "PowerUsage", "UtilizationRates",
+         "CurrentClocksThrottleReasons", "ComputeRunningProcesses_v3", "ClockInfo")
+
+
+class Cancelled(Exception):
+    pass
 
 
 class _Poll:
     """Single writer. A reader never waits for a call to return."""
+    cycle = None
     def __init__(self, action, lo, gpu=None):
         self.gpu = gpu
         self.action, self.lo, self.cpu = action, lo, thread_time_ns()
@@ -14,12 +24,28 @@ class _Poll:
 
     def call(self, name, gpu, fn, args):
         _, _, peak, wall, cpu = self.state
-        start, tick = monotonic_ns(), thread_time_ns()
+        cycle = self.cycle
+        if cycle is not None:
+            op = SLOTS.index(name.removeprefix("nvmlDeviceGet"))
+            slot = gpu * 6 + op if op < 6 else 24
+            if (gpu != self.gpu or (op == 6 and gpu != 0) or
+                    cycle.calls[slot][0] != -1):
+                raise RuntimeError("unexpected command")
+            with cycle.gate:
+                if cycle.cancel.is_set():
+                    raise Cancelled
+                start, tick = monotonic_ns(), thread_time_ns()
+                cycle.calls[slot] = start - cycle.lo, -1
+        else:
+            start, tick = monotonic_ns(), thread_time_ns()
         self.state = None, (name, gpu, start, tick), peak, wall, cpu
         try:
             return fn(*args)
         finally:
-            w, c = monotonic_ns() - start, thread_time_ns() - tick
+            end = monotonic_ns()
+            if cycle is not None:
+                cycle.calls[slot] = start - cycle.lo, end - cycle.lo
+            w, c = end - start, thread_time_ns() - tick
             if not peak or w > peak[2]:
                 peak = name, gpu, w, c
             self.state = None, None, peak, wall+w, cpu+c
@@ -63,6 +89,19 @@ class Cycle:
         self.lo, self.action, self.end = lo, action, None
         self.polls = [None] * 4
         self.results = Queue()
+        self.gate = Lock()
+        self.late = None
+        self.cancel = Event()
+        self.calls = [(-1, -1)] * 25
+
+    def abort(self):
+        with self.gate:
+            self.cancel.set()
+
+    def intervals(self):
+        # A single writer publishes each pair. The reader copies all slots
+        # without taking a worker lock. Missing starts and ends stay distinct.
+        return (self.lo, *tuple(self.calls))
 
     def finish(self, hi):
         self.end = hi
@@ -79,24 +118,24 @@ class Cycle:
             out.update(max(live or samples, key=lambda s: s.get(key, 0)))
             peak = max(samples, key=lambda s: s.get("max_ns", 0))
             out.update({k: v for k, v in peak.items() if k.startswith("max_")})
+        if len(self.polls) == 8:
+            out["intervals"] = self.intervals()
         out["cycle_ns"] = (self.end or monotonic_ns()) - self.lo
         return out
 
 
 class Readers:
-    """Single producer, one persistent reader per device.
+    """One persistent worker per card and branch. Only the producer waits."""
 
-    Only the sampler waits for results. Its independent watchdog uses
-    Cycle.snapshot() and the original full-sample deadline. No caller may
-    shut down the driver while a reader is still in a call.
-    """
-    def __init__(self, read_card):
-        self.threads = []
-        self.inputs = []
+    def __init__(self, read_card, memory=None, fail=None):
+        self.threads, self.inputs = [], []
+        self.fail = fail
+        self.count = 8 if memory else 4
         try:
-            for index in range(4):
+            for index in range(self.count):
                 inbox = Queue()
-                worker = Thread(target=self._serve, args=(index, inbox, read_card), daemon=True)
+                fn = read_card if index < 4 else memory
+                worker = Thread(target=self._serve, args=(index, inbox, fn), daemon=True)
                 worker.start()
                 self.inputs.append(inbox)
                 self.threads.append(worker)
@@ -104,35 +143,56 @@ class Readers:
             self.close()
             raise
 
-    @staticmethod
-    def _serve(index, inbox, read_card):
+    def _serve(self, index, inbox, read):
+        gpu = index % 4
         while (cycle := inbox.get()) is not None:
+            value = error = None
             try:
-                poll = _Poll(cycle.action, monotonic_ns(), index)
+                poll = _Poll(cycle.action, monotonic_ns(), gpu)
                 cycle.polls[index] = poll
+                if self.count == 8:
+                    poll.cycle = cycle
                 try:
-                    value = read_card(index, poll)
+                    value = read(gpu, poll)
                 finally:
                     poll.finish(monotonic_ns())
+            except Cancelled:
+                cycle.abort()
             except BaseException as exc:
-                cycle.results.put((index, None, exc))
-            else:
-                cycle.results.put((index, value, None))
+                error = exc
+                if cycle.cancel.is_set():
+                    if cycle.late is None:
+                        cycle.late = exc
+                elif self.fail:
+                    self.fail(exc)
+                else:
+                    cycle.abort()
+            finally:
+                cycle.results.put((index, value, error))
 
     def collect(self, cycle):
-        if len(self.inputs) != 4 or cycle.end is not None or any(cycle.polls):
+        if len(self.inputs) != self.count or cycle.end is not None or any(cycle.polls):
             raise RuntimeError("unexpected command")
+        cycle.polls = [None] * self.count
         for inbox in self.inputs:
             inbox.put(cycle)
-        values = {}
+        values, errors = {}, []
         for _ in self.inputs:
             index, value, error = cycle.results.get()
             if error is not None:
-                raise error
+                errors.append(error)
             values[index] = value
-        if set(values) != {0, 1, 2, 3}:
+        if set(values) != set(range(self.count)):
             raise RuntimeError("incomplete telemetry")
-        return [values[i] for i in range(4)]
+        if self.count == 4:
+            if errors:
+                raise errors[0]
+            return [values[i] for i in range(4)]
+        if cycle.cancel.is_set():
+            return None
+        if errors or any(a < 0 or b < a for a, b in cycle.calls):
+            raise RuntimeError("incomplete telemetry")
+        return [((values[4+i], *values[i][0]), values[i][1]) for i in range(4)]
 
     def close(self):
         for inbox in self.inputs:

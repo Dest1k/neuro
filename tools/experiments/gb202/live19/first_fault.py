@@ -8,7 +8,7 @@ _CODES = frozenset({
     "telemetry values", "compute owner", "foreign or returned compute context",
     "stock context missing", "lost plateau", "no fresh plateau", "hold order",
     "missing retirement", "unexpected command", "stale or inactive sampler",
-    "NVML startup timeout", "NVML transition timeout", "NVML shutdown timeout",
+    "retirement finished", "NVML startup timeout", "NVML transition timeout", "NVML shutdown timeout",
 })
 _APIS = frozenset({
     "nvmlInit_v2", "nvmlShutdown", "nvmlDeviceGetCount_v2",
@@ -57,6 +57,13 @@ class FirstFault:
             value = values.get(key)
             if type(value) is int and 0 <= value <= maximum:
                 row[key] = value
+        data = values.get("intervals")
+        if (type(data) is tuple and len(data) == 26 and
+                type(data[0]) is int and 0 <= data[0] < 2**63 and
+                all(type(p) is tuple and len(p) == 2 and
+                    all(type(t) is int and -1 <= t < 2**63 for t in p) and
+                    (p[1] == -1 or 0 <= p[0] <= p[1]) for p in data[1:])):
+            row["intervals"] = data
         with self._lock:
             if len(self._records) < 3 and row not in self._records:
                 self._records.append(row)
