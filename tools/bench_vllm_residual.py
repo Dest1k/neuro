@@ -191,6 +191,18 @@ def _consume(response, deadline, result, stamps, max_tokens, first_token_event):
                         result[name + "_first_ns"] = stamp
 
 
+class _BorrowedReader:
+    """Let HTTPResponse finish a framed body without discarding buffered bytes."""
+    def __init__(self, reader):
+        self._reader = reader
+
+    def __getattr__(self, name):
+        return getattr(self._reader, name)
+
+    def close(self):
+        pass  # The caller owns the reader through the EOF check.
+
+
 def _exchange(endpoint, api_key, body, deadline, result, stamps, max_tokens, wait_eof, first_token_event):
     host, address, port, tls, authority, path = endpoint
 
@@ -235,10 +247,12 @@ def _exchange(endpoint, api_key, body, deadline, result, stamps, max_tokens, wai
             result["post_begin_ns"] = time.perf_counter_ns()
             conn.request("POST", path, body=body, headers=headers)
             result["post_return_ns"] = time.perf_counter_ns()
-            # A close-delimited gateway can finish its upstream only after
-            # forwarding the last chunk. Retain the socket until its own FIN.
-            guard = sock.makefile("rb", buffering=0) if wait_eof else nullcontext()
-            with guard as eof, conn.getresponse() as response:
+            # The HTTP reader may already hold bytes past Content-Length or
+            # the last chunk. Check EOF on that same reader before closing it.
+            response = conn.getresponse()
+            with (closing(response.fp) if wait_eof else nullcontext()) as eof, response:
+                if eof is not None:
+                    response.fp = _BorrowedReader(eof)
                 result["http_status"] = response.status
                 if response.status != 200:
                     raise _Failure("http_error")

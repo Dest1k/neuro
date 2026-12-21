@@ -56,6 +56,7 @@ class Wire:
         self.sent = bytearray()
         self.start = self.now = 12_345_678
         self.closed = False
+        self.eof_requested = False
         self.interrupted = threading.Event()
 
     def connect(self, address):
@@ -67,15 +68,18 @@ class Wire:
     def settimeout(self, seconds):
         self.timeout = seconds
 
-    def makefile(self, mode, buffering=None):
-        if buffering == 0:
-            self.eof_requested = True
-            return io.BytesIO(getattr(self, "extra", b""))
+    def makefile(self, mode):
         class Stream(io.BytesIO):
             headers = True
 
             def peek(stream, size):
                 return stream.getvalue()[stream.tell():stream.tell() + size]
+
+            def read(stream, size=-1):
+                data = super().read(size)
+                if size == 1 and not data:
+                    self.eof_requested = True
+                return data
 
             def readline(stream, *args):
                 if self.payload is None:
@@ -205,7 +209,7 @@ class ProbeTests(unittest.TestCase):
     def test_explicit_proxy_close(self):
         self.assertTrue(bench.run_once(URL, "m", wait_eof=True)["ok"])
         self.assertTrue(self.wire.eof_requested)
-        self.wire.extra = b"unexpected"
+        self.wire.payload += b"unexpected"
         self.assertEqual(bench.run_once(URL, "m", wait_eof=True)["error"], "bad_trailer")
 
     def test_request_id_is_opt_in_and_does_not_change_the_prompt(self):
@@ -303,8 +307,8 @@ class ProbeTests(unittest.TestCase):
             row = bench.run_once(URL, "m", request_id=RID)
             self.assertEqual(row["error"], error)
             self.assertFalse(row["request_id_confirmed"])
-        self.wire.extra = b"x"
-        self.wire.payload = response(chunk + FINISH + usage(2) + DONE, headers=ECHO)
+        body = chunk + FINISH + usage(2) + DONE
+        self.wire.payload = response(body, headers=ECHO + b"Content-Length: %d\r\n" % len(body)) + b"x"
         row = bench.run_once(URL, "m", request_id=RID)
         self.assertEqual(row["error"], "bad_trailer")
         self.assertFalse(row["ok"] or row["request_id_confirmed"])
