@@ -1,13 +1,28 @@
 # NEURO
 
-## Active program · 21 December 2026 · after ACCEPT16
+## Active program · 21 December 2026 · LIVE19
 
-Astra owns the next step until an engineer takes it. The gateway rollout,
-VM maintenance policy, PATH61, ACCEPT15 (T → C) and ACCEPT16 (synthetic
-yield and resume) are complete. Preserve their evidence and spent grants.
-Next compare retaining and releasing buffers with the same cancellation,
-pause and durable accounting. Measure memory, preparation and ledger costs
-separately. Then qualify real demand and useful throughput within scope.
+The owner extends LOCAL13 to controlled live Kraken trials with the existing
+DeepSeek configuration C in the same VM. Astra leads and integrates. Sol
+alone operates the site. Start on GPU0. Compare matched real control requests
+with and without Kraken. Measure response latency, actual GPU yield, return
+to useful work and verified useful rate. Expand one GPU at a time up to four
+only after successful measurement and verified recovery at the previous size.
+Follow [the current scope](docs/gb202-clockaccess42-20261219.md) on every
+restart. The former synthetic-only limit no longer applies to this series.
+
+Sol may use separate AUTHORITY64 windows with standard maintenance notice
+and controlled test traffic. Protect admitted work through delivery. Exclude
+all unrelated traffic during an exclusive trial. Arm independent recovery
+before restricting access. Restore immediately on finish or abort and verify
+service within 300 seconds of the first restriction. Keep hardware, thermal,
+memory and access safeguards. Preserve production inference and the permanent
+miner. A new directive does not issue a GPU grant.
+
+The gateway, VM policy, PATH61, ACCEPT15, ACCEPT16, ACCEPT22 and the single
+DEMAND18 request without Kraken are complete. Preserve spent grants and
+evidence. The previous request alone cannot establish a matched comparison.
+Astra owns the next step until an engineer takes it.
 
 When a result closes a step, Astra checks the effect and advances the next
 authorized work in that turn. Before yielding, know who is doing it and which
@@ -76,8 +91,9 @@ specific additional risk. Do not expand experiments unless the result can
 change the next launch decision. If an owner requirement really must change,
 describe the practical risk and the smallest change in plain language.
 
-Astra may accept a verified alternative to UTC qualification **only for
-synthetic GPU0 work inside one VM**. Distinguish a disk rollback, a live
+Use verified local monotonic timing in one VM for synthetic GPU0 work
+and the controlled LIVE19 series above. Spark alignment is independent.
+Keep the separate handoff freshness limits. Distinguish a disk rollback, a live
 restore including VFIO device state, and an ordinary pause. Assess each
 against the actual configuration. No blanket requirement for an external
 GPU interlock. Preserve fresh single-use authority, monotonic deadlines,
@@ -85,8 +101,8 @@ revocation, current boot and process identity, hardware and VRAM limits,
 data and access controls, protected delivery, inference priority, actual
 GPU release and independent automatic service recovery with verification.
 Sol alone checks and operates Gooxi and Spark. Verify operational readiness before launch.
-The full UTC error limit below 250 ms stays on the original path and all
-other classes. Keep Spark separate. Offset observation may run without
+The full UTC error limit below 250 ms stays on the original path and
+all classes outside LOCAL13. Keep Spark separate. Offset observation may run without
 correction. Do not start clock recovery solely to qualify a local run.
 Preserve the measured build if possible. If it changes, rebaseline both
 orders C → T and T → C. No changes to production inference.
@@ -105,8 +121,7 @@ The [AUTH1 and AUTH2 exceptions](docs/gb202-clockaccess42-20261219.md#auth2)
 apply to the affected VM boot only. For verified lag up to 30 s, Sol may
 use a tested smooth recovery rate up to 20,000 ppm with automatic reversion
 to 2,000 ppm. No steps. No inheritance on reboot. This grants no GPU access.
-Compare the first hardware pair with LIVECT10 C → T,
-then vary one mechanism at a time. Never replay a closed attempt.
+The reverse pair to LIVECT10 is complete. Vary one mechanism at a time. Never replay a closed attempt.
 
 Keep current admission and independent recovery protections. Each justified
 window includes verified restoration within 300 seconds. Never concatenate
@@ -323,8 +338,7 @@ configuration remain prohibited. Respect any later explicit restrictions.
 
 The owner approved [stock chrony without clock steps](docs/gb202-clockstock23-20261219.md)
 with preflight and continuous monitoring. Uncertain UTC blocks the original path.
-The experimental daemon is excluded. On verified readiness, prioritize the
-matched T → C hardware run, then measure one optimization at a time. At each
+The experimental daemon is excluded. After ACCEPT15, measure one optimization at a time. At each
 result, check what the available engineers can do independently.
 
 Before maintenance or a hardware trial, read the
@@ -364,7 +378,9 @@ temporary isolation during each of these windows.
 
 1. Implement, correct and accept time synchronization via Spark.
 2. Install, correct and accept gateway maintenance mode.
-3. Run prepared NEURO hardware trials requiring no user traffic.
+3. Run prepared NEURO hardware trials with ordinary user traffic excluded.
+   LIVE19 permits real controlled requests during the trial with the
+   standard maintenance notice for other clients.
 
 This supersedes prior counts and the dependency on notice acceptance for
 these purposes. Preserve all past entries, non-entries, failures and returns.
@@ -406,8 +422,7 @@ complete error bounds, loss of reference and recovery. No clock steps.
 Restore access and verify service immediately, then monitor convergence
 and subsequent exchanges with access open. Preserve the clock limits for
 this path. A research result cannot open access. Astra may accept a verified
-local path under LOCAL13. Proceed to T → C on either qualified path without
-waiting for notification upgrades or other research. Changes to inference configuration, weaker
+local path under LOCAL13. The reverse pair is closed. Follow LIVE19 above. Changes to inference configuration, weaker
 protections or out-of-program work need a separate owner decision.
 
 Astra and Sol resolve implementation details within the approved safety
