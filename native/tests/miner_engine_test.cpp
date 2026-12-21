@@ -1021,7 +1021,8 @@ void batch_guards(const fs::path& path) {
     }
 }
 
-void batch_prefix(const fs::path& path, int capacity, const std::vector<std::uint32_t>& after_restart) {
+void batch_prefix(const fs::path& path, int capacity, const std::vector<std::uint32_t>& after_restart,
+                  std::uint32_t width = 0) {
     // Restart from a partial series. Neither a fresh batch nor a restored one
     // may run across index 63 or past max_attempts.
     for (const int limit : {5, 68}) {
@@ -1032,6 +1033,7 @@ void batch_prefix(const fs::path& path, int capacity, const std::vector<std::uin
         auto opt = options();
         opt.defer_a_noise = opt.reserve_group = true;
         opt.result_queue_cap = capacity;
+        opt.scan_batch_limit = width;
         opt.max_attempts = limit;
         std::atomic<bool> stop{false};
         EngineStats stats;
@@ -1798,6 +1800,11 @@ int main() {
         batch_prefix(dir.root / "batch-prefix.ledger", 8, {8, 8, 8, 8, 8, 8, 8, 3, 8, 1});
         batch_prefix(dir.root / "batch-16.ledger", 16, {16, 16, 16, 11, 9});
         batch_prefix(dir.root / "batch-32.ledger", 48, {32, 27, 9});
+        // Same queue capacity 48, observed widths 16 and 32; width 32
+        // must not enlarge a smaller 16-slot queue.
+        batch_prefix(dir.root / "batch-q48-width16.ledger", 48, {16, 16, 16, 11, 9}, 16);
+        batch_prefix(dir.root / "batch-q48-width32.ledger", 48, {32, 27, 9}, 32);
+        batch_prefix(dir.root / "batch-q16-width32.ledger", 16, {16, 16, 16, 11, 9}, 32);
         batch_before_wait(dir.root / "batch-window.ledger", 513);
         batch_before_wait(dir.root / "batch-capped.ledger", 64);
         batch_before_wait(dir.root / "batch-unlimited.ledger", 0);

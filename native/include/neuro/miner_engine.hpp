@@ -43,6 +43,9 @@ struct EngineOptions {
                                    const std::function<void()>&)> scan_batch;
     AttemptProfile* timing = nullptr;
     bool proof_worker = false; // opt-in, private control pipe and drain reporting only
+    // Optional per-call scan_batch bound. Zero keeps the normal queue,
+    // series and max_attempts bounds; a larger value never raises them.
+    std::uint32_t scan_batch_limit = 0;
 };
 
 struct EngineStats {

@@ -308,6 +308,8 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
                         // the scan cannot force us to discard a verified result.
                         count = std::min({batch_limit, pearl::max_attempts - plan.index,
                                           static_cast<std::uint32_t>(queue_cap - queue.size())});
+                        if (options.scan_batch_limit > 0)
+                            count = std::min(count, options.scan_batch_limit);
                         if (options.max_attempts > 0) {
                             const auto done = stats.attempts.load(std::memory_order_relaxed);
                             count = std::min(count, static_cast<std::uint32_t>(options.max_attempts - done));
