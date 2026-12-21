@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# From the project root. Build only. No device discovery or execution.
+set -euo pipefail
+export CUDA_VISIBLE_DEVICES="" RAYON_NUM_THREADS=2
+dir=tools/experiments/gb202/yield16
+args=(-DCMAKE_BUILD_TYPE=Release -DCMAKE_SKIP_RPATH=ON -DNEURO_ENABLE_PROOF=ON
+      "-DCMAKE_PROJECT_INCLUDE=$PWD/$dir/probe.cmake")
+case "$1" in
+  host)
+    args+=(-DNEURO_ENABLE_CUDA=OFF)
+    targets=(yield16_host yield16_ledger)
+    ;;
+  gpu)
+    nv="${SYSROOT:?}/usr/local/cuda-13.0"
+    lib="$SYSROOT/usr/lib/x86_64-linux-gnu"
+    export PATH="$nv/bin:$PATH"
+    args+=(-DNEURO_ENABLE_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=120-real
+           -DCMAKE_CUDA_RUNTIME_LIBRARY=Static "-DCMAKE_C_COMPILER=${CC:?}"
+           "-DCMAKE_CXX_COMPILER=${CXX:?}" "-DCMAKE_CUDA_HOST_COMPILER=$CXX"
+           "-DCMAKE_CUDA_COMPILER=$nv/bin/nvcc" "-DOPENSSL_ROOT_DIR=$SYSROOT/usr"
+           "-DOPENSSL_INCLUDE_DIR=$SYSROOT/usr/include" "-DOPENSSL_SSL_LIBRARY=$lib/libssl.so"
+           "-DOPENSSL_CRYPTO_LIBRARY=$lib/libcrypto.so")
+    targets=(yield16)
+    ;;
+  *) exit 2 ;;
+esac
+test ! -e "$2"
+cmake -S . -B "$2" "${args[@]}"
+cmake --build "$2" --parallel 3 --target "${targets[@]}"
