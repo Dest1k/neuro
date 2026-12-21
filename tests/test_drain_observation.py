@@ -76,6 +76,15 @@ class ObservationTests(unittest.TestCase):
         reader.wait(0.02, {"0": 4}, reads)
         checked_read(path.read_bytes(), reads["0"], 4, 20, time.perf_counter_ns())
 
+    def test_waiting_client_returns_immediately_after_last_ack(self):
+        reader, writer, _ = self.reader()
+        writer.write(ack(4))
+        reads = {}
+        with patch("drain_observation.time.sleep") as sleep:
+            reader.wait(0.1, {"0": 4}, reads, return_when_ready=True)
+        self.assertIn("0", reads)
+        sleep.assert_not_called()
+
     def test_fragmented_and_coalesced_lines(self):
         reader, writer, path = self.reader()
         reads = {}

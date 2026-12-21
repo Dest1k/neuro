@@ -40,12 +40,13 @@ class _Observer:
             stream.seek(0, os.SEEK_END)
             self.pending[fd] = bytearray()
 
-    def wait(self, seconds, sequences, reads):
-        """Spend the existing heartbeat interval on notifications, never extend it per ACK."""
+    def wait(self, seconds, sequences, reads, *, return_when_ready=False):
+        """Keep the original heartbeat cadence unless a waiting client needs the ACKs."""
         deadline = time.perf_counter_ns() + int(seconds * 1e9)
         while (remaining := deadline - time.perf_counter_ns()) > 0:
             if not self.pending:
-                time.sleep(remaining / 1e9)
+                if not return_when_ready:
+                    time.sleep(remaining / 1e9)
                 return
             ready, _, _ = select.select(
                 self.pending, [], [], 0 if self.ready else remaining / 1e9
