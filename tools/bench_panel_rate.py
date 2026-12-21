@@ -243,6 +243,8 @@ def measure(exe, seconds, device, cols, wide=False, rows=1024, batch=False, comp
         steps = [line for line in lines if line.startswith(b"NSTEP")]
         if steps and not timing:
             raise ValueError("unexpected timing data")
+        if not timing and any(line.startswith(b"NHOSTMARKS47") for line in lines):
+            raise ValueError("unexpected host profile")
         sample = miner_report(output, elapsed, cols=cols, rows=rows)
         if not sample["attempts"] or elapsed < seconds * .95:
             raise RuntimeError("worker stopped early")
@@ -264,12 +266,12 @@ def measure(exe, seconds, device, cols, wide=False, rows=1024, batch=False, comp
             sample.update(status, pipe_sequence=writer.sequence)
         if timing:
             if __package__:
-                from .attempt_profile import timings
+                from .host_report import timings
             else:
-                from attempt_profile import timings
-            sample["timing"] = timings(output, sample["attempts"])
-            # Retain only the numeric records accepted by the parser, never the full log.
-            sample["nstep_lines"] = [line.decode("ascii") for line in steps]
+                from host_report import timings
+            sample["timing"], sample["nstep_lines"], host_profile = timings(output, sample["attempts"])
+            if host_profile is not None:
+                sample["host_profile"] = host_profile
         if warmup is not None:
             sample["steady"] = steady_work(output, seconds, warmup, rows, cols, sample["checked_tiles"],
                                            controlled=controlled, pipe_sequence=sample.get("pipe_sequence"))
