@@ -279,9 +279,64 @@ class Rehearsal(unittest.TestCase):
                 self.assertEqual([x for x in calls if x in ("launch","grant","grant_c")][-1],reached)
                 print(fault or "synthetic", *calls)
 
+    def test_return_under_demand(self):
+        # The gateway is open. Vary only the presence of a new request.
+        site = ast.literal_eval(ast.parse((draft/"window.py").read_bytes()).body[1].value)
+        scope = {}
+        for name, pin in (
+            ("stock", "5af288ee9c31ccf218ff02069a624cb35f1ee74c63f08a2bab68864ce96eb2e0"),
+            ("status_ok", "5959360cd4993d4a8e15eec68fc2f965bfe2ac2b19a3091d897cb52abb7a1d3a"),
+        ):
+            fn, = [n for n in ast.parse(site).body if getattr(n, "name", "") == name]
+            block = ast.get_source_segment(site, fn)
+            self.assertEqual(digest(block.encode()), pin)
+            exec(block, scope)
+        state = dict(engine_state="ready", mining_enabled=True, model_hold=False,
+                     stop_failed=False, active=[], queued=[], benchmark_hold=False,
+                     gpu_unknown=False, unknown=[], miner_resume_hold=False,
+                     miner_running=True, srb_state="running", miner_paused=False)
+        scope.update(ac=SimpleNamespace(status=lambda:state, clients=lambda:0),
+                     need=self.assertTrue, PROXY=42, APPGEN="f"*32,
+                     b=SimpleNamespace(frozen=lambda:0), identities=lambda:None,
+                     resumed=lambda:123, sp=SimpleNamespace(DEVNULL=None,
+                         run=lambda *a, **kw:SimpleNamespace(returncode=1)))
+
+        for case, elapsed, probes in (("quiet", 2, 1), ("brief", 12.4, 1),
+                                     ("continuous", 130, 0), ("after", 175, 1)):
+            with self.subTest(case=case):
+                t, count, evidence = 10*NS, 0, {}
+                def sleep(seconds):
+                    nonlocal t
+                    t += round(seconds*NS)
+
+                def measure():
+                    nonlocal count
+                    count += 1
+                    sleep(2)
+                    return True
+
+                def current(*args):
+                    active = (case=="continuous" or (case=="brief" and t<20*NS)
+                              or (case=="after" and count>0))
+                    return [dict(interval=None, active=int(active), pending=0)]
+
+                scope["read3"] = current
+                env = dict(clock=lambda:t, post_start=10*NS, record=evidence.__setitem__,
+                           stock=scope["stock"], measure=measure, verify=bool, sleep=sleep)
+                if case in ("continuous", "after"):
+                    with self.assertRaises(TimeoutError):
+                        verify_reopened("bc55-"+"a"*24, NS, env)
+                    self.assertIn("return-unconfirmed", evidence)
+                else:
+                    verify_reopened("bc55-"+"a"*24, NS, env)
+                    self.assertIn("verified", evidence)
+                self.assertEqual(count, probes)
+                self.assertEqual(t-10*NS, round(elapsed*NS))
+
 
 if __name__ == "__main__":
     assert __debug__ and sys.flags.isolated and sys.flags.dont_write_bytecode
     os.umask(0o077)
+    draft = Path(sys.argv[4])
     controller, checked, session_data, verify_reopened = setup(*map(Path,sys.argv[1:]))
     unittest.main(argv=[sys.argv[0]])
