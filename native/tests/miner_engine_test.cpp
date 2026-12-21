@@ -960,10 +960,16 @@ void controlled_compact(const fs::path& path) {
     opt.shape = {1536, 5120};
     opt.defer_a_noise = opt.reserve_group = true;
     opt.max_attempts = 2;
-    InferenceGate gate(signal, stats.inference_duty);
+    std::ostringstream events;
+    InferenceGate gate(signal, stats.inference_duty, nullptr, &events);
     opt.gate = &gate;
     std::atomic<bool> stop{false};
     int calls = 0;
+    const auto now_ns = [] {
+        using namespace std::chrono;
+        return duration_cast<nanoseconds>(steady_clock::now().time_since_epoch()).count();
+    };
+    std::int64_t requested = 0, returning = 0, next_entry = 0;
     Compute one = [&](const neuro::fullk::Input& input) {
         if (input.signal_attempt != static_cast<unsigned>(calls) ||
             input.signal_rows.size() != static_cast<unsigned>(calls + 1) ||
@@ -971,8 +977,12 @@ void controlled_compact(const fs::path& path) {
             throw std::runtime_error("controlled compact not a single reserved panel");
         if (++calls == 1) {
             fs::copy_file(path, before);
+            requested = now_ns();
             publish_permit(signal, 2, 0);
             std::this_thread::sleep_for(std::chrono::milliseconds(8));
+            returning = now_ns();
+        } else {
+            next_entry = now_ns();
         }
         return miss_result(input);
     };
@@ -983,12 +993,31 @@ void controlled_compact(const fs::path& path) {
     publish_permit(signal, 1, 1000);
     require(wait_until([&] { return stats.inference_duty == 0 || stats.fatal; }, 4000) &&
                 !stats.fatal && stats.attempts == 1 && stats.misses == 1, "failed to honor compact hold");
+    const auto fresh = now_ns();
     publish_permit(signal, 3, 1000);
     require(wait_until([&] { return stats.attempts == 2 || stats.fatal; }, 4000), "compact did not resume");
     stop.store(true);
     worker.join();
     require(!stats.fatal && calls == 2 && stats.misses == 2 && !stats.cancelled &&
                 stats.tiles == 2 * neuro::fullk::tile_count(opt.shape), "incorrect compact work accounting");
+    // The first result can be reported after demand arrives. Correlate by
+    // permit and callback, not just by position in the output stream.
+    std::istringstream trace(events.str());
+    std::string tag;
+    std::int64_t seq, first, admit, previous, seen, issued, submitted, done, ack;
+    require((trace >> tag >> seq >> first >> admit >> previous) &&
+                tag == "NRESUME1" && seq == 1 && previous == 0,
+            "compact initial completion missing");
+    require((trace >> tag >> seq >> seen >> issued >> submitted >> done >> ack) &&
+                tag == "NDRAIN1" && seq == 2 && issued == admit && issued <= submitted &&
+                submitted <= requested && requested <= returning && returning <= done &&
+                done == first && done <= seen && seen <= ack && ack <= fresh,
+            "compact hold did not cover the in-flight callback");
+    std::int64_t resumed;
+    require((trace >> tag >> seq >> resumed >> admit >> previous) &&
+                tag == "NRESUME1" && seq == 3 && previous == done && fresh <= admit &&
+                admit <= next_entry && next_entry <= resumed && !(trace >> tag),
+            "compact resume missing, duplicated or based on an old permit");
     auto job = parse_message(notification).job;
     job.shape = opt.shape;
     const auto stopped = fs::path(path.string() + ".stopped");
