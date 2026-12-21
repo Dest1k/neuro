@@ -44,3 +44,22 @@ def conflicts(rows, *, sampled_us, preparation_us):
     if not required <= seen:
         raise ValueError("incomplete timer inventory")
     return sorted(result, key=lambda item: (item.due_us, item.unit))
+
+# All ages refer to the operator's CLOCK_BOOTTIME from before the first
+# remote read. The guest uses its own realtime for next activations.
+AGE_LIMIT_S = {"spend": 20, "stage": 25, "ready": 62, "checked": 100}
+PREPARATION_US = 105_000_000
+
+
+def check_age(start_ns, now_ns, step):
+    if (type(start_ns) is not int or type(now_ns) is not int or start_ns <= 0
+            or not 0 <= now_ns - start_ns < AGE_LIMIT_S[step] * 1_000_000_000):
+        raise RuntimeError("calendar budget exhausted at " + step)
+
+
+def diagnosis(rows, sampled_us):
+    hits = conflicts(rows, sampled_us=sampled_us, preparation_us=PREPARATION_US)
+    by_unit = {row["unit"]: row for row in rows}
+    return [{"row": dict(by_unit[hit.unit]), "sampled_us": sampled_us,
+             "due_us": hit.due_us, "remaining_us": hit.due_us - sampled_us,
+             "margin_us": hit.margin_us} for hit in hits]
