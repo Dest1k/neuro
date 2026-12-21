@@ -123,6 +123,41 @@ class Cutover(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.edge()
 
+    def test_close17_open_delta_cannot_identify_the_request_or_prove_idle(self):
+        # Replay the two aggregate boundaries. Token identities, timing and
+        # the later closure are simulated. No live request data is used.
+        histories = []
+        for lost_in_prior_batch in (True, False):
+            feed = Feed()
+            app = feed.admission
+            app.revision, app.refused = 18, 16
+            app.admitted, app.completed, app.unknown = 2668, 2647, 21
+            old = [feed.request() for _ in range(3)]
+            floor = feed()[0]
+            new = [feed.request() for _ in range(187)]
+            lost, live = (old[0], new[-1]) if lost_in_prior_batch else (new[0], old[-1])
+            for token in old + new:
+                if token is not live:
+                    app.finish(token, token is not lost)
+
+            last = floor
+            history = []
+            for _ in range(5):
+                prepared = feed()
+                self.assertEqual(stage_reasons(*prepared, floor, last), [])
+                last = prepared[0]
+                history.append(last)
+            histories.append(history)
+            self.assertEqual((last["admitted"], last["completed"], last["active"],
+                              last["unknown"]), (2858, 2835, 1, 22))
+            trace = Phases(PID, GEN, feed, prepared=prepared)
+            self.assertEqual(feed.close(trace), "draining")
+            app.finish(live, False)
+            with self.assertRaises(ValueError):
+                trace.step()
+            self.assertEqual(trace.phase, "failed")
+        self.assertEqual(histories[0], histories[1])
+
     def test_history_can_move_again_after_ready(self):
         self.a.admitted, self.a.completed, self.a.unknown = 1057, 1051, 6
         self.stage()
