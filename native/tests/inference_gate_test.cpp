@@ -322,6 +322,49 @@ void check_admission(const std::filesystem::path& path, bool report) {
     std::filesystem::remove(path);
 }
 
+void check_hold_trim_episode(const std::filesystem::path& path) {
+    // A HOLD can arrive during preparation; final admission must re-read it.
+    // TRIM adds one reclaim per episode, and a fresh grant re-arms it.
+    std::atomic<int> state{-2};
+    // A lost frame can also deny admission and invoke reclaim. Require
+    // the requested duty to distinguish a valid pause from that failure.
+    const int before = trims;
+    InferenceGate gate(path, state, release);
+    const auto publish = [&](int seq, int rate, bool trim) {
+        std::ofstream out(path, std::ios::binary);
+        out << "NIF1 " << duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count()
+            << ' ' << seq << ' ' << rate << ' ' << (trim ? 1 : 0) << '\n';
+        out.close();
+        require(bool(out), "test heartbeat write failed");
+    };
+    publish(1, 1000, false);
+    require(gate.permitted() && state == 1000, "initial permit");
+    publish(2, 0, false);
+    require(!gate.admit_prepared() && state == 0, "HOLD did not establish a valid pause after preparation");
+    require(trims == before, "warm HOLD reclaimed");
+    require(!gate.admit_prepared() && state == 0, "repeated HOLD did not establish a valid pause");
+    require(trims == before, "repeated HOLD reclaimed");
+    publish(3, 0, true);
+    require(!gate.admit_prepared() && state == 0, "TRIM did not establish a valid pause");
+    require(trims == before + 1, "TRIM did not reclaim once");
+    publish(4, 0, true);
+    require(!gate.admit_prepared() && state == 0, "repeated TRIM did not establish a valid pause");
+    require(trims == before + 1, "repeated TRIM reclaimed again");
+    publish(5, 1000, false);
+    require(gate.admit_prepared() && state == 1000, "fresh permit did not admit");
+    require(trims == before + 1, "fresh permit reclaimed");
+    publish(6, 0, false);
+    require(!gate.admit_prepared() && state == 0, "new HOLD did not establish a valid pause");
+    require(trims == before + 1, "new HOLD reclaimed before TRIM");
+    publish(7, 0, true);
+    require(!gate.admit_prepared() && state == 0, "new TRIM did not establish a valid pause");
+    require(trims == before + 2, "new episode did not reclaim once");
+    publish(8, 1000, false);
+    require(gate.admit_prepared() && state == 1000, "new episode fresh permit did not admit");
+    require(trims == before + 2, "new episode fresh permit reclaimed");
+    std::filesystem::remove(path);
+}
+
 void check_duty_timer() {
     const auto start = steady_clock::time_point{} + seconds(30);
     DutyTimer timer;
@@ -457,5 +500,6 @@ int main(int argc, char** argv) {
     check_admission(path, true);
     check_pipe();
     check_reclaim_expiry();
+    check_hold_trim_episode(path);
     std::cout << "inference gate ok\n";
 }
