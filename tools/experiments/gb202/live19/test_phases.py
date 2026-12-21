@@ -7,7 +7,7 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "isolate64")]
 from concurrent.futures import ThreadPoolExecutor
 
-from phases import Phases, LIMIT_NS
+from phases import Phases, LIMIT_NS, validate_open
 
 PID, GEN = 42, "a" * 32
 LEASE = (1_500_000, 110_000_000_000)
@@ -211,6 +211,135 @@ class TestPhases(unittest.TestCase):
             results = list(threads.map(lambda _: self.p.step(), range(120)))
         self.assertEqual(results, ["body"] * 120)
         self.assertEqual(self.p.samples, self.f.reads)
+
+
+class TestFloor(unittest.TestCase):
+    def setUp(self):
+        self.f = Feed()
+        self.r = self.f.row
+        self.floor = dict(at=100_000, open=True, revision=17, admitted=6, completed=3,
+                          active=1, pending=1, refused=1, unknown=2)
+        self.rec = (PID, GEN, self.floor["at"], 2)
+        self.r.update(admitted=8, completed=4, active=2, pending=1, refused=3,
+                      revision=17, unknown=2)
+
+    def bind(self):
+        return Phases.from_floor(PID, GEN, self.f, floor=self.floor, reconciled=self.rec)
+
+    def through_body(self):
+        p = self.bind()
+        self.assertEqual(self.f.reads, 1)
+        self.r.update(interval=list(LEASE), revision=self.floor["revision"] + 1)
+        self.assertEqual(p.step(lease=LEASE), "draining")
+        self.r.update(active=0, completed=6)
+        self.assertEqual(p.step(), "draining")
+        self.r.update(pending=0)
+        self.assertEqual(p.step(), "idle")
+        self.assertEqual(p.step("headers"), "headers")
+        self.r.update(admitted=9, active=1)
+        self.assertEqual(p.step("body", True), "body")
+        return p
+
+    def settled(self):
+        p = self.through_body()
+        self.assertEqual(p.step("delivered", OK), "finishing")
+        self.r.update(active=0, completed=7)
+        self.assertEqual(p.step(), "delivered")
+        self.assertEqual(p.step("settled", True), "settled")
+        return p
+
+    def test_history_public_drain_delivery_and_reopen(self):
+        for revision in (0, 17, 100019):
+            with self.subTest(revision=revision):
+                self.setUp()
+                self.floor["revision"] = self.r["revision"] = revision
+                p = self.settled()
+                self.assertEqual(p.last["revision"], revision + 1)
+                self.r.update(interval=None, revision=revision + 2, active=2, admitted=11)
+                self.assertEqual(p.step("opened"), "opened")
+                self.assertEqual(p.last["unknown"], 2)
+                self.assertEqual(self.f.reads, p.samples)
+
+    def test_confirmation_identity_and_types(self):
+        for proof in (None, True, list(self.rec), self.rec[:-1], (PID+1, GEN, 100_000, 2),
+                      (PID, "b"*32, 100_000, 2), (PID, GEN, 1_000_000, 2),
+                      (PID, GEN, 100_000, 1), (PID, GEN, 100_000, 2.0)):
+            with self.subTest(proof=proof), self.assertRaises(ValueError):
+                Phases.from_floor(PID, GEN, self.f, floor=self.floor, reconciled=proof)
+
+    def test_pinned_floor_integrity(self):
+        for change in (dict(open=False), dict(open=1), dict(interval=list(LEASE)),
+                       dict(pid=43), dict(generation="b"*32), dict(unknown=True),
+                       dict(active=0), dict(pending=-1), dict(revision=16), dict(refused=4),
+                       dict(admitted=9, completed=6), dict(admitted=7, completed=5),
+                       dict(unknown=0, admitted=4), dict(revision=17.0)):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                Phases.from_floor(PID, GEN, self.f, floor=self.floor | change, reconciled=self.rec)
+
+    def test_fresh_open_required(self):
+        row, begin, end = self.f(PID, GEN)
+        def verify(change, lo=begin, hi=end):
+            return validate_open(row | change, lo, hi, PID, GEN, floor=self.floor,
+                                 reconciled=self.rec)
+        checked = verify({})
+        self.assertEqual(checked, row)
+        self.assertIsNot(checked, row)
+        for change in (dict(unknown=3, admitted=9), dict(unknown=1, admitted=7),
+                       dict(unknown=0, admitted=6), dict(interval=[1, 10**9]),
+                       dict(generation="b"*32), dict(pid=43), dict(revision=18),
+                       dict(refused=0), dict(completed=2, active=4)):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                verify(change)
+        with self.assertRaises(ValueError):
+            verify({}, lo=self.floor["at"])
+        with self.assertRaises(ValueError):
+            verify({}, hi=begin + LIMIT_NS)
+
+    def test_zero_floor_cannot_absorb_new_unknown(self):
+        floor = dict(self.floor, unknown=0, admitted=4)
+        with self.assertRaises(ValueError):
+            Phases.from_floor(PID, GEN, self.f, floor=floor)
+        self.r.update(unknown=0, admitted=6)
+        self.assertEqual(Phases.from_floor(PID, GEN, self.f, floor=floor).phase, "open")
+
+    def test_reconciled_count_stays_fixed_in_all_phases(self):
+        for stage in ("closure", "draining", "body", "opened"):
+            for count in (1, 3):
+                with self.subTest(stage=stage, count=count):
+                    self.setUp()
+                    event, options = None, {}
+                    if stage in ("closure", "draining"):
+                        p = self.bind()
+                        self.r.update(interval=list(LEASE), revision=18)
+                        if stage == "closure":
+                            options = dict(lease=LEASE)
+                        else:
+                            self.assertEqual(p.step(lease=LEASE), "draining")
+                    elif stage == "body":
+                        p = self.through_body()
+                    else:
+                        p = self.settled()
+                        self.r.update(interval=None, revision=19, admitted=11, active=2)
+                        event = "opened"
+                    self.r.update(unknown=count, active=self.r["active"] + 2 - count)
+                    with self.assertRaises(ValueError):
+                        p.step(event, **options)
+                    self.assertEqual(p.phase, "failed")
+
+    def test_proof_cannot_replace_delivery(self):
+        p = self.through_body()
+        self.r.update(active=0, completed=7)
+        with self.assertRaises(ValueError):
+            p.step("delivered", OK | dict(digest_match=False))
+        self.assertEqual(p.phase, "failed")
+
+    def test_no_headers_during_pending(self):
+        p = self.bind()
+        self.r.update(interval=list(LEASE), revision=18, completed=6, active=0)
+        self.assertEqual(p.step(lease=LEASE), "draining")
+        with self.assertRaises(ValueError):
+            p.step("headers")
+        self.assertEqual(p.phase, "failed")
 
 
 if __name__ == "__main__":

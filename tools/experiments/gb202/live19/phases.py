@@ -13,6 +13,7 @@ sampling. A failed trace grants no retry. Recovery is always independent.
 """
 
 from copy import deepcopy
+from re import fullmatch
 from threading import RLock
 
 from control_witness import ControlWitness, delivered
@@ -21,7 +22,53 @@ from gateway_witness3 import Barrier, check, require
 LIMIT_NS = 50_000_000
 
 
+def validate_open(row, begin, end, pid, generation, *, floor, reconciled=None):
+    """Match one fresh open read to a pinned baseline in this generation.
+
+    The caller separately verifies the origin of floor and any historical
+    reconciliation. Public work can advance before the lease. Its active and
+    pending counts must still drain before the first controlled header.
+    """
+    require(type(pid) is int and pid > 1)
+    require(type(generation) is str and fullmatch("[a-f0-9]{32}", generation))
+    require(type(floor) is dict and floor.get("open") is True and floor.get("interval") is None)
+    if "pid" in floor:
+        require(type(floor["pid"]) is int and floor["pid"] == pid)
+    if "generation" in floor:
+        require(type(floor["generation"]) is str and floor["generation"] == generation)
+    counters = ("admitted", "completed", "refused")
+    for key in counters + ("active", "pending", "at", "revision", "unknown"):
+        require(type(floor.get(key)) is int and floor[key] >= 0)
+    require(floor["admitted"] == floor["active"] + floor["completed"] + floor["unknown"])
+    if floor["unknown"] or reconciled is not None:
+        require(type(reconciled) is tuple and len(reconciled) == 4)
+        require(type(reconciled[1]) is str and all(type(reconciled[i]) is int for i in (0, 2, 3)))
+        require(reconciled == (pid, generation, floor["at"], floor["unknown"]))
+    require(type(row) is dict and type(row.get("generation")) is str)
+    row = dict(row)
+    check(row, pid, generation, begin, end)
+    require(0 < floor["at"] < begin and end - begin < LIMIT_NS)
+    require(row["interval"] is None and row["revision"] == floor["revision"])
+    require(row["unknown"] == floor["unknown"])
+    require(all(row[k] >= floor[k] for k in counters))
+    return row
+
+
 class Phases:
+    @classmethod
+    def from_floor(cls, pid, generation, read3, *, floor, reconciled=None):
+        """Start from one live read. Never infer a historical proof from it.
+
+        For nonzero unknown, reconciled must be an independently verified
+        (pid, generation, floor_at, floor_unknown) from the pinned baseline.
+        """
+        row, begin, end = read3(pid, generation)
+        row = validate_open(row, begin, end, pid, generation,
+                            floor=floor, reconciled=reconciled)
+        # Bind the unchanged cumulative count to this exact sample for Barrier.
+        proof = (pid, generation, row["at"], row["unknown"]) if reconciled is not None else None
+        return cls(pid, generation, read3, before=(row, begin, end), reconciled=proof)
+
     def __init__(self, pid, generation, read3, *, reconciled=None, before=None):
         """For historical unknown counts supply the exact reconciled read3 triple
         as before, and the matching (pid, generation, at, unknown) as reconciled.
