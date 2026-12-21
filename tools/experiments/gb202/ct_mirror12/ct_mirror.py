@@ -103,6 +103,11 @@ def metrics(times, window):
     return 100 * c / t, t - c
 
 
+def mean_shift(ct, tc, window):
+    """Изменение среднего времени попытки от CT к TC при равном весе режимов."""
+    return math.fsum((tc[m, window] - ct[m, window]) / 2 for m in "CT")
+
+
 def compare(ct, tc, *, source="LIVECT10"):
     for w in INTERVALS:
         require({ct["C", w], ct["T", w]} != {tc["C", w], tc["T", w]},
@@ -156,18 +161,17 @@ def main():
         for window in INTERVALS:
             ratio, delta = metrics(times, window)
             print(f"{label} {window}   T/C {ratio:.6f}%   T − C {delta:+.6f} мкс/попытку")
-    if args.new:
+    if contrasts is not None:
         for window, pp, center, position in contrasts:
             print(f"{window}   контраст T−C (полусумма) {center:+.6f} мкс/попытку"
                   f"   вклад порядка (полуразность) {position:+.6f} мкс/попытку"
+                  f"   сдвиг среднего TC−CT {mean_shift(ct, tc, window):+.6f} мкс/попытку"
                   f"   изменение T/C {pp:+.6f} п.п.")
+            if metrics(ct, window)[1] * metrics(tc, window)[1] < 0:
+                print(f"{window}   знак T−C зависит от порядка запуска.")
         print("Разложение на вклад профиля и порядка предполагает постоянную добавку. "
               "Одна CT и одна TC не разделяют прогрев, предыдущую "
               "стадию, дрейф и CUDA Events.")
-    elif args.tc:
-        for window, pp, center, position in contrasts:
-            print(f"{window}   изменение T/C {pp:+.6f} п.п.   полусумма {center:+.6f} мкс"
-                  f"   полуразность {position:+.6f} мкс")
     else:
         print("Только LIVECT10. Данных T → C для сравнения нет.")
 

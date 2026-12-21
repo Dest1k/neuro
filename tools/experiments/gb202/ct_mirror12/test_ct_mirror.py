@@ -64,6 +64,18 @@ class TestMirror(unittest.TestCase):
             self.assertAlmostEqual(r, ratio)
             self.assertAlmostEqual(d, delta)
 
+    def test_window_shift_is_separate_from_mode_and_position(self):
+        # T costs 3 us, running second costs 5 us. Only the window offsets differ.
+        ct = {(m, w): 100 + (8 if m == "T" else 0)
+              for m in "CT" for w in mirror.INTERVALS}
+        offsets = {"job": 11, "steady": -7}
+        tc = {(m, w): 100 + offsets[w] + (3 if m == "T" else 5)
+              for m in "CT" for w in mirror.INTERVALS}
+        for window, _, center, position in mirror.compare(ct, tc):
+            self.assertEqual((center, position), (3, 5))
+            self.assertEqual(mirror.mean_shift(ct, tc, window), offsets[window])
+            self.assertEqual(mirror.mean_shift(tc, ct, window), -offsets[window])
+
     def test_position_only(self):
         tc = {key: value + 11 for key, value in mirror.read_pair(self.flipped, "TC").items()}
         for window, pp, center, position in mirror.compare(self.ct, tc):
