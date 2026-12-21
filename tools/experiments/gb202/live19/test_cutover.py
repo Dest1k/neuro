@@ -6,6 +6,7 @@ import unittest
 here = Path(__file__).resolve().parent
 sys.path[:0] = [str(here), str(here.parent / "isolate64")]
 from control_slot import ControlSlot
+from operator_cutover import audit_cutover
 from phases import Phases, LIMIT_NS
 from stage_reasons import stage_reasons
 from test_account68 import Feed, PID, GEN
@@ -34,12 +35,16 @@ class Cutover(unittest.TestCase):
         return PID, GEN, row["at"], row["unknown"]
 
     def test_from_open_to_public_traffic_again(self):
+        stage = self.prepared[0]
         self.a.admitted, self.a.completed, self.a.unknown = 1057, 1051, 6
         for _ in range(17):
             self.a.finish(self.feed.request(), True)
         a, b = self.feed.request(), self.feed.request()
         self.feed.pending = 1
         self.stage()
+        ready = self.prepared[0]
+        self.stage()
+        launch = self.prepared[0]
         trace = self.edge()
         edge = trace.cutoff
         self.assertEqual((edge["admitted"], edge["completed"], edge["unknown"],
@@ -47,6 +52,7 @@ class Cutover(unittest.TestCase):
         # One more request wins the race just before the maintenance marker.
         c = self.feed.request()
         self.assertEqual(self.feed.close(trace), "draining")
+        first = trace.last
         closed = lambda: (self.feed.interval, b"503")
         self.assertEqual(self.a.decide(closed), (None, b"503"))
         for token in (a, b, c):
@@ -62,12 +68,14 @@ class Cutover(unittest.TestCase):
         self.assertEqual(trace.step(), "idle")
         self.assertEqual(trace.isolated, idle)
         self.assertGreater(trace.last["at"], idle["at"])
+        baseline = trace.last
         self.assertEqual(trace.step("headers", self.proof(idle)), "headers")
         slot = ControlSlot()
         token, refusal = slot.decide(self.a, closed, pending=self.feed.pending,
                                      match=lambda lease, rev: lease == idle["interval"] and rev == 9)
         self.assertIsNone(refusal)
         self.assertEqual(trace.step("body", True), "body")
+        before_body = trace.last
         self.assertEqual(trace.step("delivered", OK), "finishing")
         self.a.finish(token, True)
         self.assertEqual(trace.step(), "delivered")
@@ -75,6 +83,8 @@ class Cutover(unittest.TestCase):
         settled = trace.last
         self.assertEqual((settled["admitted"], settled["completed"], settled["unknown"]),
                          (1078, 1072, 6))
+        self.assertEqual(trace.step(), "settled")
+        sealed = trace.last
         self.feed.interval = None
         self.a.finish(self.feed.request(), False)
         self.feed.request()
@@ -83,6 +93,28 @@ class Cutover(unittest.TestCase):
         self.assertEqual((trace.last["revision"], trace.last["unknown"]), (10, 7))
         self.assertEqual(trace.cutoff, edge)
         self.assertEqual((self.original[0]["unknown"], self.prepared[0]["unknown"]), (2, 6))
+
+        # Replay the actual snapshots using the same function as the operator.
+        # Health reads after reopening must not count as additional controls.
+        before = self.feed()[0]
+        for _ in range(2):
+            self.a.finish(self.feed.request(), True)
+        rows = {
+            "ready-bound": dict(history=[stage, ready]),
+            "launch-bound": dict(history=[ready, launch]),
+            "closed-bound": dict(history=[launch, edge], first=first),
+            "drained": dict(row=idle),
+            "baseline": dict(row=baseline),
+            "before-body": dict(row=before_body),
+            "settled": dict(row=settled),
+            "success": dict(sealed=sealed, opened=trace.last),
+            "restored": dict(before=before, demand_gate=self.feed()[0],
+                             gate=self.feed()[0], new_demand=True),
+        }
+        cfg = dict(PROXY=PID, APPGEN=GEN, floor=self.original[0], last_seen=self.original[0])
+        self.assertEqual(audit_cutover(rows, cfg),
+                         dict(historical=6, since_prepare=4, before_close=1,
+                              drained=3, control_delivered=1, after_open=1))
 
     def test_latest_preparation_is_the_floor_for_cutoff(self):
         self.a.admitted, self.a.completed, self.a.unknown = 1057, 1051, 6

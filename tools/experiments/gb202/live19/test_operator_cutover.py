@@ -1,0 +1,79 @@
+"""Synthetic replay of a single delivered control in an isolated window."""
+from copy import deepcopy
+from pathlib import Path
+import sys
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from operator_cutover import audit_cutover
+
+
+class Replay(unittest.TestCase):
+    def setUp(self):
+        self.cfg = dict(PROXY=7, APPGEN="a" * 32, floor=dict(revision=8),
+                        last_seen=dict(at=5, admitted=10, completed=7, unknown=2, refused=0))
+        lease = [60, 200]
+
+        def sample(t, done, lost, active=0, pending=0):
+            return dict(pid=7, generation="a" * 32, at=t, completed=done,
+                        admitted=done + lost + active, active=active, pending=pending,
+                        refused=int(t >= 80), unknown=lost, interval=lease if 60 <= t < 120 else None,
+                        revision=8 + int(t >= 60) + int(t >= 120))
+
+        first = sample(10, 7, 3, 1, 1)
+        ready = sample(20, 8, 3, 2)
+        launch = sample(30, 8, 4, 1)
+        self.rows = {
+            "ready-bound": dict(history=[first, ready]),
+            "launch-bound": dict(history=[ready, launch]),
+            "closed-bound": dict(history=[launch, sample(50, 8, 4, 1, 1)], first=sample(70, 8, 4, 2, 1)),
+            "drained": dict(row=sample(80, 10, 4)),
+            "baseline": dict(row=sample(90, 10, 4)),
+            "before-body": dict(row=sample(100, 10, 4, 1)),
+            "settled": dict(row=sample(110, 11, 4)),
+            "success": dict(sealed=sample(115, 11, 4), opened=sample(121, 11, 5, 1, 1)),
+            "restored": dict(before=sample(130, 12, 5), demand_gate=sample(135, 14, 5, 1),
+                             gate=sample(140, 14, 6), new_demand=True),
+        }
+
+    def test_accounting(self):
+        self.assertEqual(audit_cutover(self.rows, self.cfg),
+                         dict(historical=4, since_prepare=2, before_close=1, drained=2,
+                              control_delivered=1, after_open=2))
+
+    def test_ambiguous_cut_and_isolation(self):
+        for name, field in (("closed-bound", "first"), ("drained", "row"),
+                            ("baseline", "row"), ("settled", "row"), ("success", "sealed")):
+            with self.subTest(name=name):
+                copy = deepcopy(self.rows)
+                row = copy[name][field]
+                row["unknown"] += 1
+                row["admitted"] += 1
+                with self.assertRaises(AssertionError):
+                    audit_cutover(copy, self.cfg)
+
+    def test_history(self):
+        for name, field, key, value in (
+                ("drained", "row", "pending", 1), ("baseline", "row", "revision", 11),
+                ("before-body", "row", "generation", "b" * 32), ("success", "opened", "pid", 9),
+                ("restored", "gate", "refused", 0), ("success", "sealed", "at", 90),
+                ("restored", "demand_gate", "active", 0), ("restored", "gate", "completed", True)):
+            with self.subTest(name=name, key=key):
+                copy = deepcopy(self.rows)
+                copy[name][field][key] = value
+                with self.assertRaises(AssertionError):
+                    audit_cutover(copy, self.cfg)
+
+    def test_boundary_gap(self):
+        self.rows["closed-bound"]["first"]["at"] += 50_000_000
+        with self.assertRaises(AssertionError):
+            audit_cutover(self.rows, self.cfg)
+
+    def test_active_does_not_count_as_delivery(self):
+        self.rows["settled"]["row"].update(completed=10, active=1)
+        with self.assertRaises(AssertionError):
+            audit_cutover(self.rows, self.cfg)
+
+
+if __name__ == "__main__":
+    unittest.main()
