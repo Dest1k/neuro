@@ -5,6 +5,55 @@ uncertainty, work accepted before closure and new public outcomes.
 """
 
 
+def open_progress(left, right):
+    """Check two open gate() projections, after checking their source bindings."""
+    cumulative = ("admitted", "completed", "unknown", "refused")
+    fields = (*cumulative, "active", "pending", "at", "revision")
+    for row in (left, right):
+        if (type(row) is not dict or row.keys() != set(fields) | {"open", "read_ns"}
+                or row["open"] is not True
+                or any(type(row[k]) is not int or row[k] < 0 for k in fields)
+                or type(row["read_ns"]) is not int or not 0 < row["read_ns"] < 10**9
+                or row["at"] == 0
+                or row["admitted"] != row["completed"] + row["active"] + row["unknown"]):
+            raise ValueError("invalid open observation")
+    if (right["at"] <= left["at"] or right["revision"] != left["revision"]
+            or any(right[k] < left[k] for k in cumulative)):
+        raise ValueError("discontinuous public history")
+    return True
+
+
+def service_accounting(previous, data, *, prior_gateway, gateway):
+    """Replay two service samples and final. No direct-path or delivery verdict.
+
+    gate() drops identity. Supply (pid, generation) from the respective
+    pinned readers after independently verifying boot and process continuity.
+    """
+    if (type(gateway) is not tuple or len(gateway) != 2 or gateway != prior_gateway
+            or type(gateway[0]) is not int or gateway[0] <= 1
+            or type(gateway[1]) is not str or len(gateway[1]) != 32
+            or any(c not in "0123456789abcdef" for c in gateway[1])):
+        raise ValueError("different gateway")
+    try:
+        rows = [previous, data["first"]["left"], data["first"]["right"],
+                data["second"]["left"], data["second"]["right"], data["final"]]
+        for left, right in zip(rows, rows[1:]):
+            open_progress(left, right)
+        if (type(data["begin"]) is not int or type(data["end"]) is not int
+                or not previous["at"] < data["begin"] <= rows[1]["at"]
+                or rows[-1]["at"] > data["end"]):
+            raise ValueError("invalid observation bounds")
+    except (KeyError, TypeError) as error:
+        raise ValueError("incomplete service record") from error
+
+    def change(left, right):
+        return {key: right[key] - left[key] for key in
+                ("admitted", "completed", "active", "pending", "unknown", "refused")}
+
+    return dict(to_first=change(previous, rows[1]), within=change(rows[1], rows[-1]),
+                last_seen=dict(rows[-1], pid=gateway[0], generation=gateway[1], interval=None))
+
+
 def audit_cutover(rows, cfg):
     """Raise on the first invalid transition. Never infer delivery from age."""
     keys = ("admitted", "completed", "unknown", "refused")
