@@ -29,7 +29,7 @@ def fields(obj, names):
     need(type(obj) is dict and obj.keys() == set(names), "fields")
 
 
-def held_memory(rows, *, pid, start_ns, end_ns, sampled, resume, finished):
+def held_memory(rows, *, pid, start_ns, end_ns, loaded, sampled, resume, finished):
     """Use the monitor's .ctx records for the whole enclosing child interval."""
     observed = absent = False
     retained = []
@@ -44,7 +44,10 @@ def held_memory(rows, *, pid, start_ns, end_ns, sampled, resume, finished):
         need(type(cards) is list and len(cards) == 4 and cards[1:] == [None]*3,
              "unexpected context outside GPU0")
         if cards[0] is None:
-            need(hi >= finished or (not observed and lo < sampled), "early context loss")
+            # The first snapshot precedes continuous.begin_ns. Even if NVML
+            # has yet to see this PID, a wholly interior empty sample conflicts
+            # with the worker's account. No extra sample is required.
+            need(hi > finished or (not observed and lo < loaded), "early context loss")
             if observed and lo >= finished:
                 absent = True
             continue
@@ -119,7 +122,8 @@ def check(raw, *, pid, start_ns, end_ns, model=False, contexts=None):
             if not model:
                 need(contexts is not None, "missing independent observation")
                 metrics["retained"] = held_memory(
-                    contexts, pid=pid, start_ns=start_ns, end_ns=end_ns, sampled=t["sampled"],
+                    contexts, pid=pid, start_ns=start_ns, end_ns=end_ns,
+                    loaded=d["continuous"]["begin_ns"], sampled=t["sampled"],
                     resume=t["resume"], finished=t["end"])
                 need(metrics["retained"]["max_bytes"] <= identity[2], "impossible allocation")
     return report

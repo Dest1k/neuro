@@ -74,14 +74,16 @@ def mutate(d, opts):
 
 def contexts():
     # Parser fixtures only. Keep the CPU trace marked as such at all times.
-    opts = dict(pid=4, start_ns=1, end_ns=500, sampled=100, resume=300, finished=400)
+    opts = dict(pid=4, start_ns=1, end_ns=500, loaded=50, sampled=100, resume=300, finished=400)
     def row(t, card, other=None):
         return json.dumps([t, t+1, [card, other, None, None]]).encode() + b"\n"
     def measure(rows):
         return verifier["held_memory"](rows, **opts)
     a, b, clear = row(110, [4, 321]), row(150, [4, 322]), row(420, None)
     need(measure([a, b, clear]) == dict(count=2, min_bytes=321, max_bytes=322), "held memory")
-    bad = ([a, clear], [a, b], [a, row(120, None), b, clear],
+    need(measure([row(10, None), a, b, clear]) == measure([a, b, clear]), "empty startup")
+    bad = ([row(60, None), a, b, clear], [row(50, None), a, b, clear],
+           [a, b, row(399, None), clear], [a, clear], [a, b], [a, row(120, None), b, clear],
            [a, b, clear, row(450, [4, 321])], [a, row(120, [5, 321]), b, clear],
            [a, row(120, [4, 321], [5, 321]), b, clear], [b, a, clear],
            [a, row(120, [4, 2**64-1]), b, clear])
