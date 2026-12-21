@@ -1,8 +1,24 @@
 # NEURO
 
-## Current owner decision · 21 December 2026 · GATEAUDIT58
+## Active program · 21 December 2026 · after ACCEPT16
 
-**First deploy application maintenance.** Sol owns the transition, operation,
+Astra owns the next step until an engineer takes it. The gateway rollout,
+VM maintenance policy, PATH61, ACCEPT15 (T → C) and ACCEPT16 (synthetic
+yield and resume) are complete. Preserve their evidence and spent grants.
+Next compare retaining and releasing buffers with the same cancellation,
+pause and durable accounting. Measure memory, preparation and ledger costs
+separately. Then qualify real demand and useful throughput within scope.
+
+When a result closes a step, Astra checks the effect and advances the next
+authorized work in that turn. Before yielding, know who is doing it and which
+existing reply or result will wake Astra, or identify the actual blocker.
+Check starts separately from delivery. Reconcile unclear outcomes without
+reissuing work. The owner's presence and a briefing are never prerequisites.
+No polling, new approval stage or automatic replay. Direct stops still win.
+
+## Standing gateway decision · 21 December 2026 · GATEAUDIT58
+
+Sol owns the transition, operation,
 rollback and hardware trials. Preserve work already in progress. Stage a
 reversible gateway upgrade and independent automatic return before restricting
 access. A controlled gateway restart is authorized after safe drain. Keep
