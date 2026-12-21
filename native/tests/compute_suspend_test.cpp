@@ -94,6 +94,43 @@ void hook_waits_for_the_open_lease() {
     require(!compute_suspended(), "resume left compute suspended");
 }
 
+// The controller can request memory later without first admitting a worker.
+// Use a separate thread for the live lease. A try-only lease on that thread
+// is nested, whereas the controller's try-only probes must be denied.
+void retain_then_release() {
+    std::atomic<int> hooks{0}, active{0};
+    std::atomic<bool> completed{false};
+    HookCounter::slot = &hooks;
+    set_compute_release_hook(&HookCounter::run);
+
+    std::thread worker([&] {
+        ComputeLease lease;
+        active.store(1);
+        while (!compute_suspended()) std::this_thread::yield();
+        ComputeLease nested(true);
+        completed.store(bool(nested));
+    });
+    wait_until(active);
+    suspend_compute(false);
+    const bool drained = completed.load();
+    worker.join();
+    const bool kept = compute_suspended() && !ComputeLease(true) && hooks.load() == 0;
+    suspend_compute(true);
+    const bool released = compute_suspended() && !ComputeLease(true) && hooks.load() == 1;
+    suspend_compute(false);
+    const bool still_closed = compute_suspended() && !ComputeLease(true) && hooks.load() == 1;
+    resume_compute();
+    const bool admitted = !compute_suspended() && bool(ComputeLease(true)) && hooks.load() == 1;
+    set_compute_release_hook(nullptr);
+    HookCounter::slot = nullptr;
+
+    require(drained, "retain did not drain admitted nested work");
+    require(kept, "retain released memory or admitted new work");
+    require(released, "escalation must release exactly once without admission");
+    require(still_closed, "a later retain changed the closed state");
+    require(admitted, "resume did not restore admission or repeated release");
+}
+
 Job fixture_job() {
     Job job;
     job.job_id = "suspend-job";
@@ -142,6 +179,7 @@ int main() {
         require(!compute_suspended(), "compute starts suspended");
         lease_blocks_until_resume();
         hook_waits_for_the_open_lease();
+        retain_then_release();
         coordinator_does_not_start_compute_while_suspended();
         require(!compute_suspended(), "test left compute suspended");
         std::cout << "{\"schema\":\"neuro.compute_suspend_test.v1\",\"status\":\"PASS\","
