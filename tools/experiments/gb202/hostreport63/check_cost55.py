@@ -24,10 +24,13 @@ def main():
             work = Path(tmp)
             api["prepare"](work)
             binary = api["compile_candidate"](work, "candidate")
+            digest = api["sha"](binary)
             plain = api["run_raw"](binary, "C")
             api["validate_c"](plain)
             host = api["run_raw"](binary, "H")
-            profile, records, role = timings(host.stdout.encode(), 384)
+            api["validate_h"](host)
+            api["require"](api["sha"](binary) == digest, "COST55 binary changed")
+            profile, records, role = timings(host.stdout.encode(), 384, expected="HOSTMARKS47")
             assert role == "HOSTMARKS47"
             assert profile["measured"] == 128 and profile["event_samples"] == 0
             assert [(g["count"], g["gap_count"]) for g in profile["groups"]] == [(126, 125), (2, 2)]

@@ -167,7 +167,10 @@ def shape_record(output, rows, cols, batch, controlled, pipe, timing):
 
 
 def measure(exe, seconds, device, cols, wide=False, rows=1024, batch=False, compact=False, warmup=None,
-            controlled=False, timing=False, pipe=False, experimental_gb202geo1=False, shape_report=False):
+            controlled=False, timing=False, pipe=False, experimental_gb202geo1=False, shape_report=False,
+            *, host_marks=False):
+    if host_marks and not timing:
+        raise ValueError("host marks require attempt profiling")
     if shape_report and not experimental_gb202geo1:
         raise ValueError("shape-report requires experimental GB202GEO1")
     if pipe and not controlled:
@@ -181,6 +184,18 @@ def measure(exe, seconds, device, cols, wide=False, rows=1024, batch=False, comp
     if not 5 <= seconds <= 120 or device < 0 or not supported(
             rows, cols, wide, batch, compact, controlled, experimental_gb202geo1):
         raise ValueError("invalid device, duration or panel shape")
+    # Resolve the selected reader before starting a worker. A T-only bundle
+    # still requires just its original attempt_profile reader.
+    if host_marks:
+        if __package__:
+            from .host_report import timings
+        else:
+            from host_report import timings
+    elif timing:
+        if __package__:
+            from .attempt_profile import timings
+        else:
+            from attempt_profile import timings
     with tempfile.TemporaryDirectory(prefix="neuro-rate-") as directory, \
             socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
         root = Path(directory)
@@ -243,8 +258,8 @@ def measure(exe, seconds, device, cols, wide=False, rows=1024, batch=False, comp
         steps = [line for line in lines if line.startswith(b"NSTEP")]
         if steps and not timing:
             raise ValueError("unexpected timing data")
-        if not timing and any(line.startswith(b"NHOSTMARKS47") for line in lines):
-            raise ValueError("unexpected host profile")
+        if not host_marks and b"NHOSTMARKS47" in output:
+            raise ValueError("unexpected HOSTMARKS47 marker" if timing else "unexpected host profile")
         sample = miner_report(output, elapsed, cols=cols, rows=rows)
         if not sample["attempts"] or elapsed < seconds * .95:
             raise RuntimeError("worker stopped early")
@@ -264,14 +279,17 @@ def measure(exe, seconds, device, cols, wide=False, rows=1024, batch=False, comp
             raise ValueError("unexpected NSHAPE1 record")
         if pipe:
             sample.update(status, pipe_sequence=writer.sequence)
-        if timing:
-            if __package__:
-                from .host_report import timings
-            else:
-                from host_report import timings
-            sample["timing"], sample["nstep_lines"], host_profile = timings(output, sample["attempts"])
-            if host_profile is not None:
-                sample["host_profile"] = host_profile
+        if host_marks:
+            # miner_report already verified the last line. Preserve every byte
+            # between the profile marker and that final counter record.
+            body, sep, counters = output.removesuffix(b"\n").rpartition(b"\n")
+            if not counters.strip() or b"NSTEP" in counters or b"NHOSTMARKS47" in counters:
+                raise ValueError("invalid host profile boundary")
+            sample["timing"], sample["nstep_lines"], sample["host_profile"] = timings(
+                body + sep, sample["attempts"], expected="HOSTMARKS47")
+        elif timing:
+            sample["timing"] = timings(output, sample["attempts"])
+            sample["nstep_lines"] = [line.decode("ascii") for line in steps]
         if warmup is not None:
             sample["steady"] = steady_work(output, seconds, warmup, rows, cols, sample["checked_tiles"],
                                            controlled=controlled, pipe_sequence=sample.get("pipe_sequence"))
@@ -290,7 +308,9 @@ def main():
     parser.add_argument("--compact", action="store_true", help="use 1536x5120 from a square profile")
     parser.add_argument("--controlled", action="store_true", help="isolated full grant with --compact and --warmup")
     parser.add_argument("--pipe", action="store_true", help="send --controlled NIF1 grants over stdin")
-    parser.add_argument("--attempt-timing", action="store_true", help="sample the controlled CUDA stream")
+    parser.add_argument("--attempt-timing", action="store_true", help="profile the controlled run (CUDA by default)")
+    parser.add_argument("--host-marks", action="store_true",
+                        help="expect HOSTMARKS47 host-only output with --attempt-timing")
     parser.add_argument("--batch", action="store_true", help="batch standalone CUDA attempts on a supported panel")
     parser.add_argument("--experimental-gb202geo1", action="store_true",
                         help="use the separately compiled 1536x6016 direct profile")
@@ -298,6 +318,8 @@ def main():
                         help="require one NSHAPE1 record from the experimental worker")
     parser.add_argument("--warmup", type=int, help="exclude this many initial seconds from a separate steady rate")
     args = parser.parse_args()
+    if args.host_marks and not args.attempt_timing:
+        parser.error("--host-marks requires --attempt-timing")
     if args.pipe and not args.controlled:
         parser.error("--pipe requires --controlled")
     if args.attempt_timing and not args.controlled:
@@ -330,7 +352,7 @@ def main():
                                rows=args.rows, batch=args.batch, compact=args.compact, warmup=args.warmup,
                                controlled=args.controlled, timing=args.attempt_timing, pipe=args.pipe,
                                experimental_gb202geo1=args.experimental_gb202geo1,
-                               shape_report=args.shape_report))
+                               shape_report=args.shape_report, host_marks=args.host_marks))
         if hashlib.sha256(exe.read_bytes()).hexdigest() != digest:
             raise RuntimeError("miner changed during measurement")
     medians = {w: statistics.median(r["th_s"] for r in results if r["cols"] == w)

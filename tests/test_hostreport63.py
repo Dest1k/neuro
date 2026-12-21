@@ -17,17 +17,61 @@ REAL_POPEN = subprocess.Popen
 
 
 class HostReportTests(PanelTests):
-    def profile_result(self, host):
-        self.rate_attempts = 384
-        self.extra_output = evidence(128) if host else b""
+    def run_profile(self, output, *flags, attempts=384):
+        self.rate_attempts = attempts
+        self.extra_output = output
         with patch.object(rate.time, "perf_counter", side_effect=[10., 16.]):
             return self.run_cli(
                 rate,
                 "--miner", __file__,
                 "--compact", "--controlled",
-                "--seconds", "6", "--warmup", "2",
-                *(["--attempt-timing"] if host else []),
+                "--seconds", "6", "--warmup", "2", *flags,
             )
+
+    def profile_result(self, host):
+        if host:
+            return self.run_profile(evidence(128), "--attempt-timing", "--host-marks")
+        return self.run_profile(b"")
+
+    def test_cli_must_match_the_selected_profile(self):
+        with self.assertRaisesRegex(ValueError, "unexpected HOSTMARKS47"):
+            self.run_profile(evidence(128), "--attempt-timing")
+        # Valid T evidence for two measured attempts, one sampled.
+        cuda = record(0, 1) + record(5, 1, gaps=1, gpu=[1, 200, 3, 4, 0])
+        with patch.dict(sys.modules, {"host_report": None}):
+            report = self.run_profile(cuda, "--attempt-timing", attempts=258)
+        self.assertEqual(report["samples"][0]["timing"]["event_samples"], 1)
+        with self.assertRaisesRegex(ValueError, "missing HOSTMARKS47"):
+            self.run_profile(cuda, "--attempt-timing", "--host-marks", attempts=258)
+
+    def test_host_option_is_report_only(self):
+        self.run_profile(evidence(128), "--pipe", "--attempt-timing", "--host-marks")
+        cmd = self.spawn.call_args.args[0]
+        self.assertIn("--inference-pipe", cmd)
+        self.assertIn("--attempt-timing", cmd)
+        self.assertNotIn("--host-marks", cmd)
+
+    def test_host_option_without_timing_never_launches(self):
+        with self.assertRaises(SystemExit):
+            self.run_profile(b"", "--host-marks")
+        with self.assertRaisesRegex(ValueError, "host marks require"):
+            rate.measure(__file__, 6, 0, 5120, rows=1536, compact=True,
+                         controlled=True, warmup=2, host_marks=True)
+        self.spawn.assert_not_called()
+
+    def test_missing_host_reader_fails_before_launch(self):
+        with patch.dict(sys.modules, {"host_report": None}), self.assertRaises(ImportError):
+            self.profile_result(True)
+        self.spawn.assert_not_called()
+
+    def test_host_block_must_be_contiguous_until_counters(self):
+        marker, first, last = evidence(128).splitlines(keepends=True)
+        for extra in (b"NHIT1 OVERFLOW\n", b"NPROG1 1 0 -2\n", b"1 384 23592960 0 0 0 0 0 0\n",
+                      b" NHOSTMARKS47 1\n", b"\n", b"unknown\n"):
+            with self.subTest(extra=extra), self.assertRaises(ValueError):
+                self.run_profile(marker + first + extra + last, "--attempt-timing", "--host-marks")
+        with self.assertRaises(ValueError):
+            self.run_profile(marker + first + last + b"bad\n", "--attempt-timing", "--host-marks")
 
     def test_c_and_h_share_build_in_both_orders(self):
         first = self.profile_result(False)

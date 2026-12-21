@@ -12,6 +12,7 @@ PREFIX = b"NHOSTMARKS47"
 
 
 def timings(output, attempts, expected=None):
+    """Parse a profile with optional worker prefix. Exclude the final counters."""
     if type(output) is not bytes:
         raise ValueError("profile output must be bytes")
     if expected not in (None, "HOSTMARKS47", "NSTEP"):
@@ -21,19 +22,15 @@ def timings(output, attempts, expected=None):
     if expected == "NSTEP" and PREFIX in output:
         raise ValueError("unexpected HOSTMARKS47 marker")
     if PREFIX in output:
-        lines = output.splitlines(keepends=True)
-        if sum(line == MARKER for line in lines) != 1:
-            raise ValueError("missing or duplicate HOSTMARKS47 marker")
-        if any(line.startswith(PREFIX) and line != MARKER for line in lines):
+        prefix, marker, records = output.partition(MARKER)
+        if not marker or (prefix and not prefix.endswith(b"\n")) or PREFIX in prefix:
             raise ValueError("invalid HOSTMARKS47 marker")
-        marker_index = lines.index(MARKER)
-        if any(line.startswith(b"NSTEP") for line in lines[:marker_index]):
+        if b"NSTEP" in prefix:
             raise ValueError("NSTEP record before HOSTMARKS47 marker")
-        if any(line.startswith(b"NSTEP1") for line in lines):
-            raise ValueError("mixed HOSTMARKS47 and NSTEP1 evidence")
-        records = [line for line in lines[marker_index + 1:] if line.startswith(b"NSTEP")]
-        profile = host_timings(MARKER + b"".join(records), attempts)
-        return profile, [line.decode("ascii").rstrip("\n") for line in records], "HOSTMARKS47"
+        # A progress line, error, second marker or other interruption invalidates
+        # the block. Never reconstruct evidence by filtering out unknown records.
+        profile = host_timings(marker + records, attempts)
+        return profile, records.decode("ascii").splitlines(), "HOSTMARKS47"
     profile = nstep_timings(output, attempts)
     records = [line for line in output.splitlines() if line.startswith(b"NSTEP")]
     return profile, [line.decode("ascii") for line in records], None
