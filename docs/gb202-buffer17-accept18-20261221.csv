@@ -1,0 +1,11 @@
+event,elapsed_ns
+entry,0
+cut,302668192
+fault,12126429253
+closing,12336910282
+guest-exit,12337297289
+gateway-open,12899186183
+opened,12899409357
+return-smoke-ok,17241209420
+verified,22981751475
+done,22993659184
