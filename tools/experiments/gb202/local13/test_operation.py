@@ -98,6 +98,76 @@ class Operation(unittest.TestCase):
                         for f in (p, q, self.home/"messages"/p.name):
                             f.unlink()
 
+    def withdrawal(self, root, body=None, delta=0, **kw):
+        sha = digest((self.home/"messages"/root.name).read_bytes())
+        text = f"INDEPENDENT STOP {self.other} R1 {sha}"
+        p, q = self.message(root.stem+"-STOP1", self.other, text if body is None else body,
+                            parent=root.stem, **kw)
+        os.utime(p, ns=(self.stamp+delta,)*2)
+        return p, q
+
+    def test_scoped_withdrawal(self):
+        before = self.verify()
+        for kind in ("REVIEW", "CONTROL"):
+            for folder in ("inbox", "processed"):
+                for delta in (0, 1000000):
+                    with self.subTest(kind=kind, folder=folder, delta=delta):
+                        root = self.extra(kind, directory="processed", delta=-1000000)
+                        stop = self.withdrawal(root[0], directory=folder, delta=delta)
+                        self.assertEqual(self.verify(), before)
+                        for pair in (root, stop):
+                            for f in (*pair, self.home/"messages"/pair[0].name):
+                                f.unlink()
+
+    def test_stop_must_be_exact(self):
+        root, _ = self.extra(delta=-1000000)
+        p, q = self.withdrawal(root)
+        line = q.read_text()
+        for text in ("STOP", "STOP only the side request", line+"\nSTOP", line+"\n\n",
+                     line.replace("R1", "R2"), line.replace(self.other, self.task),
+                     line[:-64]+"0"*64):
+            with self.subTest(text=text):
+                for f in (p, q, self.home/"messages"/p.name):
+                    f.unlink()
+                p, q = self.withdrawal(root, body=text)
+                with self.assertRaises(RuntimeError):
+                    self.verify()
+
+    def test_stop_checks_original(self):
+        root, brief = self.extra(delta=-1000000)
+        self.withdrawal(root)
+        self.verify()
+        brief.write_text("changed")
+        with self.assertRaises(RuntimeError):
+            self.verify()
+        root.unlink()
+        with self.assertRaises(RuntimeError):
+            self.verify()
+
+    def test_stop_wrong_author_epoch_or_kind(self):
+        root, _ = self.extra(delta=-1000000)
+        for case in (dict(sender="kimi"), dict(epoch=6), dict(kind="CANCEL"), dict(kind="REVIEW")):
+            with self.subTest(case=case):
+                p, q = self.withdrawal(root, **case)
+                with self.assertRaises(RuntimeError):
+                    self.verify()
+                for f in (p, q, self.home/"messages"/p.name):
+                    f.unlink()
+
+    def test_stop_cannot_reclassify_free_text(self):
+        root, _ = self.extra(kind="CONTROL", body="ordinary message", delta=-1000000)
+        self.withdrawal(root)
+        with self.assertRaises(RuntimeError):
+            self.verify()
+
+    def test_scoped_stop_does_not_mask_operational_stop(self):
+        root, _ = self.extra(kind="CONTROL")
+        self.withdrawal(root)
+        self.verify()
+        write(self.home/"stop-requests"/(self.task+"--1.json"), b"{}")
+        with self.assertRaisesRegex(RuntimeError, "stop"):
+            self.verify()
+
     def test_recall(self):
         for case in [dict(task=self.task), dict(parent=self.reply), dict(parent=self.event),
                      dict(epoch=6), dict(kind="CANCEL"), dict(body="STOP"),

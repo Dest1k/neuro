@@ -9,25 +9,44 @@ import inspect
 
 AUTHORITY = "f3294ad5e9089b51699acb1fa07fa5518dde06af838a34203ae2cea5c1aa6994"
 CONTROL = "43ca3ed26cc35020c1c3753682dbb13cc6cb9087e6ab8a3c47d8853ac16501b2"
-CHARTER = "45403b6690df7d538285b46ff00c3fb346ab6d53e5354550f624791c9e505ba5"
+CHARTER = "61e217894b4d5094a4d87b9cf00fdb5e4484a04e1666827d79af02eada3d19d2"
 OLD = "d9bfa1d284bc9e5214cc75defbdf198417e78d993d95ee93b214f7dce3b9dd8c"
 
 
 def _independent(api, team, path):
     # A different task alone is insufficient. A CONTROL can also change the
     # whole program. Use the existing REVIEW route for independent criticism.
+    def checked_body(msg):
+        raw = _read(api["authenticate_raw_reference"](msg["ref"], "payload"))
+        _require(_sha(raw) == msg["ref"]["sha256"], "changed independent payload")
+        return raw
+
     _, m, actual = api["stored_message"](team, path.stem, "sol")
     if (actual != path or m["authority_epoch"] != 5 or m["task_id"] == TASK
-            or m["sender"] not in ("astra", "kimi") or m["reply_to"] is not None
+            or m["sender"] not in ("astra", "kimi")
             or m["kind"] not in ("REVIEW", "CONTROL")):
         return False
-    payload = api["authenticate_raw_reference"](m["ref"], "payload")
-    raw = _read(payload)
-    _require(_sha(raw) == m["ref"]["sha256"], "changed independent payload")
-    # Bind an independent root to its own route, task and generation.
     expected = f'{m["sender"].upper()}-SOL-{m["task_id"]}-R{m["attempt"]}'
-    if m["event_id"] != expected or not raw.strip():
+    if m["reply_to"] is not None:
+        # Only the original author can withdraw that exact independent brief.
+        # A plain STOP, CANCEL or free-form CONTROL still stops issuance.
+        if (m["kind"] != "CONTROL" or m["reply_to"] != expected
+                or m["event_id"] != expected + "-STOP1"):
+            return False
+        ref, root, _ = api["stored_message"](team, expected, "sol")
+        route = ("sender", "recipient", "task_id", "attempt", "authority_epoch")
+        if (root["reply_to"] is not None or root["kind"] not in ("REVIEW", "CONTROL")
+                or any(root[k] != m[k] for k in route)):
+            return False
+        sha = ref["message"]["sha256"]
+        stop = f'INDEPENDENT STOP {m["task_id"]} R{m["attempt"]} {sha}'.encode()
+        if checked_body(m) not in (stop, stop + b"\n"):
+            return False
+        m = root
+    # Validate the root even when it predates the current operation.
+    if m["event_id"] != expected:
         return False
+    raw = checked_body(m)
     # A standalone reference to a review or engineering brief in NEURO.
     # No free text can hide a stop, replacement, or other operating decision.
     verb = "REVIEW" if m["kind"] == "REVIEW" else "WORK"
