@@ -1,4 +1,5 @@
 """Four cards, with an optional independent memory reader per card. No driver or site policy."""
+import os
 from queue import Queue
 from threading import Event, Lock, Thread, get_ident
 from time import clock_gettime_ns, monotonic_ns, pthread_getcpuclockid, thread_time_ns
@@ -13,8 +14,21 @@ class Cancelled(Exception):
     pass
 
 
+def _wait(fd):
+    if fd is None:
+        return None
+    try:
+        fields = os.pread(fd, 96, 0).split()
+        if len(fields) == 3 and all(x.isdigit() for x in fields):
+            return int(fields[1])
+    except OSError:
+        pass
+    return None
+
+
 class _Poll:
     """Single writer. A reader never waits for a call to return."""
+    fd = None
     cycle = None
     def __init__(self, action, lo, gpu=None):
         self.gpu = gpu
@@ -31,6 +45,10 @@ class _Poll:
             if (gpu != self.gpu or (op == 6 and gpu != 0) or
                     cycle.calls[slot][0] != -1):
                 raise RuntimeError("unexpected command")
+            measure = op in (0, 5)
+            if measure:
+                outer = monotonic_ns()
+                before = _wait(self.fd)
             with cycle.gate:
                 if cycle.cancel.is_set():
                     raise Cancelled
@@ -49,6 +67,13 @@ class _Poll:
             if not peak or w > peak[2]:
                 peak = name, gpu, w, c
             self.state = None, None, peak, wall+w, cpu+c
+            if cycle is not None and measure:
+                after = _wait(self.fd)
+                span = monotonic_ns() - outer - w
+                # A flat zero counter can also mean unavailable accounting.
+                delay = after - before if (before is not None and after
+                                            and after >= before) else -1
+                cycle.waits[2 * gpu + (op == 5)] = c, delay, span
 
     def finish(self, hi):
         self.state = ((hi, thread_time_ns()), *self.state[1:])
@@ -93,6 +118,8 @@ class Cycle:
         self.late = None
         self.cancel = Event()
         self.calls = [(-1, -1)] * 25
+        # Memory then processes per card. No tuple until both reads finish.
+        self.waits = [None] * 8
 
     def abort(self):
         with self.gate:
@@ -119,6 +146,7 @@ class Cycle:
             peak = max(samples, key=lambda s: s.get("max_ns", 0))
             out.update({k: v for k, v in peak.items() if k.startswith("max_")})
         if len(self.polls) == 8:
+            out["waits"] = tuple(self.waits)
             out["intervals"] = self.intervals()
         out["cycle_ns"] = (self.end or monotonic_ns()) - self.lo
         return out
@@ -144,6 +172,19 @@ class Readers:
             raise
 
     def _serve(self, index, inbox, read):
+        fd = None
+        try:
+            if self.count == 8:
+                try:
+                    fd = os.open("/proc/thread-self/schedstat", os.O_RDONLY | os.O_CLOEXEC)
+                except OSError:
+                    pass
+            self._read_loop(index, inbox, read, fd)
+        finally:
+            if fd is not None:
+                os.close(fd)
+
+    def _read_loop(self, index, inbox, read, fd):
         gpu = index % 4
         while (cycle := inbox.get()) is not None:
             value = error = None
@@ -152,6 +193,7 @@ class Readers:
                 cycle.polls[index] = poll
                 if self.count == 8:
                     poll.cycle = cycle
+                    poll.fd = fd
                 try:
                     value = read(gpu, poll)
                 finally:

@@ -64,6 +64,13 @@ class FirstFault:
                     all(type(t) is int and -1 <= t < 2**63 for t in p) and
                     (p[1] == -1 or 0 <= p[0] <= p[1]) for p in data[1:])):
             row["intervals"] = data
+            waits = values.get("waits")
+            if (type(waits) is tuple and len(waits) == 8 and
+                    all(p is None or (type(p) is tuple and len(p) == 3 and
+                        all(type(t) is int and -1 <= t < 2**63 for t in p) and
+                        min(p[0], p[2]) >= 0 and data[1 + 6*(i//2) + 5*(i%2)][1] >= 0)
+                        for i, p in enumerate(waits))):
+                row["waits"] = waits
         with self._lock:
             if len(self._records) < 3 and row not in self._records:
                 self._records.append(row)
