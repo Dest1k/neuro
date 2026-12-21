@@ -2,14 +2,14 @@
 
 [Current owner decision](../AGENTS.md) · [operational boundaries](gb202-clockaccess42-20261219.md)
 
-The owner accepted GATEAUDIT58. Sol deploys gateway maintenance first.
-Reconcile installation, first use and any completed trials separately.
-VMOPS14 extends AUTHORITY64 for Sol inside the inference VM. Apply the
-[current operator rules](gb202-clockaccess42-20261219.md) before relying
-on any old schedule or approval requirement. Keep all competing work out
-of exclusive windows. The inventory and independent critique run in parallel.
-Then measure the missing GPU0 pair with unchanged BCEXIT7. Follow the
-permanent role in the current charter for Kimi (Independent Architecture
+LIVE19 is active. The gateway rollout, maintenance test, VM policy, PATH61,
+GPU0 reverse pair (ACCEPT15), synthetic yield (ACCEPT16), buffer comparison
+(ACCEPT22) and DEMAND18 single control are closed. Do not replay them.
+Compare matched real DeepSeek C requests without and with Kraken, starting
+on GPU0. Sol alone controls the site. Use the existing maintenance notice,
+isolate unrelated load and protect delivery. Verify recovery within 300 s
+of first restriction. Expand one device at a time up to four after success.
+Preserve the permanent role in the current charter for Kimi (Independent Architecture
 Critic, Джагатай Хан). Critique runs in parallel with no approval step.
 
 On every resume apply the current engineering sufficiency rule in AGENTS.md.
@@ -22,15 +22,12 @@ justify stricter checks. Keep owner protections and preserve the measurement ord
 The owner accepted reorganization and lifted its pause for NEURO (RESUME12).
 POWERBACK11 verified a user response after power restoration. VM time was
 unqualified. Reconcile current effects and the live checks with Sol's ledger.
-Only Sol operates Gooxi and Spark. [LOCAL13](gb202-local13-20261221.md)
-allows Astra to accept a verified UTC-independent path solely for synthetic
-GPU0 trials in one VM. Until then only the original qualified path can run.
-Preserve existing recovery and finish any active rollback. On either qualified
-path collect GPU0 T → C against [LIVECT10](gb202-livect10-20261219.md)
-using the [pair protocol](gb202-tcpair11-20261219.md). If the measured build
-changes, collect both orders again. Keep Spark work, notification acceptance
-and final server ITL independent. Current tasks come from the verified assignments, including independent
-critique of the first installation and gateway behavior tests.
+[LOCAL13](gb202-local13-20261221.md) permits verified local monotonic timing
+inside one VM for synthetic GPU0 work and the controlled LIVE19 series.
+UTC1 is separate. Finish any active recovery. Keep all hardware, freshness,
+accounting, single-use and independent return safeguards. Confirm the
+operator's actual result before advancing. Exact server ITL remains a
+final acceptance measurement. Follow current verified assignments.
 The earlier stop and completed work are historical. The latest owner
 instruction always takes priority. A restart, receipt gap or stale message
 cannot revive an old decision or repeat work.
