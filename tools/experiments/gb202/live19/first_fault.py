@@ -1,0 +1,62 @@
+"""One monitor instance per run. Capture a bounded first fault without driver I/O."""
+from threading import Lock
+
+
+_CODES = frozenset({
+    "device count", "device handle", "memory query", "process count",
+    "slow NVML", "telemetry gap", "incomplete telemetry", "thermal", "VRAM",
+    "telemetry values", "compute owner", "foreign or returned compute context",
+    "stock context missing", "lost plateau", "no fresh plateau", "hold order",
+    "missing retirement", "unexpected command", "stale or inactive sampler",
+    "NVML startup timeout", "NVML transition timeout", "NVML shutdown timeout",
+})
+_APIS = frozenset({
+    "nvmlInit_v2", "nvmlShutdown", "nvmlDeviceGetCount_v2",
+    "nvmlDeviceGetHandleByIndex_v2", "nvmlDeviceGetMemoryInfo",
+    "nvmlDeviceGetTemperature", "nvmlDeviceGetPowerUsage",
+    "nvmlDeviceGetUtilizationRates", "nvmlDeviceGetCurrentClocksThrottleReasons",
+    "nvmlDeviceGetComputeRunningProcesses_v3", "nvmlDeviceGetClockInfo",
+})
+_PHASES = frozenset({"stock", "retiring", "held", "trial"})
+_LIMITS = {"gpu": 3, "rc": 2**31 - 1, "age_ns": 2**63 - 1,
+           "gap_ns": 2**63 - 1, "limit_ns": 2**63 - 1, "samples": 2**63 - 1}
+
+
+def _label(value, allowed):
+    return value if type(value) is str and value in allowed else "other"
+
+
+class Fault(RuntimeError):
+    """The existing error writer copies mismatch, never a free-form exception."""
+    def __init__(self, record):
+        super().__init__("telemetry stopped")
+        self.mismatch = record
+
+
+class FirstFault:
+    def __init__(self):
+        self._lock = Lock()
+        self._records = []
+
+    def record(self, reason, phase, **values):
+        # No formatting of user data, stack arguments or arbitrary exceptions.
+        if isinstance(reason, BaseException):
+            reason = reason.args[0] if reason.args else None
+        api = _label(reason, _APIS)
+        row = dict(phase=_label(phase, _PHASES), code=_label(reason, _CODES))
+        if api != "other":
+            row.update(code="NVML", api=api)
+        for key, maximum in _LIMITS.items():
+            value = values.get(key)
+            if type(value) is int and 0 <= value <= maximum:
+                row[key] = value
+        with self._lock:
+            if len(self._records) < 3 and row not in self._records:
+                self._records.append(row)
+
+    def check(self):
+        with self._lock:
+            if not self._records:
+                return
+            first, *later = [r.copy() for r in self._records]
+        raise Fault(dict(first=first, later=later))
