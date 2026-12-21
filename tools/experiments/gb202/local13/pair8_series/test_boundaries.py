@@ -77,7 +77,7 @@ class Boundaries(unittest.TestCase):
                    eligible_front=initial, rules=lambda *args: {}, commit=commit,
                    ncheck=lambda config, check=False: steps.append("syntax" if check else "install"),
                    collector=lambda plan: "reader", ac=SimpleNamespace(status=lambda: idle),
-                   connections=lambda: {} if "commit" in steps else {"peer": 1},
+                   connections=lambda reference=None: {} if "commit" in steps else {"peer": 1},
                    record=lambda name, data: steps.append(name), require_active=lambda: None,
                    text=lambda *args: "", address="fixture", PROXY=1, during=delivery,
                    tcp28=lambda: True, demand=lambda: idle, clear26=lambda state: steps.append("idle"),

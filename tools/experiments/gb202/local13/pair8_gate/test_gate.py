@@ -44,7 +44,7 @@ class GateTest(unittest.TestCase):
             steps.append(("watch", ms))
             return [[3, 4]] if event else []
 
-        def second():
+        def second(reference=None):
             steps.append("second")
             return live
 
