@@ -1,11 +1,12 @@
 # NEURO
 
-## Active program · LIVE19 A/B on GPU0 · 22 December 2026 after CONFIRM24
+## Active program · LIVE19 after PAIR25 · 23 December 2026
 
-The latest owner decision supersedes earlier LIVE19 admission procedures.
-Astra integrates and directs. Sol alone operates Gooxi and Spark. Kimi
-independently challenges unnecessary complexity in parallel. No review gate.
-Use the existing event channel. Direct STOP wins. No GOAL or Actions.
+Dest accepted PAIR25 and lifted the single hardware trial limit. Continue
+under the existing mandate. Sol alone operates Gooxi and Spark. Astra leads
+and integrates. Kimi investigates alternatives independently in parallel.
+Gigachad develops the executor between tests. Direct STOP wins. No GOAL,
+Actions, review gates or repeated owner approval for in-scope operations.
 
 One authenticated assignment covers the series. In the existing operator
 ledger bind each window once to a fresh operation, generation, exact build
@@ -25,23 +26,27 @@ Each separate window has 300 seconds including verified recovery.
 2. Stop all miners and verify release on all four cards. Enforce PHASE21,
    continuous thermal, memory and context protections and the existing
    limits in the [operating scope](docs/gb202-clockaccess42-20261219.md).
-3. A measures DeepSeek C without Kraken. B starts Kraken only on GPU0,
-   proves computation and measures the same request with GPU yield before
-   the body and verified resumption after delivery and engine idle.
-   Match the cache conditions and timing boundaries. Reuse a comparable
-   control. Never infer token latency from grouped stream fragments.
+3. Compare DeepSeek C alone with the same requests during real Kraken
+   work. Match check order, payload, cache state and timing boundaries.
+   Measure first content, generation, completion, yield and resumption
+   with process and context retained. Cover short, long, sequential and
+   concurrent requests. Yield before the body, resume after all delivery,
+   engine idle and fresh protection checks. No token ITL from grouped SSE.
+   Begin on GPU0. After demonstrated stability progress to two, then four
+   GPUs. Separate verified work, cancellations and exclusions. Measure
+   active and elapsed rates including pauses, compare like for like with
+   SRBMiner. No permanent replacement.
 4. Restore immediately on finish or failure. Verify access, inference,
    protections and normal miner management. Preserve evidence and spent
    state. Sol removes only verified, unused temporary artifacts of this run
    and releases its own inflight link after checking the effect.
 
 Keep only checks preventing concrete harm to service, hardware, data,
-authorization or measurement validity. Diagnose and fix preparation errors
-autonomously. Resolve uncertain outcomes before further action. Only real
-Kraken computation on physical hardware counts as the trial. After a
-failed trial restore, verify and stop for a joint decision. No second
-hardware trial or scale-out. Report A/B results and limitations. Preserve
+authorization or measurement validity. Resolve unknown effects before any
+retry. After verified restoration, correct recoverable faults and run
+the next prepared comparison or load test under a fresh operation. Preserve
 production inference, the working model and permanent miner configuration.
+Publish significant results, negative trials and changes on GitHub.
 
 When work is active, confirm actual start and identify the responsible
 engineer and return event. End the turn after your own work. Continue
