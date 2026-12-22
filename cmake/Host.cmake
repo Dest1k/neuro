@@ -127,6 +127,11 @@ if(NEURO_BUILD_CPU_CHECKS)
   add_test(NAME neuro_miner_ledger COMMAND neuro_miner_ledger_test)
   set_tests_properties(neuro_miner_ledger PROPERTIES TIMEOUT 180)
 
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_executable(neuro_ledger_cost EXCLUDE_FROM_ALL tools/experiments/gb202/live19/ledger_cost.cpp)
+    target_link_libraries(neuro_ledger_cost PRIVATE neuro_miner_ledger)
+  endif()
+
   add_executable(neuro_inference_gate_test native/tests/inference_gate_test.cpp)
   target_link_libraries(neuro_inference_gate_test PRIVATE neuro_miner_engine)
   add_test(NAME neuro_inference_gate COMMAND neuro_inference_gate_test)

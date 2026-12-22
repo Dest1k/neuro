@@ -88,7 +88,8 @@ inline Image read_image(const fs::path& path, int finished, Reservation coverage
     for (unsigned i = 0; i < 4; ++i) body_size |= std::uint32_t(raw[8 + i]) << (8 * i);
     require(body_size == bytes.size() - 44, "checkpoint length differs");
     Reader reader{raw + 12, body_size};
-    require(reader.u8() == 1, "experiment unexpectedly produced cold pages");
+    const bool folded = coverage.grouped && reopened;
+    require(reader.u8() == (folded ? 4 : 1), "unexpected synthetic checkpoint tag");
     reader.skip(reader.u32());
     reader.skip(32 + 8);
     Image image;
@@ -123,6 +124,11 @@ inline Image read_image(const fs::path& path, int finished, Reservation coverage
             if (outcome == AttemptOutcome::running) ++image.running;
             if (outcome == AttemptOutcome::interrupted) ++image.interrupted;
         }
+    }
+    if (folded) {
+        require(reader.u32() == 0 && reader.u64() == 0 && reader.u64() == 0 &&
+                reader.u64() == 0 && reader.u64() == 0 && reader.u64() == 0 &&
+                reader.u64() == 64 && reader.u64() == 0, "wrong interrupted group totals");
     }
     require(reader.at == reader.size, "trailing bytes in checkpoint");
     return image;

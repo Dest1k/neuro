@@ -86,6 +86,7 @@ struct State {
     std::vector<JobProgress> jobs;
     std::vector<Series> open;
     std::map<std::uint8_t, PageRef> pages;
+    FoldedAttempts folded;
 };
 
 void put_u8(std::vector<std::uint8_t>& out, std::uint8_t value) { out.push_back(value); }
@@ -218,12 +219,39 @@ std::uint32_t first_unreserved(const Series& series) {
     return static_cast<std::uint32_t>(series.attempts.size());
 }
 
+std::uint64_t folded_count(const FoldedAttempts& totals) {
+    std::uint64_t sum = 0;
+    for (const auto count : {totals.misses, totals.accepted, totals.cancelled,
+                             totals.rejected, totals.discarded, totals.interrupted, totals.errors}) {
+        if (count > std::numeric_limits<std::uint64_t>::max() - sum) invalid("folded count overflow");
+        sum += count;
+    }
+    return sum;
+}
+
 void drop_settled(State& state) {
-    std::vector<Series> keep;
-    keep.reserve(state.open.size());
-    for (auto& series : state.open)
-        if (!series_settled(series)) keep.push_back(std::move(series));
-    state.open = std::move(keep);
+    // Retire each real series exactly once, under the existing writer lock.
+    // A window can reserve future IDs without computing any of their slots.
+    auto& totals = state.folded;
+    auto& open = state.open;
+    open.erase(std::remove_if(open.begin(), open.end(), [&](const Series& series) {
+        if (!series_settled(series)) return false;
+        if (folded_count(totals) > std::numeric_limits<std::uint64_t>::max() - series.attempts.size())
+            invalid("folded count overflow");
+        for (const auto& attempt : series.attempts) {
+            switch (attempt.outcome) {
+                case AttemptOutcome::miss: ++totals.misses; break;
+                case AttemptOutcome::accepted: ++totals.accepted; break;
+                case AttemptOutcome::cancelled: ++totals.cancelled; break;
+                case AttemptOutcome::rejected: ++totals.rejected; break;
+                case AttemptOutcome::discarded: ++totals.discarded; break;
+                case AttemptOutcome::interrupted: ++totals.interrupted; break;
+                case AttemptOutcome::error: ++totals.errors; break;
+                default: invalid("unresolved outcome in retired series");
+            }
+        }
+        return true;
+    }), open.end());
 }
 
 bool recover(State& state) {
@@ -276,7 +304,10 @@ AttemptRec& attempt_at(Series& series, std::uint32_t index) {
 
 std::vector<std::uint8_t> header_body(const State& state, bool page = false) {
     std::vector<std::uint8_t> body;
-    put_u8(body, page ? 3 : state.pages.empty() ? 1 : 2);
+    // Only the main checkpoint owns the totals. Cold pages may be superseded
+    // by hot state and must never carry another copy for accounting.
+    const bool counted = !page && folded_count(state.folded) != 0;
+    put_u8(body, page ? 3 : counted ? 4 : state.pages.empty() ? 1 : 2);
     put_u32(body, static_cast<std::uint32_t>(state.scope.size()));
     put_bytes(body, state.scope.data(), state.scope.size());
     put_bytes(body, state.root.data(), state.root.size());
@@ -309,7 +340,7 @@ std::vector<std::uint8_t> header_body(const State& state, bool page = false) {
             put_u32(body, static_cast<std::uint32_t>(attempt.request_id));
         }
     }
-    if (!state.pages.empty()) {
+    if (counted || !state.pages.empty()) {
         put_u32(body, static_cast<std::uint32_t>(state.pages.size()));
         for (const auto& [key, ref] : state.pages) {
             put_u8(body, key);
@@ -317,12 +348,21 @@ std::vector<std::uint8_t> header_body(const State& state, bool page = false) {
             put_bytes(body, ref.digest.data(), ref.digest.size());
         }
     }
+    if (counted) {
+        put_u64(body, state.folded.misses);
+        put_u64(body, state.folded.accepted);
+        put_u64(body, state.folded.cancelled);
+        put_u64(body, state.folded.rejected);
+        put_u64(body, state.folded.discarded);
+        put_u64(body, state.folded.interrupted);
+        put_u64(body, state.folded.errors);
+    }
     return body;
 }
 
 void apply_header(State& state, Reader& input, bool page = false) {
     const auto tag = input.u8();
-    require(page ? tag == 3 : tag == 1 || tag == 2, "checkpoint header required");
+    require(page ? tag == 3 : tag == 1 || tag == 2 || tag == 4, "checkpoint header required");
     require(state.scope.empty(), "duplicate header");
     state.scope = input.str();
     require(!state.scope.empty() && state.scope.size() <= 255, "invalid peer scope");
@@ -379,9 +419,9 @@ void apply_header(State& state, Reader& input, bool page = false) {
         }
         state.open.push_back(std::move(series));
     }
-    if (tag == 2) {
+    if (tag == 2 || tag == 4) {
         const auto pages = input.u32();
-        require(pages && pages <= 256, "invalid cold index");
+        require((tag == 4 || pages) && pages <= 256, "invalid cold index");
         for (std::uint32_t i = 0; i < pages; ++i) {
             const auto key = input.u8();
             PageRef ref;
@@ -389,6 +429,14 @@ void apply_header(State& state, Reader& input, bool page = false) {
             input.bytes(ref.digest.data(), ref.digest.size());
             require(ref.slot <= 1 && state.pages.emplace(key, ref).second, "invalid cold page");
         }
+    }
+    if (tag == 4) {
+        state.folded = {input.u64(), input.u64(), input.u64(), input.u64(),
+                        input.u64(), input.u64(), input.u64()};
+        const auto count = folded_count(state.folded);
+        require(count && count % pearl::max_attempts == 0 &&
+                    count / pearl::max_attempts + state.open.size() < state.next_id,
+                "invalid folded series count");
     }
     require(input.at == input.size, "header suffix");
 }
@@ -1037,6 +1085,12 @@ std::uint64_t MinerLedger::frames() const {
     return impl_->frames;
 }
 
+FoldedAttempts MinerLedger::folded() const {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    if (impl_->poisoned) invalid("ledger is poisoned");
+    return impl_->state.folded;
+}
+
 std::string MinerLedger::report_json() const {
     std::lock_guard<std::mutex> lock(impl_->mutex);
     std::ostringstream out;
@@ -1053,7 +1107,14 @@ std::string MinerLedger::report_json() const {
         out << "{\"job_id\":\"" << json_escape(series.job_id) << "\",\"series\":" << series.id
             << ",\"next\":" << first_unreserved(series) << ",\"uncertain\":" << uncertain << '}';
     }
-    out << "]}";
+    out << ']';
+    const auto& totals = impl_->state.folded;
+    if (!impl_->poisoned && folded_count(totals))
+        out << ",\"folded\":{\"misses\":" << totals.misses << ",\"accepted\":" << totals.accepted
+            << ",\"cancelled\":" << totals.cancelled
+            << ",\"rejected\":" << totals.rejected << ",\"discarded\":" << totals.discarded
+            << ",\"interrupted\":" << totals.interrupted << ",\"errors\":" << totals.errors << '}';
+    out << '}';
     return out.str();
 }
 

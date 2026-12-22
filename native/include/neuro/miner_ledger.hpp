@@ -29,6 +29,18 @@ struct MinerPlan {
     std::uint32_t index = 0;
 };
 
+// Only full series retired by an accounting-aware writer. Open attempts,
+// old unclassified history and speculative future series are not included.
+struct FoldedAttempts {
+    std::uint64_t misses = 0;
+    std::uint64_t accepted = 0;
+    std::uint64_t cancelled = 0;
+    std::uint64_t rejected = 0;
+    std::uint64_t discarded = 0;
+    std::uint64_t interrupted = 0;
+    std::uint64_t errors = 0;
+};
+
 class MinerLedger {
 public:
     explicit MinerLedger(const std::filesystem::path& path, std::string peer_scope);
@@ -72,6 +84,9 @@ public:
     bool healthy() const noexcept;
     std::uint64_t bytes() const;
     std::uint64_t frames() const;
+    // Runtime totals. For final evidence first flush via lose_connection,
+    // verify the checkpoint and add its explicit tail exactly once.
+    FoldedAttempts folded() const;
     std::string report_json() const;
 
 private:

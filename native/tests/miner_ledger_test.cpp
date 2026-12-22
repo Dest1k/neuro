@@ -190,6 +190,119 @@ std::string checkpoint(const fs::path& path) {
     return bytes;
 }
 
+void expect_folded(const MinerLedger& ledger, std::uint64_t misses, std::uint64_t accepted,
+                   std::uint64_t cancelled, std::uint64_t excluded) {
+    const auto totals = ledger.folded();
+    require(totals.misses == misses, "wrong folded miss count");
+    require(totals.accepted == accepted, "wrong folded acceptance count");
+    require(totals.cancelled == cancelled, "wrong folded cancellation count");
+    require(totals.rejected + totals.discarded + totals.interrupted + totals.errors == excluded, "wrong folded exclusion count");
+}
+
+void folded_outcomes(const fs::path& path) {
+    // Synthetic PAIR25 B2 shape. The open tail stays explicit until all 64 slots settle.
+    MinerPlan tail{};
+    {
+        MinerLedger ledger(path, "miner-test");
+        const auto epoch = ledger.next_connection();
+        require(checkpoint(path).at(12) == 1, "empty totals changed the legacy header");
+        for (int n = 0; n < 47; ++n) {
+            const auto id = ledger.claim(job(), true, true).series;
+            if (n == 35) {
+                misses(ledger, id, 0, 21);
+                ledger.reserve_attempt(id, 21, true);
+                ledger.finish(id, 21, AttemptOutcome::cancelled);
+                misses(ledger, id, 22, 64);
+            } else {
+                misses(ledger, id, 0, 64);
+            }
+        }
+        expect_folded(ledger, 3007, 0, 1, 0);
+        tail = ledger.claim(job(), true, true);
+        misses(ledger, tail.series, 0, 38);
+        ledger.reserve_attempt(tail.series, 38, true);
+        ledger.finish(tail.series, 38, AttemptOutcome::cancelled);
+        ledger.lose_connection(epoch);
+        expect_folded(ledger, 3007, 0, 1, 0);
+        require(checkpoint(path).at(12) == 4, "folded totals missing from checkpoint");
+    }
+    {
+        MinerLedger ledger(path, "miner-test");
+        require(same_plan(ledger.claim(job()), tail, 39), "lost explicit tail");
+        rejects([&] { ledger.finish(tail.series, 38, AttemptOutcome::miss); }, "replacing cancellation");
+        expect_folded(ledger, 3007, 0, 1, 0);
+    }
+    {
+        MinerLedger ledger(path, "miner-test");
+        expect_folded(ledger, 3007, 0, 1, 0);
+        const auto epoch = ledger.next_connection();
+        misses(ledger, tail.series, 39, 61);
+        ledger.reserve_attempt(tail.series, 61);
+        ledger.finish(tail.series, 61, AttemptOutcome::error);
+        for (int i = 62; i < 64; ++i) {
+            ledger.reserve_attempt(tail.series, i);
+            ledger.finish(tail.series, i, AttemptOutcome::found);
+            ledger.intent(tail.series, i, epoch, i);
+            expect_folded(ledger, 3007, 0, 1, 0);
+            ledger.response(tail.series, i, epoch, i, i == 63);
+        }
+        rejects([&] { ledger.finish(tail.series, 63, AttemptOutcome::miss); }, "finishing folded series");
+        expect_folded(ledger, 3067, 1, 2, 2);
+    }
+    MinerLedger again(path, "miner-test");
+    expect_folded(again, 3067, 1, 2, 2);
+    require(again.folded().rejected == 1 && again.folded().errors == 1, "mixed rejection and error");
+}
+
+void fold_boundaries(const fs::path& dir) {
+    const auto pending = dir / "uncertain-full";
+    {
+        MinerLedger ledger(pending, "miner-test");
+        const auto connection = ledger.next_connection();
+        const auto id = ledger.claim(job(), true).series;
+        misses(ledger, id, 0, 63);
+        ledger.reserve_attempt(id, 63, true);
+        ledger.finish(id, 63, AttemptOutcome::found);
+        ledger.intent(id, 63, connection, 1);
+        ledger.lose_connection(connection);
+        expect_folded(ledger, 0, 0, 0, 0);
+    }
+    {
+        MinerLedger ledger(pending, "miner-test");
+        expect_folded(ledger, 0, 0, 0, 0);
+        require(ledger.report_json().find("\"uncertain\":1") != std::string::npos,
+                "uncertain send was lost at series boundary");
+    }
+    const auto path = dir / "failed-fold";
+    {
+        MinerLedger ledger(path, "miner-test");
+        const auto id = ledger.claim(job(), true).series;
+        misses(ledger, id, 0, 63);
+        ledger.reserve_attempt(id, 63, true);
+        fs::create_directory(path.string() + ".next");
+        rejects([&] { ledger.finish(id, 63, AttemptOutcome::cancelled); }, "broken fold publish");
+        require(!ledger.healthy(), "failed checkpoint left a healthy writer");
+        rejects([&] { (void)ledger.folded(); }, "poisoned folded count");
+    }
+    fs::remove(path.string() + ".next");
+    {
+        MinerLedger ledger(path, "miner-test");
+        require(ledger.folded().interrupted == 64, "failed publish credited grouped work");
+        const auto id = ledger.claim(job(), true).series;
+        misses(ledger, id, 0, 63);
+        ledger.reserve_attempt(id, 63, true);
+        ledger.finish(id, 63, AttemptOutcome::found);
+        ledger.finish(id, 63, AttemptOutcome::discarded);
+        require(ledger.folded().discarded == 1 && ledger.folded().misses == 63,
+                "discarded proof credited or lost");
+    }
+    auto data = checkpoint(path);
+    require(data.at(12) == 4, "expected counted checkpoint");
+    data.at(data.size() - 33) ^= 1;
+    std::ofstream(path, std::ios::binary).write(data.data(), data.size());
+    rejects([&] { MinerLedger ledger(path, "miner-test"); }, "changed folded count");
+}
+
 // Leave the final batch of the eighth series in flight, as the CUDA worker
 // does between launching the scan and publishing any of its results.
 MinerPlan window_tail(MinerLedger& ledger, bool opt_out = false) {
@@ -318,6 +431,8 @@ void window_rollover(const fs::path& path) {
             if (n == 3) {
                 fs::copy_file(path, crash, fs::copy_options::overwrite_existing);
                 MinerLedger image(crash, "miner-test");
+                // Only the running series was recorded. Seven skipped seeds have no outcomes.
+                expect_folded(image, 0, 0, 0, 64);
                 require(same_plan(image.claim(job()), expected[8]), "mid-window crash lost reservation boundary");
                 rejects([&] { image.reserve_attempt(plan.series, 7, true); }, "reusing crashed window");
             }
@@ -335,10 +450,13 @@ void window_rollover(const fs::path& path) {
         orderly.lose_connection(epoch);
     }
     MinerLedger restarted(path, "miner-test");
+    expect_folded(restarted, 8 * 64, 0, 0, 64);
     require(same_plan(restarted.claim(job()), expected[16]), "crash after window rollover");
     MinerLedger resumed(clean, "miner-test");
+    expect_folded(resumed, 3 * 64, 0, 0, 0);
     require(same_plan(resumed.claim(job()), expected[3], 7), "disconnect consumed unused window");
     misses(resumed, expected[3].series, 7, 64);
+    expect_folded(resumed, 4 * 64, 0, 0, 0);
     require(same_plan(resumed.claim(job()), expected[4]), "disconnect advanced seed or series counter");
 }
 
@@ -566,6 +684,7 @@ void churn(const fs::path& path) {
             ledger.finish(plan.series, 0, AttemptOutcome::cancelled);
         }
         require(ledger.bytes() < 256 * 1024, "inactive jobs grew the hot checkpoint");
+        expect_folded(ledger, 64, 0, 0, 0);
         require(ledger.report_json().find("\"uncertain\":1") != std::string::npos, "lost pending share");
         const auto next = ledger.claim(job());
         require(next.series == a.series && next.seed == a.seed && next.index == 1, "cold job after churn");
@@ -576,6 +695,7 @@ void churn(const fs::path& path) {
         MinerLedger ledger(path, "miner-test");
         const auto next = ledger.claim(job());
         require(next.series == a.series && next.index == 2, "stale page overrode hot checkpoint");
+        expect_folded(ledger, 64, 0, 0, 0);
         for (int i = 0; i < 80; ++i) (void)ledger.claim(job("empty-" + std::to_string(i)));
     }
     MinerLedger ledger(path, "miner-test");
@@ -595,6 +715,7 @@ void churn(const fs::path& path) {
     const auto fresh = ledger.claim(job("closed"));
     require(fresh.index == 0 && fresh.seed != completed.seed && fresh.series != completed.series,
             "completed archived series repeated");
+    expect_folded(ledger, 64, 0, 0, 0);
 }
 
 void interrupted_spill(const fs::path& path) {
@@ -618,6 +739,8 @@ void interrupted_spill(const fs::path& path) {
         const auto next = ledger.claim(job());
         require(next.series == a.series && next.seed == a.seed && next.index == 1, "interrupted spill");
         (void)ledger.claim(job("overflow"));
+        require(checkpoint(path).at(12) == 2, "empty totals changed the legacy paged header");
+        expect_folded(ledger, 0, 0, 0, 0);
     }
     const auto page = fs::directory_iterator(directory)->path();
     fs::rename(page, directory / "saved");
@@ -794,6 +917,8 @@ int main(int argc, char** argv) {
         uncertain_is_not_resubmitted(dir.root / "uncertain.ledger");
         failures(dir.root);
         long_run_stays_bounded(dir.root / "long.ledger");
+        folded_outcomes(dir.root / "folded.ledger");
+        fold_boundaries(dir.root);
         grouped_hit_tail(dir.root / "group-hit.ledger");
         mixed_hit_tail(dir.root / "mixed-hit.ledger");
         grouped_writes(dir.root / "plain-writes.ledger", false);
