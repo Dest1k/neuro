@@ -41,6 +41,26 @@ class FullSeries(unittest.TestCase):
             self.assertFalse(ok)
             self.assertEqual([status for status, _ in reads], ["paired", bad])
 
+    def test_short_connection_and_fresh_isolated_series(self):
+        # The client's descriptor may go away between the two owner reads.
+        # Keep both ends of a matched connection in the table snapshot.
+        rows = [("a", "front", "01", 7), ("front", "a", "01", 8)]
+        for before in ({7}, set()):
+            for after in ({7}, set()):
+                with self.subTest(before=before, after=after):
+                    known = self.owners(rows, before & after, {9})
+                    initial = "paired" if known else "sender"
+                    samples = iter((initial, "paired", "paired"))
+                    ok, trace = paired_window48(samples.__next__, lambda: 10)
+                    self.assertEqual(ok, bool(before and after))
+                    if not ok:
+                        self.assertEqual(trace, [("sender", 0)])
+                        self.assertEqual(list(samples), ["paired", "paired"])
+
+        # A new observation after drain can establish current readiness only.
+        self.assertTrue(self.owners([], set(), {9}))
+        self.assertTrue(paired_window48(lambda: "paired", lambda: 10)[0])
+
     def test_verified_transition_and_limits(self):
         sequence = iter(["transition", "paired", "paired"])
         self.assertTrue(paired_window48(sequence.__next__, lambda: 0)[0])
