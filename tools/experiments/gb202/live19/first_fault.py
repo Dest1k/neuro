@@ -9,6 +9,7 @@ _CODES = frozenset({
     "stock context missing", "lost plateau", "no fresh plateau", "hold order",
     "missing retirement", "unexpected command", "stale or inactive sampler",
     "retirement finished", "NVML startup timeout", "NVML transition timeout", "NVML shutdown timeout",
+    "direct check before body", "unverified application barrier",
 })
 _APIS = frozenset({
     "nvmlInit_v2", "nvmlShutdown", "nvmlDeviceGetCount_v2",
