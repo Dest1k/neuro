@@ -1,0 +1,22 @@
+{
+  "cache_tokens": 256,
+  "comparison_eligible": false,
+  "control_delivered": 1,
+  "elapsed_ns": {
+    "access": 5999745019,
+    "released": 5973314795,
+    "return-boundary": 270704832280,
+    "return-final": 287520058637,
+    "unheld": 6607194719,
+    "verify-failed": 236947606607
+  },
+  "input_output": [
+    371,
+    192
+  ],
+  "leg": "A07",
+  "return_verifier_ok": false,
+  "service_verified": true,
+  "stock_compute_confirmed_in_window": false,
+  "stock_management_verified": true
+}
