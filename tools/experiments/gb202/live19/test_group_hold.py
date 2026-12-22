@@ -1,0 +1,114 @@
+"""One real C++ gate, simulated compute, one publisher. No HTTP, GPU or model."""
+from contextlib import ExitStack
+from pathlib import Path
+import secrets
+import subprocess
+import sys
+import tempfile
+from time import perf_counter_ns as now
+import unittest
+
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE), str(HERE.parents[2])]
+from drain_observation import observe
+from fleet_drain import _commands, _record_bytes
+from gpu0_bridge import After100, boot
+from group_hold import GroupHold
+from hold_suffix import check_suffix
+from inference_control import Decision, InferencePipe, Policy, RequestGate
+from test_client_hold import signal
+
+worker = None
+
+
+class Cohort(unittest.TestCase):
+    def test_suffix(self):
+        cmds = {3: (10, 11, 0), 4: (11, 13, 0), 5: (14, 14, 0)}
+        counts = dict.fromkeys(cmds, 61440)
+        self.assertTrue(check_suffix(cmds, counts, 3, 5, 61440))
+        for c, s, last in ((cmds, counts, 10**17), (cmds, {3: 61440, 5: 61440}, 5),
+                           (cmds, {**counts, 4: 0}, 5), ({**cmds, 4: (10, 13, 0)}, counts, 5),
+                           ({**cmds, 4: (12, 12, 1)}, counts, 5),
+                           ({**cmds, 4: (12, 12, False)}, counts, 5)):
+            with self.assertRaises(ValueError):
+                check_suffix(c, s, 3, last, 61440)
+
+    def verify(self, count, fault=None):
+        if not worker:
+            self.skipTest("pass the compiled CPU worker as argument")
+        with ExitStack() as stack:
+            path = Path(stack.enter_context(tempfile.TemporaryDirectory())) / "output"
+            out = stack.enter_context(path.open("xb", buffering=0))
+            pipe = stack.enter_context(InferencePipe().owned())
+            generation = secrets.token_hex(16)
+            proc = stack.enter_context(subprocess.Popen(
+                [worker, generation, str(count)], stdin=pipe.reader, stdout=out,
+                stderr=subprocess.PIPE, bufsize=0))
+            pipe.child_started()
+            stack.callback(lambda: proc.kill() if proc.poll() is None else None)
+            signal(proc, b"ready\n")
+            frames, outputs, generations = [], {"0": path}, {"0": generation}
+            observer = stack.enter_context(observe(outputs))
+
+            def publish(action, epoch, sample):
+                start = now()
+                seq = pipe.send(action)
+                end = now()
+                frames.append(dict(start_ns=start, end_ns=end, writes={"0": [start, end]},
+                                   sequences={"0": seq}, duty=[action.permille], epoch=epoch))
+
+            gate = RequestGate(publish, Policy())
+            publish(Decision(1000, False, "test"), 0, None)
+            signal(proc, b"issued\n")
+            hold = GroupHold(count)
+            tickets = []
+            for n in range(count):
+                def healthy():
+                    return proc.poll() is None and not (fault == "revoked" and n)
+                bridge = After100(hold, gate, observer, frames, outputs, generations, healthy)
+                if n and fault:
+                    if fault == "generation":
+                        generations["0"] = "0"*32
+                    if fault == "mutation":
+                        frames[-1]["epoch"] = 999
+                    if fault == "failed":
+                        gate.failed = True
+                    stamp = boot()
+                    with self.assertRaises((ValueError, RuntimeError)):
+                        bridge(stamp, stamp + 1_000_000_000)
+                    self.assertTrue(hold.failed)
+                    self.assertTrue(all(f["duty"] == [0] for f in frames[1:]))
+                    return
+                stamp = boot()
+                self.assertTrue(bridge(stamp, stamp + 1_000_000_000))
+                self.assertTrue(bridge.current(now(), boot()))
+                self.assertEqual(bridge.reads["0"]["tiles"], 61440)
+                self.assertEqual(bridge.ticket.epoch, n+1)
+                tickets.append(bridge.ticket)
+            # Simulate the external delivery + idle witness only on this fixture.
+            for ticket in reversed(tickets):
+                gate.end(ticket)
+            self.assertEqual(hold.remaining, 0)
+            self.assertTrue(all(f["duty"] == [0] for f in frames[1:]))
+            publish(Decision(1000, False, "test"), count, None)
+            signal(proc, b"issued\n")
+            self.assertEqual(proc.wait(timeout=2), 0)
+            events, snapshots = _record_bytes(path.read_bytes(), _commands(frames, 0, "0"),
+                                               generation=generation)
+            self.assertEqual(len(events), count+2)
+            self.assertEqual(snapshots, {1: 0, **dict.fromkeys(range(3, count + 3), 61440)})
+
+    def test_cohorts(self):
+        for count in (1, 2, 8):
+            with self.subTest(count=count):
+                self.verify(count)
+
+    def test_lost_hold(self):
+        for fault in ("generation", "mutation", "revoked", "failed"):
+            with self.subTest(fault=fault):
+                self.verify(2, fault)
+
+
+if __name__ == "__main__":
+    worker = sys.argv.pop(1)
+    unittest.main()

@@ -14,7 +14,9 @@ static void pending() {
 }
 
 int main(int argc, char** argv) {
-    if (argc != 2) return 2;
+    if (argc != 2 && argc != 3) return 2;
+    const int holds = argc == 3 ? std::stoi(argv[2]) : 1;
+    if (holds < 1 || holds > 16) return 2;
     std::atomic<int> state{-2};
     std::atomic<std::uint64_t> tiles{0};
     neuro::host::InferenceGate gate({}, state, nullptr, &std::cout, STDIN_FILENO, &tiles, argv[1]);
@@ -31,6 +33,12 @@ int main(int argc, char** argv) {
         tiles.fetch_add(61440);
         gate.confirm_attempt(true);
         if (!i && state != 0) return 5;
+        if (!i) {
+            for (int n = 1; n < holds; ++n) {
+                pending();
+                if (gate.admit_prepared() || state != 0) return 6;
+            }
+        }
     }
     return 0;
 }
