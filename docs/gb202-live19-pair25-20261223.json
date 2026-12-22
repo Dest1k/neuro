@@ -1,0 +1,387 @@
+{
+  "cache_matched": true,
+  "date_msk": "2026-12-23",
+  "delta_B_minus_A_ns": {
+    "body_to_content": 98429152,
+    "body_to_eof": 117662267,
+    "continue_to_body": -164837192,
+    "first_content": -66372836,
+    "stream_gap_max": 11077420,
+    "stream_gap_median": 676697,
+    "to_continue": 35204,
+    "to_done": -47498943,
+    "to_eof": -47139721
+  },
+  "device": "GPU0",
+  "experiment": "LIVE19 PAIR25",
+  "one_hardware_trial": true,
+  "preparation_files_removed": {
+    "A2": 19,
+    "ACCEPT41": 46
+  },
+  "preparation_stop": {
+    "access_http": [
+      200,
+      200,
+      401
+    ],
+    "access_verified_ns": 4547111011,
+    "complete": false,
+    "independent_return_armed": true,
+    "interim_files_removed": 45,
+    "leg": "B",
+    "notice_http": [
+      503,
+      401
+    ],
+    "request_slot_spent": false,
+    "restoration_verified_ns": 46527492278,
+    "restriction_ns": 4518244406,
+    "return_http": [
+      200,
+      200,
+      401
+    ],
+    "stock_mode": "idle",
+    "worker_active_verified": false,
+    "worker_files_removed": 26
+  },
+  "profile": "DeepSeek C",
+  "reference": {
+    "access_http": [
+      200,
+      200,
+      401
+    ],
+    "access_verified_ns": 5850549187,
+    "cache": {
+      "cached_tokens": 256,
+      "conflict": false,
+      "hits": 256,
+      "queries": 371,
+      "source": "usage",
+      "usage": 256
+    },
+    "client_clock": {
+      "body_ns": 323226081,
+      "chunks_ns": [
+        1126467647,
+        1136894367,
+        1147377301,
+        1156307285,
+        1165397989,
+        1174182759,
+        1183299629,
+        1192577993,
+        1201723489,
+        1210534530,
+        1219484361,
+        1228700893
+      ],
+      "content_first_ns": 1126467647,
+      "done_ns": 1230085221,
+      "eof_ns": 1233973639,
+      "finish_ns": 1234076365,
+      "headers_ns": 369297119,
+      "headers_sent_ns": 118149,
+      "interim_ns": 1261205,
+      "sent_ns": 323268559,
+      "usage_ns": 1229943737
+    },
+    "client_code": 0,
+    "client_ns": {
+      "body_to_content": 803241566,
+      "body_to_eof": 910747558,
+      "continue_to_body": 321964876,
+      "first_content": 1126467647,
+      "stream_gap_max": 10482934,
+      "stream_gap_median": 9116870,
+      "to_continue": 1261205,
+      "to_done": 1230085221,
+      "to_eof": 1233973639
+    },
+    "complete": true,
+    "delivery_count": 1,
+    "finish_reason": "length",
+    "gateway": {
+      "max_gap": 16718384,
+      "max_read": 6659660,
+      "samples": 575
+    },
+    "http": 200,
+    "independent_return_armed": true,
+    "interim_files_removed": 47,
+    "leg": "A",
+    "lifecycle_ns": {
+      "access": 5850549187,
+      "baseline": 3910592554,
+      "before-body": 4571018649,
+      "drained": 1641347740,
+      "held": 2593801753,
+      "released": 5824118737,
+      "restored": 37525322296,
+      "settled": 5770292289,
+      "spent": 4131658680,
+      "unheld": 6335156719
+    },
+    "matches": true,
+    "notice_http": [
+      503,
+      401
+    ],
+    "request_bytes": 2947,
+    "request_slot_spent": true,
+    "restoration_verified_ns": 37525322296,
+    "restriction_ns": 5824118737,
+    "return_http": [
+      200,
+      200,
+      401
+    ],
+    "safety": {
+      "count": 140,
+      "fresh_ns": 5480176,
+      "min_free": [
+        5642,
+        5642,
+        5642,
+        5642
+      ],
+      "peak": [
+        89,
+        90,
+        81,
+        83
+      ],
+      "phases": {
+        "held": {
+          "count": 24,
+          "min_free": 6787,
+          "peak": 75
+        },
+        "retiring": {
+          "count": 11,
+          "min_free": 5642,
+          "peak": 90
+        },
+        "stock": {
+          "count": 21,
+          "min_free": 5642,
+          "peak": 90
+        },
+        "trial": {
+          "count": 84,
+          "min_free": 6787,
+          "peak": 73
+        }
+      },
+      "retiring_ns": 349188781,
+      "strict_ns": 142669247
+    },
+    "stock_mode": "idle",
+    "stream_chunks": 12,
+    "usage": [
+      371,
+      64
+    ],
+    "worker_active_verified": false
+  },
+  "repeat_allowed": false,
+  "worker_accounting": {
+    "active_ns": 1051544859,
+    "confirmed_to_body_ns": 143193893,
+    "context_peak_mib": 588,
+    "continue_to_hold_confirmed_ns": 13933791,
+    "counter_rates": {
+      "active_th_s": 93.27829885990627,
+      "elapsed_th_s": 22.46707013388783
+    },
+    "detailed_elapsed_th_s": 0.2803772299138711,
+    "detailed_tiles": 2334720,
+    "elapsed_ns": 4365781343,
+    "empty_samples": 3,
+    "every_miss_recomputed": false,
+    "full_unique_credit": false,
+    "handoff_ns": {
+      "grant_to_first": 16725888,
+      "outstanding_work": 101700,
+      "settled_to_first": 391821730,
+      "settled_to_grant": 375095842,
+      "to_ack": 149300,
+      "to_read": 381369
+    },
+    "independently_recomputed_misses": 0,
+    "ledger": {
+      "archived_attempt_details_available": false,
+      "checked_all_slots": false,
+      "detailed_completions": 38,
+      "reported_completions": 3045,
+      "reservations": 3047,
+      "retired_series": 47,
+      "retired_slots": 3008,
+      "tail_accepted": 0,
+      "tail_cancelled_excluded": 1,
+      "tail_misses": 38,
+      "unclassified_retired_slots": 1
+    },
+    "local_completed_tiles": 187084800,
+    "max_progress_gap_ns": 50224760,
+    "pre_hold_tiles": 138915840,
+    "process_continuity": true,
+    "progress_rows": 84,
+    "resumed_tiles": 48168960,
+    "solutions": {
+      "nbits": "0x1a080000",
+      "pool_acceptance_checked": false,
+      "verified_solutions": 0,
+      "verifier_exercised": false
+    },
+    "stop_to_join_ns": 201694964,
+    "worker_group_empty": true,
+    "worker_replayed": true
+  },
+  "worker_run": {
+    "access_http": [
+      200,
+      200,
+      401
+    ],
+    "access_verified_ns": 9168973834,
+    "cache": {
+      "cached_tokens": 256,
+      "conflict": false,
+      "hits": 256,
+      "queries": 371,
+      "source": "usage",
+      "usage": 256
+    },
+    "client_clock": {
+      "body_ns": 158424093,
+      "chunks_ns": [
+        1060094811,
+        1081655165,
+        1093507358,
+        1103373192,
+        1113560776,
+        1122899949,
+        1132693516,
+        1142542611,
+        1152236336,
+        1161866145,
+        1171333305,
+        1181034109
+      ],
+      "content_first_ns": 1060094811,
+      "done_ns": 1182586278,
+      "eof_ns": 1186833918,
+      "finish_ns": 1186986049,
+      "headers_ns": 208685556,
+      "headers_sent_ns": 142238,
+      "interim_ns": 1296409,
+      "sent_ns": 158470184,
+      "usage_ns": 1182460551
+    },
+    "client_code": 0,
+    "client_ns": {
+      "body_to_content": 901670718,
+      "body_to_eof": 1028409825,
+      "continue_to_body": 157127684,
+      "first_content": 1060094811,
+      "stream_gap_max": 21560354,
+      "stream_gap_median": 9793567,
+      "to_continue": 1296409,
+      "to_done": 1182586278,
+      "to_eof": 1186833918
+    },
+    "complete": true,
+    "delivery_count": 1,
+    "finish_reason": "length",
+    "gateway": {
+      "max_gap": 16130185,
+      "max_read": 4171386,
+      "samples": 896
+    },
+    "http": 200,
+    "independent_return_armed": true,
+    "interim_files_removed": 53,
+    "leg": "B",
+    "lifecycle_ns": {
+      "access": 9168973834,
+      "baseline": 3887607469,
+      "before-body": 6388736354,
+      "drained": 1615741864,
+      "held": 2566545009,
+      "released": 9140568554,
+      "restored": 39752748152,
+      "settled": 7729682238,
+      "spent": 6116479663,
+      "unheld": 9756234894,
+      "wactive": 5890043442,
+      "whold": 6334458489,
+      "wresume": 8321661488,
+      "wstop": 8874203250
+    },
+    "matches": true,
+    "notice_http": [
+      503,
+      401
+    ],
+    "request_bytes": 2947,
+    "request_slot_spent": true,
+    "restoration_verified_ns": 39752748152,
+    "restriction_ns": 9140568554,
+    "return_http": [
+      200,
+      200,
+      401
+    ],
+    "safety": {
+      "count": 268,
+      "fresh_ns": 5053339,
+      "min_free": [
+        5642,
+        5642,
+        5642,
+        5642
+      ],
+      "peak": [
+        89,
+        90,
+        83,
+        83
+      ],
+      "phases": {
+        "held": {
+          "count": 24,
+          "min_free": 6787,
+          "peak": 75
+        },
+        "retiring": {
+          "count": 10,
+          "min_free": 5642,
+          "peak": 90
+        },
+        "stock": {
+          "count": 21,
+          "min_free": 5642,
+          "peak": 90
+        },
+        "trial": {
+          "count": 213,
+          "min_free": 6193,
+          "peak": 76
+        }
+      },
+      "retiring_ns": 391354371,
+      "strict_ns": 138100264
+    },
+    "stock_mode": "idle",
+    "stream_chunks": 12,
+    "usage": [
+      371,
+      64
+    ],
+    "worker_active_verified": true,
+    "worker_files_removed": 33
+  }
+}
