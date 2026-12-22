@@ -74,11 +74,13 @@ def paired_window48(sample, now_ns):
     return False, history
 
 
-def rejected_pairs48(reads, interim_ns, until_ns):
+def rejected_pairs48(reads, interim_ns, until_ns, decision_ns):
     """Describe a failed paired_window48 from the pre-body check, without I/O.
 
     Retain the first terminal condition in the same order as the sampler.
-    Elapsed samples are MONOTONIC offsets. The two absolute stamps use BOOTTIME.
+    Elapsed samples are MONOTONIC offsets. Absolute stamps use BOOTTIME.
+    Capture decision_ns on rejection, before client teardown. A sender status
+    records failed ownership verification, including ambiguous observations.
     """
     if reads and not 0 <= reads[-1][1] < 250_000_000:
         cause = "sample-time"
@@ -90,5 +92,7 @@ def rejected_pairs48(reads, interim_ns, until_ns):
         cause = "before-sample"
     fault = AssertionError("direct check before body")
     fault.mismatch = dict(field="direct", cause=cause, monotonic_ns=tuple(reads),
-                          interim_ns=interim_ns, until_ns=until_ns)
+                          interim_ns=interim_ns, until_ns=until_ns,
+                          decision_ns=decision_ns,
+                          owner_unverified=bool(reads and reads[-1][0] == "sender"))
     return fault

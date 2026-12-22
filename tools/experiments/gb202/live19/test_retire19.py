@@ -77,11 +77,12 @@ class FullSeries(unittest.TestCase):
                 self.assertFalse(ok)
                 self.assertEqual(list(samples), [])
                 self.assertEqual(list(times), [])
-                fault = rejected_pairs48(reads, 30, 50)
+                fault = rejected_pairs48(reads, 30, 50, 53)
                 self.assertIsInstance(fault, AssertionError)
                 self.assertEqual(fault.mismatch, dict(
                     field="direct", cause=cause, monotonic_ns=tuple(reads),
-                    interim_ns=30, until_ns=50))
+                    interim_ns=30, until_ns=50, decision_ns=53,
+                    owner_unverified=bool(states and states[-1] == "sender")))
                 reads.clear()
                 self.assertEqual([s for s, _ in fault.mismatch["monotonic_ns"]], states)
 
