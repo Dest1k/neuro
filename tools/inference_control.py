@@ -65,9 +65,10 @@ class Policy:
         return self.update_ns(now=round(now * 1_000_000_000), **sample)
 
     def update_ns(self, *, now, running, waiting, ttft_ms, itl_ms, prefill, decoding, kv_fraction,
-                  payload_ready=False):
-        """Use the original monotonic clock for exact age and continuity checks."""
-        if (type(payload_ready) is not bool or type(now) is not int or now < 0
+                  payload_ready=False, confirmed_idle=False):
+        """Use the original monotonic clock; confirmed_idle skips only duplicate continuity."""
+        if (type(payload_ready) is not bool or type(confirmed_idle) is not bool
+                or type(now) is not int or now < 0
                 or self.last_ns is not None and now < self.last_ns
                 or type(running) is not int or type(waiting) is not int or min(running, waiting) < 0
                 or type(prefill) is not bool or type(decoding) is not bool
@@ -109,7 +110,7 @@ class Policy:
             if self.idle_since_ns is None:
                 self.idle_since_ns = now
             self.idle_samples += 1
-            if (self.idle_samples < 3 or now - self.idle_since_ns < 350 * _MS
+            if ((not confirmed_idle and (self.idle_samples < 3 or now - self.idle_since_ns < 350 * _MS))
                     or now < self.deadline_ns):
                 return self._hold(now, "idle-check")
             self.hold_since_ns = None
@@ -234,8 +235,10 @@ class RequestGate:
             self._revision += 1
             self._send(Decision(0, True, "source-lost"))
 
-    def observe(self, read, *, raise_on_error=False):
-        """One metrics sampler. Never hold the publication lock over I/O."""
+    def observe(self, read, *, raise_on_error=False, confirmed_idle=False):
+        """Never hold the publication lock over I/O; confirmed_idle follows verified delivery+idle."""
+        if type(confirmed_idle) is not bool:
+            raise ValueError("confirmed idle must be explicit")
         with self._lock:
             self._scrape += 1
             version = self._revision, self._scrape
@@ -276,7 +279,9 @@ class RequestGate:
                     fields["waiting"] = max(1, fields["waiting"])
                 ready = bool(self._decode and self._open and not self._pending
                              and len(self._open) == fields["running"])
-                action = self._policy.update_ns(now=now, payload_ready=ready, **fields)
+                trusted_idle = confirmed_idle and not (self._open or self._pending or self._uncertain)
+                action = self._policy.update_ns(now=now, payload_ready=ready,
+                                                confirmed_idle=trusted_idle, **fields)
             except (TypeError, KeyError, ValueError, OverflowError):
                 self._policy = self._policy.reset_after_error()
                 if raise_on_error:
