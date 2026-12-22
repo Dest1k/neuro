@@ -3,10 +3,20 @@
 ## Active program · LIVE19 after PAIR25 · 23 December 2026
 
 Dest accepted PAIR25 and lifted the single hardware trial limit. Continue
-under the existing mandate. Sol alone operates Gooxi and Spark. Astra leads
-and integrates. Kimi investigates alternatives independently in parallel.
-Gigachad develops the executor between tests. Direct STOP wins. No GOAL,
-Actions, review gates or repeated owner approval for in-scope operations.
+under the existing mandate. Direct STOP wins. No GOAL, Actions, review
+gates or repeated owner approval for in-scope operations.
+
+Astra leads engineering, prepares and tests the next kit while Sol runs
+the current one, integrates code, diagnoses delays, compares telemetry
+and publishes the results. Gigachad implements and optimizes the executor
+and test code between measurements. Kimi independently evaluates alternatives
+and simplifications in parallel. Neither review nor reporting gates a run.
+
+Sol alone operates Gooxi and Spark. Sol runs the hardware windows, monitors
+the site, restores service, handles simple local fixes and preserves primary
+measurements. Return the outcome, evidence location and any blocker through
+the existing series event. Astra handles the analysis and publication.
+Continue active operations without interruption or a new handoff step.
 
 One authenticated assignment covers the series. In the existing operator
 ledger bind each window once to a fresh operation, generation, exact build
