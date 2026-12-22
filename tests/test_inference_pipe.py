@@ -235,6 +235,88 @@ class PipeTests(unittest.TestCase):
             self.assertEqual(pipe.sequence, 4)
         self.assertEqual(self.frames(fd), [(0, 1), (0, 0), (0, 0), (0, 0)])
 
+    def test_confirmed_idle_skips_only_the_duplicate_continuity_wait(self):
+        ms = 0
+        with InferencePipe().owned() as pipe:
+            fd = self.child(pipe)
+            gate = RequestGate(pipe, Policy(), clock=lambda: ms * 1_000_000)
+            ticket = gate.arrive()[0]
+            gate.end(ticket)
+            self.assertEqual(gate.observe(idle), Decision(0, False, "idle-check"))
+            ms = 1
+            self.assertEqual(gate.observe(idle, confirmed_idle=True),
+                             Decision(1000, False, "idle"))
+        self.assertEqual(self.frames(fd), [(0, 1), (0, 0), (0, 0), (1000, 0)])
+
+    def test_confirmed_idle_keeps_arrival_pressure_and_cooldown(self):
+        for mode in ("arrival", "pressure", "cooldown"):
+            with self.subTest(mode=mode), InferencePipe().owned() as pipe:
+                gate = RequestGate(pipe, Policy(), clock=lambda: 0)
+                if mode == "arrival":
+                    gate.arrive()
+                    action = gate.observe(idle, confirmed_idle=True)
+                elif mode == "pressure":
+                    def pressured():
+                        return SimpleNamespace(running=0, waiting=0, prefill=False,
+                                               decoding=False, ttft_ms=None, itl_ms=None,
+                                               kv_fraction=.96)
+                    action = gate.observe(pressured, confirmed_idle=True)
+                    self.assertTrue(action.release)
+                else:
+                    gate._policy.deadline_ns = 100_000_000
+                    action = gate.observe(idle, confirmed_idle=True)
+                self.assertEqual(action.permille, 0)
+
+    def test_confirmed_idle_positive_is_superseded_by_new_demand(self):
+        entered, resume = threading.Event(), threading.Event()
+
+        class Intercept(InferencePipe):
+            @contextmanager
+            def prepare(self, decision):
+                with super().prepare(decision) as publish:
+                    if decision.permille:
+                        entered.set()
+                        if not resume.wait(2):
+                            raise TimeoutError("arrival blocked behind prepare")
+                    yield publish
+
+        with Intercept().owned() as pipe:
+            fd = self.child(pipe)
+            gate = RequestGate(pipe, Policy(), clock=lambda: 0)
+            decisions = []
+            thread = threading.Thread(
+                target=lambda: decisions.append(gate.observe(idle, confirmed_idle=True)))
+            thread.start()
+            try:
+                self.assertTrue(entered.wait(2))
+                gate.arrive()
+            finally:
+                resume.set()
+                thread.join(3)
+            self.assertFalse(thread.is_alive())
+            self.assertEqual(decisions, [Decision(0, False, "superseded")])
+            self.assertFalse(gate.failed)
+        self.assertEqual(self.frames(fd), [(0, 1), (0, 0)])
+
+    def test_confirmed_idle_arrival_cannot_drop_pressure(self):
+        with InferencePipe().owned() as pipe:
+            fd = self.child(pipe)
+            gate = RequestGate(pipe, Policy(), clock=lambda: 0)
+            ticket = gate.arrive()[0]
+
+            def sample(kv):
+                return SimpleNamespace(running=0, waiting=0, prefill=False,
+                                       decoding=False, ttft_ms=None, itl_ms=None,
+                                       kv_fraction=kv)
+
+            self.assertEqual(gate.observe(lambda: sample(.96), confirmed_idle=True),
+                             Decision(0, True, "memory"))
+            gate.end(ticket)
+            self.assertEqual(gate.observe(lambda: sample(.90), confirmed_idle=True),
+                             Decision(0, True, "memory"))
+            self.assertTrue(gate._policy.pressure)
+        self.assertEqual(self.frames(fd), [(0, 1), (0, 0), (0, 1), (0, 1)])
+
 
 if __name__ == "__main__":
     unittest.main()
