@@ -50,7 +50,12 @@ class ControlWitness:
         check(row, self.pid, self.generation, begin, end)
         require(self.end < begin and end - begin < 50_000_000)
         require(row["interval"] == list(self.lease) and row["revision"] == self.revision)
-        require(row["unknown"] == self.unknown and row["pending"] == 0)
+        if row["unknown"] != self.unknown or row["pending"] != 0:
+            fault = ValueError("unverified application barrier")
+            fault.mismatch = dict(field="accounting", phase=phase, prior=self.unknown,
+                                  unknown=row["unknown"], pending=row["pending"],
+                                  begin_ns=begin, at_ns=row["at"], end_ns=end)
+            raise fault
         require(row["refused"] >= self.refused)
         delta = row["admitted"] - self.admitted, row["completed"] - self.completed
         require(all(a >= b for a, b in zip(delta, self.delta)))
