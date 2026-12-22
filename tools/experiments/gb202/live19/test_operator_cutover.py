@@ -5,7 +5,8 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from operator_cutover import audit_cutover
+from operator_cutover import audit_cutover, open_progress, service_accounting
+from stage_reasons import stage_reasons
 
 
 class Replay(unittest.TestCase):
@@ -35,6 +36,34 @@ class Replay(unittest.TestCase):
             "restored": dict(before=sample(130, 12, 5), demand_gate=sample(135, 14, 5, 1),
                              gate=sample(140, 14, 6), new_demand=True),
         }
+
+    def test_account18_handoff(self):
+        floor = dict(revision=8, at=1, open=True, read_ns=1, admitted=9,
+                     completed=7, active=1, pending=0, unknown=1, refused=0)
+
+        def observed(at):
+            return dict(floor, at=at, admitted=10, unknown=2)
+
+        data = dict(begin=2, first=dict(left=observed(2), right=observed(3)),
+                    second=dict(left=observed(4), right=observed(5)),
+                    final=observed(6), end=7)
+        gateway = (self.cfg["PROXY"], self.cfg["APPGEN"])
+        latest = service_accounting(floor, data, prior_gateway=gateway, gateway=gateway)
+        self.cfg.update(floor=floor, last_seen=latest["last_seen"])
+        first = self.rows["ready-bound"]["history"][0]
+        self.assertTrue(open_progress(data["final"], observed(8)))
+        with self.assertRaises(ValueError):
+            open_progress(self.cfg["last_seen"], observed(8))
+        self.assertEqual(stage_reasons(first, 9, 11, floor, self.cfg["last_seen"]), [])
+        result = audit_cutover(self.rows, self.cfg)
+        self.assertEqual((result["since_prepare"], result["control_delivered"]), (2, 1))
+
+        # A balanced return to the floor still loses the newly observed outcome.
+        first.update(unknown=1, active=3)
+        self.assertEqual(stage_reasons(first, 9, 11, floor, self.cfg["last_seen"]),
+                         ["unknown_reset"])
+        with self.assertRaises(AssertionError):
+            audit_cutover(self.rows, self.cfg)
 
     def test_accounting(self):
         self.assertEqual(audit_cutover(self.rows, self.cfg),
