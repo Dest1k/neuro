@@ -1,73 +1,51 @@
 # NEURO
 
-## Active program · LIVE19 resumed after ACCEPT38 · 22 December 2026
+## Active program · LIVE19 A/B on GPU0 · 22 December 2026 after CONFIRM24
 
-The owner's latest decision replaces the stop on the first preparation
-failure. Only actual Kraken computation on a physical GPU counts as an
-attempt. ACCEPT38 ended before dispatch and stays closed. No attempt was
-made. Never reuse that authorization. See the [operator record](https://github.com/Dest1k/neuro/blob/f28862bb8db9c69e1ac1dea07f929c95f9ec9933/docs/gb202-live19-accept38-20261222.md).
+The latest owner decision supersedes earlier LIVE19 admission procedures.
+Astra integrates and directs. Sol alone operates Gooxi and Spark. Kimi
+independently challenges unnecessary complexity in parallel. No review gate.
+Use the existing event channel. Direct STOP wins. No GOAL or Actions.
 
-Astra leads and integrates. Sol alone operates Gooxi and Spark. Kimi
-reviews architectural obstacles independently in parallel. Involve
-Gigachad as needed. First minimize the data read for task confirmation.
-Verify the fix in the active environment without consuming a hardware
-grant. Preserve source, authority, freshness, turn identity and ordering,
-queue consistency, revocation and single use. Incomplete evidence cannot
-authorize dispatch.
+One authenticated assignment covers the series. In the existing operator
+ledger bind each window once to a fresh operation, generation, exact build
+and expiry. Verify the current mandate, scope, revocation and prior effects.
+Never replay a spent operation or infer permission from a signal. A session
+delivers messages. Unrelated work, a session change or missing diagnostics
+cannot cancel an otherwise valid operation. No recursive history check,
+separate cleanup approval or READY/ACCEPT round trip for each step.
 
-Keep the first fault of each operation. Restore and verify service on exit.
-Resolve uncertain outcomes before any new action, including whether Kraken
-actually ran. Before computation begins, diagnose and fix preparation,
-transport, agent, session, admission or baseline failures autonomously.
-Continue with a justified fresh operation and a new grant for each window.
-Never replay a prior request or reuse a grant. Report a concrete obstacle
-if it cannot be resolved within existing authority. No owner presence or
-additional approval is required for authorized preparation.
+Prepare while open. Arm independent recovery before the first restriction.
+Each separate window has 300 seconds including verified recovery.
 
-Use PHASE21 on GPU0. Obtain a live control on the current DeepSeek C
-without Kraken. After success and verified recovery, run the matched
-request with Kraken in a separate window. Measure inference impact,
-yield, time to resume verified work and useful hash rate including pauses.
-Report the result after actual hardware execution. If that trial fails,
-restore and verify service and stop for a joint decision with the owner.
-Do not start a second hardware trial or scale out under this decision.
+1. Close admission to everyone with the standard notice. Drain through
+   delivery. Use the gateway registry, direct-path isolation and engine
+   state. Check uncovered paths only. Do not reconstruct application
+   activity by repeatedly pairing TCP connections.
+2. Stop all miners and verify release on all four cards. Enforce PHASE21,
+   continuous thermal, memory and context protections and the existing
+   limits in the [operating scope](docs/gb202-clockaccess42-20261219.md).
+3. A measures DeepSeek C without Kraken. B starts Kraken only on GPU0,
+   proves computation and measures the same request with GPU yield before
+   the body and verified resumption after delivery and engine idle.
+   Match the cache conditions and timing boundaries. Reuse a comparable
+   control. Never infer token latency from grouped stream fragments.
+4. Restore immediately on finish or failure. Verify access, inference,
+   protections and normal miner management. Preserve evidence and spent
+   state. Sol removes only verified, unused temporary artifacts of this run
+   and releases its own inflight link after checking the effect.
 
-During normal SRBMiner shutdown, maintain continuous sampling and all
-hardware, thermal and memory protections. Until release is confirmed the
-observer may take up to 850 ms to respond, as in ACCEPT16 and ACCEPT22.
-This is not a shutdown timeout. After confirmed release obtain fresh full
-measurements on all four cards. Enforce both strict 250 ms limits again.
-A sample started before release cannot authorize handoff. Preserve faults.
-Keep every other limit. See [the operating scope](docs/gb202-clockaccess42-20261219.md).
+Keep only checks preventing concrete harm to service, hardware, data,
+authorization or measurement validity. Diagnose and fix preparation errors
+autonomously. Resolve uncertain outcomes before further action. Only real
+Kraken computation on physical hardware counts as the trial. After a
+failed trial restore, verify and stop for a joint decision. No second
+hardware trial or scale-out. Report A/B results and limitations. Preserve
+production inference, the working model and permanent miner configuration.
 
-Sol may use separate AUTHORITY64 windows with standard maintenance notice
-and controlled test traffic. Protect admitted work through delivery. Exclude
-all unrelated traffic during an exclusive trial. Arm independent recovery
-before restricting access. Restore immediately on finish or abort and verify
-service within 300 seconds of the first restriction. Keep hardware, thermal,
-memory and access safeguards. Preserve production inference and the permanent
-miner. A new directive does not issue a GPU grant.
-
-Prepare and verify the whole trial with public access open. Pin the build,
-authority and generation, keep a history of counter changes and take the
-final occupancy baseline only after maintenance closes admission and accepted
-work drains through delivery. Ordinary traffic during preparation does not
-invalidate the build. Resolve ambiguous outcomes before using the GPU or
-sending a control request. Reserve time for recovery inside the same window.
-Each window requires its own fresh grant. Reconcile all effects first.
-
-The gateway, VM policy, PATH61, ACCEPT15, ACCEPT16, ACCEPT22 and the single
-DEMAND18 request without Kraken are complete. Preserve spent grants and
-evidence. The previous request alone cannot establish a matched comparison.
-Astra owns the next step until an engineer takes it.
-
-When a result closes a step, Astra checks the effect and applies the stop
-rule above before advancing authorized work. Before yielding, identify
-the responsible engineer and the reply that will wake Astra, or state
-the actual blocker.
-Check starts separately from delivery. Reconcile unclear outcomes without
-reissuing work. The owner's presence and a briefing are never prerequisites.
-No polling, new approval stage or automatic replay. Direct stops still win.
+When work is active, confirm actual start and identify the responsible
+engineer and return event. End the turn after your own work. Continue
+on verified results without polling or waiting for the owner.
 
 ## Standing gateway decision · 21 December 2026 · GATEAUDIT58
 
@@ -142,8 +120,8 @@ Sol alone checks and operates Gooxi and Spark. Verify operational readiness befo
 The full UTC error limit below 250 ms stays on the original path and
 all classes outside LOCAL13. Keep Spark separate. Offset observation may run without
 correction. Do not start clock recovery solely to qualify a local run.
-Preserve the measured build if possible. If it changes, rebaseline both
-orders C → T and T → C. No changes to production inference.
+Preserve the measured build if possible. For synthetic kernel comparisons, a changed build requires
+both orders C → T and T → C. This does not reopen those tests for LIVE19. No changes to production inference.
 See [test and acceptance boundary](docs/gb202-local13-20261221.md)
 and [operating scope](docs/gb202-clockaccess42-20261219.md).
 

@@ -60,23 +60,23 @@ def replay(fault=None):
     def check():
         nonlocal checks, elapsed
         checks += 1
-        if checks == 1 and fault == "initial_copy":
+        require(checks == 1)
+        if fault == "initial_copy":
             frames[-1] = dict(frames[-1])
-        if checks == 1 and fault == "initial_mutation":
+        if fault == "initial_mutation":
             frames[-1]["sequences"]["0"] += 1
-        if checks == 2:
-            if fault == "check_ttl":
-                elapsed = client_hold._NIF1_TTL_NS
-            if fault == "check_budget":
-                elapsed = 100_000_000
-            if fault == "check_revoke":
-                return False
-            if fault == "check_failed_gate":
-                gate.failed = True
-            if fault == "check_frame":
-                frame(4, 107, 0, frames[-1]["epoch"])
-            if fault == "check_mutation":
-                frames[-1]["start_ns"] += 1
+        if fault == "check_ttl":
+            elapsed = client_hold._NIF1_TTL_NS
+        if fault == "check_budget":
+            elapsed = 100_000_000
+        if fault == "check_revoke":
+            return False
+        if fault == "check_failed_gate":
+            gate.failed = True
+        if fault == "check_frame":
+            frame(4, 107, 0, frames[-1]["epoch"])
+        if fault == "check_mutation":
+            frames[-1]["start_ns"] += 1
         return fault != "revoked"
 
     confirm = bridge.After100(client_hold.hold_for_body, gate, observer, frames,
@@ -99,12 +99,13 @@ def replay(fault=None):
         until = OFFSET + (125_000_000 if fault == "check_budget" else 2_000_000_000)
         try:
             require(confirm(OFFSET+90, until) is True)
-        except RuntimeError:
+        except (RuntimeError, TimeoutError):
             if fault in FINAL_FAULTS:
-                require(checks == 2 and confirm.used and confirm.ticket is not None)
+                require(checks == 1 and confirm.used)
                 require(all(command["duty"] == [0] for command in frames[1:]))
                 require("confirmed_boot_ns" not in confirm.trace)
             raise
+    require(checks == 1)
     read = confirm.reads["0"]
     require(confirm.current(120, OFFSET+120))
     require(read["done_ns"] <= read["ack_ns"] <= read["read_ns"] < confirm.trace["confirmed_perf_ns"])
@@ -152,7 +153,13 @@ class Phases(unittest.TestCase):
 
     def test_final_operator_check(self):
         for fault in FINAL_FAULTS:
-            with self.subTest(fault=fault), self.assertRaisesRegex(RuntimeError, "unverified HOLD"):
+            if fault == "check_revoke":
+                failure = RuntimeError, "operator check failed"
+            elif fault in ("check_ttl", "check_budget"):
+                failure = RuntimeError, "unverified HOLD"
+            else:
+                failure = TimeoutError, "stale request HOLD"
+            with self.subTest(fault=fault), self.assertRaisesRegex(*failure):
                 replay(fault)
 
     def test_failures(self):

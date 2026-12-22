@@ -135,6 +135,14 @@ class Trial(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     witness.observe(*self.read(), event="body", proof=True)
 
+    def test_delivery_waits_for_gateway_after_client_exit(self):
+        token = self.start()
+        self.assertEqual(self.verify("delivered", OK), "finishing")
+        self.assertEqual(self.verify(), "finishing")
+        self.adm.finish(token, True)
+        self.assertEqual(self.verify(), "delivered")
+        self.assertEqual(self.verify("settled"), "settled")
+
     def test_terminal_changes(self):
         self.start()
         for change in (dict(pending=1), dict(pid=43), dict(generation="b"*32),

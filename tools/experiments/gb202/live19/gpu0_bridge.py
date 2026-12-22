@@ -38,16 +38,21 @@ class After100:
         self.trace.update(continue_boot_ns=t100, boot_ns=stamp, lo_perf_ns=lo, hi_perf_ns=hi)
         gate, _, frames, _, _ = self.args
         before = len(frames)
-        self.ticket, self.reads = self.hold(*self.args, deadline_ns=deadline, check=self.check)
-        if self.ticket is None or list(self.reads) != ["0"] or len(frames) != before + 1:
+        verified = False
+
+        def verify():
+            nonlocal verified
+            verified = self.check() is True
+            return verified
+
+        self.ticket, self.reads = self.hold(*self.args, deadline_ns=deadline, check=verify)
+        if not verified or self.ticket is None or list(self.reads) != ["0"] or len(frames) != before + 1:
             raise RuntimeError("unverified HOLD")
-        # The final check can block. Keep the original frame's expiry even
-        # if a newer frame is published while the operator checks the gate.
+        # hold_for_body already checked the operator after the ACK and
+        # revalidated this frame. Keep its original expiry until the body write.
         frame = frames[-1]
         original = deepcopy(frame)
         expiry = min(deadline, frame["start_ns"] + _NIF1_TTL_NS)
-        if self.check() is not True:
-            raise RuntimeError("unverified HOLD")
         after = time.perf_counter_ns()
         end = boot()
         if (gate.failed or len(frames) != before + 1 or frames[-1] is not frame

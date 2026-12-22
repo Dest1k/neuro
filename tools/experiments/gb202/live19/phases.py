@@ -20,7 +20,7 @@ from copy import deepcopy
 from re import fullmatch
 from threading import RLock
 
-from control_witness import ControlWitness, delivered
+from control_witness import ControlWitness
 from gateway_witness3 import Barrier, check, require
 
 LIMIT_NS = 50_000_000
@@ -94,7 +94,6 @@ class Phases:
         require(end - begin < LIMIT_NS)
         self._last, self.end = dict(row), end
         self.phase = "open"
-        self._report = None
         self.samples, self.max_gap_ns = 1, 0
         self.max_read_ns = end - begin
 
@@ -122,9 +121,6 @@ class Phases:
             require(phase not in ("failed", "opened"))
             self.phase = "failed"
             row, begin, end = self._read(self._pid, self._generation)
-            check(row, self._pid, self._generation, begin, end)
-            gap = row["at"] - self._last["at"]
-            require(self.end < begin and end - begin < LIMIT_NS and 0 < gap < LIMIT_NS)
             if self._cutover and event == "headers":
                 # Bind independent evidence only after drain. This step's
                 # fresh read must still agree with the sealed control totals.
@@ -148,6 +144,8 @@ class Phases:
                                                    self._lease, row, begin, end)
                     new = "idle"
             elif event == "opened":
+                # Only this sample is outside Barrier and ControlWitness.
+                check(row, self._pid, self._generation, begin, end)
                 # Once open, new public work may already have arrived.
                 require(phase == "settled" and row["interval"] is None)
                 require(row["revision"] == self._last["revision"] + 1)
@@ -160,23 +158,9 @@ class Phases:
                 require(all(row[k] >= self._last[k] for k in ("admitted", "completed", "refused")))
                 new = "opened"
             else:
-                if phase == "finishing":
-                    require(event is None)
-                if event == "delivered":
-                    require(phase == "body")
-                    delivered(proof)
-                    self._report = dict(proof)
-                if self._report is not None:
-                    # Gateway may finish before EOF or shortly after client exit.
-                    if row["completed"] == self._control.completed:
-                        event, proof = None, None
-                    else:
-                        event, proof = "delivered", self._report
                 new = self._control.observe(row, begin, end, event=event, proof=proof)
-                if new == "delivered":
-                    self._report = None
-                elif self._report is not None:
-                    new = "finishing"
+            gap = row["at"] - self._last["at"]
+            require(self.end < begin and end - begin < LIMIT_NS and 0 < gap < LIMIT_NS)
             self._last, self.end = deepcopy(row), end
             self.max_gap_ns = max(self.max_gap_ns, gap)
             self.max_read_ns = max(self.max_read_ns, end - begin)

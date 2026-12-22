@@ -72,14 +72,17 @@ class ControlWitness:
                 phase = "body"
             else:
                 require(event is None)
-        elif phase == "body":
+        elif phase in ("body", "finishing"):
             require(delta in ((1, 0), (1, 1)))
             if event == "delivered":
-                require(delta == (1, 1))
+                require(phase == "body")
                 delivered(proof)
-                phase = "delivered"
+                phase = "finishing"
             else:
                 require(event is None)
+            # Either side can finish first. Only the conjunction proves delivery.
+            if phase == "finishing" and delta == (1, 1):
+                phase = "delivered"
         else:
             require(phase in ("delivered", "settled") and delta == (1, 1))
             if event == "settled":

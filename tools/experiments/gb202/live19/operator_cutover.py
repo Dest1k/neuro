@@ -78,14 +78,15 @@ def audit_cutover(rows, cfg):
             assert row["interval"] is None
         last = row
 
+    # The last open edge is mandatory. Earlier samples can corroborate
+    # monotonicity without making separate ready and launch archives mandatory.
+    history = rows["closed-bound"]["history"]
+    assert isinstance(history, list) and history
     for name in ("ready-bound", "launch-bound", "closed-bound"):
-        trail = rows[name]["history"]
-        assert type(trail) is list and len(trail) >= 2
-        if name != "ready-bound":
-            assert trail[0] == last
-            trail = trail[1:]
-        for row in trail:
-            advance(row, 0)
+        for row in rows.get(name, {}).get("history", ()):
+            if row != last:
+                advance(row, 0)
+    assert last["at"] > cfg["last_seen"]["at"]
     edge = last
     closed = rows["closed-bound"]["first"]
     lease = closed["interval"]
@@ -109,13 +110,11 @@ def audit_cutover(rows, cfg):
     advance(opened, 2)
     restored = rows["restored"]
     advance(restored["before"], 2)
-    assert type(restored["new_demand"]) is bool
-    if restored["demand_gate"] is not None:
+    if restored.get("demand_gate") is not None:
         advance(restored["demand_gate"], 2)
-        assert last["active"] and restored["new_demand"]
+        assert last["active"]
     advance(restored["gate"], 2)
     assert last["admitted"] >= restored["before"]["admitted"] + 2
-    assert restored["new_demand"] == bool(restored["before"]["active"] or last["admitted"] > restored["before"]["admitted"] + 2)
     assert last["completed"] >= restored["before"]["completed"] + 2
     return dict(historical=edge["unknown"], since_prepare=edge["unknown"] - unknown,
                 before_close=admitted - edge["admitted"], drained=admitted - edge["completed"] - edge["unknown"],

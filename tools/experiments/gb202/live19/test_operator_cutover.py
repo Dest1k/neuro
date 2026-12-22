@@ -70,6 +70,16 @@ class Replay(unittest.TestCase):
                          dict(historical=4, since_prepare=2, before_close=1, drained=2,
                               control_delivered=1, after_open=2))
 
+    def test_only_live_edge_needed_for_history(self):
+        expected = audit_cutover(self.rows, self.cfg)
+        del self.rows["ready-bound"], self.rows["launch-bound"]
+        self.rows["closed-bound"]["history"] = self.rows["closed-bound"]["history"][-1:]
+        del self.rows["restored"]["new_demand"], self.rows["restored"]["demand_gate"]
+        self.assertEqual(audit_cutover(self.rows, self.cfg), expected)
+        self.rows["restored"]["gate"].update(completed=13, active=1)
+        with self.assertRaises(AssertionError):
+            audit_cutover(self.rows, self.cfg)
+
     def test_ambiguous_cut_and_isolation(self):
         for name, field in (("closed-bound", "first"), ("drained", "row"),
                             ("baseline", "row"), ("settled", "row"), ("success", "sealed")):

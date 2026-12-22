@@ -52,10 +52,12 @@ class BodyFence(unittest.TestCase):
         self.perf, self.boot = 120, 10_120
         self.confirm()
 
-    def confirm(self, until=2_000_000_000):
+    def confirm(self, until=2_000_000_000, *, skip_check=False):
 
         def hold(gate, observer, frames, outputs, generations, **kwargs):
             frames.append(dict(start_ns=100, sequences={"0": 3}, duty=[0], epoch=1))
+            if not skip_check:
+                self.assertIs(kwargs["check"](), True)
             return SimpleNamespace(epoch=1), {"0": {}}
 
         actor = bridge.After100(hold, self.gate, None, self.frames, {"0": None},
@@ -77,6 +79,10 @@ class BodyFence(unittest.TestCase):
     def delay(self, ns):
         self.perf += ns
         self.boot += ns
+
+    def test_missing_operator_check_cannot_release_body(self):
+        with self.assertRaisesRegex(RuntimeError, "unverified HOLD"):
+            self.confirm(skip_check=True)
 
     def test_before_expiry(self):
         self.run_once(lambda: self.delay(self.expiry - self.perf - 1), expected=b"fixture")
