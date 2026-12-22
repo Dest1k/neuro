@@ -5,8 +5,7 @@ import unittest
 from package_links import verify_package_links
 
 
-def fixture():
-    responder = b"# keep these bytes\nvalue = 1\n"
+def fixture(responder=b"# keep these bytes\nvalue = 1\n"):
     stage = {key: key for key in ("APPGEN", "PROXY", "app_hash", "boot", "file",
                                   "group_end", "instance", "profile", "services")}
     job = (f"REPLY_SHA = '{sha256(responder).hexdigest()}'\n"
