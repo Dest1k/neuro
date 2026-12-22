@@ -96,3 +96,14 @@ def rejected_pairs48(reads, interim_ns, until_ns, decision_ns):
                           decision_ns=decision_ns,
                           owner_unverified=bool(reads and reads[-1][0] == "sender"))
     return fault
+
+
+def direct_idle(status):
+    """Only queue occupancy permits another observation during the existing drain."""
+    if status in ("receive-queue", "send-queue"):
+        return False
+    if status != "paired":
+        fault = AssertionError("direct path before hold")
+        fault.mismatch = dict(field="direct48", reason=status)
+        raise fault
+    return True

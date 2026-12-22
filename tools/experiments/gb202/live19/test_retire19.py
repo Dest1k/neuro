@@ -4,7 +4,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from direct_series import owners_verified, paired_window48, rejected_pairs48
+from direct_series import direct_idle, owners_verified, paired_window48, rejected_pairs48
 
 
 def endpoint(label):
@@ -13,6 +13,15 @@ def endpoint(label):
 
 
 class FullSeries(unittest.TestCase):
+    def test_queue_is_not_an_idle_witness(self):
+        for transient in ("receive-queue", "send-queue"):
+            self.assertIs(direct_idle(transient), False)
+        self.assertIs(direct_idle("paired"), True)
+        for status in ("sender", "listeners", "unmatched", "transition", "unowned", "duplicate", None):
+            with self.assertRaises(AssertionError) as fault:
+                direct_idle(status)
+            self.assertEqual(fault.exception.mismatch, dict(field="direct48", reason=status))
+
     def owners(self, rows, readers, proxies):
         head = "sl local_address rem_address st\n"
         row = "1: {} {} {} 00000000:00000000 0 0 0 0 {}\n"
