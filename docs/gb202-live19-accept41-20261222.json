@@ -1,0 +1,118 @@
+{
+  "baseline": "PHASE21 BASE1",
+  "client": {
+    "body_end_ns": 5950411277,
+    "body_ns": 4972456233,
+    "chunk_ns": [
+      5829248500,
+      5848535737,
+      5860184437,
+      5879955880,
+      5889269812,
+      5899232408,
+      5909603737,
+      5919257517,
+      5928776953,
+      5939007492,
+      5948971906
+    ],
+    "chunks": 11,
+    "completion_tokens": 64,
+    "content_first_ns": 5829248500,
+    "digest_match": true,
+    "done_ns": 5950385398,
+    "eof_ns": 5955731760,
+    "error": null,
+    "error_free": true,
+    "finish_ns": 5955932858,
+    "finish_reason": "length",
+    "finish_reason_ns": 5948971906,
+    "first_ns": 5829248500,
+    "headers_ns": 5010715808,
+    "headers_sent_ns": 4512709624,
+    "http_status": 200,
+    "interim_ns": 4514555712,
+    "last_ns": 5948971906,
+    "ok": true,
+    "prompt_tokens": 371,
+    "request_id_mode": "json_sse",
+    "sent_ns": 4972536892,
+    "start_ns": 4512571608,
+    "stream_id_consistent": true,
+    "usage_ns": 5950223873
+  },
+  "client_ns": {
+    "body_to_content": 856792267,
+    "body_to_eof": 983275527,
+    "continue_to_body": 457900521,
+    "first_content": 1316676892,
+    "stream_gap_max": 19771443,
+    "stream_gap_median": 10097476.5,
+    "to_continue": 1984104,
+    "to_done": 1437813790,
+    "to_eof": 1443160152
+  },
+  "clock": "CLOCK_BOOTTIME",
+  "controls": 1,
+  "date_msk": "2026-12-22",
+  "delivered": 1,
+  "kraken": false,
+  "monitor": {
+    "fresh_after_release_ns": 4365146,
+    "full_samples": 151,
+    "min_free_mib": [
+      5642,
+      5642,
+      5642,
+      5642
+    ],
+    "peak_c": [
+      87,
+      90,
+      79,
+      82
+    ],
+    "phases": {
+      "held": {
+        "count": 27,
+        "min_free": 6787,
+        "peak": 73
+      },
+      "retiring": {
+        "count": 11,
+        "min_free": 5642,
+        "peak": 90
+      },
+      "stock": {
+        "count": 24,
+        "min_free": 5642,
+        "peak": 90
+      },
+      "trial": {
+        "count": 89,
+        "min_free": 6787,
+        "peak": 74
+      }
+    },
+    "retiring_max_gap_ns": 313098832,
+    "strict_max_gap_ns": 140241620
+  },
+  "operation": "ACCEPT41",
+  "origin": "first admission cutoff",
+  "site_ns": {
+    "access": 6595901078,
+    "baseline": 4384184986,
+    "before-body": 4971171861,
+    "client-exited": 5972513333,
+    "drained": 1955046813,
+    "held": 2858164989,
+    "hold": 1982267129,
+    "notice": 51535598,
+    "released": 6568373493,
+    "restored": 30096757723,
+    "settled": 6514808572,
+    "spent": 4391589201,
+    "unheld": 7129815873
+  },
+  "unknown_delta": 0
+}
