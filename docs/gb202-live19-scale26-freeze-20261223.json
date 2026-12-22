@@ -1,4 +1,15 @@
 {
+  "after_window": {
+    "hashrate_verified": false,
+    "miner_paused": false,
+    "pause_mode": null,
+    "remaining": 0,
+    "slot_released": true,
+    "spent": true,
+    "srb_state": "paused",
+    "stock_gpu_contexts": 4,
+    "temporary_files_removed": 47
+  },
   "cache_tokens": 256,
   "comparison_eligible": false,
   "control_delivered": 1,
