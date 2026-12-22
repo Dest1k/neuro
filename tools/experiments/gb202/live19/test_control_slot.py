@@ -118,6 +118,23 @@ class Trial(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.verify("settled")
 
+    def test_accounting_fault_is_preserved_and_terminal(self):
+        self.verify("headers")
+        self.request()
+        for unknown, pending in ((3, 0), (2, 1), (3, 1)):
+            with self.subTest(unknown=unknown, pending=pending):
+                witness = copy.copy(self.trace)
+                row, begin, end = self.read()
+                row.update(unknown=unknown, pending=pending, active=3 - unknown)
+                with self.assertRaises(ValueError) as first:
+                    witness.observe(row, begin, end)
+                self.assertEqual(witness.phase, "failed")
+                self.assertEqual(first.exception.mismatch, dict(
+                    field="accounting", phase="headers", prior=2, unknown=unknown,
+                    pending=pending, begin_ns=begin, at_ns=row["at"], end_ns=end))
+                with self.assertRaises(ValueError):
+                    witness.observe(*self.read(), event="body", proof=True)
+
     def test_terminal_changes(self):
         self.start()
         for change in (dict(pending=1), dict(pid=43), dict(generation="b"*32),

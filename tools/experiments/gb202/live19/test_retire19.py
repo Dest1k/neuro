@@ -4,7 +4,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from direct_series import owners_verified, paired_window48
+from direct_series import owners_verified, paired_window48, rejected_pairs48
 
 
 def endpoint(label):
@@ -60,6 +60,30 @@ class FullSeries(unittest.TestCase):
         # A new observation after drain can establish current readiness only.
         self.assertTrue(self.owners([], set(), {9}))
         self.assertTrue(paired_window48(lambda: "paired", lambda: 10)[0])
+
+    def test_failed_body_check_uses_only_completed_reads(self):
+        for stamps, states, cause in (
+            ([0, 250_000_000], [], "before-sample"),
+            ([0, 1, 2, 250_000_000], ["paired"], "before-sample"),
+            ([0, 1, 250_000_000], ["sender"], "sample-time"),
+            ([1, 2, 0], ["paired"], "sample-time"),
+            ([0, 1, 2, 3, 4], ["paired", "sender"], "status"),
+            (range(17), ["transition"] * 7 + ["sender"], "status"),
+            (range(17), ["transition", "paired"] * 4, "exhausted"),
+        ):
+            with self.subTest(cause=cause, states=states):
+                times, samples = iter(stamps), iter(states)
+                ok, reads = paired_window48(samples.__next__, times.__next__)
+                self.assertFalse(ok)
+                self.assertEqual(list(samples), [])
+                self.assertEqual(list(times), [])
+                fault = rejected_pairs48(reads, 30, 50)
+                self.assertIsInstance(fault, AssertionError)
+                self.assertEqual(fault.mismatch, dict(
+                    field="direct", cause=cause, monotonic_ns=tuple(reads),
+                    interim_ns=30, until_ns=50))
+                reads.clear()
+                self.assertEqual([s for s, _ in fault.mismatch["monotonic_ns"]], states)
 
     def test_verified_transition_and_limits(self):
         sequence = iter(["transition", "paired", "paired"])
