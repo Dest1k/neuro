@@ -1,15 +1,27 @@
 # NEURO
 
-## Active program · 21 December 2026 · LIVE19
+## Active program · 22 December 2026 · final LIVE19 series
 
-The owner extends LOCAL13 to controlled live Kraken trials with the existing
-DeepSeek configuration C in the same VM. Astra leads and integrates. Sol
-alone operates the site. Start on GPU0. Compare matched real control requests
-with and without Kraken. Measure response latency, actual GPU yield, return
-to useful work and verified useful rate. Expand one GPU at a time up to four
-only after successful measurement and verified recovery at the previous size.
-Follow [the current scope](docs/gb202-clockaccess42-20261219.md) on every
-restart. The former synthetic-only limit no longer applies to this series.
+The latest owner decision limits this series to one matched pair on GPU0.
+Astra leads. Sol alone operates the site and completes EDGE20. Kimi reviews
+in parallel without gating work. Use the existing DeepSeek configuration C
+and one control without Kraken. Only after a successful measurement and
+verified recovery, run the matched request with Kraken in a separate window.
+Measure inference impact, GPU yield, return to useful work and verified
+useful rate. No scale-out, replay or follow-up experiments in this series.
+
+During normal SRBMiner shutdown, maintain continuous sampling and all
+hardware, thermal and memory protections. Until release is confirmed the
+observer may take up to 850 ms to respond, as in ACCEPT16 and ACCEPT22.
+This is not a shutdown timeout. After confirmed release obtain fresh full
+measurements on all four cards. Enforce both strict 250 ms limits again.
+A sample started before release cannot authorize handoff. Preserve faults.
+Keep every other limit. See [the operating scope](docs/gb202-clockaccess42-20261219.md).
+
+At the first technical failure stop the experiment, restore and verify
+service, end further trials and report the cause, impact and smallest
+necessary remedy to the owner. Never retry a failed or uncertain request.
+This stop supersedes older instructions to retry or extend the series.
 
 Sol may use separate AUTHORITY64 windows with standard maintenance notice
 and controlled test traffic. Protect admitted work through delivery. Exclude
@@ -25,17 +37,17 @@ final occupancy baseline only after maintenance closes admission and accepted
 work drains through delivery. Ordinary traffic during preparation does not
 invalidate the build. Resolve ambiguous outcomes before using the GPU or
 sending a control request. Reserve time for recovery inside the same window.
-After a failure reconcile the effect and use a fresh grant for a justified
-new attempt. Kimi's parallel review never gates this path.
+Each window requires its own fresh grant. Reconcile all effects first.
 
 The gateway, VM policy, PATH61, ACCEPT15, ACCEPT16, ACCEPT22 and the single
 DEMAND18 request without Kraken are complete. Preserve spent grants and
 evidence. The previous request alone cannot establish a matched comparison.
 Astra owns the next step until an engineer takes it.
 
-When a result closes a step, Astra checks the effect and advances the next
-authorized work in that turn. Before yielding, know who is doing it and which
-existing reply or result will wake Astra, or identify the actual blocker.
+When a result closes a step, Astra checks the effect and applies the stop
+rule above before advancing authorized work. Before yielding, identify
+the responsible engineer and the reply that will wake Astra, or state
+the actual blocker.
 Check starts separately from delivery. Reconcile unclear outcomes without
 reissuing work. The owner's presence and a briefing are never prerequisites.
 No polling, new approval stage or automatic replay. Direct stops still win.
