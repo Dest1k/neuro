@@ -1,4 +1,4 @@
-"""One LIVE19 window, one request. No IO other than the supplied read3.
+"""One LIVE19 window, one request or an explicit cohort plan. No IO other than read3.
 
 Use one instance and one lock for all readers. Pass the last authenticated
 open read3 triple as prepared. Construct immediately before publishing the
@@ -20,7 +20,7 @@ from copy import deepcopy
 from re import fullmatch
 from threading import RLock
 
-from control_witness import ControlWitness
+from control_witness import CohortWitness, ControlWitness
 from gateway_witness3 import Barrier, check, require
 
 LIMIT_NS = 50_000_000
@@ -60,8 +60,8 @@ def validate_open(row, begin, end, pid, generation, *, floor, reconciled=None):
 
 class Phases:
     @classmethod
-    def from_floor(cls, pid, generation, read3, *, floor, reconciled=None):
-        """Start from one live read. Never infer a historical proof from it.
+    def from_floor(cls, pid, generation, read3, *, floor, reconciled=None, cohort_plan=None):
+        """Start from one live read; cohort_plan selects CohortWitness, default stays single-client.
 
         For nonzero unknown, reconciled must be an independently verified
         (pid, generation, floor_at, floor_unknown) from the pinned baseline.
@@ -71,9 +71,11 @@ class Phases:
                             floor=floor, reconciled=reconciled)
         # Bind the unchanged cumulative count to this exact sample for Barrier.
         proof = (pid, generation, row["at"], row["unknown"]) if reconciled is not None else None
-        return cls(pid, generation, read3, before=(row, begin, end), reconciled=proof)
+        return cls(pid, generation, read3, before=(row, begin, end), reconciled=proof,
+                   cohort_plan=cohort_plan)
 
-    def __init__(self, pid, generation, read3, *, prepared=None, reconciled=None, before=None):
+    def __init__(self, pid, generation, read3, *, prepared=None, reconciled=None, before=None,
+                 cohort_plan=None):
         """CUTOVER5 takes a fresh edge even when the last open read was busy.
 
         For pre-bound observations use before and reconciled as in from_floor.
@@ -82,6 +84,7 @@ class Phases:
         self.lock = RLock()
         self._read = read3
         self._pid, self._generation = pid, generation
+        self._cohort_plan = deepcopy(cohort_plan)
         if prepared is not None:
             require(before is None and reconciled is None)
             prepared = deepcopy(prepared)
@@ -140,8 +143,13 @@ class Phases:
                     self._lease = lease
                 new = "draining"
                 if self._drain.observe(row, begin, end, self._lease):
-                    self._control = ControlWitness(self._pid, self._generation,
-                                                   self._lease, row, begin, end)
+                    if self._cohort_plan is None:
+                        self._control = ControlWitness(self._pid, self._generation,
+                                                       self._lease, row, begin, end)
+                    else:
+                        self._control = CohortWitness(self._pid, self._generation,
+                                                      self._lease, row, begin, end,
+                                                      plan=self._cohort_plan)
                     new = "idle"
             elif event == "opened":
                 # Only this sample is outside Barrier and ControlWitness.
