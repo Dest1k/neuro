@@ -1,14 +1,36 @@
 # NEURO
 
-## Active program · 22 December 2026 · final LIVE19 series
+## Active program · LIVE19 resumed after ACCEPT38 · 22 December 2026
 
-The latest owner decision limits this series to one matched pair on GPU0.
-Astra leads. Sol alone operates the site and completes EDGE20. Kimi reviews
-in parallel without gating work. Use the existing DeepSeek configuration C
-and one control without Kraken. Only after a successful measurement and
-verified recovery, run the matched request with Kraken in a separate window.
-Measure inference impact, GPU yield, return to useful work and verified
-useful rate. No scale-out, replay or follow-up experiments in this series.
+The owner's latest decision replaces the stop on the first preparation
+failure. Only actual Kraken computation on a physical GPU counts as an
+attempt. ACCEPT38 ended before dispatch and stays closed. No attempt was
+made. Never reuse that authorization. See the [operator record](https://github.com/Dest1k/neuro/blob/f28862bb8db9c69e1ac1dea07f929c95f9ec9933/docs/gb202-live19-accept38-20261222.md).
+
+Astra leads and integrates. Sol alone operates Gooxi and Spark. Kimi
+reviews architectural obstacles independently in parallel. Involve
+Gigachad as needed. First minimize the data read for task confirmation.
+Verify the fix in the active environment without consuming a hardware
+grant. Preserve source, authority, freshness, turn identity and ordering,
+queue consistency, revocation and single use. Incomplete evidence cannot
+authorize dispatch.
+
+Keep the first fault of each operation. Restore and verify service on exit.
+Resolve uncertain outcomes before any new action, including whether Kraken
+actually ran. Before computation begins, diagnose and fix preparation,
+transport, agent, session, admission or baseline failures autonomously.
+Continue with a justified fresh operation and a new grant for each window.
+Never replay a prior request or reuse a grant. Report a concrete obstacle
+if it cannot be resolved within existing authority. No owner presence or
+additional approval is required for authorized preparation.
+
+Use PHASE21 on GPU0. Obtain a live control on the current DeepSeek C
+without Kraken. After success and verified recovery, run the matched
+request with Kraken in a separate window. Measure inference impact,
+yield, time to resume verified work and useful hash rate including pauses.
+Report the result after actual hardware execution. If that trial fails,
+restore and verify service and stop for a joint decision with the owner.
+Do not start a second hardware trial or scale out under this decision.
 
 During normal SRBMiner shutdown, maintain continuous sampling and all
 hardware, thermal and memory protections. Until release is confirmed the
@@ -17,11 +39,6 @@ This is not a shutdown timeout. After confirmed release obtain fresh full
 measurements on all four cards. Enforce both strict 250 ms limits again.
 A sample started before release cannot authorize handoff. Preserve faults.
 Keep every other limit. See [the operating scope](docs/gb202-clockaccess42-20261219.md).
-
-At the first technical failure stop the experiment, restore and verify
-service, end further trials and report the cause, impact and smallest
-necessary remedy to the owner. Never retry a failed or uncertain request.
-This stop supersedes older instructions to retry or extend the series.
 
 Sol may use separate AUTHORITY64 windows with standard maintenance notice
 and controlled test traffic. Protect admitted work through delivery. Exclude
