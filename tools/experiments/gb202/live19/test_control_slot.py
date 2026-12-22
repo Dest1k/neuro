@@ -46,6 +46,43 @@ class Trial(unittest.TestCase):
         self.assertEqual(self.verify("body"), "body")
         return token
 
+    def test_one_fixed_set_including_overlapping_delivery(self):
+        marker = b"bound group"
+        live = []
+        for i in range(8):
+            key = marker, bytes([i])
+            token, error = self.request(key)
+            self.assertIsNone(error)
+            self.assertEqual(self.request(key), (None, b"503"))
+            if i % 2:
+                self.adm.finish(token, True)
+                self.assertEqual(self.request(key), (None, b"503"))
+            else:
+                live.append(token)
+        self.assertEqual(self.request((marker, b"extra")), (None, b"503"))
+        for token in reversed(live):
+            self.adm.finish(token, True)
+        row = self.read()[0]
+        self.assertEqual((row["admitted"], row["completed"], row["active"], row["unknown"]),
+                         (15, 13, 0, 2))
+
+    def test_marker_change_latches_and_failed_delivery_blocks_next(self):
+        token, _ = self.request((b"set", b"first"))
+        self.adm.finish(token, True)
+        self.assertEqual(self.request((b"changed", b"next")), (None, b"503"))
+        self.assertEqual(self.request((b"set", b"next")), (None, b"503"))
+        self.lease = 2000000000, 3000000000
+        token, _ = self.request((b"fresh", b"first"))
+        self.adm.finish(token, False)
+        self.assertEqual(self.request((b"fresh", b"next")), (None, b"503"))
+
+    def test_only_live_members_of_the_current_set(self):
+        token, _ = self.request((b"set", b"first"))
+        self.assertEqual(self.request((b"set", b"next"), pending=1), (None, b"503"))
+        self.adm.live.remove(token)
+        self.adm.live.add(object())
+        self.assertEqual(self.request((b"set", b"next")), (None, b"503"))
+
     def test_delivery_before_settled(self):
         for match, pending in ((False, 0), (1, 0), (True, 1)):
             self.assertEqual(self.request(match, pending), (None, b"503"))
