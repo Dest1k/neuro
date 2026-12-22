@@ -1,4 +1,4 @@
-"""Synthetic cohort delivery permutations. No ControlSlot, network, site or GPU."""
+"""CPU-only delivery permutations and ControlSlot integration with simulated clocks."""
 from hashlib import sha256
 from pathlib import Path
 import sys
@@ -6,6 +6,7 @@ import unittest
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "isolate64")]
+from control_slot import ControlSlot
 from control_witness import CohortWitness
 from gateway_admission3 import Admission
 from phases import Phases
@@ -29,8 +30,7 @@ def registry_request(registry):
     return token
 
 
-def report(entry, **changes):
-    base = 1000 + int(entry["rid"], 16) * 10
+def report(entry, base, **changes):
     result = dict(entry, ok=True, digest_match=True, error_free=True,
                   http_status=200, body_ns=base, headers_ns=base + 1,
                   content_first_ns=base + 2, done_ns=base + 3,
@@ -48,16 +48,14 @@ class Fixture:
         self.plan = make_plan(size) if plan is None else plan
         self.trace = CohortWitness(PID, GEN, self.lease, *self.read(), plan=self.plan)
         self.tokens = {}
-        self.start()
+        self.sent = {}
+        self.observe("headers")
 
     def read(self):
-        self.ns += 5
+        self.ns += 20
         row = self.adm.snapshot(list(self.lease), 0)
         row.update(at=self.ns, pid=PID, generation=GEN)
         return row, self.ns - 1, self.ns + 1
-
-    def start(self):
-        assert self.trace.observe(*self.read(), event="headers") == "headers"
 
     def observe(self, event=None, proof=None):
         return self.trace.observe(*self.read(), event=event, proof=proof)
@@ -66,7 +64,9 @@ class Fixture:
         self.tokens[rid] = registry_request(self.adm)
 
     def body(self, rid, hold=True):
-        return self.observe("body", {"rid": rid, "hold": hold})
+        phase = self.observe("body", {"rid": rid, "hold": hold})
+        self.sent[rid] = self.ns + 2
+        return phase
 
     def finish(self, rid):
         self.adm.finish(self.tokens[rid], True)
@@ -74,7 +74,7 @@ class Fixture:
 
     def client(self, current_rid, **changes):
         entry = next(row for row in self.plan if row["rid"] == current_rid)
-        return self.observe("delivered", report(entry, **changes))
+        return self.observe("delivered", report(entry, self.sent[current_rid], **changes))
 
     def settle(self):
         return self.observe("settled", True)
@@ -132,7 +132,8 @@ class Cohort80(unittest.TestCase):
                  dict(rid="f" * 32), dict(body_sha256="0" * 64),
                  dict(assignment_match=False),
                  dict(answer_correct=False), dict(ok=False), dict(digest_match=False),
-                 dict(error_free=False), dict(http_status=503), dict(finish_ns=1))
+                 dict(error_free=False), dict(http_status=503), dict(finish_ns=1),
+                 dict(body_ns=1), dict(finish_ns=100_000), dict(rid=[]))
         for changes in cases:
             with self.subTest(changes=changes):
                 fixture = Fixture(1)
@@ -188,23 +189,102 @@ class Cohort80(unittest.TestCase):
         with self.assertRaises(ValueError):
             Fixture(2, plan=duplicate)
 
-    def test_phases_accepts_optional_cohort_plan(self):
+    def test_bad_plan_fails_while_open(self):
+        for plan in ([], make_plan(9), [dict(make_plan(1)[0], completion_tokens=0)]):
+            feed = Feed()
+            with self.subTest(plan=plan), self.assertRaises(ValueError):
+                Phases.from_floor(PID, GEN, feed, **feed.baseline(), cohort_plan=plan)
+            self.assertIsNone(feed.interval)
+
+    def test_no_admission_before_headers(self):
         feed = Feed()
-        base = feed.baseline()
-        plan = make_plan(2)
-        phases = Phases.from_floor(PID, GEN, feed, **base, cohort_plan=plan)
+        phases = Phases.from_floor(PID, GEN, feed, **feed.baseline(), cohort_plan=make_plan(2))
         self.assertEqual(feed.close(phases), "idle")
-        self.assertEqual(phases.step("headers"), "headers")
-        for entry in plan:
-            rid = entry["rid"]
-            token = registry_request(feed.admission)
-            self.assertIn(phases.step("body", {"rid": rid, "hold": True}),
-                          ("body", "finishing"))
-            feed.admission.finish(token, True)
-            self.assertIn(phases.step("delivered", report(entry)),
-                          ("finishing", "delivered"))
+        registry_request(feed.admission)
+        with self.assertRaises(ValueError):
+            phases.step()
+        self.assertEqual(phases.phase, "failed")
+
+    def test_no_completion_before_body_release(self):
+        for event in (None, "body"):
+            fixture = Fixture(2)
+            rid = fixture.plan[0]["rid"]
+            fixture.admit(rid)
+            fixture.adm.finish(fixture.tokens[rid], True)
+            with self.subTest(event=event):
+                with self.assertRaises(ValueError):
+                    fixture.observe(event, {"rid": rid, "hold": True} if event else None)
+                self.assertEqual(fixture.trace.phase, "failed")
+
+    def test_completed_http_refusal_cannot_count_as_success(self):
+        fixture = Fixture(2)
+        first, second = [entry["rid"] for entry in fixture.plan]
+        for rid in (first, second):
+            fixture.admit(rid)
+            fixture.body(rid)
+            fixture.finish(rid)
+        fixture.client(first)
+        self.assertEqual(fixture.trace.delta, (2, 2))
+        with self.assertRaises(ValueError):
+            fixture.client(second, http_status=429)
+        self.assertEqual(fixture.trace.phase, "failed")
+
+    def test_control_slot_with_phases(self):
+        for size in range(1, 9):
+            for overlap in (False, True):
+                with self.subTest(size=size, overlap=overlap):
+                    self.run_group(make_plan(size), overlap)
+
+    def run_group(self, plan, overlap):
+        feed, slot = Feed(), ControlSlot()
+        prepared = feed()
+        original = [dict(entry) for entry in plan]
+        phases = Phases(PID, GEN, feed, prepared=prepared, cohort_plan=original)
+        original[0]["rid"] = "f" * 32
+        self.assertEqual(feed.close(phases), "idle")
+        idle = phases.isolated
+        evidence = PID, GEN, idle["at"], idle["unknown"]
+        self.assertEqual(phases.step("headers", evidence), "headers")
+        marker = tuple((e["rid"], e["body_sha256"]) for e in plan)
+
+        def decision():
+            return feed.interval, b"503"
+
+        def admit(entry):
+            identity = entry["rid"], entry["body_sha256"]
+
+            def match(interval, revision):
+                if interval == feed.interval and revision == idle["revision"] and identity in marker:
+                    return marker, identity[0].encode("ascii")
+                return None
+
+            return slot.decide(feed.admission, decision, pending=feed.pending, match=match)
+
+        self.assertEqual(admit(dict(plan[0], body_sha256="0" * 64)), (None, b"503"))
+        for batch in ([plan] if overlap else [[e] for e in plan]):
+            clients = []
+            for entry in batch:
+                token, refusal = admit(entry)
+                self.assertIsNone(refusal)
+                self.assertIs(token, slot.spent[entry["rid"].encode("ascii")])
+                self.assertEqual(admit(entry), (None, b"503"))
+                self.assertEqual(feed.admission.decide(decision), (None, b"503"))
+                # The client associated with this admitted RID gets the interim response.
+                phases.step("body", {"rid": entry["rid"], "hold": True})
+                clients.append((token, report(entry, phases.end + 1)))
+            for index, (token, proof) in enumerate(reversed(clients)):
+                if index % 2:
+                    feed.admission.finish(token, True)
+                    phases.step("delivered", proof)
+                else:
+                    phases.step("delivered", proof)
+                    feed.admission.finish(token, True)
+                    phases.step()
         self.assertEqual(phases.phase, "delivered")
         self.assertEqual(phases.step("settled", True), "settled")
+        self.assertEqual(phases.last["completed"], len(plan))
+        feed.interval = None
+        self.assertEqual(phases.step("opened"), "opened")
 
 
 if __name__ == "__main__":

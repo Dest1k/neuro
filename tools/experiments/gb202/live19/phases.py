@@ -8,9 +8,10 @@ Verify isolation, engine idle and delivery independently while sampling.
 Bind that evidence to the start of continuous idle (isolated) and call
 step("headers", (pid, generation, at, unknown)) before sending headers.
 Call step("body", True) after complete 100 and verified HOLD (or verified
-solo conditions), before
-sending the body. Deliver the verified client report exactly once after
-EOF and exit. A finishing phase needs only passive samples until delivered.
+solo conditions), before sending the body. With a cohort, pass
+{"rid": rid, "hold": True} per bound client. Deliver each verified report
+exactly once after EOF and exit. A cohort in finishing may still have more
+bodies and client reports. Sample until the gateway also confirms completion.
 Call step("settled", True) after independent delivery/accounting/idle checks.
 Hold lock across removal of your own marker and step("opened"), then stop
 sampling. A failed trace grants no retry. Recovery is always independent.
@@ -20,7 +21,7 @@ from copy import deepcopy
 from re import fullmatch
 from threading import RLock
 
-from control_witness import CohortWitness, ControlWitness
+from control_witness import CohortPlan, CohortWitness, ControlWitness
 from gateway_witness3 import Barrier, check, require
 
 LIMIT_NS = 50_000_000
@@ -84,7 +85,7 @@ class Phases:
         self.lock = RLock()
         self._read = read3
         self._pid, self._generation = pid, generation
-        self._cohort_plan = deepcopy(cohort_plan)
+        self._cohort_plan = None if cohort_plan is None else CohortPlan(cohort_plan)
         if prepared is not None:
             require(before is None and reconciled is None)
             prepared = deepcopy(prepared)

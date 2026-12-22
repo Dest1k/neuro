@@ -5,6 +5,7 @@ verifies the live marker, worker, transport, engine and receipt. No GPU grant.
 """
 
 from re import fullmatch
+from types import MappingProxyType
 
 from gateway_witness3 import check, require
 
@@ -102,11 +103,10 @@ class ControlWitness:
         return phase
 
 
-class CohortWitness(ControlWitness):
-    """Track a preplanned group under one revision without changing the single-client path."""
+class CohortPlan:
+    """Validate and freeze the per-client expectations while admission is still open."""
 
-    def __init__(self, pid, generation, lease, base, begin, end, *, plan):
-        super().__init__(pid, generation, lease, base, begin, end)
+    def __init__(self, plan):
         if type(plan) not in (list, tuple) or not 1 <= len(plan) <= 8:
             raise ValueError("cohort size")
         entries = {}
@@ -120,14 +120,26 @@ class CohortWitness(ControlWitness):
                     or rid in entries or type(entry["body_sha256"]) is not str
                     or fullmatch("[0-9a-f]{64}", entry["body_sha256"]) is None):
                 raise ValueError("cohort identity")
-            if (any(type(entry[k]) is not int or entry[k] < 0
+            if (any(type(entry[k]) is not int or entry[k] <= 0
                     for k in ("prompt_tokens", "completion_tokens"))
                     or entry["assignment_match"] is not True
                     or entry["answer_correct"] is not True):
                 raise ValueError("invalid cohort expectation")
-            entries[rid] = dict(entry)
-        self._plan = entries
-        self._bodies = set()
+            entries[rid] = MappingProxyType(dict(entry))
+        self.entries = MappingProxyType(entries)
+
+
+class CohortWitness(ControlWitness):
+    """One revision, same-boot client and read3 timestamps in CLOCK_BOOTTIME.
+
+    Counts cannot identify a request. Supply body proof from the same
+    RID-bound client after its complete HTTP 100 and verified HOLD.
+    """
+
+    def __init__(self, pid, generation, lease, base, begin, end, *, plan):
+        super().__init__(pid, generation, lease, base, begin, end)
+        self._plan = (plan if type(plan) is CohortPlan else CohortPlan(plan)).entries
+        self._bodies = {}
         self._clients = set()
 
     def observe(self, row, begin, end, *, event=None, proof=None):
@@ -145,28 +157,33 @@ class CohortWitness(ControlWitness):
         require(row["refused"] >= self.refused)
         delta = row["admitted"] - self.admitted, row["completed"] - self.completed
         size = len(self._plan)
-        require(0 <= delta[0] <= size and 0 <= delta[1] <= size)
+        # A completed request must already have been allowed to send its body,
+        # even when this sample authorizes the next client.
+        require(0 <= delta[0] <= size and 0 <= delta[1] <= len(self._bodies))
         require(all(a >= b for a, b in zip(delta, self.delta)))
+        if phase == "idle":
+            require(delta == (0, 0))
         if phase == "settled":
             require(event is None and delta == (size, size)
                     and len(self._bodies) == len(self._clients) == size
                     and row["active"] == 0)
         else:
             if event == "headers":
-                require(phase == "idle" and delta == (0, 0))
+                require(phase == "idle")
                 phase = "headers"
             elif event == "body":
                 require(phase in ("headers", "body", "finishing"))
                 require(type(proof) is dict and proof.get("hold") is True)
                 rid = proof.get("rid")
-                require(rid in self._plan and rid not in self._bodies)
+                require(type(rid) is str and rid in self._plan and rid not in self._bodies)
                 require(delta[0] >= len(self._bodies) + 1)
-                self._bodies.add(rid)
+                self._bodies[rid] = end
             elif event == "delivered":
                 require(phase in ("body", "finishing") and type(proof) is dict)
                 rid = proof.get("rid")
-                require(rid in self._bodies and rid not in self._clients)
+                require(type(rid) is str and rid in self._bodies and rid not in self._clients)
                 delivered(proof, self._plan[rid])
+                require(self._bodies[rid] <= proof["body_ns"] and proof["finish_ns"] <= begin)
                 self._clients.add(rid)
             elif event == "settled":
                 require(phase == "delivered" and proof is True
