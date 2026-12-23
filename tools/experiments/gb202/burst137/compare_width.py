@@ -12,7 +12,7 @@ trace = runpy.run_path(str(HERE / "verify.py"))
 journal = runpy.run_path(str(HERE / "journal_pair.py"))
 need = journal["need"]
 MANIFEST = "e540800c82f67f871040bd6e2d856293d287aa245977419ad2e8381877b42b54"
-CANDIDATES = (2, 4, 8)
+CANDIDATES = (2, 4, 8, 16)
 
 
 def measured(folder, order, b3):

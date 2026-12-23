@@ -44,7 +44,7 @@ class Compare(unittest.TestCase):
         self.assertLess(r["rows"][1]["local_gain_pct"], 0)
 
     def test_reciprocal_widths(self):
-        for width in (2, 4, 8):
+        for width in (2, 4, 8, 16):
             with self.subTest(width=width):
                 result = mod["compare"](pair(width=width), pair(True, width))
                 self.assertEqual([x["order"] for x in result["rows"]], [[1, width], [width, 1]])
@@ -54,13 +54,13 @@ class Compare(unittest.TestCase):
                     self.assertEqual(row["local_gain_pct"], 20)
 
     def test_mixed_or_unsupported(self):
-        for width in (2, 4, 8):
-            for other in (2, 4, 8, 16, float(width)):
+        for width in (2, 4, 8, 16):
+            for other in (2, 4, 8, 16, 32, float(width)):
                 if type(other) is int and width == other:
                     continue
                 with self.subTest(width=width, other=other), self.assertRaises(ValueError):
                     mod["compare"](pair(width=width), pair(True, other))
-        for width in (0, 1, 3, 16, 8.0, True):
+        for width in (0, 1, 3, 32, 8.0, 16.0, True):
             with self.subTest(width=width), self.assertRaises(ValueError):
                 mod["compare"](pair(width=width), pair(True, width))
 
