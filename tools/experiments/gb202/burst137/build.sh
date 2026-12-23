@@ -6,12 +6,16 @@ export CUDA_VISIBLE_DEVICES="" RAYON_NUM_THREADS=2
 dir=tools/experiments/gb202/burst137
 args=(-DCMAKE_BUILD_TYPE=Release -DCMAKE_SKIP_RPATH=ON -DNEURO_ENABLE_PROOF=ON
       "-DCMAKE_PROJECT_INCLUDE=$PWD/$dir/probe.cmake")
-case "$1" in
+mode=$1
+case "$mode" in
+  cancel-host|cancel-gpu) mode=cut-${mode#cancel-}; args+=(-DNEURO_CANCEL141=ON) ;;
+esac
+case "$mode" in
   cut-host|cut-gpu) probe=cut138; args+=(-DNEURO_CUT138=ON) ;;
   host|gpu) probe=burst137; args+=(-DNEURO_CUT138=OFF) ;;
   *) exit 2 ;;
 esac
-case "${1#cut-}" in
+case "${mode#cut-}" in
   host)
     args+=(-DNEURO_ENABLE_CUDA=OFF)
     targets=("${probe}_host")

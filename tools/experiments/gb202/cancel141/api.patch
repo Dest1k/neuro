@@ -1,0 +1,6 @@
+--- a/native/include/neuro/miner_ledger.hpp
++++ b/native/include/neuro/miner_ledger.hpp
+@@ -75,0 +76,3 @@
++    // CUT138 synthetic misses only. The caller has verified that [first,end)
++    // was never issued. Validate all transitions before changing any of them.
++    void cancel_suffix(std::uint64_t series, std::uint32_t first, std::uint32_t end);

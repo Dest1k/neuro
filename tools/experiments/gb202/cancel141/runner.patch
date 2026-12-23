@@ -1,0 +1,14 @@
+--- a/build/c138host/cut138_runner.cpp
++++ b/build/c138host/cut138_runner.cpp
+@@ -212,3 +211,0 @@
+-                ledger.finish(plan.series, base + slot, AttemptOutcome::cancelled);
+-                t.cancel_end = now();
+-                ++t.cancelled;
+@@ -217,0 +215,7 @@
++            // Validate every ticket and zero-tile cancellation above, then persist.
++            if (size - prefix == 1)
++                ledger.finish(plan.series, base + prefix, AttemptOutcome::cancelled);
++            else
++                ledger.cancel_suffix(plan.series, base + prefix, base + size);
++            t.cancel_end = now();
++            t.cancelled += size - prefix;

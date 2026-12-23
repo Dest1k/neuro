@@ -1,0 +1,20 @@
+--- a/native/host/miner_ledger.cpp
++++ b/native/host/miner_ledger.cpp
+@@ -978,0 +979,17 @@
++void MinerLedger::cancel_suffix(std::uint64_t series_id, std::uint32_t first, std::uint32_t end) {
++    std::lock_guard<std::mutex> lock(impl_->mutex);
++    require(!impl_->poisoned, "ledger is poisoned");
++    auto& series = series_at(impl_->state, series_id);
++    require(first > 0 && first < end && end - first > 1 && end == first_unreserved(series),
++            "expected the entire remaining reserved group");
++    for (std::uint32_t i = 0; i < end; ++i) {
++        const auto& a = series.attempts[i];
++        require(a.reserved && a.grouped && !a.intent &&
++                a.outcome == (i < first ? AttemptOutcome::miss : AttemptOutcome::running),
++                "expected completed misses followed by a running suffix");
++    }
++    for (std::uint32_t i = first; i < end; ++i)
++        series.attempts[i].outcome = AttemptOutcome::cancelled;
++    impl_->durable();
++}
++

@@ -13,11 +13,13 @@ def read(root, name, pin):
     return data
 
 
-def package(source, binary, destination):
+def package(source, binary, destination, *, cancel141=False):
     root = source.resolve(strict=True)
     if binary.name != "cut138" or binary.is_symlink():
         raise ValueError("unexpected CUT138 executable")
-    image = read(binary.resolve(strict=True).parent, "cut138", "982a1e047fd34230ad9557bb5885d1cd3b71a9407875128176c0b61047a1a20f")
+    pin = ("4001d60b28c07b6c21ba9751408dac0c0f261b8f687f3bfeea6ed14ba6f9645a" if cancel141 else
+           "982a1e047fd34230ad9557bb5885d1cd3b71a9407875128176c0b61047a1a20f")
+    image = read(binary.resolve(strict=True).parent, "cut138", pin)
     parent = read(root, "burst137/parent.py", "a8bf078bf35a021512dbdc4cdecafd7cdfa58f6fad712a88003dd04fedc7dfb4")
     helper = read(root, "buffer17/verify.py", "f343e7234dbe9d8d369458e7e72f8e68f03eab9ada1e103c12d75aadf7c3b3c0")
     checks = read(root, "cut138/verify.py", "b1f2b5e80fc2b24564705a5e90de3fd44acb76a27fe3880c68976ce3c67d65e5")
@@ -44,4 +46,5 @@ def package(source, binary, destination):
 
 
 if __name__ == "__main__":
-    package(*map(Path, sys.argv[1:]))
+    variant = sys.argv[1:2] == ["--cancel141"]
+    package(*map(Path, sys.argv[2:] if variant else sys.argv[1:]), cancel141=variant)
