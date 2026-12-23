@@ -1,0 +1,80 @@
+{
+  "A10": {
+    "cache": 256,
+    "checks": "d64b6d46349a3d025a799c65f33735ba3f05c7513aad9753d466f70c74633a65",
+    "content": "8fde6d00e54b345c2a5e26caa2df48ab750cb2b336c476ff21269f266c154f5d",
+    "engine_delta": {
+      "e2e_request_latency_seconds_count": "1.0",
+      "e2e_request_latency_seconds_sum": "1.17364311218",
+      "inter_token_latency_seconds_sum": "0.34489704200",
+      "num_preemptions_total": "0.0",
+      "request_decode_time_seconds_count": "1.0",
+      "request_decode_time_seconds_sum": "0.34489704200",
+      "request_prefill_time_seconds_count": "1.0",
+      "request_prefill_time_seconds_sum": "0.795763222007",
+      "request_queue_time_seconds_count": "1.0",
+      "request_queue_time_seconds_sum": "0.000060496007791"
+    },
+    "profile": "7bb88136820be2449e105273a7f87458b5f48ddb60369520e6908239dfc3d137",
+    "usage": [371, 192]
+  },
+  "B08": {
+    "cache": 256,
+    "checks": "d64b6d46349a3d025a799c65f33735ba3f05c7513aad9753d466f70c74633a65",
+    "content": "8fde6d00e54b345c2a5e26caa2df48ab750cb2b336c476ff21269f266c154f5d",
+    "engine_delta": {
+      "e2e_request_latency_seconds_count": "1.0",
+      "e2e_request_latency_seconds_sum": "1.12541460991",
+      "inter_token_latency_seconds_sum": "0.3745952810",
+      "num_preemptions_total": "0.0",
+      "request_decode_time_seconds_count": "1.0",
+      "request_decode_time_seconds_sum": "0.37459528100",
+      "request_prefill_time_seconds_count": "1.0",
+      "request_prefill_time_seconds_sum": "0.733666170010",
+      "request_queue_time_seconds_count": "1.0",
+      "request_queue_time_seconds_sum": "0.0000456440029667"
+    },
+    "profile": "7bb88136820be2449e105273a7f87458b5f48ddb60369520e6908239dfc3d137",
+    "usage": [371, 192],
+    "worker": {"handoff_ns": {"grant_to_first": 9114575, "settled_to_first": 161953341, "settled_to_grant": 152838766}}
+  },
+  "A14": {
+    "cache": 256,
+    "checks": "d64b6d46349a3d025a799c65f33735ba3f05c7513aad9753d466f70c74633a65",
+    "content": "8fde6d00e54b345c2a5e26caa2df48ab750cb2b336c476ff21269f266c154f5d",
+    "engine_delta": {
+      "e2e_request_latency_seconds_count": "1.0",
+      "e2e_request_latency_seconds_sum": "1.07655501366",
+      "inter_token_latency_seconds_sum": "0.28874458102",
+      "num_preemptions_total": "0.0",
+      "request_decode_time_seconds_count": "1.0",
+      "request_decode_time_seconds_sum": "0.28874458101",
+      "request_prefill_time_seconds_count": "1.0",
+      "request_prefill_time_seconds_sum": "0.765025964997",
+      "request_queue_time_seconds_count": "1.0",
+      "request_queue_time_seconds_sum": "0.000063735002186"
+    },
+    "profile": "7bb88136820be2449e105273a7f87458b5f48ddb60369520e6908239dfc3d137",
+    "usage": [371, 192]
+  },
+  "B12": {
+    "cache": 256,
+    "checks": "d64b6d46349a3d025a799c65f33735ba3f05c7513aad9753d466f70c74633a65",
+    "content": "8fde6d00e54b345c2a5e26caa2df48ab750cb2b336c476ff21269f266c154f5d",
+    "engine_delta": {
+      "e2e_request_latency_seconds_count": "1.0",
+      "e2e_request_latency_seconds_sum": "1.25778341293",
+      "inter_token_latency_seconds_sum": "0.45874537600",
+      "num_preemptions_total": "0.0",
+      "request_decode_time_seconds_count": "1.0",
+      "request_decode_time_seconds_sum": "0.45874537601",
+      "request_prefill_time_seconds_count": "1.0",
+      "request_prefill_time_seconds_sum": "0.795935105996",
+      "request_queue_time_seconds_count": "1.0",
+      "request_queue_time_seconds_sum": "0.0000630999857096"
+    },
+    "profile": "7bb88136820be2449e105273a7f87458b5f48ddb60369520e6908239dfc3d137",
+    "usage": [371, 192],
+    "worker": {"handoff_ns": {"grant_to_first": 18511348, "settled_to_first": 193123114, "settled_to_grant": 174611766}}
+  }
+}
