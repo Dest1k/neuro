@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Offline source adapters for the three-file BURST137 kit.
+"""Offline source adapters for the three-file BURST137 and CUT138 kits.
 
 The manifest lives one level above the kit. Only the three checked members
 travel. A successful worker leaves one nested pair of journals and its
@@ -15,6 +15,7 @@ import stat
 
 
 _MANIFEST = "e540800c82f67f871040bd6e2d856293d287aa245977419ad2e8381877b42b54"
+_CUT_MANIFEST = "6eabfba1a5b35d2c05f1fd442ceafe092e21d96db15449eb769e1c616ec30897"
 
 
 def _identity(st):
@@ -193,4 +194,38 @@ def adapt_retire(src: str) -> str:
     src = src.replace('        for folder in root.iterdir():',
                       '        _sync(root / "w25data/pair")\n        for folder in root.iterdir():')
     compile(src, "burst-retire", "exec")
+    return src
+
+
+def _cut_source(src):
+    # Specialize the pinned adapters, including their embedded guest sources.
+    return (src.replace(_MANIFEST, _CUT_MANIFEST)
+            .replace("burst137", "cut138").replace("BURST137", "CUT138"))
+
+
+def adapt_cut_delivery(src: str) -> str:
+    src = _cut_source(adapt_delivery(src))
+    compile(src, "cut-delivery", "exec")
+    return src
+
+
+def _cut_journals(src):
+    # The shorter scope occurs twice in the open frame and once after folding.
+    src = re.sub(r"\b1413\b", "1409", src)
+    src = re.sub(r"\b221\b", "219", src)
+    return _block(src, '    if frames["first"] == frames["template"]', '    return {k: proof[k]', '''    prefix = proof.get("prefix")
+    if type(prefix) is not int or prefix not in (1, 15):
+        raise ValueError("unverified cut prefix")
+    fields += ("prefix",)
+    # Width 2 cancels one operation. Width 16 cancels one only at prefix 15.
+    if (frames["first"] == frames["template"]
+            or (rc == 0 and frames["second"] == frames["template"])
+            or (frames["first"] == frames["second"]) != (rc == 0 and prefix == 15)):
+        raise ValueError("journal state contradicts cut or exit")
+''')
+
+
+def adapt_cut_retire(src: str) -> str:
+    src = _cut_journals(_cut_source(adapt_retire(src)))
+    compile(src, "cut-retire", "exec")
     return src

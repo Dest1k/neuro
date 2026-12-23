@@ -70,6 +70,29 @@ class OfflineWindow(unittest.TestCase):
             with patch.dict(r, {key: value}), self.assertRaises(AssertionError):
                 window.check_result(rows, (1, 2))
 
+    def test_interruption_plan(self):
+        widths = (2, 16)
+        for prefix in (1, 15):
+            rows = sample(widths)
+            probe = rows["probe"]["result"]
+            rows["spent"]["prefix"] = probe["prefix"] = prefix
+            for name, width, issued in (("first", 2, 1), ("second", 16, prefix)):
+                probe["report"][name] = dict(width=width, held={"count": 2}, prefix=issued,
+                    cancelled=width-issued, signal_to_drained_ns=5, signal_to_ack_ns=7,
+                    first_ready_ns=9, first_accounted_ns=12)
+            self.assertTrue(window.check_result(rows, widths, prefix))
+            for field, wrong in (("prefix", True), ("cancelled", 0), ("signal_to_ack_ns", 4),
+                                 ("first_accounted_ns", 8)):
+                with patch.dict(probe["report"]["second"], {field: wrong}), self.assertRaises(AssertionError):
+                    window.check_result(rows, widths, prefix)
+            probe.update(rc=3, status="inconclusive", raw="", report=None)
+            self.assertFalse(window.check_result(rows, widths, prefix))
+            with self.assertRaises(AssertionError):
+                window.check_result(rows, widths, 16-prefix)
+        for prefix in (True, 1.0, 0, 2, 16, None):
+            with self.assertRaises(ValueError):
+                window.adapt_job("", "/example", 5, widths, prefix=prefix)
+
     def test_invalid_facts(self):
         for key, value in (("released", False), ("pid", 1), ("observed", 1),
                            ("end_ns", 20 + 7_500_000_000), ("journals", {})):
@@ -95,7 +118,7 @@ class OfflineWindow(unittest.TestCase):
             if outcome == "exception":
                 runner.side_effect = RuntimeError()
             fake = SimpleNamespace(run=runner, verify_kit=Mock())
-            env = dict(os=os, time=time, P=Path, PROBE_ROOT="/example", PROBE_WIDTHS=(1, 2),
+            env = dict(os=os, time=time, P=Path, PROBE_ROOT="/example", PROBE_WIDTHS=(1, 2), PROBE_PREFIX=None,
                        PROBE_UID=5, slot="/example/slot", have=lambda k: False, NS=10**9,
                        ac=Mock(), safe_status=Mock(return_value=True), left58=lambda k: 15*10**9,
                        EARLY58={"commit": 1, "spend": 2}, rec=Mock(), ORIGIN_PIN="pin",

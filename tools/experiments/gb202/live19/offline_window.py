@@ -39,17 +39,17 @@ def offline_probe(ch, monitor, protect, current, perimeter, engine_before):
     root = P(PROBE_ROOT)
     kit, scratch = root / "worker25", root / "w25data"
     assert not os.path.lexists(slot) and not have("spent")
-    verify_kit(kit, PROBE_UID)
+    verify_kit(kit, PROBE_UID, prefix=PROBE_PREFIX)
     assert perimeter() and monitor.check() and ch.step() == "idle"
     assert safe_status(ac.status(), True, True)
     budget = min(7_500_000_000, left58(EARLY58["commit"]) - 4*NS)
     assert budget == 7_500_000_000 and left58(EARLY58["spend"]) > 0
     assert protect() and ch.step() == "idle" and not os.path.lexists(slot)
-    rec("spent", clients=[], origin=ORIGIN_PIN, widths=PROBE_WIDTHS)
+    rec("spent", clients=[], origin=ORIGIN_PIN, widths=PROBE_WIDTHS, prefix=PROBE_PREFIX)
     PROBE_UNRESOLVED = True
     try:
         r = run(kit, scratch, PROBE_WIDTHS, expected["physical_uuids"][0], PROBE_UID,
-                monitor, protect, time.monotonic_ns() + budget, current=current)
+                monitor, protect, time.monotonic_ns() + budget, current=current, prefix=PROBE_PREFIX)
     except BaseException as exc:
         rec("probe-failure", evidence=getattr(exc, "evidence", {}), reason=err(exc))
         raise
@@ -67,11 +67,17 @@ def offline_probe(ch, monitor, protect, current, perimeter, engine_before):
     rec("settled", row=ch.last, cache=cache, engine=engine)
 
 
-def check_result(rows, widths):
+def check_result(rows, widths, prefix=None):
     """Validate a measured arm pair or an explicitly inconclusive observer race."""
     result = rows["probe"]["result"]
     assert rows["spent"]["clients"] == []
     assert rows["spent"]["widths"] == result["widths"] == list(widths)
+    assert rows["spent"].get("prefix") == result.get("prefix") == prefix
+    if prefix is not None:
+        assert tuple(widths) == (2, 16) and type(prefix) is int and prefix in (1, 15)
+        assert type(result["prefix"]) is int and type(rows["spent"]["prefix"]) is int
+    else:
+        assert 1 in widths
     assert result["launched"] and result["group_empty"] and result["released"]
     assert result["pid"] != result["ppid"] and result["observed"] >= 2
     state = result["hardware"]
@@ -87,18 +93,29 @@ def check_result(rows, widths):
     for label, width in zip(("first", "second"), widths):
         arm = result["report"][label]
         assert arm["width"] == width and arm["held"]["count"] >= 2
-        assert 0 < arm["scan_wall_ns"] <= arm["timed_ns"]
+        if prefix is None:
+            assert 0 < arm["scan_wall_ns"] <= arm["timed_ns"]
+        else:
+            done = 1 if label == "first" else prefix
+            assert type(arm["prefix"]) is int and arm["prefix"] == done
+            assert arm["cancelled"] == width - done
+            assert 0 <= arm["signal_to_drained_ns"] <= arm["signal_to_ack_ns"]
+            assert 0 < arm["first_ready_ns"] <= arm["first_accounted_ns"]
     return True
 
 
-def adapt_job(src, root, uid, widths):
-    if (tuple(widths) not in ((1, 2), (2, 1), (1, 4), (4, 1), (1, 8), (8, 1), (1, 16), (16, 1))
-            or any(type(w) is not int for w in widths)):
+def adapt_job(src, root, uid, widths, *, prefix=None):
+    orders = ((1, 2), (2, 1), (1, 4), (4, 1), (1, 8), (8, 1), (1, 16), (16, 1))
+    if prefix is not None:
+        if type(prefix) is not int or prefix not in (1, 15):
+            raise ValueError("unbound interruption point")
+        orders = ((2, 16),)
+    if tuple(widths) not in orders or any(type(w) is not int for w in widths):
         raise ValueError("unbound width order")
     if type(uid) is not int or uid <= 0 or not root.startswith("/"):
         raise ValueError("operator binding")
     constants = f"PROBE_WIDTHS={tuple(widths)!r}\nPROBE_ROOT={root!r}\nPROBE_UID={uid}\n"
-    constants += "PROBE_UNRESOLVED=False\n"
+    constants += f"PROBE_PREFIX={prefix!r}\nPROBE_UNRESOLVED=False\n"
     src = once(src, "        eligible55()\n        assert not have('released')",
                "        eligible55()\n"
                "        assert not any(os.path.lexists(P(PROBE_ROOT)/k) for k in ('STOP','CANCEL','REVOKE'))\n"
@@ -120,7 +137,7 @@ def adapt_job(src, root, uid, widths):
     src = once(src, "            remove55('slot',slot)", "            assert not os.path.lexists(slot)")
     src = once(src, "    prepare()\n    check_open(history)",
                "    from offline_burst import verify_kit\n"
-               "    verify_kit(P(PROBE_ROOT)/'worker25',PROBE_UID)\n    check_open(history)")
+               "    verify_kit(P(PROBE_ROOT)/'worker25',PROBE_UID,prefix=PROBE_PREFIX)\n    check_open(history)")
     src = splice(src, "def prepare():", "wake94={}", "")
     forbidden = ("body_exchange(", "CohortPlan", "ch._control", "slot-installed", "import client")
     if any(token in src for token in forbidden):
@@ -129,7 +146,7 @@ def adapt_job(src, root, uid, widths):
     return src
 
 
-def adapt_controller(src, guest, widths):
+def adapt_controller(src, guest, widths, *, prefix=None):
     src = splice(src, "GUEST=", "STAGED=", f"GUEST={tuple(guest)!r}\n")
     src = splice(src, '                                   ("before-body-1",', '        row = rows["success"]["sealed"]',
                  '                                   ("settled", 0, 0), ("sealed", 0, 0)):\n')
@@ -141,19 +158,20 @@ def adapt_controller(src, guest, widths):
     src = once(src, " < b['at'] < c['at']", " < rows['probe']['t'][1] < c['at']")
     src = splice(src, "    wanted=rows['spent']['clients']", "    assert rows['hold']['miner']<",
                  "    assert not any(k.startswith(('client-', 'before-body-', 'slot-')) for k in rows)\n"
-                 "    check_result(rows, PROBE_WIDTHS)\n")
-    src += f"\nPROBE_WIDTHS={tuple(widths)!r}\n" + getsource(verify_quiet) + "\n" + getsource(check_result)
+                 "    check_result(rows, PROBE_WIDTHS, PROBE_PREFIX)\n")
+    src += f"\nPROBE_WIDTHS={tuple(widths)!r}\nPROBE_PREFIX={prefix!r}\n"
+    src += getsource(verify_quiet) + "\n" + getsource(check_result)
     compile(src, "controller.py", "exec")
     return src
 
 
-def adapt_files(files, root, uid, widths, modules, phase, board):
+def adapt_files(files, root, uid, widths, modules, phase, board, *, prefix=None):
     """Only specialize a copy of the no-worker leg. Keep all recovery modules."""
     data = files.copy()
     for name in ("client", "one", "pair_wire", "serial_client", "control_witness"):
         del data[f"release/{name}.py"]
     old = data["release/job.py"]
-    job = adapt_job(old.decode(), root, uid, widths).encode()
+    job = adapt_job(old.decode(), root, uid, widths, prefix=prefix).encode()
     data["release/job.py"] = job
     data["release/post.py"] = once(data["release/post.py"], sha256(old).hexdigest().encode(),
                                    sha256(job).hexdigest().encode())
@@ -162,5 +180,5 @@ def adapt_files(files, root, uid, widths, modules, phase, board):
     for key in ("bct_identity.py", "observer.py", "offline_burst.py"):
         data["release/" + key] = modules[key]
     guest = sorted(k[8:] for k in data if k.startswith("release/") and k.endswith(".py"))
-    data["controller.py"] = adapt_controller(data["controller.py"].decode(), guest, widths).encode()
+    data["controller.py"] = adapt_controller(data["controller.py"].decode(), guest, widths, prefix=prefix).encode()
     return data

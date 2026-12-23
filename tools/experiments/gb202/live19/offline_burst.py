@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""One isolated BURST137 pair under a live SCALE26 observer. No admission or retry."""
+"""One isolated BURST137 or CUT138 pair under SCALE26. No admission or retry."""
 from hashlib import sha256
 import os
 from pathlib import Path
@@ -19,6 +19,11 @@ FILES = {
     "burst137": (7443216, "354863491ada8aa8ef0f1cc28223d50bde9d7e65a0017eb1385dbb380a26934d"),
     "parent.py": (2346, "3341c51d570095545de97afcd7742b9223e0867d00292ea7c8ca3585af03266f"),
     "verify.py": (10288, "244b7eb4fad7669d56757fe50e0a26e45480dc27dc21f22aecdc01ed32dffb4d"),
+}
+CUT_FILES = {
+    "cut138": (7443296, "982a1e047fd34230ad9557bb5885d1cd3b71a9407875128176c0b61047a1a20f"),
+    "parent.py": (2747, "a8bf078bf35a021512dbdc4cdecafd7cdfa58f6fad712a88003dd04fedc7dfb4"),
+    "verify.py": (10002, "262f1f32e9b003b47806266ff967045a297cc965e64995367c024c27c4497cb5"),
 }
 JOURNALS = ("template", "first", "second")
 
@@ -47,14 +52,22 @@ def data(path, uid, gid, mode, limit):
     return raw
 
 
-def verify_kit(kit, uid):
+def variant(prefix):
+    if prefix is None:
+        return "burst137", FILES
+    need(type(prefix) is int and prefix in (1, 15), "cut prefix")
+    return "cut138", CUT_FILES
+
+
+def verify_kit(kit, uid, *, prefix=None):
+    binary, files = variant(prefix)
     directory(kit, 0, uid, 0o550)
-    need(set(os.listdir(kit)) == set(FILES), "kit inventory")
-    for name, (size, pin) in FILES.items():
-        raw = data(kit / name, 0, uid, 0o550 if name == "burst137" else 0o440, size)
+    need(set(os.listdir(kit)) == set(files), "kit inventory")
+    for name, (size, pin) in files.items():
+        raw = data(kit / name, 0, uid, 0o550 if name == binary else 0o440, size)
         need(len(raw) == size and sha256(raw).hexdigest() == pin, "kit contents")
         if name == "verify.py":
-            verifier = {"__name__": "burst137_validator"}
+            verifier = {"__name__": binary + "_validator"}
             exec(compile(raw, name, "exec"), verifier)
     return verifier["check"]
 
@@ -112,7 +125,7 @@ def collect(proc, check, out, err):
     return proc.returncode
 
 
-def run(kit, scratch, widths, uuid, uid, monitor, protect, deadline_ns, *, current):
+def run(kit, scratch, widths, uuid, uid, monitor, protect, deadline_ns, *, current, prefix=None):
     """Deadline uses CLOCK_MONOTONIC. Only current() runs inside the board lock.
 
     Return local evidence for the operator. rc=3 is an inconclusive trial, never
@@ -155,23 +168,32 @@ def run(kit, scratch, widths, uuid, uid, monitor, protect, deadline_ns, *, curre
         need(type(uid) is int and uid > 0 and type(deadline_ns) is int and
              type(uuid) is str and re.fullmatch(r"GPU-[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}", uuid),
              "invalid device or identity")
-        need(type(widths) in (tuple, list) and
-             tuple(widths) in ((1, 2), (2, 1), (1, 4), (4, 1), (1, 8), (8, 1), (1, 16), (16, 1)) and
-             all(type(w) is int for w in widths), "width order")
+        binary, files = variant(prefix)
+        need(type(widths) in (tuple, list) and all(type(w) is int for w in widths), "width order")
         widths = tuple(widths)
+        if prefix is None:
+            need(widths in ((1, 2), (2, 1), (1, 4), (4, 1), (1, 8), (8, 1), (1, 16), (16, 1)),
+                 "width order")
+            mode, params = "--isolated-pair", widths
+            trace_args = dict(widths=widths)
+        else:
+            need(widths == (2, 16), "cut width order")
+            mode, params = "--isolated-cut", (widths[1], prefix)
+            trace_args = dict(width=widths[1], prefix=prefix)
+            result["prefix"] = prefix
         result["widths"] = list(widths)
         protected()
         kit, scratch = Path(kit), Path(scratch)
-        check = verify_kit(kit, uid)
+        check = verify_kit(kit, uid, prefix=prefix)
         directory(scratch, uid, uid, 0o700)
         need(not os.listdir(scratch), "work directory already used")
-        image = kit / "burst137"
+        image = kit / binary
         cgroup = Path("/proc/self/cgroup").read_bytes()
         barrier = ExitBarrier()
         fd = barrier.child.fileno()
         need(fd >= 3, "exit channel")
-        args = [sys.executable, "-IBS", str(kit / "parent.py"), "--isolated-pair",
-                str(image), FILES["burst137"][1], str(scratch / "pair"), *map(str, widths)]
+        args = [sys.executable, "-IBS", str(kit / "parent.py"), mode,
+                str(image), files[binary][1], str(scratch / "pair"), *map(str, params)]
         env = dict(PATH="/usr/bin:/bin", LC_ALL="C.UTF-8", HOME=str(scratch),
                    CUDA_CACHE_DISABLE="1", CUDA_DEVICE_ORDER="PCI_BUS_ID",
                    CUDA_VISIBLE_DEVICES=uuid, NEURO_BC_EXIT_FD=str(fd))
@@ -192,15 +214,19 @@ def run(kit, scratch, widths, uuid, uid, monitor, protect, deadline_ns, *, curre
         result.update(released=True, pid=trial.worker.pid, birth=trial.worker.birth,
                       observed=trial.observed)
         capture(scratch, uid, result)
-        verify_kit(kit, uid)
+        verify_kit(kit, uid, prefix=prefix)
         need(not err and rc in (0, 3) and bool(out) == (rc == 0), "worker status")
         result.update(raw=out.decode("ascii"), report=None)
         if rc == 0:
-            report = check(bytes(out), widths=widths, pid=trial.worker.pid, contexts=rows,
-                           start_ns=result["start_ns"], end_ns=result["end_ns"])
+            report = check(bytes(out), pid=trial.worker.pid, contexts=rows,
+                           start_ns=result["start_ns"], end_ns=result["end_ns"], **trace_args)
             need(report["backend"] == "sm120" and all(
                 report[name]["held"]["count"] >= 2 and report[name]["width"] == width
                 for name, width in zip(("first", "second"), widths)), "inconsistent trace")
+            if prefix is not None:
+                for name, width, done in (("first", 2, 1), ("second", 16, prefix)):
+                    need(report[name]["prefix"] == done and report[name]["cancelled"] == width - done,
+                         "inconsistent cut")
             trial.finish(rc, True, True, True)
             result["report"] = report
         else:
@@ -215,7 +241,8 @@ def run(kit, scratch, widths, uuid, uid, monitor, protect, deadline_ns, *, curre
         return result
     except BaseException as exc:
         result.update(error=type(exc).__name__, out=sha256(out).hexdigest(), err=sha256(err).hexdigest())
-        if out and len(out) <= 8192 and out.startswith(b'{"schema":"neuro.burst137.v1"'):
+        schema = b"burst137" if prefix is None else b"cut138"
+        if out and len(out) <= 8192 and out.startswith(b'{"schema":"neuro.' + schema + b'.v1"'):
             result["raw"] = out.decode("ascii", "replace")
         if trial is not None and trial.worker is not None:
             result.update(pid=trial.worker.pid, birth=trial.worker.birth, observed=trial.observed)
