@@ -74,7 +74,8 @@ struct Control {
 
 enum class Reason { fresh_hold, stop, channel, ttl, replacement,
                     renewal_hold, hold_trim, hold_eof, hold_stop, bad_order,
-                    mid_eof, mid_stop, mid_replace, mid_trim, mid_expiry };
+                    mid_eof, mid_stop, mid_replace, mid_trim, mid_expiry,
+                    late_stop, late_replace };
 
 struct Outcome {
     Status status;
@@ -142,6 +143,8 @@ Outcome exercise(Reason reason) {
                 case Reason::mid_replace:
                 case Reason::mid_trim:
                 case Reason::mid_expiry:
+                case Reason::late_stop:
+                case Reason::late_replace:
                 case Reason::fresh_hold:
                     control.send(3, 0);
                     break;
@@ -179,12 +182,28 @@ Outcome exercise(Reason reason) {
     gate.finish(begin);
     require(results.size() == 2, "wrong result count");
     const bool ready = drain.finish(current);
+    if (reason == Reason::late_stop || reason == Reason::late_replace) {
+        require(ready && storage.str().empty(), "late withdrawal must follow a clean drain");
+        if (reason == Reason::late_stop) stop.store(true);
+        else coordinator.invalidate();
+    }
     if (ready && results[0].status == Status::found) {
         tiles.store(fullk::tile_count(value.shape));
         gate.confirm_attempt(true);
     }
     const auto evidence = drain_evidence(storage.str(), fullk::tile_count(value.shape),
                                          reason == Reason::renewal_hold ? 4 : 3);
+    if (reason == Reason::late_stop)
+        require(stop.load() && !gate.panel_available(), "late stop lost or panel admitted");
+    if (reason == Reason::late_replace) {
+        // NDRAIN2 reports the completed work. It cannot authorize submission.
+        bool sent = false;
+        const bool committed = coordinator.commit(results[0], [&](const Share&) {
+            sent = true;
+            return true;
+        });
+        require(!current() && !committed && !sent, "obsolete ticket reached the sink");
+    }
     return {results[0].status, replays, panel_after, compute_suspended(),
             coordinator.current(ticket), evidence.hold, evidence.work};
 }
@@ -209,7 +228,12 @@ int main() try {
         auto result = exercise(r);
         require(result.replays == 1 && !result.hold_ack, "ACK after mid-replay refusal");
     }
-    std::cout << "DRAIN157 PASS 2 warm holds, 8 hard refusals, 5 withdrawals during replay\n";
+    for (auto r : {Reason::late_stop, Reason::late_replace}) {
+        auto result = exercise(r);
+        require(!result.panel_available && result.status == Status::found &&
+                result.replays == 1 && result.work_ack, "drained work lost its HOLD receipt");
+    }
+    std::cout << "DRAIN157 PASS 2 warm holds, 8 hard refusals, 5 mid-replay and 2 late withdrawals\n";
 } catch (const std::exception& e) {
     std::cerr << "DRAIN157: " << e.what() << '\n';
     return 1;
