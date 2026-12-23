@@ -142,6 +142,22 @@ class CohortWitness(ControlWitness):
         self._bodies = {}
         self._clients = set()
 
+    def pair_outstanding(self, plan, rid):
+        """Bound active + queued work before authorizing a body in an isolated pair.
+
+        Snapshot under the witness lock while holding the body handoff. Only a
+        prior body can account for engine work. With at most one prior body,
+        either delivery signal closes the same slot. This does not authorize
+        the next body or replace the fresh registry observation and HOLD.
+        """
+        require(self.phase in ("headers", "body", "finishing"))
+        require(type(plan) is CohortPlan and self._plan is plan.entries and len(self._plan) == 2)
+        require(type(rid) is str and rid in self._plan and rid not in self._bodies)
+        prior = len(self._bodies)
+        outstanding = prior - max(len(self._clients), self.delta[1])
+        require(0 <= outstanding <= prior <= 1)
+        return outstanding
+
     def observe(self, row, begin, end, *, event=None, proof=None):
         phase, self.phase = self.phase, "failed"
         require(phase != "failed")

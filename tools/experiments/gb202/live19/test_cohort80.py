@@ -8,7 +8,7 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "isolate64")]
 from cohort_overlap import cohort_overlap
 from control_slot import ControlSlot
-from control_witness import CohortWitness
+from control_witness import CohortPlan, CohortWitness
 from gateway_admission3 import Admission
 from phases import Phases
 from test_account68 import Feed
@@ -46,8 +46,9 @@ class Fixture:
         self.adm.admitted, self.adm.completed, self.adm.unknown = 7, 5, 2
         self.lease = 10, 1_000_000_000
         self.ns = 11
-        self.plan = make_plan(size) if plan is None else plan
-        self.trace = CohortWitness(PID, GEN, self.lease, *self.read(), plan=self.plan)
+        plan = make_plan(size) if plan is None else plan
+        self.plan = list(plan.entries.values()) if type(plan) is CohortPlan else plan
+        self.trace = CohortWitness(PID, GEN, self.lease, *self.read(), plan=plan)
         self.tokens = {}
         self.sent = {}
         self.observe("headers")
@@ -82,6 +83,57 @@ class Fixture:
 
 
 class Cohort80(unittest.TestCase):
+    def test_isolated_pair_body_allowance(self):
+        for reverse in (False, True):
+            for first_delivery in ("client", "gateway"):
+                with self.subTest(reverse=reverse, first_delivery=first_delivery):
+                    plan = CohortPlan(make_plan(2))
+                    f = Fixture(2, plan=plan)
+                    a, b = sorted(plan.entries, reverse=reverse)
+                    f.admit(a)
+                    f.admit(b)
+                    f.observe()
+                    bound = f.trace.pair_outstanding
+                    self.assertEqual(bound(plan, a), 0)
+                    self.assertEqual(bound(plan, b), 0)
+                    f.body(a)
+                    self.assertEqual(bound(plan, b), 1)
+                    with self.assertRaises(ValueError):
+                        bound(plan, a)
+                    with self.assertRaises(ValueError):
+                        bound(CohortPlan(make_plan(2)), b)
+                    with self.assertRaises(ValueError):
+                        bound(plan, "0" * 32)
+                    if first_delivery == "client":
+                        f.client(a)
+                        self.assertEqual(bound(plan, b), 0)
+                        f.finish(a)
+                    else:
+                        f.finish(a)
+                        self.assertEqual(bound(plan, b), 0)
+                        f.client(a)
+                    self.assertEqual(bound(plan, b), 0)
+                    f.body(b)
+                    f.finish(b)
+                    f.client(b)
+                    self.assertEqual(f.settle(), "settled")
+
+    def test_pair_allowance_never_replaces_delivery_or_extends_to_larger_groups(self):
+        for size in (2, 3):
+            plan = CohortPlan(make_plan(size))
+            f = Fixture(size, plan=plan)
+            a, b, *_ = plan.entries
+            f.admit(a)
+            f.admit(b)
+            f.body(a)
+            if size == 2:
+                self.assertEqual(f.trace.pair_outstanding(plan, b), 1)
+                f.adm.finish(f.tokens[a], False)
+                with self.assertRaises(ValueError):
+                    f.body(b)
+            with self.assertRaises(ValueError):
+                f.trace.pair_outstanding(plan, b)
+
     def test_sequential_sizes_one_through_eight(self):
         for size in range(1, 9):
             with self.subTest(size=size):
