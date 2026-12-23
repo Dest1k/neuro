@@ -1,0 +1,161 @@
+{
+  "rows": [
+    {
+      "order": [
+        1,
+        8
+      ],
+      "saved_ns": {
+        "timed_ns": 3057048,
+        "scan_wall_ns": 2796977,
+        "outside_scan_ns": 260071
+      },
+      "local_gain_pct": 82.06564880373142,
+      "width1": {
+        "width": 1,
+        "timed_ns": 6782173,
+        "scan_wall_ns": 6485977,
+        "outside_scan_ns": 296196,
+        "ack_ns": 147043,
+        "local_th_s": 151.9855289801661,
+        "held": {
+          "count": 10,
+          "min_bytes": 616562688,
+          "max_bytes": 616562688
+        }
+      },
+      "width8": {
+        "width": 8,
+        "timed_ns": 3725125,
+        "scan_wall_ns": 3689000,
+        "outside_scan_ns": 36125,
+        "ack_ns": 146682,
+        "local_th_s": 276.7134394255226,
+        "held": {
+          "count": 9,
+          "min_bytes": 616562688,
+          "max_bytes": 616562688
+        }
+      },
+      "actual_minus_forecast_ns": {
+        "timed_ns": -351659,
+        "scan_wall_ns": -267757.5,
+        "outside_scan_ns": -83901.5
+      }
+    },
+    {
+      "order": [
+        8,
+        1
+      ],
+      "saved_ns": {
+        "timed_ns": 3080976,
+        "scan_wall_ns": 2863344,
+        "outside_scan_ns": 217632
+      },
+      "local_gain_pct": 75.97285964959002,
+      "width1": {
+        "width": 1,
+        "timed_ns": 7136340,
+        "scan_wall_ns": 6824485,
+        "outside_scan_ns": 311855,
+        "ack_ns": 156724,
+        "local_th_s": 144.44269065655504,
+        "held": {
+          "count": 9,
+          "min_bytes": 616562688,
+          "max_bytes": 616562688
+        }
+      },
+      "width8": {
+        "width": 8,
+        "timed_ns": 4055364,
+        "scan_wall_ns": 3961141,
+        "outside_scan_ns": 94223,
+        "ack_ns": 147023,
+        "local_th_s": 254.17993330315107,
+        "held": {
+          "count": 9,
+          "min_bytes": 616562688,
+          "max_bytes": 616562688
+        }
+      },
+      "actual_minus_forecast_ns": {
+        "timed_ns": -21420,
+        "scan_wall_ns": 4383.5,
+        "outside_scan_ns": -25803.5
+      }
+    }
+  ],
+  "mean_saved_ns": 3069012.0,
+  "same_direction": true,
+  "completed_per_timed_arm": 32,
+  "pool_credit_measured": false,
+  "windows": [
+    {
+      "order": [
+        1,
+        8
+      ],
+      "timing_ns": {
+        "released": 6386033163,
+        "access": 6423683711,
+        "restored": 69583177328,
+        "unheld": 7026852127
+      },
+      "drained": 0,
+      "max_gap_ns": 143106249,
+      "retiring_ns": 355165618,
+      "peak_c": [
+        89,
+        89,
+        85,
+        83
+      ],
+      "min_free_mib": [
+        5642,
+        5642,
+        5642,
+        5642
+      ],
+      "after_open": {
+        "admitted": 6,
+        "completed": 6,
+        "unknown": 0
+      }
+    },
+    {
+      "order": [
+        8,
+        1
+      ],
+      "timing_ns": {
+        "released": 6270423785,
+        "access": 6311497765,
+        "restored": 37537517652,
+        "unheld": 6928732791
+      },
+      "drained": 0,
+      "max_gap_ns": 151536836,
+      "retiring_ns": 325641220,
+      "peak_c": [
+        89,
+        89,
+        84,
+        83
+      ],
+      "min_free_mib": [
+        5642,
+        5642,
+        5642,
+        5642
+      ],
+      "after_open": {
+        "admitted": 3,
+        "completed": 3,
+        "unknown": 0
+      }
+    }
+  ],
+  "forecast_source": "7ee7f3949f5570e093162a1eb388b383c7661e11"
+}
