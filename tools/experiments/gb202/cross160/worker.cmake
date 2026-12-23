@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: MIT
+# Opt-in only. Configure in a fresh directory, separate from the FLEET146 build.
+include("${CMAKE_CURRENT_LIST_DIR}/../fleet146/worker.cmake")
+
+function(cross160_worker)
+  set(here "${CMAKE_CURRENT_FUNCTION_LIST_DIR}")
+  set(out "${CMAKE_CURRENT_BINARY_DIR}")
+  set(stage "${out}/cross160-src")
+  file(MAKE_DIRECTORY "${stage}/neuro")
+  # FLEET146 regenerated the three inputs from native sources during this configure.
+  configure_file("${out}/include/neuro/inference_gate.hpp" "${stage}/neuro/inference_gate.hpp" COPYONLY)
+  configure_file("${out}/fleet146_gate.cpp" "${stage}/gate.cpp" COPYONLY)
+  configure_file("${out}/fleet146_engine.cpp" "${stage}/engine.cpp" COPYONLY)
+  foreach(delta IN ITEMS drain157/drain drain157/engine renew150/bounded)
+    if(delta STREQUAL "renew150/bounded")
+      file(RENAME "${stage}/neuro/inference_gate.hpp" "${stage}/gate.hpp")
+    endif()
+    set(diff "${here}/../${delta}.patch")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${diff}")
+    execute_process(COMMAND "${BURST137_PATCH}" --batch --forward --fuzz=0 -p1 -i "${diff}"
+                    WORKING_DIRECTORY "${stage}" COMMAND_ERROR_IS_FATAL ANY)
+  endforeach()
+  file(COPY_FILE "${stage}/gate.hpp" "${out}/include/neuro/inference_gate.hpp")
+  file(COPY_FILE "${stage}/gate.cpp" "${out}/fleet146_gate.cpp")
+  file(COPY_FILE "${stage}/engine.cpp" "${out}/fleet146_engine.cpp")
+  target_include_directories(fleet146_engine PRIVATE "${here}/../drain157")
+  if(NEURO_ENABLE_CUDA)
+    set_target_properties(fleet146_miner PROPERTIES OUTPUT_NAME cross160_miner)
+  else()
+    add_executable(cross160_test EXCLUDE_FROM_ALL "${here}/cross.cpp" "${out}/fleet146_gate.cpp")
+    target_include_directories(cross160_test BEFORE PRIVATE "${out}/include" native/include)
+    target_link_options(cross160_test PRIVATE
+      -Wl,--wrap=_ZNSt6chrono3_V212steady_clock3nowEv,--wrap=_ZNSt6chrono3_V212system_clock3nowEv)
+  endif()
+endfunction()
+cmake_language(DEFER CALL cross160_worker)
