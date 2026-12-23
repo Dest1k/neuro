@@ -1,0 +1,51 @@
+# SPDX-License-Identifier: MIT
+# Isolated width-32 candidate built beside the reviewed FLEET146 control.
+include("${CMAKE_CURRENT_LIST_DIR}/../settle166/worker.cmake")
+
+function(active209_worker)
+  set(here "${CMAKE_CURRENT_FUNCTION_LIST_DIR}")
+  set(out "${CMAKE_CURRENT_BINARY_DIR}")
+  file(READ "${out}/fleet146_engine.cpp" unit)
+  set(anchor "const unsigned width = options.gate->full_duty() ? 16u : 1u;")
+  set(replacement "const unsigned width = options.gate->full_duty() ? 32u : 1u;")
+  string(REPLACE "${anchor}" "${replacement}" changed "${unit}")
+  if(changed STREQUAL unit)
+    message(FATAL_ERROR "ACTIVE209 width anchor not found")
+  endif()
+  file(WRITE "${out}/active209_engine.cpp" "${changed}")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+               "${here}/worker.cmake" "${out}/fleet146_engine.cpp"
+               "${here}/../settle166/test_engine.cpp")
+  add_library(active209_engine STATIC EXCLUDE_FROM_ALL
+              "${out}/fleet146_ledger.cpp" "${out}/fleet146_gate.cpp" "${out}/active209_engine.cpp")
+  target_include_directories(active209_engine BEFORE PUBLIC "${out}/include" native/include PRIVATE native/host)
+  target_include_directories(active209_engine PRIVATE "${here}/../drain157")
+  target_link_libraries(active209_engine PUBLIC neuro_mining_job neuro_blake3 neuro_pool_session)
+  if(NEURO_ENABLE_CUDA)
+    add_executable(active209_miner EXCLUDE_FROM_ALL "${out}/fleet146_miner.cpp"
+                   native/host/miner_console.cpp native/host/miner_telemetry.cpp)
+    target_include_directories(active209_miner BEFORE PRIVATE "${out}/include"
+                               "${here}/../live19" native/host)
+    target_compile_definitions(active209_miner PRIVATE NEURO_MINER_CUDA=1)
+    target_link_libraries(active209_miner PRIVATE active209_engine neuro_mining_cuda)
+  else()
+    file(READ "${here}/../settle166/test_engine.cpp" settle_unit)
+    string(REPLACE "\"../../../../native/tests/miner_engine_test.cpp\""
+                   "\"${CMAKE_SOURCE_DIR}/native/tests/miner_engine_test.cpp\"" settle_unit "${settle_unit}")
+    string(REPLACE "opt.max_attempts = 16;" "opt.max_attempts = 32;" settle_unit "${settle_unit}")
+    string(REPLACE "count == 16" "count == 32" settle_unit "${settle_unit}")
+    string(REPLACE "stats.cancelled == 14" "stats.cancelled == 30" settle_unit "${settle_unit}")
+    string(REPLACE "\"next\") == 16" "\"next\") == 32" settle_unit "${settle_unit}")
+    string(REPLACE "backend ? 15u : 14u" "backend ? 31u : 30u" settle_unit "${settle_unit}")
+    string(REPLACE "unsigned i = 16; i < 64" "unsigned i = 32; i < 64" settle_unit "${settle_unit}")
+    string(REPLACE "SETTLE166 PASS " "ACTIVE209 SETTLE PASS " settle_unit "${settle_unit}")
+    file(WRITE "${out}/active209_settle.cpp" "${settle_unit}")
+    add_executable(active209_settle_test EXCLUDE_FROM_ALL "${out}/active209_settle.cpp")
+    target_include_directories(active209_settle_test BEFORE PRIVATE "${out}/include" native)
+    target_link_libraries(active209_settle_test PRIVATE active209_engine)
+    add_executable(active209_test EXCLUDE_FROM_ALL "${here}/test_engine.cpp")
+    target_include_directories(active209_test BEFORE PRIVATE "${out}/include" native)
+    target_link_libraries(active209_test PRIVATE active209_engine)
+  endif()
+endfunction()
+cmake_language(DEFER CALL active209_worker)
