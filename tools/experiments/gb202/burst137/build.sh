@@ -7,9 +7,14 @@ dir=tools/experiments/gb202/burst137
 args=(-DCMAKE_BUILD_TYPE=Release -DCMAKE_SKIP_RPATH=ON -DNEURO_ENABLE_PROOF=ON
       "-DCMAKE_PROJECT_INCLUDE=$PWD/$dir/probe.cmake")
 case "$1" in
+  cut-host|cut-gpu) probe=cut138; args+=(-DNEURO_CUT138=ON) ;;
+  host|gpu) probe=burst137; args+=(-DNEURO_CUT138=OFF) ;;
+  *) exit 2 ;;
+esac
+case "${1#cut-}" in
   host)
     args+=(-DNEURO_ENABLE_CUDA=OFF)
-    targets=(burst137_host)
+    targets=("${probe}_host")
     ;;
   gpu)
     nv="${SYSROOT:?}/usr/local/cuda-13.0"
@@ -21,7 +26,7 @@ case "$1" in
            "-DCMAKE_CUDA_COMPILER=$nv/bin/nvcc" "-DOPENSSL_ROOT_DIR=$SYSROOT/usr"
            "-DOPENSSL_INCLUDE_DIR=$SYSROOT/usr/include" "-DOPENSSL_SSL_LIBRARY=$lib/libssl.so"
            "-DOPENSSL_CRYPTO_LIBRARY=$lib/libcrypto.so")
-    targets=(burst137)
+    targets=("$probe")
     ;;
   *) exit 2 ;;
 esac

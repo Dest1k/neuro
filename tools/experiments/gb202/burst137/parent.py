@@ -11,12 +11,18 @@ import sys
 
 def main():
     if len(sys.argv) != 7 or not sys.flags.isolated or not sys.dont_write_bytecode:
-        raise ValueError("isolated interpreter, mode, binary, digest private output and two widths required")
+        raise ValueError("isolated interpreter, mode, binary, digest private output and pair parameters required")
     mode, image, digest, scratch, first, second = sys.argv[1:]
-    if ((first == "1") == (second == "1") or
-            not {first, second} <= {"1", "2", "4", "8", "16"}):
-        raise ValueError("invalid width pair")
-    name = {"--simulate": "burst137_host", "--isolated-pair": "burst137"}[mode]
+    if mode in ("--simulate-cut", "--isolated-cut"):
+        if first not in {"2", "4", "8", "16"} or second not in {str(n) for n in range(1, int(first))}:
+            raise ValueError("invalid width or interruption point")
+        mode = "--simulate" if mode == "--simulate-cut" else "--isolated-pair"
+        name = "cut138_host" if mode == "--simulate" else "cut138"
+    else:
+        if ((first == "1") == (second == "1") or
+                not {first, second} <= {"1", "2", "4", "8", "16"}):
+            raise ValueError("invalid width pair")
+        name = {"--simulate": "burst137_host", "--isolated-pair": "burst137"}[mode]
     binary, path = Path(image), Path(scratch)
     if (not binary.is_absolute() or binary.name != name or binary.resolve(strict=True) != binary
             or not binary.is_file() or not path.is_absolute() or path.parent.resolve() != path.parent

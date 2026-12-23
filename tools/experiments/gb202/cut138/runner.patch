@@ -1,0 +1,109 @@
+--- buffer17/runner.cpp
++++ cut138/runner.cpp
+@@ -4,0 +5 @@
++#include "interrupt.hpp"
+@@ -18,2 +19,2 @@
+-constexpr unsigned width = 2, boundary = 16, limit = 64;
+-constexpr char scope[] = "offline-buffer17";
++constexpr unsigned boundary = 16, limit = 64;
++constexpr char scope[] = "offline-cut138";
+@@ -21 +22 @@
+-static_assert(width <= batch_capacity(shape) && limit == neuro::pearl::max_attempts);
++static_assert(16 <= batch_capacity(shape) && limit == neuro::pearl::max_attempts);
+@@ -23,0 +25 @@
++struct LostRace {};
+@@ -24,0 +27 @@
++    unsigned width{}, prefix{};
+@@ -97 +100,3 @@
+-Trace arm(const Worker& worker, const fs::path& path, const Job& job, const MinerPlan& initial, bool release) {
++Trace arm(const Worker& worker, const fs::path& path, const Job& job, const MinerPlan& initial,
++          unsigned width, unsigned prefix) {
++    constexpr bool release = false;
+@@ -98,0 +104,2 @@
++    t.width = width;
++    t.prefix = prefix;
+@@ -105 +112,3 @@
+-    for (unsigned base = 0; base < limit; base += width) {
++    const auto submit = [&](unsigned base, unsigned size, unsigned stop_after) {
++        require(base == boundary ? (size == width && stop_after == prefix)
++                                 : (size == 2 && !stop_after), "unexpected cut");
+@@ -126 +135 @@
+-        for (unsigned slot = 0; slot < width; ++slot) {
++        for (unsigned slot = 0; slot < size; ++slot) {
+@@ -134 +143 @@
+-            require(count == width, "width changed");
++            require(count == size, "width changed");
+@@ -136 +145 @@
+-                if (at_boundary && pulled == 1) ctrl.interrupt();
++                if (at_boundary && pulled == stop_after) ctrl.interrupt();
+@@ -141 +150 @@
+-                if (at_boundary && pulled == 1) {
++                if (at_boundary && pulled == stop_after) {
+@@ -182 +191 @@
+-        auto results = coordinator.run_batch(ticket, plan.seed, base, width, run,
++        auto results = coordinator.run_batch(ticket, plan.seed, base, size, run,
+@@ -188 +197 @@
+-        require(results.size() == width && pulled == width - unsigned(at_boundary) &&
++        require(results.size() == size && pulled == (at_boundary ? prefix : size) &&
+@@ -190 +199 @@
+-        for (unsigned slot = 0; slot < width; ++slot) {
++        for (unsigned slot = 0; slot < size; ++slot) {
+@@ -200 +209 @@
+-                require(at_boundary && slot == 1 && r.status == Status::cancelled &&
++                require(at_boundary && slot >= prefix && r.status == Status::cancelled &&
+@@ -202 +211 @@
+-                t.cancel_start = now();
++                if (slot == prefix) t.cancel_start = now();
+@@ -216 +225 @@
+-                return t;
++                throw LostRace{};
+@@ -235 +244,3 @@
+-    }
++        return delivered;
++    };
++    const auto completed = cut138::dispatch(width, prefix, submit);
+@@ -238 +249 @@
+-            t.cancelled == 1 && t.blocked == t.cancelled &&
++            t.delivered == completed && t.cancelled == width - prefix && t.blocked == 1 &&
+@@ -249 +260,2 @@
+-    std::cout << "{\"first_index\":" << boundary + width << ",\"reserved\":" << limit
++    std::cout << "{\"first_index\":" << boundary + t.width
++              << ",\"width\":" << t.width << ",\"prefix\":" << t.prefix << ",\"reserved\":" << limit
+@@ -308 +320,7 @@
+-    require(argc == 3 && std::string(argv[1]) == mode, "wrong mode or arguments");
++    require(argc == 5 && std::string(argv[1]) == mode, "wrong mode or arguments");
++    const auto parse = [](const std::string& value) {
++        for (unsigned n = 1; n <= 16; ++n) if (value == std::to_string(n)) return n;
++        throw std::invalid_argument("width or prefix");
++    };
++    const auto width = parse(argv[3]), prefix = parse(argv[4]);
++    require((width == 2 || width == 4 || width == 8 || width == 16) && prefix < width, "invalid cut");
+@@ -329 +347 @@
+-    for (auto name : {"keep", "release"})
++    for (auto name : {"first", "second"})
+@@ -331,4 +349,8 @@
+-    const auto a = arm(worker, dir / "keep", job, initial, false);
+-    if (!a.pending) { worker.retire(); return 3; }
+-    const auto b = arm(worker, dir / "release", job, initial, true);
+-    if (!b.pending) { worker.retire(); return 3; }
++    Trace a, b;
++    try {
++        a = arm(worker, dir / "first", job, initial, 2, 1);
++        b = arm(worker, dir / "second", job, initial, width, prefix);
++    } catch (const LostRace&) {
++        worker.retire();
++        return 3;
++    }
+@@ -337,3 +359,3 @@
+-    std::cout << "{\"schema\":\"neuro.buffer17.v1\",\"backend\":\"" << backend
+-              << "\",\"pid\":" << getpid() << ",\"width\":" << width
+-              << ",\"cut_index\":" << boundary << ",\"shape\":[1536,5120,4096],\"keep\":";
++    std::cout << "{\"schema\":\"neuro.cut138.v1\",\"backend\":\"" << backend
++              << "\",\"pid\":" << getpid()
++              << ",\"cut_index\":" << boundary << ",\"shape\":[1536,5120,4096],\"first\":";
+@@ -341 +363 @@
+-    std::cout << ",\"release\":";
++    std::cout << ",\"second\":";
+@@ -347 +369 @@
+-    std::cerr << "buffer17: " << e.what() << '\n';
++    std::cerr << "cut138: " << e.what() << '\n';
