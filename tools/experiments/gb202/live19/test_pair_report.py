@@ -1,4 +1,6 @@
 """Synthetic timestamps and counts, never a GPU or a control request."""
+from fractions import Fraction
+from itertools import product
 from pathlib import Path
 import sys
 import unittest
@@ -7,6 +9,7 @@ here = Path(__file__).resolve().parent
 sys.path[:0] = [str(here), str(here.parent / "isolate64"), str(here.parents[2])]
 from fleet_drain import _record_bytes
 from pair_report import client_ns, compare_ns, handoff_ns, local_rates
+from rate_parts import rate_parts
 
 
 def delivered_client(origin, wait):
@@ -21,6 +24,32 @@ def delivered_client(origin, wait):
 
 
 class PairReport(unittest.TestCase):
+    def test_exact_elapsed_rate_changes(self):
+        samples = [dict(work=w, active_ns=t, elapsed_ns=t+p)
+                   for w, t, p in product((0, 7, 2**64+1), (1, 13, 10**9), (0, 2, 10**9))]
+        for a, b in product(samples, repeat=2):
+            before = a.copy(), b.copy()
+            parts = rate_parts(a, b)
+            self.assertEqual(parts, {k: -v for k, v in rate_parts(b, a).items()})
+            self.assertTrue(all(type(v) is Fraction for v in parts.values()))
+            # Compare both ways of changing one factor at a time.
+            def at(x, y):
+                return Fraction(x["work"] * 10**9 * y["active_ns"],
+                                x["active_ns"] * y["elapsed_ns"])
+            self.assertEqual(parts["delta"], at(b, b) - at(a, a))
+            self.assertEqual(2 * parts["active_effect"],
+                             at(b, a) - at(a, a) + at(b, b) - at(a, b))
+            self.assertEqual(parts["active_effect"] + parts["duty_effect"], parts["delta"])
+            self.assertEqual(before, (a, b))
+
+    def test_invalid_rate_inputs(self):
+        ok = dict(work=10, active_ns=1, elapsed_ns=2)
+        for bad in (None, {}, dict(ok, work=-1), dict(ok, work=True), dict(ok, active_ns=0),
+                    dict(ok, active_ns=3), dict(ok, active_ns=True), dict(ok, elapsed_ns=2.0)):
+            for a, b in ((bad, ok), (ok, bad)):
+                with self.assertRaises(ValueError):
+                    rate_parts(a, b)
+
     def test_wait_is_visible_to_client(self):
         base, shared = delivered_client(300, 10), delivered_client(9000, 40)
         delta = compare_ns(base, shared)

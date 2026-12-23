@@ -1,0 +1,357 @@
+{
+  "differences": {
+    "B16_minus_A19": {
+      "content_first_ns": -71185990,
+      "decode_delta_ns": "712492.00000000000",
+      "e2e_delta_ns": "-60413599.02000000000",
+      "finish_ns": -69723845,
+      "prefill_delta_ns": "-54022580.997000000000",
+      "queue_delta_ns": "-7322.0289776000000000"
+    }
+  },
+  "order": [
+    "A19",
+    "B16"
+  ],
+  "series": {
+    "A19": {
+      "access_ns": 6408576283,
+      "cache": 256,
+      "checks": "fcb83db0ef718d182f0ce289760e604a79a9c7e8e06ce5787af68271e6f9b286",
+      "client_finish_to_settled_ns": 198363927,
+      "client_ns": {
+        "body_ns": 188684828,
+        "content_first_ns": 1126273044,
+        "content_last_ns": 1447800928,
+        "done_ns": 1449349764,
+        "eof_ns": 1453476612,
+        "finish_ns": 1453619531,
+        "headers_ns": 243199538,
+        "headers_sent_ns": 141393,
+        "interim_ns": 1959208,
+        "sent_ns": 188731838
+      },
+      "content": "8fde6d00e54b345c2a5e26caa2df48ab750cb2b336c476ff21269f266c154f5d",
+      "engine_delta": {
+        "e2e_request_latency_seconds_count": "1.0",
+        "e2e_request_latency_seconds_sum": "1.20263552666",
+        "generation_tokens_total": "192",
+        "inter_token_latency_seconds_count": "32",
+        "inter_token_latency_seconds_sum": "0.32492815001",
+        "num_preemptions_total": "0.0",
+        "prompt_tokens_total": "371",
+        "request_decode_time_seconds_count": "1.0",
+        "request_decode_time_seconds_sum": "0.32492815002",
+        "request_generation_tokens_count": "1.0",
+        "request_generation_tokens_sum": "192",
+        "request_prefill_time_seconds_count": "1.0",
+        "request_prefill_time_seconds_sum": "0.867238884996",
+        "request_queue_time_seconds_count": "1.0",
+        "request_queue_time_seconds_sum": "0.0000682600075379",
+        "request_time_per_output_token_seconds_count": "1.0",
+        "request_time_per_output_token_seconds_sum": "0.00170119450271",
+        "time_to_first_token_seconds_count": "1.0",
+        "time_to_first_token_seconds_sum": "0.87877178192"
+      },
+      "hardware": {
+        "count": 157,
+        "max_gap_ns": 142531050,
+        "min_free": [
+          5642,
+          5642,
+          5642,
+          5642
+        ],
+        "peak": [
+          89,
+          89,
+          86,
+          82
+        ],
+        "retiring_gap_ns": 344299781,
+        "sm_mhz": [
+          427,
+          2827
+        ]
+      },
+      "profile": "7bb88136820be2449e105273a7f87458b5f48ddb60369520e6908239dfc3d137",
+      "restored_ns": 25574861267,
+      "settled_isolation": {
+        "list_ns": 168269322,
+        "total_ns": 169413384,
+        "validate_ns": 1144062
+      },
+      "source_sha256": "b10dbf596abb73f5a4b01c23b1ed817ccae7b6d1afdd8d214d8e629317cf0a5c",
+      "stream_gaps_ns": [
+        13687067,
+        11975581,
+        10174014,
+        11043765,
+        9888317,
+        11944472,
+        9519398,
+        10228160,
+        10277626,
+        10302168,
+        10273494,
+        10272812,
+        10771173,
+        9272353,
+        9498928,
+        9666116,
+        9449816,
+        10129264,
+        9146480,
+        9588470,
+        9450393,
+        9339960,
+        10040229,
+        9543326,
+        8764322,
+        9147968,
+        9339876,
+        11534080,
+        9542826,
+        9360568,
+        9217402,
+        9137460
+      ],
+      "stream_summary": {
+        "count": 32,
+        "early_ns": 168795444,
+        "late_ns": 152732440,
+        "max_ns": 13687067,
+        "median_ns": 9627293.0,
+        "rest_ns": 307840817,
+        "total_ns": 321527884
+      },
+      "usage": [
+        371,
+        192
+      ],
+      "verification_spans_ns": {
+        "delivered": 881252,
+        "final_read": 732012,
+        "firewall": 176221932,
+        "metrics": 23285392,
+        "parallel": 177603263,
+        "status_after": 16331604,
+        "status_before": 18393301,
+        "timer": 45060670,
+        "verifier": 44130325,
+        "wait": 474916
+      }
+    },
+    "B16": {
+      "access_ns": 9187298209,
+      "cache": 256,
+      "checks": "fcb83db0ef718d182f0ce289760e604a79a9c7e8e06ce5787af68271e6f9b286",
+      "client_finish_to_settled_ns": 231952795,
+      "client_ns": {
+        "body_ns": 186786600,
+        "content_first_ns": 1055087054,
+        "content_last_ns": 1377542041,
+        "done_ns": 1379178452,
+        "eof_ns": 1383774420,
+        "finish_ns": 1383895686,
+        "headers_ns": 233227681,
+        "headers_sent_ns": 121092,
+        "interim_ns": 1303916,
+        "sent_ns": 186833772
+      },
+      "content": "8fde6d00e54b345c2a5e26caa2df48ab750cb2b336c476ff21269f266c154f5d",
+      "engine_delta": {
+        "e2e_request_latency_seconds_count": "1.0",
+        "e2e_request_latency_seconds_sum": "1.14222192764",
+        "generation_tokens_total": "192",
+        "inter_token_latency_seconds_count": "32",
+        "inter_token_latency_seconds_sum": "0.32564064203",
+        "num_preemptions_total": "0.0",
+        "prompt_tokens_total": "371",
+        "request_decode_time_seconds_count": "1.0",
+        "request_decode_time_seconds_sum": "0.32564064202",
+        "request_generation_tokens_count": "1.0",
+        "request_generation_tokens_sum": "192",
+        "request_prefill_time_seconds_count": "1.0",
+        "request_prefill_time_seconds_sum": "0.813216303999",
+        "request_queue_time_seconds_count": "1.0",
+        "request_queue_time_seconds_sum": "0.0000609379785603",
+        "request_time_per_output_token_seconds_count": "1.0",
+        "request_time_per_output_token_seconds_sum": "0.00170492482737",
+        "time_to_first_token_seconds_count": "1.0",
+        "time_to_first_token_seconds_sum": "0.817718029022"
+      },
+      "fresh88": {
+        "engine_ns": 59467160,
+        "engine_tail_ns": 0,
+        "isolation_ns": 162880352,
+        "isolation_tail_ns": 103098928,
+        "outside_ns": 3979372,
+        "overlap_ns": 59467160,
+        "parts_ns": {
+          "between_branches": 0,
+          "dispatch": 532327,
+          "isolation_only": 103413192,
+          "join": 278924,
+          "marker_after": 226452,
+          "marker_before": 364953,
+          "metrics": 24052651,
+          "protect_after": 543688,
+          "protect_before": 526394,
+          "settled_after": 737508,
+          "settled_before": 769126,
+          "status_after": 17316824,
+          "status_before": 18097685
+        },
+        "total_ns": 166859724
+      },
+      "fresh88_relative_ns": {
+        "begin": 0,
+        "end": 166859724,
+        "engine_start": 2507064,
+        "isolation_end": 165073152,
+        "isolation_listed": 164110296,
+        "isolation_start": 2192800,
+        "joined": 165352076,
+        "marker": 1660473,
+        "marker_after": 166316036,
+        "metrics": 44657400,
+        "protected": 526394,
+        "settled": 1295520,
+        "settled_after": 166089584,
+        "status_after": 61974224,
+        "status_before": 20604749
+      },
+      "fresh_isolation": {
+        "list_ns": 161917496,
+        "total_ns": 162880352,
+        "validate_ns": 962856
+      },
+      "hardware": {
+        "count": 261,
+        "max_gap_ns": 144100676,
+        "min_free": [
+          5642,
+          5642,
+          5642,
+          5642
+        ],
+        "peak": [
+          89,
+          89,
+          86,
+          83
+        ],
+        "retiring_gap_ns": 300433530,
+        "sm_mhz": [
+          277,
+          2835
+        ]
+      },
+      "profile": "7bb88136820be2449e105273a7f87458b5f48ddb60369520e6908239dfc3d137",
+      "replay": {
+        "active_ns": 936626579,
+        "classified_cancelled": 2,
+        "classified_completions": 3186,
+        "classified_rates": {
+          "active_th_s": 109.5722092869628,
+          "elapsed_th_s": 24.956632000150783
+        },
+        "classified_tiles": 195747840,
+        "elapsed_ns": 4112263367,
+        "every_miss_recomputed": false,
+        "independent_credit": false,
+        "ledger_sha256": "2789c35d97bdc014b6f29ad5f35dd419045723dbb070d9b6e1c46c13b7052348",
+        "pool_acceptance_checked": false,
+        "result_sha256": "e4ed5e2287e99f21868165ea2c2890a6078b6864ee53dc644e1291d8ae563c82"
+      },
+      "restored_ns": 27808940111,
+      "settled_isolation": {
+        "list_ns": 171969267,
+        "total_ns": 173145793,
+        "validate_ns": 1176526
+      },
+      "settled_to_fresh_ns": 8768211,
+      "source_sha256": "8ca673d5c99fc67bba0e92af3ebbc70bc2cf3248f9ccc9b249a910c3d7becf70",
+      "stream_gaps_ns": [
+        13784562,
+        12572280,
+        10319590,
+        10382782,
+        10282192,
+        9953820,
+        10667636,
+        9668668,
+        10142708,
+        9966954,
+        10525802,
+        9947964,
+        10986854,
+        9842310,
+        10299144,
+        9925924,
+        10093357,
+        10069903,
+        9989612,
+        10274680,
+        9080144,
+        9426096,
+        8882192,
+        9234666,
+        8841520,
+        9384198,
+        9182552,
+        9361184,
+        9537132,
+        9823601,
+        10150127,
+        9854833
+      ],
+      "stream_summary": {
+        "count": 32,
+        "early_ns": 169269190,
+        "late_ns": 153185797,
+        "max_ns": 13784562,
+        "median_ns": 9960387.0,
+        "rest_ns": 308670425,
+        "total_ns": 322454987
+      },
+      "success_sha256": "00fa77fc1a27a8792540c83169d7f453b1daa450c08cc9f109aaa48b440e0a53",
+      "usage": [
+        371,
+        192
+      ],
+      "verification_spans_ns": {
+        "delivered": 986052,
+        "final_read": 781680,
+        "firewall": 176482896,
+        "metrics": 24241376,
+        "parallel": 178193920,
+        "status_after": 17488034,
+        "status_before": 19378800,
+        "timer": 40753928,
+        "verifier": 39239133,
+        "wait": 32949512
+      },
+      "worker": {
+        "active_ns": 936626579,
+        "checked_progress_tiles": 195747840,
+        "elapsed_ns": 4112263367,
+        "fresh_check_ns": 166906240,
+        "handoff_ns": {
+          "grant_to_first": 18016307,
+          "outstanding_work": 232288,
+          "settled_to_first": 189507036,
+          "settled_to_grant": 171490729,
+          "to_ack": 293979,
+          "to_read": 390724
+        },
+        "hold_first": 37,
+        "hold_last": 68,
+        "hold_tiles": 144445440,
+        "independent_credit": false,
+        "next_grant": 69
+      }
+    }
+  }
+}
