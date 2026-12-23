@@ -1,4 +1,4 @@
-"""CPU qualification of the GPU0 body fence for one serialized publisher.
+"""CPU qualification of a multi-GPU body fence for one serialized publisher.
 
 Use a separate After100 with this callable for each body. Retain the tickets
 until every delivery and engine idle. The caller owns authorization, deadlines,
@@ -16,15 +16,39 @@ from hold_suffix import check_suffix
 
 
 class GroupHold:
-    def __init__(self, count):
+    def __init__(self, count, *, ranks=("0",)):
         if type(count) is not int or not 1 <= count <= 8:
             raise ValueError("invalid cohort size")
+        if type(ranks) is not tuple or ranks not in (
+                ("0",), ("0", "1"), ("0", "1", "2", "3")):
+            raise ValueError("unsupported ranks")
+        self.ranks = ranks
         self.remaining = count
         self.failed = False
         self.first = None
         self.tickets = ()
         self.exchanging = False
         self._serial_phases = None
+
+    def invalidate(self):
+        """Keep all pending tickets on HOLD if the bridge rejected evidence."""
+        self.failed = True
+
+    def _rank_identity(self, outputs, generations):
+        try:
+            if tuple(outputs) != self.ranks or tuple(generations) != self.ranks:
+                return None
+            if len(set(generations.values())) != len(self.ranks):
+                return None
+            return tuple((key, outputs[key], generations[key]) for key in self.ranks)
+        except (TypeError, AttributeError, KeyError):
+            return None
+
+    def _has_rank_keys(self, mapping):
+        try:
+            return set(mapping.keys()) == set(self.ranks)
+        except (TypeError, AttributeError):
+            return False
 
     def exchange(self, phases, bridge, rid, body, *, t100, until, write, response):
         """One serial client, called only after its complete HTTP 100.
@@ -100,16 +124,18 @@ class GroupHold:
         if self.failed or not self.remaining:
             raise RuntimeError("spent cohort")
         self.failed = True
-        if gate.failed or list(outputs) != ["0"] or list(generations) != ["0"]:
-            raise ValueError("expected a live GPU0 publisher")
-        identity = (outputs["0"], generations["0"])
+        identity = self._rank_identity(outputs, generations)
+        if gate.failed or identity is None:
+            raise ValueError("expected a live ranked publisher")
         if self.first is None:
             ticket, reads = hold_for_body(gate, observer, frames, outputs, generations,
                                           deadline_ns=deadline_ns, check=check)
+            if not self._has_rank_keys(reads):
+                raise RuntimeError("incomplete initial HOLD reads")
             self.source = gate, observer, frames
             self.identity = identity
             self.first = len(frames) - 1
-            self.initial = deepcopy(reads["0"])
+            self.initial = deepcopy(reads)
         else:
             if (self.identity != identity or any(a is not b for a, b in
                     zip(self.source, (gate, observer, frames), strict=True))
@@ -123,37 +149,51 @@ class GroupHold:
             ticket, = gate.arrive()
             frame = frames[-1]
             if (gate.failed or len(frames) != before + 1 or ticket.epoch != self.epoch + 1
-                    or frame["epoch"] != ticket.epoch or frame["duty"] != [0]
+                    or frame["epoch"] != ticket.epoch
+                    or frame.get("duty") != [0] * len(self.ranks)
                     or frame["start_ns"] < ticket.request_in_ns
                     or any(f["epoch"] not in (None, self.epoch) for f in frames[self.end:before])):
                 raise ValueError("unexpected cohort publication")
             locked = deepcopy(frames[self.first:])
+            if any(not self._has_rank_keys(item.get("sequences")) for item in locked):
+                raise ValueError("missing cohort rank sequences")
+            if any(item.get("duty") != [0] * len(self.ranks) for item in locked):
+                raise ValueError("non-zero cohort duty")
             limit = min(deadline_ns, frame["start_ns"] + _NIF1_TTL_NS)
             reads = {}
             observer.wait((limit - perf_counter_ns()) / 1e9, frame["sequences"], reads,
                           return_when_ready=True)
-            if reads.keys() != outputs.keys():
+            if not self._has_rank_keys(reads):
                 raise TimeoutError("missing cohort ACK")
-            commands = _commands(frames, 0, "0")
-            output = _read_output(identity[0])
-            events, snapshots = _record_bytes(output, commands, generation=identity[1])
-            first = locked[0]["sequences"]["0"]
-            last = frame["sequences"]["0"]
-            check_suffix(commands, snapshots, first, last, self.initial["tiles"])
-            checked_read(output, self.initial, first, self.initial["ack_ns"], limit - 1)
+            # A single wait and a single absolute deadline cover all ranks.
+            for index, (key, path, generation) in enumerate(identity):
+                if perf_counter_ns() >= limit:
+                    raise TimeoutError("expired cohort HOLD")
+                commands = _commands(frames, index, key)
+                output = _read_output(path)
+                events, snapshots = _record_bytes(output, commands, generation=generation)
+                first = locked[0]["sequences"][key]
+                last = frame["sequences"][key]
+                check_suffix(commands, snapshots, first, last, self.initial[key]["tiles"])
+                checked_read(output, self.initial[key], first,
+                             self.initial[key]["ack_ns"], limit - 1)
+                for item in locked:
+                    seq = item["sequences"][key]
+                    seen, _, _, done, ack = events[seq]
+                    _check_hold_ack(item, key, seen, ack)
+                checked_read(output, reads[key], last, max(ack, frame["end_ns"]), limit - 1)
+                reads[key].update(ack_ns=ack, done_ns=done, tiles=snapshots[last])
             for previous, current in zip(locked, locked[1:]):
                 if current["start_ns"] - previous["start_ns"] >= _NIF1_TTL_NS:
                     raise TimeoutError("gap in HOLD evidence")
-            for item in locked:
-                seq = item["sequences"]["0"]
-                seen, _, _, done, ack = events[seq]
-                _check_hold_ack(item, "0", seen, ack)
-            checked_read(output, reads["0"], last, max(ack, frame["end_ns"]), limit - 1)
-            reads["0"].update(ack_ns=ack, done_ns=done, tiles=snapshots[last])
-            if (check() is not True or gate.failed or frames[-1] is not frame
-                    or frames[self.first:] != locked or perf_counter_ns() >= limit):
+            # The observer owned this mutable dict. Pin each receipt across
+            # the last operator check just as we pin the publication history.
+            evidence = deepcopy(reads)
+            if (perf_counter_ns() >= limit or check() is not True or gate.failed
+                    or frames[-1] is not frame or frames[self.first:] != locked
+                    or reads != evidence or perf_counter_ns() >= limit):
                 raise RuntimeError("unverified cohort HOLD")
-        if outputs != {"0": identity[0]} or generations != {"0": identity[1]}:
+        if self._rank_identity(outputs, generations) != identity:
             raise ValueError("worker changed during HOLD")
         # A premature end at zero duty leaves no trace in the frame history.
         self.tickets += (ticket,)
