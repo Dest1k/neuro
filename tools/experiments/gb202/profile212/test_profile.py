@@ -55,6 +55,43 @@ class Profile(unittest.TestCase):
             with self.assertRaises(ValueError):
                 report(root)
 
+    def test_match_common_minute(self):
+        from matched import minute
+        from test_measure_steady import run_data
+
+        meta, rows = run_data()
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            worker = root / "worker-preserved"
+            (root / "preserved").mkdir()
+            meta.update(output_sha256={}, exe_sha256="synthetic")
+            for key, series in rows.items():
+                meta["phases"][2]["workers"][key]["ack_tiles"] *= 61440
+                (worker / key).mkdir(parents=True)
+                raw = b"".join(b"NPROG1 %d %d %d\n" % (t, count * 61440, duty)
+                               for t, count, duty in series) + self.row
+                (worker / key / "output").write_bytes(raw)
+                meta["output_sha256"][key] = hashlib.sha256(raw).hexdigest()
+
+            def bind():
+                data = json.dumps(meta).encode()
+                (worker / "result.json").write_bytes(data)
+                stop = dict(sha256=hashlib.sha256(data).hexdigest(),
+                            output_sha256=meta["output_sha256"])
+                (root / "preserved/wstop.json").write_text(json.dumps(stop))
+
+            bind()
+            self.assertEqual(minute(root, profile=True)["profile"]["completed"], 4)
+            path = worker / "3" / "output"
+            for left, right in ((b"12000000001", b"1000000000"),
+                                (b"12010000001", b"16010000001")):
+                new = raw.replace(left, right)
+                path.write_bytes(new)
+                meta["output_sha256"]["3"] = hashlib.sha256(new).hexdigest()
+                bind()
+                with self.assertRaises(ValueError):
+                    minute(root, profile=True)
+
     def test_quad1_b39(self):
         ref = sum(t * 524288 / s / 1e12 for t, s in (
             (26994278400, 49.946381), (26058424320, 49.943695),
