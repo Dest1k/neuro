@@ -1,0 +1,4 @@
+{"variant":"ordinary","scenario":"series_start","finish_cancelled_calls":16,"cancel_suffix_calls":0,"rename_calls":16,"fsync_calls":32,"attempts":0,"misses":0,"cancelled":16,"tiles":0,"next":16,"ack_tiles":0,"has_resume":false}
+{"variant":"ordinary","scenario":"after_full","finish_cancelled_calls":16,"cancel_suffix_calls":0,"rename_calls":16,"fsync_calls":32,"attempts":16,"misses":16,"cancelled":16,"tiles":983040,"next":32,"ack_tiles":983040,"has_resume":false}
+{"variant":"recur163","scenario":"series_start","finish_cancelled_calls":16,"cancel_suffix_calls":0,"rename_calls":16,"fsync_calls":32,"attempts":0,"misses":0,"cancelled":16,"tiles":0,"next":16,"ack_tiles":0,"has_resume":false}
+{"variant":"recur163","scenario":"after_full","finish_cancelled_calls":0,"cancel_suffix_calls":1,"rename_calls":1,"fsync_calls":2,"attempts":16,"misses":16,"cancelled":16,"tiles":983040,"next":32,"ack_tiles":983040,"has_resume":false}
