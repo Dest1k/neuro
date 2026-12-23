@@ -21,6 +21,16 @@ for patchfile in drain engine; do
     patch --batch -s --fuzz=0 -d "$tmp" -p1 < "$here/$patchfile.patch"
 done
 
+case ${1:-} in
+    --mixed)
+        cp "$tmp/neuro/inference_gate.hpp" "$tmp/gate.hpp"
+        patch --batch -s --fuzz=0 -d "$tmp" -p1 < "$here/../renew150/bounded.patch"
+        mv "$tmp/gate.hpp" "$tmp/neuro/inference_gate.hpp"
+        ;;
+    "") ;;
+    *) echo "usage: check.sh [--mixed]" >&2; exit 2 ;;
+esac
+
 flags=(-std=gnu++17 -O2 -DNDEBUG -DBLAKE3_USE_NEON=0 -I"$tmp" -I"$here"
        -I"$root/native/host" -Iinclude -I"$root/native/include"
        -I"$root/upstream/cppminer/include" -I"$root/upstream/blake3/c" -I"$root/native")
@@ -30,6 +40,12 @@ libs=(-Wl,--gc-sections libfleet146_engine.a libneuro_pool_session.a libneuro_po
       ../proof-target/x86_64-unknown-linux-gnu/release/libcp_proof_ffi.a
       -lgcc_s -lutil -lrt -lpthread -lm -ldl -lc libneuro_compute_suspend.a libneuro_blake3.a)
 g++ "${flags[@]}" -c "$tmp/gate.cpp" -o "$tmp/gate.o"
+if [[ ${1:-} == --mixed ]]; then
+    g++ "${flags[@]}" "$tmp/gate.o" "$here/test_mix.cpp" "${libs[@]}" -o "$tmp/mixed"
+    cd "$tmp"
+    timeout 40s ./mixed
+    exit 0
+fi
 g++ "${flags[@]}" "$tmp/gate.o" "$here/test_drain.cpp" "${libs[@]}" -o "$tmp/drain"
 g++ "${flags[@]}" "$tmp/gate.o" "$tmp/engine.cpp" "$here/../fleet146/test_engine.cpp" \
     "${libs[@]}" -o "$tmp/engine"
