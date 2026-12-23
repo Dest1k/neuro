@@ -44,3 +44,41 @@ def fleet_bounds(by_rank, start, end):
         raise ValueError("expected contiguous card identifiers")
     pairs = [counter_bounds(samples, start, end) for samples in by_rank.values()]
     return tuple(map(sum, zip(*pairs)))
+
+
+def common_window(by_rank, warmup_ns, length_ns):
+    """Return the earliest shared four-card interval after continuous warmup.
+
+    Inputs are verified, half-open runs of uninterrupted work on a shared
+    clock. Even touching runs have separate warmups. Select counter samples
+    from the corresponding run on each card before calling fleet_bounds.
+    """
+    if (type(warmup_ns) is not int or warmup_ns < 0
+            or type(length_ns) is not int or length_ns <= 0):
+        raise ValueError("invalid warmup or length")
+    if type(by_rank) is not dict or set(by_rank) != {"0", "1", "2", "3"}:
+        raise ValueError("expected four cards")
+    for runs in by_rank.values():
+        if type(runs) is not list:
+            raise ValueError("expected a list of intervals")
+        previous_end = 0
+        for pair in runs:
+            if type(pair) not in (tuple, list) or len(pair) != 2:
+                raise ValueError("expected two endpoints")
+            start, end = pair
+            if type(start) is not int or type(end) is not int or not previous_end <= start < end:
+                raise ValueError("invalid or overlapping runs")
+            previous_end = end
+
+    streams = [iter(runs) for runs in by_rank.values()]
+    current = [next(stream, None) for stream in streams]
+    while None not in current:
+        start = max(left for left, _ in current) + warmup_ns
+        boundary = min(right for _, right in current)
+        if start + length_ns <= boundary:
+            return start, start + length_ns
+        # A later intersection cannot use a run ending at this boundary.
+        for i, (_, end) in enumerate(current):
+            if end == boundary:
+                current[i] = next(streams[i], None)
+    return None
