@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: MIT
+include("${CMAKE_CURRENT_LIST_DIR}/../bounded193/worker.cmake")
+
+function(profile212_worker)
+  set(here "${CMAKE_CURRENT_FUNCTION_LIST_DIR}")
+  set(out "${CMAKE_CURRENT_BINARY_DIR}")
+  find_program(py212 python3 REQUIRED)
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${here}/generate_control.py" "${here}/generate_compute.py"
+    native/host/mining_job.cpp native/cuda/mining_cuda.cu)
+  execute_process(COMMAND "${py212}" -BS "${here}/generate_control.py" "${out}"
+                  COMMAND_ERROR_IS_FATAL ANY)
+  execute_process(COMMAND "${py212}" -IBS "${here}/generate_compute.py" "${CMAKE_SOURCE_DIR}" "${out}"
+                  COMMAND_ERROR_IS_FATAL ANY)
+  foreach(unit job cuda)
+    set(t neuro_mining_${unit})
+    get_target_property(src ${t} SOURCES)
+    if(unit STREQUAL "job")
+      set(original native/host/mining_job.cpp)
+      set(copy profile212_job.cpp)
+    else()
+      set(original native/cuda/mining_cuda.cu)
+      set(copy profile212_cuda.cu)
+    endif()
+    if(NOT original IN_LIST src)
+      message(FATAL_ERROR "Unexpected ${t} translation units: ${src}")
+    endif()
+    list(REMOVE_ITEM src "${original}")
+    set_property(TARGET ${t} PROPERTY SOURCES "${out}/${copy}" ${src})
+    target_include_directories(${t} PRIVATE "${here}" native/host)
+  endforeach()
+  target_include_directories(fleet146_engine PRIVATE "${here}")
+  set_target_properties(fleet146_miner PROPERTIES OUTPUT_NAME profile212_miner)
+endfunction()
+cmake_language(DEFER CALL profile212_worker)
