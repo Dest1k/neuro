@@ -1,0 +1,468 @@
+{
+  "order": "BA",
+  "comparable": true,
+  "comparison_sha256": "606663e42085a0c0ac101cb77e009dc4fafbf2ca92ae62632504ee3b0304abad",
+  "A31": {
+    "measurements_sha256": "9e78c010c44c65d9e8df74d597b4ab26d87961fc29e0a611a5402d9e08bf8a8a",
+    "cache": [
+      256,
+      256
+    ],
+    "usage": [
+      [
+        371,
+        192
+      ],
+      [
+        371,
+        192
+      ]
+    ],
+    "clients": [
+      {
+        "start_ns": 0,
+        "body_ns": 189062943,
+        "first_ns": 1076547883,
+        "finish_ns": 1984468923,
+        "fragment_gaps_ns": [
+          21932460,
+          493506384,
+          17992240,
+          15007952,
+          14860328,
+          15011487,
+          14406545,
+          14602255,
+          13959514,
+          12725844,
+          12671024,
+          12710932,
+          12801146,
+          12441025,
+          12501188,
+          12447896,
+          12357964,
+          12343856,
+          11783856,
+          12147775,
+          11986189,
+          11959712,
+          11873986,
+          11885902,
+          11784384,
+          12206916,
+          11986896,
+          11732695,
+          12158480,
+          12124687,
+          11720427,
+          12562095
+        ]
+      },
+      {
+        "start_ns": 1524167,
+        "body_ns": 374402036,
+        "first_ns": 1591284767,
+        "finish_ns": 2003471081,
+        "fragment_gaps_ns": [
+          17532129,
+          14960860,
+          15071033,
+          14615647,
+          14562260,
+          14568424,
+          13973392,
+          12737340,
+          12645813,
+          12703895,
+          12789420,
+          12454327,
+          12478034,
+          12440575,
+          12506485,
+          12173515,
+          11830031,
+          12193460,
+          11888954,
+          11958273,
+          11876998,
+          11896240,
+          11787455,
+          12209900,
+          11888462,
+          11805398,
+          12179440,
+          12150449,
+          11662709,
+          14588703,
+          9490124,
+          9040073
+        ]
+      }
+    ],
+    "delivered": 2,
+    "elapsed_ns": 2004995248,
+    "settled_after_last_finish_ns": 191995687,
+    "overlap_ns": 385932989,
+    "engine_sum_s": {
+      "e2e_request_latency": 3.23811030388,
+      "request_decode_time": 1.31406913505,
+      "request_prefill_time": 1.28650382196,
+      "request_queue_time": 7.48290331104e-05,
+      "request_time_per_output_token": 0.00687994311548,
+      "time_to_first_token": 1.926201820373
+    },
+    "decode_intervals_per_s": 290.7000779570589,
+    "access_ns": 11826578787,
+    "restored_ns": 58071326870,
+    "hardware_observation": {
+      "count": 224,
+      "fresh_ns": 4371120,
+      "min_free": [
+        5642,
+        5642,
+        5642,
+        5642
+      ],
+      "peak": [
+        73,
+        75,
+        67,
+        70
+      ],
+      "retiring_ns": 368117208,
+      "strict_ns": 156457044
+    }
+  },
+  "B29": {
+    "measurements_sha256": "f1ac885f25abaa68a05ddec71ca5f18e16485375e4a8819e82a0079744eb6d0d",
+    "cache": [
+      256,
+      256
+    ],
+    "usage": [
+      [
+        371,
+        192
+      ],
+      [
+        371,
+        192
+      ]
+    ],
+    "clients": [
+      {
+        "start_ns": 0,
+        "body_ns": 189326612,
+        "first_ns": 1018993535,
+        "finish_ns": 2141771971,
+        "fragment_gaps_ns": [
+          11341265,
+          738132980,
+          17266191,
+          12226405,
+          12885435,
+          12066011,
+          11935702,
+          12247767,
+          11959200,
+          12138965,
+          12058911,
+          11585149,
+          12727748,
+          12005711,
+          12568432,
+          11656728,
+          11810814,
+          12554400,
+          11617927,
+          12025099,
+          11930865,
+          11984716,
+          11981644,
+          11783684,
+          11856456,
+          12283807,
+          11879162,
+          11948720,
+          12208666,
+          11804236,
+          12109400,
+          12491360
+        ]
+      },
+      {
+        "start_ns": 641762,
+        "body_ns": 383425878,
+        "first_ns": 1768688258,
+        "finish_ns": 2161769089,
+        "fragment_gaps_ns": [
+          16628742,
+          12232884,
+          12875250,
+          12093139,
+          11935516,
+          12149051,
+          12069722,
+          12014458,
+          12090594,
+          11659695,
+          12763736,
+          12053375,
+          12576034,
+          11605395,
+          11941120,
+          12409820,
+          11547464,
+          12018945,
+          11894201,
+          12067030,
+          11931638,
+          11754006,
+          11894392,
+          12258115,
+          11917393,
+          11961381,
+          12182268,
+          11777323,
+          12094444,
+          14283805,
+          10230966,
+          8854925
+        ]
+      }
+    ],
+    "delivered": 2,
+    "elapsed_ns": 2162410851,
+    "settled_after_last_finish_ns": 200002440,
+    "overlap_ns": 366737071,
+    "engine_sum_s": {
+      "e2e_request_latency": 3.61972355842,
+      "request_decode_time": 1.50980807206,
+      "request_prefill_time": 1.508398448932,
+      "request_queue_time": 7.57030211388e-05,
+      "request_time_per_output_token": 0.00790475430401,
+      "time_to_first_token": 2.111990690231
+    },
+    "decode_intervals_per_s": 253.01229147542884,
+    "access_ns": 10805166886,
+    "restored_ns": 30575089527,
+    "hardware_observation": {
+      "count": 300,
+      "fresh_ns": 4153829,
+      "min_free": [
+        5642,
+        5642,
+        5642,
+        5642
+      ],
+      "peak": [
+        86,
+        89,
+        78,
+        81
+      ],
+      "retiring_ns": 331549899,
+      "strict_ns": 149692080
+    }
+  },
+  "preparation": {
+    "samples": 1,
+    "read_ns": 1165784,
+    "state_from": "A30",
+    "measurement_from": "B29"
+  },
+  "recovery": {
+    "mode": "delegated",
+    "new_demand": true,
+    "stock_contexts": 4,
+    "unknown_at_restore": 14,
+    "unknown_in_open_cleanup": 15
+  },
+  "pairs": [
+    {
+      "windows": [
+        "A27",
+        "B26"
+      ],
+      "source": "gb202-scale26-wide120-20261223.json",
+      "comparison_sha256": "e8864b3ce529da609a90ba736da41bf9dc91a58eea76815c01f8e9447fd32f08",
+      "delta_ns": 201833592,
+      "local_work": {
+        "completed": 15662,
+        "cancelled": 7,
+        "active_th_s": 297.616938140844,
+        "elapsed_th_s": 84.58921068275696,
+        "resume_min_ms": 208.533211,
+        "resume_max_ms": 219.907769,
+        "ack_first_max_ms": 0.407011
+      },
+      "A": {
+        "elapsed_ms": 1944.46596,
+        "decode_intervals_per_s": 302.6415032938466,
+        "early_sender": 1,
+        "body_gap_ms": 188.581322,
+        "first_early_ms": 1048.738026,
+        "first_late_ms": 1551.476075,
+        "early_gap_2_3_ms": 484.289108,
+        "early_other_gaps_ms": 385.684972,
+        "early_third_to_late_first_ms": 0.959683,
+        "access_s": 6.754628214,
+        "restored_s": 29.796218435,
+        "engine_sum_decode_ms": 1262.2194769799999
+      },
+      "B": {
+        "elapsed_ms": 2146.299552,
+        "decode_intervals_per_s": 250.28603861298998,
+        "early_sender": 1,
+        "body_gap_ms": 201.529202,
+        "first_early_ms": 993.461308,
+        "first_late_ms": 1746.441264,
+        "early_gap_2_3_ms": 734.583694,
+        "early_other_gaps_ms": 392.167281,
+        "early_third_to_late_first_ms": 0.751756,
+        "access_s": 16.362100136,
+        "restored_s": 49.438467677,
+        "engine_sum_decode_ms": 1526.2537300000001
+      }
+    },
+    {
+      "windows": [
+        "B27",
+        "A28"
+      ],
+      "source": "gb202-scale26-reverse121-20261223.json",
+      "comparison_sha256": "41e620f1bb36af5ae27536db8959b37729f71e9e54b7ad4fb95f544c824bfe25",
+      "delta_ns": -83240250,
+      "local_work": {
+        "completed": 16633,
+        "cancelled": 6,
+        "active_th_s": 319.29251575865567,
+        "elapsed_th_s": 93.16958550301493,
+        "resume_min_ms": 201.772253,
+        "resume_max_ms": 213.667312,
+        "ack_first_max_ms": 0.776834
+      },
+      "B": {
+        "elapsed_ms": 1964.394937,
+        "decode_intervals_per_s": 283.77590968914245,
+        "early_sender": 2,
+        "body_gap_ms": 196.636933,
+        "first_early_ms": 1031.244781,
+        "first_late_ms": 1521.962614,
+        "early_gap_2_3_ms": 476.858976,
+        "early_other_gaps_ms": 429.56896,
+        "early_third_to_late_first_ms": 0.839651,
+        "access_s": 42.582139968,
+        "restored_s": 62.501925668,
+        "engine_sum_decode_ms": 1346.13258898
+      },
+      "A": {
+        "elapsed_ms": 2047.635187,
+        "decode_intervals_per_s": 277.93124789830614,
+        "early_sender": 1,
+        "body_gap_ms": 188.43291,
+        "first_early_ms": 1084.003629,
+        "first_late_ms": 1610.050441,
+        "early_gap_2_3_ms": 515.116169,
+        "early_other_gaps_ms": 422.459573,
+        "early_third_to_late_first_ms": 0.430032,
+        "access_s": 13.485525938,
+        "restored_s": 45.200632772,
+        "engine_sum_decode_ms": 1374.44063195
+      }
+    },
+    {
+      "windows": [
+        "A29",
+        "B28"
+      ],
+      "source": "gb202-scale26-repeat124-20261223.json",
+      "comparison_sha256": "a5cb49bb588f95fe8d383863710607d5ae63f334a9480dfdb48edbea3f1a9d97",
+      "delta_ns": 186168188,
+      "local_work": {
+        "completed": 13968,
+        "cancelled": 6,
+        "active_th_s": 318.84362505821036,
+        "elapsed_th_s": 77.84679434359258,
+        "resume_min_ms": 207.977304,
+        "resume_max_ms": 225.394428,
+        "ack_first_max_ms": 1.396358
+      },
+      "A": {
+        "elapsed_ms": 2045.074436,
+        "decode_intervals_per_s": 276.8636750729542,
+        "early_sender": 1,
+        "body_gap_ms": 182.361081,
+        "first_early_ms": 1058.008005,
+        "first_late_ms": 1628.17823,
+        "early_gap_2_3_ms": 559.680279,
+        "early_other_gaps_ms": 401.315257,
+        "early_third_to_late_first_ms": 0.932907,
+        "access_s": 11.614031334,
+        "restored_s": 44.546084066,
+        "engine_sum_decode_ms": 1379.7404079799999
+      },
+      "B": {
+        "elapsed_ms": 2231.242624,
+        "decode_intervals_per_s": 256.8066118591109,
+        "early_sender": 2,
+        "body_gap_ms": 201.158505,
+        "first_early_ms": 1111.440137,
+        "first_late_ms": 1788.367149,
+        "early_gap_2_3_ms": 697.057172,
+        "early_other_gaps_ms": 397.101969,
+        "early_third_to_late_first_ms": 0.853648,
+        "access_s": 16.020343213,
+        "restored_s": 46.840462553,
+        "engine_sum_decode_ms": 1487.5006419600002
+      }
+    },
+    {
+      "windows": [
+        "B29",
+        "A31"
+      ],
+      "source": "gb202-scale26-balance125-20261223.json",
+      "comparison_sha256": "606663e42085a0c0ac101cb77e009dc4fafbf2ca92ae62632504ee3b0304abad",
+      "delta_ns": 157415603,
+      "local_work": {
+        "completed": 13853,
+        "cancelled": 7,
+        "active_th_s": 298.14440706241515,
+        "elapsed_th_s": 77.51598771866597,
+        "resume_min_ms": 220.979573,
+        "resume_max_ms": 223.50274,
+        "ack_first_max_ms": 0.568266
+      },
+      "B": {
+        "elapsed_ms": 2162.410851,
+        "decode_intervals_per_s": 253.01229147542884,
+        "early_sender": 1,
+        "body_gap_ms": 194.741028,
+        "first_early_ms": 1018.993535,
+        "first_late_ms": 1768.688258,
+        "early_gap_2_3_ms": 738.13298,
+        "early_other_gaps_ms": 378.940576,
+        "early_third_to_late_first_ms": 0.86224,
+        "access_s": 10.805166886,
+        "restored_s": 30.575089527,
+        "engine_sum_decode_ms": 1509.80807206
+      },
+      "A": {
+        "elapsed_ms": 2004.995248,
+        "decode_intervals_per_s": 290.7000779570589,
+        "early_sender": 1,
+        "body_gap_ms": 186.86326,
+        "first_early_ms": 1076.547883,
+        "first_late_ms": 1591.284767,
+        "early_gap_2_3_ms": 493.506384,
+        "early_other_gaps_ms": 408.687656,
+        "early_third_to_late_first_ms": 0.822207,
+        "access_s": 11.826578787,
+        "restored_s": 58.07132687,
+        "engine_sum_decode_ms": 1314.06913505
+      }
+    }
+  ]
+}
