@@ -1,0 +1,20 @@
+--- a/engine.cpp
++++ b/engine.cpp
+@@ -7,0 +8 @@
++#include "drain.hpp"
+@@ -442,3 +443,3 @@
+-                    const auto available = [&] {
+-                        return !stop.load() && gate.panel_available();
+-                    };
++                    ScanDrain drain(gate, stop);
++                    const auto valid = [&] { return coordinator.current(ticket); };
++                    const auto available = [&] { return drain.available(valid); };
+@@ -446 +447 @@
+-                        return options.scan_batch(n, [&]() {
++                        auto hits = options.scan_batch(n, [&]() {
+@@ -454,0 +456,2 @@
++                        drain.returned();
++                        return hits;
+@@ -475,0 +479,2 @@
++                    if (!drain.finish(valid) && deferred_error.empty())
++                        deferred_error = "replay control revoked";

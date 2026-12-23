@@ -1,0 +1,58 @@
+--- a/neuro/inference_gate.hpp
++++ b/neuro/inference_gate.hpp
+@@ -48,0 +49 @@
++enum class Replay { granted, warm_hold, channel, invalid, expired, changed, trim };
+@@ -71,0 +73,2 @@
++    // Inspect only an issued result after synchronized scan return.
++    Replay replay_status();
+--- a/gate.cpp
++++ b/gate.cpp
+@@ -157,0 +158,38 @@
++    }
++
++    // Inspect a bounded prefix without advancing the ordered consumer or
++    // publishing a HOLD. A new frame never extends the original scan lease.
++    Replay inspect_replay(Heartbeat timer, int duty) {
++        if (broken || queued.size() >= 4095) return Replay::channel;
++        char data[4096];
++        const int room = int(sizeof data - queued.size());
++        const int n = receive(data, room);
++        if (n < 0 || n >= room || (n && data[n - 1] != '\n')) {
++            lost();
++            return Replay::channel;
++        }
++        if (n) queued.append(data, n);
++        const auto wall = duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count();
++        const auto mono = duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
++        if (timer.accept(last, wall, mono).permille != duty) return Replay::expired;
++
++        auto prior = seq, stamp = timestamp;
++        auto verdict = Replay::granted;
++        std::string_view rest(queued);
++        while (!rest.empty()) {
++            const auto nl = rest.find('\n');
++            if (nl == rest.npos || nl >= 99) return Replay::invalid;
++            const auto line = rest.substr(0, nl + 1);
++            Record record;
++            if (!valid_next(line, record, prior, stamp)) return Replay::invalid;
++            const auto next = timer.accept(line, wall, mono);
++            if (next.permille < 0) return Replay::expired;
++            if (next.release) return Replay::trim;
++            if (!next.permille) verdict = Replay::warm_hold;
++            else if (next.permille != duty || verdict == Replay::warm_hold) return Replay::changed;
++            prior = record.seq;
++            stamp = record.ts;
++            rest.remove_prefix(nl + 1);
++        }
++        pollfd watch{fd, POLLIN, 0};
++        return ::poll(&watch, 1, 0) == 0 ? verdict : Replay::channel;
+@@ -568,0 +607,9 @@
++Replay InferenceGate::replay_status() {
++    if (!supports_panels() || !current.submit || grant.permille <= 0)
++        return Replay::invalid;
++    const auto decision = pipe->inspect_replay(heartbeat, grant.permille);
++    if (Clock::now() >= Clock::time_point(milliseconds(heartbeat.expiry_ms())))
++        return Replay::expired;
++    return decision;
++}
++
