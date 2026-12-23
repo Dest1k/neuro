@@ -1,0 +1,103 @@
+--- a/native/cuda/mining_cuda.cu
++++ b/native/cuda/mining_cuda.cu
+@@ -11,6 +11,9 @@
+
+ #include <cuda_runtime.h>
+
++#if defined(NEURO_TRACE_FIRST)
++#include <chrono>
++#endif
+ #include <cstddef>
+ #include <cstdint>
+ #include <cstring>
+@@ -20,6 +23,15 @@
+ #include <stdexcept>
+ #include <string>
+
++#if defined(NEURO_TRACE_FIRST)
++extern "C" void neuro_trace_first_panel(
++    std::uint64_t after_next_ns,
++    std::uint64_t after_resident_ns,
++    std::uint64_t after_staging_ns,
++    std::uint64_t after_enqueue_ns,
++    bool new_staging) noexcept;
++#endif
++
+ namespace neuro::host {
+ namespace {
+
+@@ -28,6 +40,14 @@
+         throw std::runtime_error(std::string(operation) + ": " + cudaGetErrorString(result));
+ }
+
++#if defined(NEURO_TRACE_FIRST)
++std::uint64_t trace_host_ns() noexcept {
++    return static_cast<std::uint64_t>(
++        std::chrono::duration_cast<std::chrono::nanoseconds>(
++            std::chrono::steady_clock::now().time_since_epoch()).count());
++}
++#endif
++
+ // One resident shape for this process. Attempts of the same shape reuse the
+ // stream and device buffers; a different shape or device releases them first.
+ // The allocation is intentionally not freed at shutdown: a static destructor
+@@ -477,6 +497,13 @@
+     select_device(device);
+     const auto* first = next();
+     if (!first) return {};
++#if defined(NEURO_TRACE_FIRST)
++    const auto trace_after_next = trace_host_ns();
++    std::uint64_t trace_after_resident = 0;
++    std::uint64_t trace_after_staging = 0;
++    std::uint64_t trace_after_enqueue = 0;
++    bool trace_new_staging = false;
++#endif
+     const auto shape = first->shape;
+     if (!fullk::batch_panel(shape) || count > batch_capacity(shape))
+         throw std::invalid_argument("unsupported CUDA batch dimensions");
+@@ -484,13 +511,22 @@
+     Resident& resident = cache().resident;
+     ensure_resident(resident, device, shape, shape.rows * fullk::inner, shape.cols * fullk::inner,
+                     fullk::transcript_words(shape), 0, !first->signal_rows.empty());
++#if defined(NEURO_TRACE_FIRST)
++    trace_after_resident = trace_host_ns();
++#endif
+     if (!resident.staging) {
+         // Keep the result transfer asynchronous too. Pageable destinations
+         // can block here for the entire scan before the host can do any work.
+         check(cudaMallocHost(reinterpret_cast<void**>(&resident.staging),
+                              batch_capacity(shape) * (fullk::inner + sizeof(unsigned))),
+               "allocate pinned batch staging");
++#if defined(NEURO_TRACE_FIRST)
++        trace_new_staging = true;
++#endif
+     }
++#if defined(NEURO_TRACE_FIRST)
++    trace_after_staging = trace_host_ns();
++#endif
+     // Never queue a second device matrix. Stream ordering protects the
+     // resident matrices and transcript. Only winner indices and row uploads
+     // need separate slots until the group completes.
+@@ -510,6 +546,9 @@
+             validate_panel(*panel, device);
+             enqueue_panel(resident, *panel, uploads[used], resident.staging + used * fullk::inner,
+                           prior.winner ? &prior : nullptr);
++#if defined(NEURO_TRACE_FIRST)
++            if (used == 0) trace_after_enqueue = trace_host_ns();
++#endif
+             if (resident.sparse) {
+                 // Capture before the next producer call, which may reuse *panel.
+                 prior.transcript = resident.transcript;
+@@ -552,7 +591,12 @@
+             throw std::runtime_error("device jackpot index is outside the tile grid");
+         results[i] = static_cast<int>(winner);
+     }
++#if defined(NEURO_TRACE_FIRST)
++    if (used != 0)
++        ::neuro_trace_first_panel(trace_after_next, trace_after_resident, trace_after_staging,
++                                  trace_after_enqueue, trace_new_staging);
++#endif
+     return results;
+ }
+
+ static fullk::Result compute_one(const fullk::Input& input, int device, TranscriptDownload download,
