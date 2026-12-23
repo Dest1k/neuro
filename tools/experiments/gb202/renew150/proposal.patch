@@ -1,0 +1,58 @@
+--- a/gate.hpp
++++ b/gate.hpp
+@@ -71 +71 @@
+-    bool panel_available() const;
++    bool panel_available();
+--- a/gate.cpp
++++ b/gate.cpp
+@@ -154,4 +154,33 @@
+-    bool quiet() const {
+-        if (broken || !queued.empty()) return false;
+-        pollfd watch{fd, POLLIN, 0};
+-        return ::poll(&watch, 1, 0) == 0;
++    // Consume only complete, same-rate positive renewals in order. Anything
++    // else stops issue: HOLD/change stay queued, while partial/EOF/read
++    // errors are fail-closed by lost().
++    bool accept_renewals(Heartbeat& timer, int permille) {
++        if (broken) return false;
++        for (;;) {
++            if (queued.empty()) {
++                char buffer[4096];
++                const int n = receive(buffer, static_cast<int>(sizeof buffer));
++                if (n < 0) { lost(); return false; }
++                if (!n) return true;
++                queued.assign(buffer, n);
++                if (queued.back() != '\n') { lost(); return false; }
++            }
++            const auto nl = queued.find('\n');
++            if (nl == std::string::npos || nl >= 99) return false;
++            auto line = queued.substr(0, nl + 1);
++            Record record;
++            if (!valid_next(line, record, seq, timestamp) ||
++                record.duty != permille) return false;
++            const auto now = steady_clock::now();
++            const auto now_ms = duration_cast<milliseconds>(
++                system_clock::now().time_since_epoch()).count();
++            Heartbeat trial = timer;
++            const auto sample = trial.accept(line, now_ms,
++                duration_cast<milliseconds>(now.time_since_epoch()).count());
++            if (sample.permille != permille || sample.release) return false;
++            queued.erase(0, nl + 1);
++            seq = record.seq;
++            timestamp = record.ts;
++            last = std::move(line);
++            timer = std::move(trial);
++        }
+@@ -561,3 +590,4 @@
+-bool InferenceGate::panel_available() const {
+-    // Defer all reads (including renewals), reclaim and ACK to refresh().
+-    // A real HOLD is first consumed only after synchronized device readback.
++bool InferenceGate::panel_available() {
++    // Same-rate positive renewals are consumed in order by the sole reader.
++    // HOLD, a rate change, invalid/partial input, EOF and expiry still stop
++    // the next panel; real HOLD ACK and reclaim stay in refresh().
+@@ -565 +595,3 @@
+-        current.done || !pipe->quiet()) return false;
++        current.done ||
++        !pipe->accept_renewals(heartbeat, grant.permille))
++        return false;

@@ -1,0 +1,55 @@
+--- a/gate.hpp
++++ b/gate.hpp
+@@ -68 +68 @@
+-    // Full duty only for multi-panel admission. No consumption inside a scan.
++    // Full duty only for multi-panel admission. Only single full renewals during a scan.
+@@ -71 +71 @@
+-    bool panel_available() const;
++    bool panel_available();
+--- a/gate.cpp
++++ b/gate.cpp
+@@ -154 +154,3 @@
+-    bool quiet() const {
++    // Only the issuer reads. Bound the work to one nonblocking read and at
++    // most one complete renewal. Let refresh() handle every other transition.
++    bool continue_panel(Heartbeat& timer, int duty) {
+@@ -155,0 +158,21 @@
++        char data[4096];
++        const int n = receive(data, sizeof data);
++        if (n < 0 || n >= int(sizeof data) || (n && data[n - 1] != '\n')) {
++            lost();
++            return false;
++        }
++        if (n) queued.assign(data, n);
++
++        // A fresh frame cannot bridge a lapse inside the same scan.
++        const auto wall = duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count();
++        const auto mono = duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
++        if (timer.accept(last, wall, mono).permille != duty) return false;
++        if (!n) return true;
++
++        // valid_next parses exactly one record. Keep a multi-record read
++        // intact, including a HOLD after a GRANT in the very same write.
++        Record record;
++        if (duty != 1000 || !valid_next(queued, record, seq, timestamp) ||
++            record.duty != duty) return false;
++        Heartbeat renewal = timer;
++        if (renewal.accept(queued, wall, mono).permille != duty) return false;
+@@ -157 +180,7 @@
+-        return ::poll(&watch, 1, 0) == 0;
++        if (::poll(&watch, 1, 0) != 0) return false;
++        seq = record.seq;
++        timestamp = record.ts;
++        last.swap(queued);
++        queued.clear();
++        timer = renewal;
++        return true;
+@@ -561,5 +590,3 @@
+-bool InferenceGate::panel_available() const {
+-    // Defer all reads (including renewals), reclaim and ACK to refresh().
+-    // A real HOLD is first consumed only after synchronized device readback.
+-    if (!supports_panels() || grant.permille <= 0 ||
+-        current.done || !pipe->quiet()) return false;
++bool InferenceGate::panel_available() {
++    if (!supports_panels() || grant.permille <= 0 || current.done ||
++        !pipe->continue_panel(heartbeat, grant.permille)) return false;
