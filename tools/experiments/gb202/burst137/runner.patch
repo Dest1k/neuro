@@ -1,0 +1,106 @@
+--- buffer17/runner.cpp
++++ burst137/runner.cpp
+@@ -4,0 +5 @@
++#include "dispatch.hpp"
+@@ -19 +20 @@
+-constexpr char scope[] = "offline-buffer17";
++constexpr char scope[] = "offline-burst137";
+@@ -21 +22 @@
+-static_assert(width <= batch_capacity(shape) && limit == neuro::pearl::max_attempts);
++static_assert(16 <=  batch_capacity(shape) && limit == neuro::pearl::max_attempts);
+@@ -23,0 +25 @@
++struct LostRace {};
+@@ -24,0 +27,2 @@
++    unsigned measured_width{}, timed_batches{}, timed_completed{};
++    Tick timed_begin{}, timed_end{}, scan_wall_ns{};
+@@ -97 +101,2 @@
+-Trace arm(const Worker& worker, const fs::path& path, const Job& job, const MinerPlan& initial, bool release) {
++Trace arm(const Worker& worker, const fs::path& path, const Job& job, const MinerPlan& initial, unsigned measured_width) {
++    constexpr bool release = false;
+@@ -105 +110,3 @@
+-    for (unsigned base = 0; base < limit; base += width) {
++    t.measured_width = measured_width;
++    const auto submit = [&](unsigned base, unsigned count_expected) {
++        if (base == 32) t.timed_begin = now();
+@@ -126 +133 @@
+-        for (unsigned slot = 0; slot < width; ++slot) {
++        for (unsigned slot = 0; slot < count_expected; ++slot) {
+@@ -134 +141 @@
+-            require(count == width, "width changed");
++            require(count == count_expected, "width changed");
+@@ -154,0 +162,7 @@
++                if (base >= 32) {
++                    const auto begin = now();
++                    auto result = scan(count, source);
++                    t.scan_wall_ns += now() - begin;
++                    ++t.timed_batches;
++                    return result;
++                }
+@@ -182 +196 @@
+-        auto results = coordinator.run_batch(ticket, plan.seed, base, width, run,
++        auto results = coordinator.run_batch(ticket, plan.seed, base, count_expected, run,
+@@ -188 +202 @@
+-        require(results.size() == width && pulled == width - unsigned(at_boundary) &&
++        require(results.size() == count_expected && pulled == count_expected - unsigned(at_boundary) &&
+@@ -190 +204 @@
+-        for (unsigned slot = 0; slot < width; ++slot) {
++        for (unsigned slot = 0; slot < count_expected; ++slot) {
+@@ -216 +230 @@
+-                return t;
++                throw LostRace{};
+@@ -235,2 +249,8 @@
+-    }
+-    t.end = now();
++        return delivered;
++    };
++    t.timed_completed = burst137::dispatch(measured_width, submit);
++    t.timed_end = t.end = now();
++    require(t.timed_begin && t.timed_end > t.timed_begin && t.scan_wall_ns &&
++            t.scan_wall_ns <= t.timed_end - t.timed_begin &&
++            t.timed_batches * measured_width == 32 && t.timed_completed == 32,
++            "incomplete measurement");
+@@ -253,0 +274,6 @@
++    std::cout << ",\"width\":" << t.measured_width << ",\"timed_batches\":" << t.timed_batches
++              << ",\"timed_completed\":" << t.timed_completed
++              << ",\"timed_ns\":" << t.timed_end - t.timed_begin
++              << ",\"scan_wall_ns\":" << t.scan_wall_ns;
++    STAMP(timed_begin);
++    STAMP(timed_end);
+@@ -308 +334,7 @@
+-    require(argc == 3 && std::string(argv[1]) == mode, "wrong mode or arguments");
++    require(argc == 5 && std::string(argv[1]) == mode, "wrong mode or arguments");
++    const auto parse = [](const std::string& value) {
++        for (unsigned n : {1u, 2u, 4u, 8u, 16u}) if (value == std::to_string(n)) return n;
++        throw std::invalid_argument("width");
++    };
++    const auto left = parse(argv[3]), right = parse(argv[4]);
++    require((left == 1) != (right == 1), "one reference width required");
+@@ -329 +361 @@
+-    for (auto name : {"keep", "release"})
++    for (auto name : {"first", "second"})
+@@ -331,4 +363,8 @@
+-    const auto a = arm(worker, dir / "keep", job, initial, false);
+-    if (!a.pending) { worker.retire(); return 3; }
+-    const auto b = arm(worker, dir / "release", job, initial, true);
+-    if (!b.pending) { worker.retire(); return 3; }
++    Trace a, b;
++    try {
++        a = arm(worker, dir / "first", job, initial, left);
++        b = arm(worker, dir / "second", job, initial, right);
++    } catch (const LostRace&) {
++        worker.retire();
++        return 3;
++    }
+@@ -337,3 +373,3 @@
+-    std::cout << "{\"schema\":\"neuro.buffer17.v1\",\"backend\":\"" << backend
+-              << "\",\"pid\":" << getpid() << ",\"width\":" << width
+-              << ",\"cut_index\":" << boundary << ",\"shape\":[1536,5120,4096],\"keep\":";
++    std::cout << "{\"schema\":\"neuro.burst137.v1\",\"backend\":\"" << backend
++              << "\",\"pid\":" << getpid()
++              << ",\"cut_index\":" << boundary << ",\"shape\":[1536,5120,4096],\"first\":";
+@@ -341 +377 @@
+-    std::cout << ",\"release\":";
++    std::cout << ",\"second\":";
+@@ -347 +383 @@
+-    std::cerr << "buffer17: " << e.what() << '\n';
++    std::cerr << "burst137: " << e.what() << '\n';

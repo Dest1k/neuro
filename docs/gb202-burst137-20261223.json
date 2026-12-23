@@ -1,0 +1,86 @@
+{
+  "B26": {
+    "result_sha256": "b0f247f0ff118d4c58963351ad473f40470d2919f6c7a140e199c46a211b72fa",
+    "elapsed_ns": 5964216114,
+    "per_device_ns": {
+      "0": {
+        "startup": 996931131,
+        "active": 1695235807,
+        "before_demand": 0,
+        "service": 2341465647,
+        "idle_to_grant": 182280464,
+        "grant_to_admit": 25175236,
+        "shutdown": 723127829
+      },
+      "1": {
+        "startup": 997030163,
+        "active": 1693431040,
+        "before_demand": 804557,
+        "service": 2341598074,
+        "idle_to_grant": 182280464,
+        "grant_to_admit": 26004340,
+        "shutdown": 723067476
+      },
+      "2": {
+        "startup": 995577895,
+        "active": 1696508018,
+        "before_demand": 0,
+        "service": 2341251807,
+        "idle_to_grant": 182280464,
+        "grant_to_admit": 25532781,
+        "shutdown": 723065149
+      },
+      "3": {
+        "startup": 996489485,
+        "active": 1695623398,
+        "before_demand": 0,
+        "service": 2341323343,
+        "idle_to_grant": 182280464,
+        "grant_to_admit": 25550969,
+        "shutdown": 722948455
+      }
+    }
+  },
+  "B27": {
+    "result_sha256": "0de353fe11e9bd79e62defe37930d879c55ad4d4ff4ba4e7aa823cd5545e0caa",
+    "elapsed_ns": 5750658113,
+    "per_device_ns": {
+      "0": {
+        "startup": 997619068,
+        "active": 1670861440,
+        "before_demand": 702440,
+        "service": 2151218455,
+        "idle_to_grant": 179833072,
+        "grant_to_admit": 21691996,
+        "shutdown": 728731642
+      },
+      "1": {
+        "startup": 994945043,
+        "active": 1674554597,
+        "before_demand": 0,
+        "service": 2150981461,
+        "idle_to_grant": 179833072,
+        "grant_to_admit": 21618646,
+        "shutdown": 728725294
+      },
+      "2": {
+        "startup": 996979708,
+        "active": 1672744969,
+        "before_demand": 0,
+        "service": 2150935399,
+        "idle_to_grant": 179833072,
+        "grant_to_admit": 21640191,
+        "shutdown": 728524774
+      },
+      "3": {
+        "startup": 975954910,
+        "active": 1694093597,
+        "before_demand": 0,
+        "service": 2151023932,
+        "idle_to_grant": 179833072,
+        "grant_to_admit": 21201956,
+        "shutdown": 728550646
+      }
+    }
+  }
+}
