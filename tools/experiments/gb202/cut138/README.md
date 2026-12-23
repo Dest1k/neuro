@@ -97,3 +97,20 @@ python3 -IBS "$c/journal_cut.py" "$copies" "$ledger_hash25" --width "$width" --p
 В отдельном комплекте BURST137 сохранён исходный файл с SHA-256
 `354863491ada8aa8ef0f1cc28223d50bde9d7e65a0017eb1385dbb380a26934d`.
 Для привязки используется полная контрольная сумма передаваемого файла.
+
+## Сборка комплекта CUT139 без доступа к GPU
+
+Из корня этой ветки с уже проверенным образом SM120 и новым каталогом
+назначения выполните следующую команду.
+
+```bash
+g=tools/experiments/gb202
+python3 -IBS "$g/cut138/pack_cut.py" "$g" build/c138gpu/cut138 "$destination"
+(cd "$destination" && sha256sum --check SHA256SUMS)
+```
+
+В описи три файла. Проверка трассы включает общие функции BUFFER17
+и помещается в один файл. SHA-256 описи для этой сборки
+`6eabfba1a5b35d2c05f1fd442ceafe092e21d96db15449eb769e1c616ec30897`.
+Порядок сигналов и условия проверки описаны в
+[плане CUT139](https://github.com/Dest1k/neuro/blob/a6c45c4014df5f3eff8fa661228ad10c0ef6cb9b/docs/gb202-scale26-cut139-20261223.md).
