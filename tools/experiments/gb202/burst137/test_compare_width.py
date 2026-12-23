@@ -43,6 +43,19 @@ class Compare(unittest.TestCase):
         self.assertFalse(r["same_direction"])
         self.assertLess(r["rows"][1]["local_gain_pct"], 0)
 
+    def test_four_and_mixed_orders(self):
+        forward, reverse = pair(), pair(True)
+        forward["report"]["second"]["width"] = 4
+        with self.assertRaises(ValueError):
+            mod["compare"](forward, reverse)
+        reverse["report"]["first"]["width"] = 4
+        result = mod["compare"](forward, reverse)
+        self.assertEqual([x["order"] for x in result["rows"]], [[1, 4], [4, 1]])
+        for row in result["rows"]:
+            self.assertEqual(row["width4"]["width"], 4)
+            self.assertNotIn("width2", row)
+            self.assertEqual(row["local_gain_pct"], 20)
+
     def test_refusals(self):
         for k in ("generation", "operation"):
             with self.assertRaises(ValueError):

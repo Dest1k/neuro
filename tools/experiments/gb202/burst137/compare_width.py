@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Compare already-closed WIDTH129 trials. Read-only, no worker or site commands."""
+"""Compare already-closed WIDTH129 or WIDTH132 trials. Read-only, no worker or site commands."""
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -65,8 +65,10 @@ def compare(forward, reverse):
     """Split the paired wall-time difference. Never count replays as unique work."""
     need(forward["operation"] != reverse["operation"] and
          forward["generation"] != reverse["generation"], "duplicate window")
+    width = forward["report"]["second"]["width"]
+    need(type(width) is int and width in (2, 4), "unbound candidate width")
     rows = []
-    for case, order in ((forward, [1, 2]), (reverse, [2, 1])):
+    for case, order in ((forward, [1, width]), (reverse, [width, 1])):
         rpt = case["report"]
         need(rpt["backend"] == "sm120" and [rpt[k]["width"] for k in ("first", "second")] == order,
              "expected two reciprocal hardware windows")
@@ -75,18 +77,25 @@ def compare(forward, reverse):
             total, scan = arm["timed_ns"], arm["scan_wall_ns"]
             need(0 < scan <= total and arm["outside_scan_ns"] == total - scan and
                  arm["local_th_s"] == trace["HASHES"] / (1000 * total), "timing mismatch")
-        one, two = arms[1], arms[2]
-        saved = {k: one[k] - two[k] for k in ("timed_ns", "scan_wall_ns", "outside_scan_ns")}
+        one, candidate = arms[1], arms[width]
+        saved = {k: one[k] - candidate[k] for k in ("timed_ns", "scan_wall_ns", "outside_scan_ns")}
         rows.append(dict(order=order, saved_ns=saved,
-                         local_gain_pct=100 * saved["timed_ns"] / two["timed_ns"],
-                         width1=one, width2=two))
+                         local_gain_pct=100 * saved["timed_ns"] / candidate["timed_ns"],
+                         width1=one, **{f"width{width}": candidate}))
     a, b = [row["saved_ns"]["timed_ns"] for row in rows]
     return dict(rows=rows, mean_saved_ns=(a+b)/2, same_direction=a*b > 0,
                 completed_per_timed_arm=32, pool_credit_measured=False)
 
 
 if __name__ == "__main__":
-    x01, x02, helper = sys.argv[1:]
-    digest = journal["checksum"](helper)
-    print(json.dumps(compare(measured(x01, [1, 2], digest), measured(x02, [2, 1], digest)),
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("forward")
+    parser.add_argument("reverse")
+    parser.add_argument("helper")
+    parser.add_argument("--width", choices=(2, 4), default=2, type=int)
+    args = parser.parse_args()
+    digest = journal["checksum"](args.helper)
+    print(json.dumps(compare(measured(args.forward, [1, args.width], digest),
+                             measured(args.reverse, [args.width, 1], digest)),
                      sort_keys=True, allow_nan=False))
