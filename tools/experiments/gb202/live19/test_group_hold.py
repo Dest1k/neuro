@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 from time import perf_counter_ns as now
+from types import SimpleNamespace
 import unittest
 
 HERE = Path(__file__).resolve().parent
@@ -21,6 +22,11 @@ from test_client_hold import signal
 worker = None
 
 
+def idle_telemetry():
+    return SimpleNamespace(running=0, waiting=0, prefill=False, decoding=False,
+                           ttft_ms=None, itl_ms=None, kv_fraction=.3)
+
+
 class Cohort(unittest.TestCase):
     def test_suffix(self):
         cmds = {3: (10, 11, 0), 4: (11, 13, 0), 5: (14, 14, 0)}
@@ -32,6 +38,34 @@ class Cohort(unittest.TestCase):
                            ({**cmds, 4: (12, 12, False)}, counts, 5)):
             with self.assertRaises(ValueError):
                 check_suffix(c, s, 3, last, 61440)
+
+    def test_common_idle_requires_empty_cohort(self):
+        published = []
+
+        def publish(action, epoch, sample):
+            published.append((action, epoch))
+
+        gate = RequestGate(publish, Policy())
+        first, second = gate.arrive(2)
+        gate.end(first)
+        mark = len(published)
+        action = gate.observe(idle_telemetry, confirmed_idle=True)
+        self.assertEqual(action.permille, 0)
+        self.assertTrue(all(a.permille == 0 for a, _ in published[mark:]))
+
+        gate.end(second)
+        mark = len(published)
+        read_called = []
+
+        def read():
+            read_called.append(True)
+            gate.arrive()
+            return idle_telemetry()
+
+        action = gate.observe(read, confirmed_idle=True)
+        self.assertEqual(action, Decision(0, False, "superseded"))
+        self.assertEqual(read_called, [True])
+        self.assertTrue(all(a.permille == 0 for a, _ in published[mark:]))
 
     def verify(self, count, fault=None):
         if not worker:
@@ -86,11 +120,17 @@ class Cohort(unittest.TestCase):
                 self.assertEqual(bridge.ticket.epoch, n+1)
                 tickets.append(bridge.ticket)
             # Simulate the external delivery + idle witness only on this fixture.
+            group_epoch = tickets[-1].epoch
             for ticket in reversed(tickets):
                 gate.end(ticket)
             self.assertEqual(hold.remaining, 0)
             self.assertTrue(all(f["duty"] == [0] for f in frames[1:]))
-            publish(Decision(1000, False, "test"), count, None)
+            mark = len(frames)
+            action = gate.observe(idle_telemetry, confirmed_idle=True)
+            self.assertEqual(action, Decision(1000, False, "idle"))
+            self.assertEqual(len(frames), mark + 1)
+            self.assertEqual(frames[-1]["duty"], [1000])
+            self.assertEqual(frames[-1]["epoch"], group_epoch)
             signal(proc, b"issued\n")
             self.assertEqual(proc.wait(timeout=2), 0)
             events, snapshots = _record_bytes(path.read_bytes(), _commands(frames, 0, "0"),
