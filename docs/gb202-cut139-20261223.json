@@ -1,0 +1,149 @@
+{
+  "windows": [
+    {
+      "window": "X11",
+      "arms": [
+        {
+          "cancelled": 1,
+          "completed": 63,
+          "first_accounted_ns": 11592293,
+          "first_ready_ns": 11590149,
+          "prefix": 1,
+          "samples": 10,
+          "signal_to_ack_ns": 140626,
+          "signal_to_drained_ns": 109735,
+          "signal_to_settled_ns": 1462989,
+          "width": 2,
+          "first_index": 18,
+          "signal_to_cancel_begin_ns": 119286,
+          "signal_to_cancel_end_ns": 1462499,
+          "cancel_ns": 1343213,
+          "claim_reserves_ns": 1526379,
+          "prepare_ns": 9622578,
+          "upload_ns": 61141,
+          "alloc_ns": 0,
+          "remaining_ns": 380051,
+          "held_ns": 150257878
+        },
+        {
+          "cancelled": 15,
+          "completed": 49,
+          "first_accounted_ns": 4079966,
+          "first_ready_ns": 4078009,
+          "prefix": 1,
+          "samples": 9,
+          "signal_to_ack_ns": 159898,
+          "signal_to_drained_ns": 110074,
+          "signal_to_settled_ns": 18324172,
+          "width": 16,
+          "first_index": 32,
+          "signal_to_cancel_begin_ns": 119532,
+          "signal_to_cancel_end_ns": 18323874,
+          "cancel_ns": 18204342,
+          "claim_reserves_ns": 1295825,
+          "prepare_ns": 2290724,
+          "upload_ns": 102254,
+          "alloc_ns": 0,
+          "remaining_ns": 389206,
+          "held_ns": 150028340
+        }
+      ],
+      "service_ns": {
+        "access": 6297577913,
+        "unheld": 6902898120,
+        "restored": 38626344713
+      },
+      "hardware": {
+        "max_gap_ns": 139515227,
+        "retiring_ns": 397433520,
+        "peak_c": [
+          82,
+          83,
+          76,
+          76
+        ],
+        "min_free_mib": [
+          5642,
+          5642,
+          5642,
+          5642
+        ],
+        "worker_peak_c": 65
+      }
+    },
+    {
+      "window": "X12",
+      "arms": [
+        {
+          "cancelled": 1,
+          "completed": 63,
+          "first_accounted_ns": 11202842,
+          "first_ready_ns": 11200644,
+          "prefix": 1,
+          "samples": 9,
+          "signal_to_ack_ns": 143520,
+          "signal_to_drained_ns": 114594,
+          "signal_to_settled_ns": 1577130,
+          "width": 2,
+          "first_index": 18,
+          "signal_to_cancel_begin_ns": 122303,
+          "signal_to_cancel_end_ns": 1576839,
+          "cancel_ns": 1454536,
+          "claim_reserves_ns": 1447922,
+          "prepare_ns": 9313612,
+          "upload_ns": 70594,
+          "alloc_ns": 0,
+          "remaining_ns": 368516,
+          "held_ns": 152010988
+        },
+        {
+          "cancelled": 1,
+          "completed": 63,
+          "first_accounted_ns": 3773373,
+          "first_ready_ns": 3771570,
+          "prefix": 15,
+          "samples": 10,
+          "signal_to_ack_ns": 486060,
+          "signal_to_drained_ns": 452326,
+          "signal_to_settled_ns": 1806608,
+          "width": 16,
+          "first_index": 32,
+          "signal_to_cancel_begin_ns": 471614,
+          "signal_to_cancel_end_ns": 1806254,
+          "cancel_ns": 1334640,
+          "claim_reserves_ns": 1653570,
+          "prepare_ns": 1653484,
+          "upload_ns": 80817,
+          "alloc_ns": 0,
+          "remaining_ns": 383699,
+          "held_ns": 152012826
+        }
+      ],
+      "service_ns": {
+        "access": 6390765215,
+        "unheld": 7022464019,
+        "restored": 30888071498
+      },
+      "hardware": {
+        "max_gap_ns": 143458384,
+        "retiring_ns": 343943127,
+        "peak_c": [
+          89,
+          89,
+          84,
+          82
+        ],
+        "min_free_mib": [
+          5642,
+          5642,
+          5642,
+          5642
+        ],
+        "worker_peak_c": 72
+      }
+    }
+  ],
+  "held_context_bytes": 616562688,
+  "probe_model_requests": 0,
+  "pool_credit_measured": false
+}
