@@ -1,0 +1,157 @@
+{
+  "windows": [
+    {
+      "window": "X13",
+      "arms": [
+        {
+          "cancelled": 1,
+          "completed": 63,
+          "first_accounted_ns": 11951441,
+          "first_ready_ns": 11949477,
+          "prefix": 1,
+          "samples": 9,
+          "signal_to_ack_ns": 144253,
+          "signal_to_drained_ns": 115863,
+          "signal_to_settled_ns": 1786121,
+          "width": 2,
+          "first_index": 18,
+          "signal_to_cancel_begin_ns": 124163,
+          "signal_to_cancel_end_ns": 1785967,
+          "cancel_ns": 1661804,
+          "claim_reserves_ns": 1698289,
+          "prepare_ns": 9789126,
+          "upload_ns": 80953,
+          "alloc_ns": 0,
+          "remaining_ns": 381109,
+          "held_ns": 150045623
+        },
+        {
+          "cancelled": 15,
+          "completed": 49,
+          "first_accounted_ns": 4459312,
+          "first_ready_ns": 4457352,
+          "prefix": 1,
+          "samples": 9,
+          "signal_to_ack_ns": 141496,
+          "signal_to_drained_ns": 109176,
+          "signal_to_settled_ns": 1596371,
+          "width": 16,
+          "first_index": 32,
+          "signal_to_cancel_begin_ns": 120618,
+          "signal_to_cancel_end_ns": 1596166,
+          "cancel_ns": 1475548,
+          "claim_reserves_ns": 1603287,
+          "prepare_ns": 2327734,
+          "upload_ns": 72960,
+          "alloc_ns": 0,
+          "remaining_ns": 453371,
+          "held_ns": 150132777
+        }
+      ],
+      "service_ns": {
+        "access": 6252574883,
+        "unheld": 6866226529,
+        "restored": 27545653799
+      },
+      "return_mode": "idle",
+      "compute_ready_at_return": true,
+      "stock_at_verification": "running",
+      "historical_unknown": 16,
+      "hardware": {
+        "max_gap_ns": 149315170,
+        "retiring_ns": 327148394,
+        "peak_c": [
+          83,
+          86,
+          76,
+          78
+        ],
+        "min_free_mib": [
+          5642,
+          5642,
+          5642,
+          5642
+        ],
+        "worker_peak_c": 66
+      }
+    },
+    {
+      "window": "X14",
+      "arms": [
+        {
+          "cancelled": 1,
+          "completed": 63,
+          "first_accounted_ns": 11715864,
+          "first_ready_ns": 11713280,
+          "prefix": 1,
+          "samples": 9,
+          "signal_to_ack_ns": 145466,
+          "signal_to_drained_ns": 115448,
+          "signal_to_settled_ns": 1659960,
+          "width": 2,
+          "first_index": 18,
+          "signal_to_cancel_begin_ns": 125368,
+          "signal_to_cancel_end_ns": 1659768,
+          "cancel_ns": 1534400,
+          "claim_reserves_ns": 1532677,
+          "prepare_ns": 9726686,
+          "upload_ns": 64388,
+          "alloc_ns": 0,
+          "remaining_ns": 389529,
+          "held_ns": 152074334
+        },
+        {
+          "cancelled": 1,
+          "completed": 63,
+          "first_accounted_ns": 4107563,
+          "first_ready_ns": 4104355,
+          "prefix": 15,
+          "samples": 10,
+          "signal_to_ack_ns": 522165,
+          "signal_to_drained_ns": 487340,
+          "signal_to_settled_ns": 1776074,
+          "width": 16,
+          "first_index": 32,
+          "signal_to_cancel_begin_ns": 506784,
+          "signal_to_cancel_end_ns": 1775910,
+          "cancel_ns": 1269126,
+          "claim_reserves_ns": 1633508,
+          "prepare_ns": 1858741,
+          "upload_ns": 90431,
+          "alloc_ns": 0,
+          "remaining_ns": 521675,
+          "held_ns": 152027753
+        }
+      ],
+      "service_ns": {
+        "access": 6456692299,
+        "unheld": 7117755391,
+        "restored": 33577441180
+      },
+      "return_mode": "delegated",
+      "compute_ready_at_return": false,
+      "stock_at_verification": "running",
+      "historical_unknown": 16,
+      "hardware": {
+        "max_gap_ns": 143735367,
+        "retiring_ns": 279051930,
+        "peak_c": [
+          90,
+          90,
+          82,
+          83
+        ],
+        "min_free_mib": [
+          5642,
+          5642,
+          5642,
+          5642
+        ],
+        "worker_peak_c": 72
+      }
+    }
+  ],
+  "held_context_bytes": 616562688,
+  "probe_model_requests": 0,
+  "pool_credit_measured": false
+}
