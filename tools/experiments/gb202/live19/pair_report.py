@@ -58,6 +58,33 @@ def handoff_ns(request, drain, read, settled, grant, resume):
                 grant_to_first=completed-grant, settled_to_first=completed-settled)
 
 
+def group_handoff_ns(rows, settled, grant, resume):
+    """One verified continuous HOLD, per-request ACKs and one shared resume.
+
+    The preceding transcript replay binds the generation and checks all
+    heartbeat commands. Only request-caused HOLDs belong in rows.
+    """
+    if type(rows) is not list or not 1 <= len(rows) <= 8:
+        raise ValueError("expected one to eight requests")
+    if type(resume) not in (list, tuple) or len(resume) != 3:
+        raise ValueError("expected one resume")
+    results = []
+    for row in rows:
+        if type(row) is not tuple or len(row) != 3:
+            raise ValueError("expected request, drain and read")
+        request, drain, read = row
+        if type(drain) not in (list, tuple) or len(drain) != 5:
+            raise ValueError("expected five drain timestamps")
+        result = handoff_ns(request, drain, read, settled, grant, resume)
+        if results and (request < previous_read or tuple(drain[1:4]) != held_work):
+            raise ValueError("overlapping handoffs or changed work during HOLD")
+        previous_read, held_work = read, tuple(drain[1:4])
+        results.append(result)
+    return dict(first=results[0], to_ack_ns=tuple(r["to_ack"] for r in results),
+                to_read_ns=tuple(r["to_read"] for r in results),
+                held_ns=settled - rows[0][0])
+
+
 def local_rates(checked_tiles, active_ns, elapsed_ns):
     """Count only independently verified unique tiles in the same interval."""
     _ordered(active_ns, elapsed_ns)

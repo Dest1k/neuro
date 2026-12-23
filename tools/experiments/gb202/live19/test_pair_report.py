@@ -8,7 +8,7 @@ import unittest
 here = Path(__file__).resolve().parent
 sys.path[:0] = [str(here), str(here.parent / "isolate64"), str(here.parents[2])]
 from fleet_drain import _record_bytes
-from pair_report import client_ns, compare_ns, handoff_ns, local_rates
+from pair_report import client_ns, compare_ns, group_handoff_ns, handoff_ns, local_rates
 from rate_parts import rate_parts
 
 
@@ -75,6 +75,41 @@ class PairReport(unittest.TestCase):
             handoff_ns(99, events[3], 104, 200, 240, [260, 250, 49])
         with self.assertRaises(ValueError):
             handoff_ns(99, events[3], 104, 250, 240, events[4])
+
+    def test_repeated_holds_share_one_resume(self):
+        gen = "d" * 32
+        for n in range(1, 9):
+            raw = ["NRESUME1 2 50 40 0"]
+            frames = {2: (30, 31, 1000)}
+            for i in range(n):
+                t = 100 + 10*i
+                raw.append(f"NDRAIN2 {3+i} {t+2} 40 42 50 {t+3} 61440 {gen}")
+                frames[3+i] = (t, t+1, 0)
+            raw.append(f"NRESUME1 {3+n} 260 250 50")
+            frames[3+n] = (240, 241, 1000)
+            events, _ = _record_bytes(("\n".join(raw)+"\n").encode(), frames, generation=gen)
+            rows = [(99+i*10, events[3+i], 104+i*10) for i in range(n)]
+            timing = group_handoff_ns(rows, 200, 240, events[3+n])
+            self.assertEqual(timing["first"], handoff_ns(*rows[0], 200, 240, events[3+n]))
+            self.assertEqual(timing["held_ns"], 101)
+            self.assertEqual(timing["to_ack_ns"], (4,)*n)
+            self.assertEqual(timing["to_read_ns"], (5,)*n)
+            self.assertEqual(timing["first"]["settled_to_first"], 60)
+
+    def test_disconnected_holds(self):
+        first = (99, [102, 40, 42, 50, 103], 104)
+        second = (104, (112, 40, 42, 50, 113), 114)
+        self.assertEqual(group_handoff_ns([first, second], 200, 240, [260, 250, 50])
+                         ["to_ack_ns"], (4, 9))
+        for rows in ([], [first]*9, [list(first)], [(True, first[1], 104)],
+                     [first, (103, second[1], 114)], [first, (110, [112, 41, 42, 50, 113], 114)],
+                     [first, (110, [112, 40, 43, 50, 113], 114)], [first, (110, (), 114)],
+                     [first, (110, second[1], 201)]):
+            with self.assertRaises(ValueError):
+                group_handoff_ns(rows, 200, 240, [260, 250, 50])
+        for bad in (None, [260, 250, 49], [260, 239, 50]):
+            with self.assertRaises(ValueError):
+                group_handoff_ns([first, second], 200, 240, bad)
 
     def test_include_pause_in_denominator(self):
         rates = local_rates(61440, 100_000_000, 400_000_000)
