@@ -44,6 +44,74 @@ class RequestTests(unittest.TestCase):
     def idle(self, gate, ms=0):
         self.assertEqual([self.step(gate, ms + t) for t in (0, 170, 349, 351)], [0, 0, 0, 1000])
 
+    def test_end_group_matches_held_individual_ends(self):
+        for size in range(1, 9):
+            gate, control_gate = self.make(), self.make()
+            tickets = [gate.arrive()[0] for _ in range(size)]
+            reference = [control_gate.arrive()[0] for _ in range(size)]
+            for g, first in ((gate, tickets[0]), (control_gate, reference[0])):
+                g.payload(first)
+                g._policy.pressure = True
+                g._policy.next_probe_ns = 42
+            mark = len(self.actions)
+            gate.end_group(tickets[::-1])
+            for handle in reference:
+                control_gate.end(handle)
+            self.assertEqual(len(self.actions), mark)
+            self.assertEqual(gate._revision, control_gate._revision)
+            self.assertEqual(gate._epoch, size)
+            self.assertFalse(gate._open or gate._pending)
+            self.assertEqual(vars(gate._policy), vars(control_gate._policy))
+            self.assertTrue(gate._policy.pressure)
+            with self.assertRaises(ValueError):
+                gate.end_group(tickets)
+
+    def test_end_group_rejects_without_partial_close(self):
+        gate = self.make()
+        a, b = gate.arrive(2)
+        foreign = self.make().arrive(2)[1]
+
+        def state():
+            return (gate._revision, gate._epoch, gate._open.copy(), gate._pending.copy(),
+                    gate._uncertain.copy(), vars(gate._policy).copy(), len(self.actions))
+
+        def reject(tickets):
+            before = state()
+            with self.assertRaises(ValueError):
+                gate.end_group(tickets)
+            self.assertEqual(state(), before)
+
+        for invalid in (None, (), (a,), (b, b), (a, foreign), (a, []), (a,) * 9):
+            reject(invalid)
+        gate._policy.duty = 100
+        reject((a, b))
+        gate._policy.duty = 0
+        gate.disconnected(a)
+        reject((a, b))
+        gate = self.make()
+        group = gate.arrive()
+        gate.lost()
+        reject(group)
+
+    def test_end_group_invalidates_inflight_idle_and_late_arrival(self):
+        gate = self.make()
+        tickets = gate.arrive(2)
+
+        def old_read():
+            gate.end_group(tickets)
+            return sample()
+
+        old = gate.observe(old_read, confirmed_idle=True)
+        self.assertEqual(old, control.Decision(0, False, "superseded"))
+
+        def new_read():
+            gate.arrive()
+            return sample()
+
+        new = gate.observe(new_read, confirmed_idle=True)
+        self.assertEqual(new, control.Decision(0, False, "superseded"))
+        self.assertTrue(all(action.permille == 0 for _, _, action in self.actions))
+
     def test_two_streams_and_late_duplicate_events(self):
         gate = self.make(True)
         a, = gate.arrive()

@@ -124,8 +124,7 @@ class Cohort(unittest.TestCase):
                 self.assertEqual(phases.step(), "settled")
                 self.assertEqual(list(tickets), [e["rid"] for e in plan])
                 self.assertEqual(hold.remaining, 0)
-                for ticket in reversed(tickets.values()):
-                    gate.end(ticket)
+                gate.end_group(tuple(reversed(tickets.values())))
                 self.assertTrue(all(f["duty"] == [0] for f in frames[1:]))
                 mark = len(frames)
                 action = gate.observe(idle_telemetry, confirmed_idle=True)

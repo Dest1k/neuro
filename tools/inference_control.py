@@ -229,6 +229,32 @@ class RequestGate:
                     self._send(Decision(0, self._policy.pressure, "request-end"))
                 self._policy = self._policy.reset_after_error()
 
+    def end_group(self, tickets):
+        """Close a complete isolated group after verified delivery and idle.
+
+        All requests must still be held. This publishes nothing. A separate
+        fresh observation remains necessary before a positive grant.
+        """
+        if type(tickets) not in (tuple, list):
+            raise ValueError("tickets must be a tuple or list")
+        tickets = tuple(tickets)
+        if not 1 <= len(tickets) <= 8 or any(type(t) is not Request for t in tickets):
+            raise ValueError("expected 1..8 request handles")
+        handles = set(tickets)
+        if len(handles) != len(tickets):
+            raise ValueError("duplicate tickets")
+
+        with self._lock:
+            if self.failed or self._uncertain or self._policy.duty:
+                raise ValueError("group is not safely held")
+            if handles != self._open:
+                raise ValueError("incomplete or foreign ticket group")
+            policy = self._policy.reset_after_error()
+            self._open.clear()
+            self._pending.clear()
+            self._revision += len(handles)
+            self._policy = policy
+
     def lost(self):
         with self._lock:
             self.failed = True
