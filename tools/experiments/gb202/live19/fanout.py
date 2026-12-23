@@ -1,7 +1,7 @@
 """Synchronous publication to one writer per GPU rank."""
 
 
-def publish(ranks, writers, decision, epoch, begin, deadline, clock, close_all):
+def publish(ranks, writers, decision, epoch, begin, deadline, clock, close_all, *, before_write=None):
     """Publish one decision to every ordered rank or close the whole group once."""
     try:
         if type(ranks) is not tuple or ranks not in (
@@ -32,7 +32,11 @@ def publish(ranks, writers, decision, epoch, begin, deadline, clock, close_all):
             if (type(lo) is not int or lo < begin or lo >= deadline
                     or (previous_hi is not None and lo < previous_hi)):
                 raise ValueError("publication outside the time budget")
-            seq = writer.send(decision)
+            if before_write is None:
+                seq = writer.send(decision)
+            else:
+                with writer.prepare(decision) as commit:
+                    seq = commit(0, before_write=lambda: before_write(rank))
             hi = clock()
             if (type(seq) is not int or seq <= 0 or type(hi) is not int
                     or hi < lo or hi >= deadline):

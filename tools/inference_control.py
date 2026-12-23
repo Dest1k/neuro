@@ -591,7 +591,7 @@ class InferencePipe(Writer):
                 raise
             pending = True
 
-        def commit(retries):
+        def commit(retries, *, before_write=None):
             # RequestGate rechecks the cohort before commit. Neither a stale
             # prepared grant nor an escaped callback may consume a sequence.
             with self._lock:
@@ -603,6 +603,8 @@ class InferencePipe(Writer):
                         raise TimeoutError("expired NIF1 frame")
                     # The bounded int64 fields keep this below 100 bytes.
                     # Never retry, even after a short write or EAGAIN.
+                    if before_write is not None and before_write() is not True:
+                        raise RuntimeError("group grant withdrawn")
                     if os.write(self._writer, data) != len(data):
                         raise OSError("incomplete NIF1 pipe write")
                     self.sequence = seq
