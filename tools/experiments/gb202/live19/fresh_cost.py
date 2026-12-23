@@ -90,3 +90,52 @@ def fresh_breakdown(m):
         "protect_after": m["end"] - m["marker_after"],
     }
     return {**costs, "parts_ns": parts}
+
+
+def delivery_breakdown(finish_ns, settled_ns, spans):
+    """Partition client finish to settled on one BOOTTIME clock, offline only.
+
+    The parallel envelope already contains the engine, firewall, timer and
+    verifier. Report the trailing firewall interval separately as a subset.
+    A gap before that branch starts is never charged to it.
+    """
+    def valid(t):
+        return type(t) is int and t >= 0
+
+    if not valid(finish_ns) or not valid(settled_ns) or type(spans) is not dict:
+        raise ValueError("invalid delivery marks")
+
+    def interval(name):
+        pair = spans.get(name)
+        if (type(pair) not in (tuple, list) or len(pair) != 2
+                or not all(map(valid, pair)) or pair[0] > pair[1]):
+            raise ValueError(name)
+        return pair
+
+    parts = {}
+    cursor = finish_ns
+    for name in ("delivered", "wait", "parallel", "final_read"):
+        start, end = interval(name)
+        if start < cursor:
+            raise ValueError(name)
+        parts["before_" + name] = start - cursor
+        parts[name] = end - start
+        cursor = end
+    if cursor > settled_ns:
+        raise ValueError("settled before final read")
+    parts["after_final_read"] = settled_ns - cursor
+
+    lo, hi = interval("parallel")
+    def branch(name, earliest=lo):
+        start, end = interval(name)
+        if not earliest <= start <= end <= hi:
+            raise ValueError(name)
+        return start, end
+
+    engine = lo
+    for name in ("status_before", "metrics", "status_after"):
+        _, engine = branch(name, engine)
+    last_other = max(engine, branch("timer")[1], branch("verifier")[1])
+    start, end = branch("firewall")
+    tail = max(0, end - max(start, last_other))
+    return dict(total_ns=settled_ns - finish_ns, parts_ns=parts, firewall_tail_ns=tail)

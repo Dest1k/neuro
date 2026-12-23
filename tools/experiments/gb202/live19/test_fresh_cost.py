@@ -5,7 +5,41 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from fresh_cost import fresh_breakdown, fresh_cost, isolation_cost
+from fresh_cost import delivery_breakdown, fresh_breakdown, fresh_cost, isolation_cost
+
+
+class Delivery(unittest.TestCase):
+    marks = dict(delivered=[2, 3], wait=[4, 6], parallel=[6, 14], final_read=[16, 17],
+                 status_before=[6, 7], metrics=[7, 8], status_after=[9, 10],
+                 timer=[7, 9], verifier=[8, 11], firewall=[7, 13])
+
+    def test_partition(self):
+        result = delivery_breakdown(1, 19, self.marks)
+        self.assertEqual(result["parts_ns"], dict(
+            before_delivered=1, delivered=1, before_wait=1, wait=2,
+            before_parallel=0, parallel=8, before_final_read=2, final_read=1,
+            after_final_read=2))
+        self.assertEqual(sum(result["parts_ns"].values()), result["total_ns"])
+        self.assertEqual(result["firewall_tail_ns"], 2)
+
+    def test_tail_excludes_late_start_and_other_work(self):
+        for a, b in combinations_with_replacement(range(6, 15), 2):
+            for other in ("timer", "verifier", "status_after"):
+                marks = dict(self.marks, firewall=[a, b])
+                marks[other] = [9, 12]
+                expected = len(set(range(a, b)) - set(range(6, 12)))
+                self.assertEqual(delivery_breakdown(1, 19, marks)["firewall_tail_ns"], expected)
+
+    def test_invalid_bounds(self):
+        for start, stop in ((False, 19), (3, 19), (0, 16)):
+            with self.assertRaises(ValueError):
+                delivery_breakdown(start, stop, self.marks)
+        for k in self.marks:
+            for bad in (None, [1], [True, 7], [5, 4], [4, 15]):
+                with self.assertRaises(ValueError):
+                    delivery_breakdown(1, 19, {**self.marks, k: bad})
+        with self.assertRaises(ValueError):
+            delivery_breakdown(1, 19, dict(self.marks, metrics=[6, 9]))
 
 
 def stamps(a, b, c, d):
