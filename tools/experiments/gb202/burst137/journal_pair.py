@@ -46,8 +46,9 @@ def frame(raw, b3):
     return body
 
 
-def verify(directory, b3):
-    """Check one job, one initial series and two identical FOLD26 summaries."""
+def check_folded_pair(directory, b3, *, scope, cancelled):
+    """Match both closed copies to the same template and exact per-arm counts."""
+    job = struct.pack("<I", len(scope)) + scope
     folder = Path(directory).absolute()
     need(folder.is_dir() and folder.resolve() == folder, "expected copy directory")
     entries = {item.name for item in folder.iterdir()}
@@ -63,30 +64,36 @@ def verify(directory, b3):
             continue
         with path.open("rb") as stream:
             raw = stream.read(4097)
-        need(len(raw) <= 4096, "oversized BURST137 checkpoint")
+        need(len(raw) <= 4096, "oversized checkpoint")
         bodies[name] = frame(raw, b3)
         digests[name] = sha256(raw).hexdigest()
 
     # Build exactly the sole allowed header_body() for each checkpoint.
     # Only the random ledger root varies. Runner uses a 76-byte header filled
     # with 42, target 1, certificate version 3 and the fixed fullK shape.
-    offset = 1 + len(JOB)
+    offset = 1 + len(job)
     root = bodies["template"][offset:offset+32]
     need(len(root) == 32 and any(root), "missing initial ledger root")
-    fp = b3(b"neuro/miner/job/v1" + SCOPE + b"*" * 76 + bytes(31) + b"\x01"
+    fp = b3(b"neuro/miner/job/v1" + scope + b"*" * 76 + bytes(31) + b"\x01"
             + struct.pack("<III", 3, 1536, 5120))
     seed = b3(b"neuro/miner/series/v1" + root + fp + struct.pack("<Q", 0))
     # Connection 1, next id 2, one job, next job series 1.
-    common = JOB + root + struct.pack("<QQI", 1, 2, 1) + fp + struct.pack("<Q", 1)
+    common = job + root + struct.pack("<QQI", 1, 2, 1) + fp + struct.pack("<Q", 1)
     free = struct.pack("<6BQI", 0, 1, 0, 0, 0, 0, 0, 0)
-    initial = b"\x01" + common + struct.pack("<IQQ", 1, 1, 0) + fp + JOB + seed + free * 64
-    need(bodies["template"] == initial, "expected clean BURST137 template")
+    initial = b"\x01" + common + struct.pack("<IQQ", 1, 1, 0) + fp + job + seed + free * 64
+    need(bodies["template"] == initial, "unexpected template")
 
     # No open series or cold pages. Folded fields are misses, accepted,
     # cancelled, rejected, discarded, interrupted and errors, in that order.
-    terminal = b"\x04" + common + struct.pack("<II7Q", 0, 0, 63, 0, 1, 0, 0, 0, 0)
-    for name in ("first", "second"):
+    for name, count in zip(("first", "second"), cancelled, strict=True):
+        terminal = b"\x04" + common + struct.pack("<II7Q", 0, 0, 64-count, 0, count, 0, 0, 0, 0)
         need(bodies[name] == terminal, f"{name}: wrong series or terminal outcomes")
+    return digests
+
+
+def verify(directory, b3):
+    """Check one job, one initial series and two identical FOLD26 summaries."""
+    digests = check_folded_pair(directory, b3, scope=SCOPE, cancelled=(1, 1))
     # Folded counts cannot identify the cancelled index. The runner and
     # trace supply that detail. Never add duplicate arms or claim pool credit.
     return dict(sha256=digests, per_arm=dict(completed=63, cancelled=1),
