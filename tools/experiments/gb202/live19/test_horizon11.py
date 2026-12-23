@@ -4,7 +4,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from timer_horizon import PREPARATION_US, check_age, diagnosis
+from timer_horizon import PREPARATION_US, check_age, conflicts, diagnosis
 
 
 class Horizon(unittest.TestCase):
@@ -30,6 +30,31 @@ class Horizon(unittest.TestCase):
         self.assertEqual(hit["row"]["last"], 123)
         self.assertEqual(hit["row"]["next"], hit["due_us"])
         self.assertEqual(hit["margin_us"], -42)
+
+    def test_delivery_forecast_preserves_actual_issue_horizon(self):
+        def forecast():
+            return conflicts(self.data, sampled_us=self.sampled,
+                             preparation_us=PREPARATION_US + 30_000_000)
+
+        for row in self.data:
+            row["next"] += 30_000_000
+        self.assertEqual(forecast(), [])
+        self.data[1]["next"] -= 1
+        self.assertEqual([(h.unit, h.margin_us) for h in forecast()],
+                         [("fwupd-refresh.timer", 0)])
+        self.assertEqual(diagnosis(self.data, self.sampled), [])
+        hit, = diagnosis(self.data, self.sampled + 30_000_000)
+        self.assertEqual(hit["margin_us"], 0)
+
+    def test_x05_schedule_changes_before_the_next_comparison(self):
+        self.data[1]["next"] = self.sampled + 30_073_234
+        original, = diagnosis(self.data, self.sampled)
+        self.assertEqual(original["margin_us"], -384_926_766)
+        self.data[1]["next"] += 3_461_964_935
+        self.assertEqual(diagnosis(self.data, self.sampled), [])
+        self.data[2]["next"] = self.limit
+        self.assertEqual(diagnosis(self.data, self.sampled)[0]["row"]["unit"],
+                         "example.timer")
 
     def test_budget_is_cumulative(self):
         origin = 900_000_000
