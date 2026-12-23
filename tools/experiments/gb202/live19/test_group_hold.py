@@ -18,6 +18,7 @@ from group_hold import GroupHold
 from hold_suffix import check_suffix
 from inference_control import Decision, InferencePipe, Policy, RequestGate
 from test_client_hold import signal
+import test_cohort80 as clients
 
 worker = None
 
@@ -67,7 +68,7 @@ class Cohort(unittest.TestCase):
         self.assertEqual(read_called, [True])
         self.assertTrue(all(a.permille == 0 for a, _ in published[mark:]))
 
-    def verify(self, count, fault=None):
+    def verify(self, count, fault=None, *, overlap=True):
         if not worker:
             self.skipTest("pass the compiled CPU worker as argument")
         with ExitStack() as stack:
@@ -95,42 +96,60 @@ class Cohort(unittest.TestCase):
             publish(Decision(1000, False, "test"), 0, None)
             signal(proc, b"issued\n")
             hold = GroupHold(count)
-            tickets = []
-            for n in range(count):
+            tickets = {}
+            plan = clients.make_plan(count)
+
+            def confirm(rid):
+                n = len(tickets)
+
                 def healthy():
                     return proc.poll() is None and not (fault == "revoked" and n)
+
                 bridge = After100(hold, gate, observer, frames, outputs, generations, healthy)
-                if n and fault:
-                    if fault == "generation":
-                        generations["0"] = "0"*32
-                    if fault == "mutation":
-                        frames[-1]["epoch"] = 999
-                    if fault == "failed":
-                        gate.failed = True
-                    stamp = boot()
-                    with self.assertRaises((ValueError, RuntimeError)):
-                        bridge(stamp, stamp + 1_000_000_000)
-                    self.assertTrue(hold.failed)
-                    self.assertTrue(all(f["duty"] == [0] for f in frames[1:]))
-                    return
+                if n and fault == "generation":
+                    generations["0"] = "0"*32
+                if n and fault == "mutation":
+                    frames[-1]["epoch"] = 999
+                if n and fault == "failed":
+                    gate.failed = True
                 stamp = boot()
                 self.assertTrue(bridge(stamp, stamp + 1_000_000_000))
                 self.assertTrue(bridge.current(now(), boot()))
                 self.assertEqual(bridge.reads["0"]["tiles"], 61440)
                 self.assertEqual(bridge.ticket.epoch, n+1)
-                tickets.append(bridge.ticket)
-            # Simulate the external delivery + idle witness only on this fixture.
-            group_epoch = tickets[-1].epoch
-            for ticket in reversed(tickets):
-                gate.end(ticket)
-            self.assertEqual(hold.remaining, 0)
-            self.assertTrue(all(f["duty"] == [0] for f in frames[1:]))
-            mark = len(frames)
-            action = gate.observe(idle_telemetry, confirmed_idle=True)
-            self.assertEqual(action, Decision(1000, False, "idle"))
-            self.assertEqual(len(frames), mark + 1)
-            self.assertEqual(frames[-1]["duty"], [1000])
-            self.assertEqual(frames[-1]["epoch"], group_epoch)
+                tickets[rid] = bridge.ticket
+                return True
+
+            def resume(phases):
+                self.assertEqual(phases.step(), "settled")
+                self.assertEqual(list(tickets), [e["rid"] for e in plan])
+                self.assertEqual(hold.remaining, 0)
+                for ticket in reversed(tickets.values()):
+                    gate.end(ticket)
+                self.assertTrue(all(f["duty"] == [0] for f in frames[1:]))
+                mark = len(frames)
+                action = gate.observe(idle_telemetry, confirmed_idle=True)
+                self.assertEqual(action, Decision(1000, False, "idle"))
+                self.assertEqual(len(frames), mark + 1)
+                self.assertEqual(frames[-1]["duty"], [1000])
+                self.assertEqual(frames[-1]["epoch"], tickets[plan[-1]["rid"]].epoch)
+
+            run = clients.Cohort80().run_group
+            if fault:
+                def delivery(entry, base):
+                    last = plan[0] if overlap else plan[-1]
+                    failed = fault == "delivery" and entry["rid"] == last["rid"]
+                    return clients.report(entry, base, ok=not failed)
+
+                with self.assertRaises((ValueError, RuntimeError)):
+                    run(plan, overlap, confirm=confirm, on_settled=resume, reporter=delivery)
+                if fault == "delivery":
+                    self.assertEqual(len(tickets), count)
+                else:
+                    self.assertTrue(hold.failed)
+                self.assertTrue(all(f["duty"] == [0] for f in frames[1:]))
+                return
+            run(plan, overlap, confirm=confirm, on_settled=resume)
             signal(proc, b"issued\n")
             self.assertEqual(proc.wait(timeout=2), 0)
             events, snapshots = _record_bytes(path.read_bytes(), _commands(frames, 0, "0"),
@@ -140,8 +159,14 @@ class Cohort(unittest.TestCase):
 
     def test_cohorts(self):
         for count in (1, 2, 8):
-            with self.subTest(count=count):
-                self.verify(count)
+            for overlap in (False, True):
+                with self.subTest(count=count, overlap=overlap):
+                    self.verify(count, overlap=overlap)
+
+    def test_delivery_failure_keeps_hold(self):
+        for overlap in (False, True):
+            with self.subTest(overlap=overlap):
+                self.verify(2, "delivery", overlap=overlap)
 
     def test_lost_hold(self):
         for fault in ("generation", "mutation", "revoked", "failed"):

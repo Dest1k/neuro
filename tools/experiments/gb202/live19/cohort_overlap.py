@@ -1,4 +1,6 @@
-"""Summarize one cohort of verified client intervals in BOOTTIME."""
+"""Summarize verified client intervals or compare two cohorts in BOOTTIME."""
+
+from hashlib import sha256
 
 
 def overlap_ns(rows):
@@ -81,3 +83,53 @@ def cohort_overlap(plan, reports):
         delivered(report, entries[rid])
         rows.append((rid, report["body_ns"], report["eof_ns"]))
     return overlap_ns(rows)
+
+
+def client_pair(plan_a, reports_a, plan_b, reports_b, *, prepared, bind_body):
+    """Return both cohort summaries and B-minus-A duration deltas.
+
+    Both sides are first validated by ``cohort_overlap``. Plans must have
+    equal length and matching prepared inputs, ``prompt_tokens`` and
+    ``completion_tokens`` at each position. Request identities must be
+    distinct across sides. Reports are looked up by RID within their own
+    side, so delivery order is irrelevant. Raw timestamps from different
+    windows are never subtracted.
+
+    Pass the shared prepared bytes per plan position and the client's
+    pure bind_body. The wire digest includes the per-window request ID.
+    Cache state and profile matching remain the caller's responsibility.
+    """
+    summary_a = cohort_overlap(plan_a, reports_a)
+    summary_b = cohort_overlap(plan_b, reports_b)
+    if (type(prepared) not in (list, tuple) or len(prepared) != len(plan_a)
+            or len(plan_a) != len(plan_b)):
+        raise ValueError("cohort plans differ in length")
+
+    reports_by_a = {report["rid"]: report for report in reports_a}
+    reports_by_b = {report["rid"]: report for report in reports_b}
+    if reports_by_a.keys() & reports_by_b.keys():
+        raise ValueError("request identities must differ across cohorts")
+
+    rows = []
+    for payload, entry_a, entry_b in zip(prepared, plan_a, plan_b):
+        for entry in (entry_a, entry_b):
+            wire = bind_body(payload, entry["rid"])
+            if sha256(wire).hexdigest() != entry["body_sha256"]:
+                raise ValueError("body mismatch at cohort position")
+        if entry_a["prompt_tokens"] != entry_b["prompt_tokens"]:
+            raise ValueError("prompt size mismatch at cohort position")
+        if entry_a["completion_tokens"] != entry_b["completion_tokens"]:
+            raise ValueError("completion size mismatch at cohort position")
+
+        report_a = reports_by_a[entry_a["rid"]]
+        report_b = reports_by_b[entry_b["rid"]]
+        first_a = report_a["content_first_ns"] - report_a["body_ns"]
+        first_b = report_b["content_first_ns"] - report_b["body_ns"]
+        finish_a = report_a["finish_ns"] - report_a["body_ns"]
+        finish_b = report_b["finish_ns"] - report_b["body_ns"]
+        rows.append({
+            "first_ns": first_b - first_a,
+            "finish_ns": finish_b - finish_a,
+        })
+
+    return {"a": summary_a, "b": summary_b, "deltas": rows}

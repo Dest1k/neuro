@@ -236,7 +236,7 @@ class Cohort80(unittest.TestCase):
                 with self.subTest(size=size, overlap=overlap):
                     self.run_group(make_plan(size), overlap)
 
-    def run_group(self, plan, overlap):
+    def run_group(self, plan, overlap, *, confirm=None, on_settled=None, reporter=report):
         feed, slot = Feed(), ControlSlot()
         prepared = feed()
         original = [dict(entry) for entry in plan]
@@ -272,13 +272,14 @@ class Cohort80(unittest.TestCase):
                 self.assertEqual(admit(entry), (None, b"503"))
                 self.assertEqual(feed.admission.decide(decision), (None, b"503"))
                 # The client associated with this admitted RID gets the interim response.
-                phases.step("body", {"rid": entry["rid"], "hold": True})
+                held = True if confirm is None else confirm(entry["rid"])
+                phases.step("body", {"rid": entry["rid"], "hold": held})
                 bodies.append((token, entry, phases.end))
             # All body marks of this batch are known before any report is built.
             common = max(end for _, _, end in bodies) + 1
             clients = []
             for token, entry, end in bodies:
-                proof = report(entry, common if overlap else end + 1)
+                proof = reporter(entry, common if overlap else end + 1)
                 reports.append(proof)
                 clients.append((token, proof))
             for index, (token, proof) in enumerate(reversed(clients)):
@@ -299,6 +300,8 @@ class Cohort80(unittest.TestCase):
             self.assertEqual(summary["overlap_ns"], 0)
         self.assertEqual(phases.step("settled", True), "settled")
         self.assertEqual(phases.last["completed"], len(plan))
+        if on_settled is not None:
+            on_settled(phases)
         feed.interval = None
         self.assertEqual(phases.step("opened"), "opened")
 
