@@ -89,7 +89,8 @@
       ],
       "timing_ns": {
         "released": 11729635774,
-        "restored": 31859506704
+        "restored": 31859506704,
+        "access": 11767377262
       },
       "drained": 1,
       "max_gap_ns": 143755968,
@@ -114,7 +115,8 @@
       ],
       "timing_ns": {
         "released": 14968893965,
-        "restored": 46161677771
+        "restored": 46161677771,
+        "access": 15009715448
       },
       "drained": 1,
       "max_gap_ns": 143433812,
