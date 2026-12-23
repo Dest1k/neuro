@@ -1,0 +1,295 @@
+{
+  "order": "BA",
+  "comparable": false,
+  "A30": {
+    "no_window": true,
+    "no_hold": true,
+    "success": false,
+    "delivery": 0,
+    "delivery_unknown": false,
+    "model_requests": 0,
+    "return_ok": true,
+    "worker_created": false,
+    "stage_created": false,
+    "failed_before_mkdir": true,
+    "hardware_trial": false,
+    "comparison_eligible": false,
+    "proof_sha256": "80feef97abc410a8183eba89fb1106aa879025bbfb9dfc90daf9d6f8f0168813",
+    "read_error_type": null,
+    "read_site": "read3/recv"
+  },
+  "B29": {
+    "measurements_sha256": "f1ac885f25abaa68a05ddec71ca5f18e16485375e4a8819e82a0079744eb6d0d",
+    "cache": [
+      256,
+      256
+    ],
+    "usage": [
+      [
+        371,
+        192
+      ],
+      [
+        371,
+        192
+      ]
+    ],
+    "clients": [
+      {
+        "start_ns": 0,
+        "body_ns": 189326612,
+        "first_ns": 1018993535,
+        "finish_ns": 2141771971,
+        "fragment_gaps_ns": [
+          11341265,
+          738132980,
+          17266191,
+          12226405,
+          12885435,
+          12066011,
+          11935702,
+          12247767,
+          11959200,
+          12138965,
+          12058911,
+          11585149,
+          12727748,
+          12005711,
+          12568432,
+          11656728,
+          11810814,
+          12554400,
+          11617927,
+          12025099,
+          11930865,
+          11984716,
+          11981644,
+          11783684,
+          11856456,
+          12283807,
+          11879162,
+          11948720,
+          12208666,
+          11804236,
+          12109400,
+          12491360
+        ]
+      },
+      {
+        "start_ns": 641762,
+        "body_ns": 383425878,
+        "first_ns": 1768688258,
+        "finish_ns": 2161769089,
+        "fragment_gaps_ns": [
+          16628742,
+          12232884,
+          12875250,
+          12093139,
+          11935516,
+          12149051,
+          12069722,
+          12014458,
+          12090594,
+          11659695,
+          12763736,
+          12053375,
+          12576034,
+          11605395,
+          11941120,
+          12409820,
+          11547464,
+          12018945,
+          11894201,
+          12067030,
+          11931638,
+          11754006,
+          11894392,
+          12258115,
+          11917393,
+          11961381,
+          12182268,
+          11777323,
+          12094444,
+          14283805,
+          10230966,
+          8854925
+        ]
+      }
+    ],
+    "delivered": 2,
+    "elapsed_ns": 2162410851,
+    "settled_after_last_finish_ns": 200002440,
+    "overlap_ns": 366737071,
+    "engine_sum_s": {
+      "e2e_request_latency": 3.61972355842,
+      "request_decode_time": 1.50980807206,
+      "request_prefill_time": 1.508398448932,
+      "request_queue_time": 7.57030211388e-05,
+      "request_time_per_output_token": 0.00790475430401,
+      "time_to_first_token": 2.111990690231
+    },
+    "decode_intervals_per_s": 253.01229147542884,
+    "access_ns": 10805166886,
+    "restored_ns": 30575089527,
+    "hardware_observation": {
+      "count": 300,
+      "fresh_ns": 4153829,
+      "min_free": [
+        5642,
+        5642,
+        5642,
+        5642
+      ],
+      "peak": [
+        86,
+        89,
+        78,
+        81
+      ],
+      "retiring_ns": 331549899,
+      "strict_ns": 149692080
+    }
+  },
+  "work": {
+    "result_sha256": "8cb85fa48a9ea32df41d419f65559cda21d72699075d58d7d9247c7a6000517b",
+    "elapsed_ns": 5756701008,
+    "ranks": {
+      "0": {
+        "classified_completions": 3308,
+        "classified_cancelled": 2,
+        "classified_tiles": 203243520,
+        "pre_hold_tiles": 139898880,
+        "resumed_tiles": 63344640,
+        "active_ns": 1485597677,
+        "resume": {
+          "settled_to_grant_ns": 181887620,
+          "grant_to_admit_ns": 26153580,
+          "first_batch_ns": 13781140,
+          "settled_to_first_ns": 221822340,
+          "resumed_batches": 1031,
+          "later_batches": 1030,
+          "later_tiles": 63283200,
+          "later_ns": 243612529
+        },
+        "to_ack_ns": [
+          320691,
+          632655
+        ],
+        "outstanding_ns": 254836
+      },
+      "1": {
+        "classified_completions": 3711,
+        "classified_cancelled": 1,
+        "classified_tiles": 228003840,
+        "pre_hold_tiles": 165150720,
+        "resumed_tiles": 62853120,
+        "active_ns": 1532938709,
+        "resume": {
+          "settled_to_grant_ns": 181887620,
+          "grant_to_admit_ns": 26636600,
+          "first_batch_ns": 14978520,
+          "settled_to_first_ns": 223502740,
+          "resumed_batches": 1023,
+          "later_batches": 1022,
+          "later_tiles": 62791680,
+          "later_ns": 240994625
+        },
+        "to_ack_ns": [
+          568266,
+          750675
+        ],
+        "outstanding_ns": 0
+      },
+      "2": {
+        "classified_completions": 3475,
+        "classified_cancelled": 2,
+        "classified_tiles": 213504000,
+        "pre_hold_tiles": 150896640,
+        "resumed_tiles": 62607360,
+        "active_ns": 1480899461,
+        "resume": {
+          "settled_to_grant_ns": 181887620,
+          "grant_to_admit_ns": 25764756,
+          "first_batch_ns": 13327197,
+          "settled_to_first_ns": 220979573,
+          "resumed_batches": 1019,
+          "later_batches": 1018,
+          "later_tiles": 62545920,
+          "later_ns": 244476332
+        },
+        "to_ack_ns": [
+          206244,
+          3289030
+        ],
+        "outstanding_ns": 181158
+      },
+      "3": {
+        "classified_completions": 3359,
+        "classified_cancelled": 2,
+        "classified_tiles": 206376960,
+        "pre_hold_tiles": 139653120,
+        "resumed_tiles": 66723840,
+        "active_ns": 1485284214,
+        "resume": {
+          "settled_to_grant_ns": 181887620,
+          "grant_to_admit_ns": 25764793,
+          "first_batch_ns": 15127812,
+          "settled_to_first_ns": 222780225,
+          "resumed_batches": 1086,
+          "later_batches": 1085,
+          "later_tiles": 66662400,
+          "later_ns": 242615687
+        },
+        "to_ack_ns": [
+          307520,
+          700342
+        ],
+        "outstanding_ns": 241471
+      }
+    },
+    "independent_credit": false,
+    "pool_acceptance_checked": false,
+    "per_device_ns": {
+      "0": {
+        "startup": 996319229,
+        "active": 1485597677,
+        "before_demand": 0,
+        "service": 2349014671,
+        "idle_to_grant": 181887620,
+        "grant_to_admit": 26153580,
+        "shutdown": 717728231
+      },
+      "1": {
+        "startup": 945434321,
+        "active": 1532938709,
+        "before_demand": 1868516,
+        "service": 2349269507,
+        "idle_to_grant": 181887620,
+        "grant_to_admit": 26636600,
+        "shutdown": 718665735
+      },
+      "2": {
+        "startup": 1001353627,
+        "active": 1480899461,
+        "before_demand": 0,
+        "service": 2349088349,
+        "idle_to_grant": 181887620,
+        "grant_to_admit": 25764756,
+        "shutdown": 717707195
+      },
+      "3": {
+        "startup": 996969157,
+        "active": 1485284214,
+        "before_demand": 0,
+        "service": 2349028036,
+        "idle_to_grant": 181887620,
+        "grant_to_admit": 25764793,
+        "shutdown": 717767188
+      }
+    },
+    "local_rates": {
+      "active_th_s": 298.14440706241515,
+      "elapsed_th_s": 77.51598771866597
+    }
+  }
+}
