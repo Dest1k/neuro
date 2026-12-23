@@ -229,12 +229,8 @@ class RequestGate:
                     self._send(Decision(0, self._policy.pressure, "request-end"))
                 self._policy = self._policy.reset_after_error()
 
-    def end_group(self, tickets):
-        """Close a complete isolated group after verified delivery and idle.
-
-        All requests must still be held. This publishes nothing. A separate
-        fresh observation remains necessary before a positive grant.
-        """
+    def _checked_group(self, tickets):
+        """Caller holds the publication lock."""
         if type(tickets) not in (tuple, list):
             raise ValueError("tickets must be a tuple or list")
         tickets = tuple(tickets)
@@ -243,12 +239,29 @@ class RequestGate:
         handles = set(tickets)
         if len(handles) != len(tickets):
             raise ValueError("duplicate tickets")
+        if self.failed or self._uncertain or self._policy.duty:
+            raise ValueError("group is not safely held")
+        if handles != self._open:
+            raise ValueError("incomplete or foreign ticket group")
+        return handles
+
+    def check_group(self, tickets):
+        """Check the current HOLD without changing demand or publishing.
+
+        The single publisher must serialize this snapshot with the body write.
+        """
+        with self._lock:
+            self._checked_group(tickets)
+
+    def end_group(self, tickets):
+        """Close a complete isolated group after verified delivery and idle.
+
+        All requests must still be held. This publishes nothing. A separate
+        fresh observation remains necessary before a positive grant.
+        """
 
         with self._lock:
-            if self.failed or self._uncertain or self._policy.duty:
-                raise ValueError("group is not safely held")
-            if handles != self._open:
-                raise ValueError("incomplete or foreign ticket group")
+            handles = self._checked_group(tickets)
             policy = self._policy.reset_after_error()
             self._open.clear()
             self._pending.clear()

@@ -1,5 +1,6 @@
 """One real C++ gate, simulated compute, one publisher. No HTTP, GPU or model."""
 from contextlib import ExitStack
+from hashlib import sha256
 from pathlib import Path
 import secrets
 import subprocess
@@ -21,6 +22,18 @@ from test_client_hold import signal
 import test_cohort80 as clients
 
 worker = None
+SERIAL_ERRORS = {
+    "no-interim": "clock bracket",
+    "early-end": "incomplete or foreign ticket group",
+    "late-end": "incomplete or foreign ticket group",
+    "extra": "incomplete or foreign ticket group",
+    "lost": "group is not safely held",
+    "expired-marker": "revoked before write",
+    "replaced": "stale HOLD before write",
+    "short": "incomplete body write",
+    "broken": "response break",
+    "wrong-rid": "wrong client report",
+}
 
 
 def idle_telemetry():
@@ -68,7 +81,103 @@ class Cohort(unittest.TestCase):
         self.assertEqual(read_called, [True])
         self.assertTrue(all(a.permille == 0 for a, _ in published[mark:]))
 
-    def verify(self, count, fault=None, *, overlap=True):
+    def serial_pair(self, plan, hold, args, tickets, fault):
+        gate, _, frames, _, _ = args
+        feed, slot = clients.Feed(), clients.ControlSlot()
+        adm = feed.admission
+        phases = clients.Phases(clients.PID, clients.GEN, feed, prepared=feed(), cohort_plan=plan)
+        self.assertEqual(feed.close(phases), "idle")
+        idle = phases.isolated
+        phases.step("headers", (clients.PID, clients.GEN, idle["at"], idle["unknown"]))
+        marker = tuple((e["rid"], e["body_sha256"]) for e in plan)
+        writes = []
+        for i, entry in enumerate(plan):
+            rid, body = entry["rid"], f"body-{i}".encode()
+
+            def match(interval, revision):
+                if (interval == feed.interval and revision == idle["revision"]
+                        and marker[i] == (rid, sha256(body).hexdigest())):
+                    return marker, rid.encode("ascii")
+
+            token, refusal = slot.decide(adm, lambda: (feed.interval, b"503"),
+                                         pending=feed.pending, match=match)
+            self.assertIsNone(refusal)
+            self.assertIs(slot.spent[rid.encode("ascii")], token)
+            if i:
+                self.assertEqual(phases.phase, "finishing")
+                self.assertEqual(adm.completed, 1)
+                self.assertEqual(len(gate._open), 1)
+                if fault == "early-end":
+                    gate.end(hold.tickets[0])
+                if fault == "lost":
+                    gate.disconnected(hold.tickets[0])
+                if fault == "extra":
+                    gate.arrive()
+
+            def check():
+                if i and bridge.ticket is not None:
+                    if fault == "expired-marker":
+                        return False
+                    if fault == "late-end":
+                        gate.end(hold.tickets[0])
+                    if fault == "replaced":
+                        frames[-1] = dict(frames[-1])
+                return (slot.current(adm, feed.interval, feed.pending)
+                        and slot.marker == marker and token in adm.live)
+
+            def write(data):
+                self.assertEqual(data, body)
+                self.assertEqual(bridge.reads["0"]["tiles"], 61440)
+                self.assertEqual(bridge.ticket.epoch, i + 1)
+                self.assertTrue(all(f["duty"] == [0] for f in frames[1:]))
+                writes.append(rid)
+                return len(data) - int(i and fault == "short")
+
+            def response():
+                self.assertIn(bridge.ticket, gate._pending)
+                if not i:
+                    adm.finish(token, True)
+                elif fault == "broken":
+                    raise EOFError("response break")
+                return clients.report(plan[0] if i and fault == "wrong-rid" else entry,
+                                      phases.end + 1)
+
+            bridge = After100(hold, *args, check)
+            stamp = boot()
+            before = len(frames)
+            try:
+                interim = 0 if i and fault == "no-interim" else stamp
+                hold.exchange(phases, bridge, rid, body, t100=interim, until=stamp + 1_000_000_000,
+                              write=write, response=response)
+            except (ValueError, RuntimeError, EOFError, TimeoutError) as error:
+                if not i or not fault:
+                    raise
+                self.assertEqual(str(error), SERIAL_ERRORS[fault])
+                if fault in ("early-end", "lost", "extra", "no-interim"):
+                    self.assertEqual(len(frames), before)
+                adm.finish(token, False)
+                attempted = fault in ("short", "broken", "wrong-rid")
+                self.assertEqual(len(writes), 1 + attempted)
+                if attempted:
+                    self.assertEqual(gate._open, set(hold.tickets))
+                    self.assertIn(bridge.ticket, gate._uncertain)
+                    self.assertIn(bridge.ticket, gate._pending)
+                    with self.assertRaises(ValueError):
+                        gate.end_group(hold.tickets)
+                self.assertEqual((adm.completed, adm.unknown), (1, 1))
+                self.assertTrue(hold.failed)
+                self.assertTrue(all(f["duty"] == [0] for f in frames[1:]))
+                return
+            tickets[rid] = bridge.ticket
+            if i:
+                adm.finish(token, True)
+        self.assertIsNone(fault)
+        self.assertEqual(writes, list(tickets))
+        self.assertEqual(phases.step(), "delivered")
+        self.assertEqual(phases.step("settled", True), "settled")
+        return phases
+
+    def verify(self, count, fault=None, *, overlap=True, serial=False):
         if not worker:
             self.skipTest("pass the compiled CPU worker as argument")
         with ExitStack() as stack:
@@ -134,7 +243,13 @@ class Cohort(unittest.TestCase):
                 self.assertEqual(frames[-1]["epoch"], tickets[plan[-1]["rid"]].epoch)
 
             run = clients.Cohort80().run_group
-            if fault:
+            if serial:
+                args = gate, observer, frames, outputs, generations
+                phases = self.serial_pair(plan, hold, args, tickets, fault)
+                if fault:
+                    return
+                resume(phases)
+            elif fault:
                 def delivery(entry, base):
                     last = plan[0] if overlap else plan[-1]
                     failed = fault == "delivery" and entry["rid"] == last["rid"]
@@ -148,13 +263,19 @@ class Cohort(unittest.TestCase):
                     self.assertTrue(hold.failed)
                 self.assertTrue(all(f["duty"] == [0] for f in frames[1:]))
                 return
-            run(plan, overlap, confirm=confirm, on_settled=resume)
+            else:
+                run(plan, overlap, confirm=confirm, on_settled=resume)
             signal(proc, b"issued\n")
             self.assertEqual(proc.wait(timeout=2), 0)
             events, snapshots = _record_bytes(path.read_bytes(), _commands(frames, 0, "0"),
                                                generation=generation)
             self.assertEqual(len(events), count+2)
             self.assertEqual(snapshots, {1: 0, **dict.fromkeys(range(3, count + 3), 61440)})
+
+    def test_serial90(self):
+        for fault in (None, *SERIAL_ERRORS):
+            with self.subTest(fault=fault):
+                self.verify(2, fault, serial=True)
 
     def test_cohorts(self):
         for count in (1, 2, 8):

@@ -11,6 +11,7 @@ from bench_resident_loopback import _NIF1_TTL_NS, _check_hold_ack
 from client_hold import hold_for_body
 from drain_observation import checked_read
 from fleet_drain import _commands, _read_output, _record_bytes
+from gpu0_bridge import boot
 from hold_suffix import check_suffix
 
 
@@ -21,6 +22,50 @@ class GroupHold:
         self.remaining = count
         self.failed = False
         self.first = None
+        self.tickets = ()
+        self.exchanging = False
+
+    def exchange(self, phases, bridge, rid, body, *, t100, until, write, response):
+        """One serial client, called only after its complete HTTP 100.
+
+        The caller owns a single publisher and the authenticated RID/body.
+        bridge.check must revalidate that binding and the operator protections.
+        write is a bounded single write, response returns the report after EOF.
+        Gateway completion is independent. Leave every ticket for common idle.
+        """
+        if self.failed or self.exchanging or bridge.hold is not self or bridge.used:
+            raise RuntimeError("invalid serial handoff")
+        self.exchanging = True
+        gate = bridge.args[0]
+        attempted = False
+        try:
+            if type(body) is not bytes or not body or bridge(t100, until) is not True:
+                raise ValueError("unconfirmed body")
+            with phases.lock:
+                phases.step("body", {"rid": rid, "hold": True})
+                if bridge.check() is not True:
+                    raise RuntimeError("revoked before write")
+                gate.check_group(self.tickets)
+                if not bridge.current(perf_counter_ns(), boot()):
+                    raise RuntimeError("stale HOLD before write")
+                attempted = True
+                sent = write(body)
+                if type(sent) is not int or sent != len(body):
+                    raise RuntimeError("incomplete body write")
+            report = response()
+            if type(report) is not dict or report.get("rid") != rid:
+                raise ValueError("wrong client report")
+            phases.step("delivered", report)
+            # Only the verified report proves content. A write proves none.
+            gate.payload(bridge.ticket)
+            return report
+        except BaseException:
+            self.failed = True
+            if attempted:
+                gate.disconnected(bridge.ticket)
+            raise
+        finally:
+            self.exchanging = False
 
     def __call__(self, gate, observer, frames, outputs, generations, *, deadline_ns, check):
         if self.failed or not self.remaining:
@@ -41,6 +86,9 @@ class GroupHold:
                     zip(self.source, (gate, observer, frames), strict=True))
                     or frames[self.first:self.end] != self.prefix):
                 raise ValueError("changed worker or prior HOLD")
+            # A disconnect already published zero. Do not spend another
+            # command or wait for its ACK when the first client is lost.
+            gate.check_group(self.tickets)
             observer.arm()
             before = len(frames)
             ticket, = gate.arrive()
@@ -78,6 +126,9 @@ class GroupHold:
                 raise RuntimeError("unverified cohort HOLD")
         if outputs != {"0": identity[0]} or generations != {"0": identity[1]}:
             raise ValueError("worker changed during HOLD")
+        # A premature end at zero duty leaves no trace in the frame history.
+        self.tickets += (ticket,)
+        gate.check_group(self.tickets)
         self.end = len(frames)
         self.prefix = deepcopy(frames[self.first:])
         self.epoch = ticket.epoch

@@ -54,6 +54,10 @@ class RequestTests(unittest.TestCase):
                 g._policy.pressure = True
                 g._policy.next_probe_ns = 42
             mark = len(self.actions)
+            before = gate._revision
+            gate.check_group(tickets)
+            self.assertEqual(gate._revision, before)
+            self.assertEqual(gate._open, set(tickets))
             gate.end_group(tickets[::-1])
             for handle in reference:
                 control_gate.end(handle)
@@ -77,6 +81,9 @@ class RequestTests(unittest.TestCase):
 
         def reject(tickets):
             before = state()
+            with self.assertRaises(ValueError):
+                gate.check_group(tickets)
+            self.assertEqual(state(), before)
             with self.assertRaises(ValueError):
                 gate.end_group(tickets)
             self.assertEqual(state(), before)
