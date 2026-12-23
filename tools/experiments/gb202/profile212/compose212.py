@@ -15,8 +15,8 @@ BINARY = "./package/live19_miner"
 INNER = "./package/SHA256SUMS"
 
 
-def compose(base, output, image, expected_sha256):
-    old = read_kit(base, BASE)
+def compose(base, output, image, expected_sha256, *, base_sha=BASE):
+    old = read_kit(base, base_sha)
     files = old.copy()
 
     def edit(path, before, after):
@@ -58,7 +58,7 @@ def compose(base, output, image, expected_sha256):
     return files
 
 
-def main():
+def main(*, base_sha=BASE):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("base", type=Path)
     parser.add_argument("output", type=Path)
@@ -68,7 +68,7 @@ def main():
     base, out = args.base.resolve(), args.output.resolve()
     if base.parent != out.parent or out.exists() or args.output.is_symlink():
         raise ValueError("expected an unused sibling directory")
-    files = compose(base, out, args.image, args.expected_sha256)
+    files = compose(base, out, args.image, args.expected_sha256, base_sha=base_sha)
     out.mkdir(mode=0o700)
     (out / "package").mkdir(mode=0o700)
     for name, data in files.items():
