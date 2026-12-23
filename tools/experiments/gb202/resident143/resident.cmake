@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: MIT
+if(NOT DEFINED RESIDENT143_PATCHED_ROOT)
+    message(FATAL_ERROR "Set RESIDENT143_PATCHED_ROOT to the isolated patched source tree")
+endif()
+add_library(resident143_mining_job STATIC "${RESIDENT143_PATCHED_ROOT}/native/host/mining_job.cpp")
+target_include_directories(resident143_mining_job PUBLIC native/include PRIVATE native/host)
+target_link_libraries(resident143_mining_job PUBLIC neuro_pearl_proof neuro_compute_suspend Threads::Threads)
+add_library(resident143_ledger STATIC native/host/miner_ledger.cpp)
+target_include_directories(resident143_ledger PUBLIC native/include)
+target_link_libraries(resident143_ledger PUBLIC resident143_mining_job neuro_blake3)
+
+add_executable(resident143_baseline tools/experiments/gb202/resident143/test_resident143.cpp)
+target_compile_definitions(resident143_baseline PRIVATE RESIDENT143_EXPECT_LOSS=1)
+target_include_directories(resident143_baseline PRIVATE native)
+target_link_libraries(resident143_baseline PRIVATE neuro_miner_ledger neuro_fullk_reference)
+
+add_executable(resident143_candidate tools/experiments/gb202/resident143/test_resident143.cpp)
+target_include_directories(resident143_candidate PRIVATE native)
+target_link_libraries(resident143_candidate PRIVATE resident143_ledger neuro_fullk_reference)
+
+add_executable(resident143_existing native/tests/mining_job_test.cpp)
+target_include_directories(resident143_existing PRIVATE native)
+target_link_libraries(resident143_existing PRIVATE resident143_mining_job neuro_fullk_reference)

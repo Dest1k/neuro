@@ -1,0 +1,75 @@
+--- a/native/host/mining_job.cpp
++++ b/native/host/mining_job.cpp
+@@ -273,6 +273,7 @@
+         }
+     }};
+     std::vector<fullk::Input> panels;
++    std::optional<ComputeLease> admission;
+     std::vector<int> hits;
+     int tiles = 0;
+     try {
+@@ -288,7 +289,8 @@
+         panels.reserve(count);
+         {
+-            ComputeLease admission(true);
+-            if (!admission || !allow_launch() || !current(ticket)) return results;
++            // Demand closes the producer, not replay of an admitted hit.
++            admission.emplace(true);
++            if (!*admission || !allow_launch() || !current(ticket)) return results;
+             bool interrupted = false;
+             const auto permitted = [&] {
+                 return !compute_suspended() && allow_launch() && current(ticket);
+@@ -312,6 +314,8 @@
+         tiles = static_cast<int>(fullk::tile_count(ticket.job->shape));
+         for (const int hit : hits)
+             if (hit < -1 || hit >= tiles) throw std::runtime_error("batch tile outside grid");
++        if (std::all_of(hits.begin(), hits.end(), [](int hit) { return hit < 0; }))
++            admission.reset();
+     } catch (const std::exception& error) {
+         // Device errors remain fatal even if a newer generation arrived.
+         results[0].status = Status::error;
+@@ -322,6 +326,10 @@
+         results[0].error = "unknown batch exception";
+         return results;
+     }
++    const auto replay_launch = [&] {
++        return allow_launch() || compute_suspended();
++    };
++    std::size_t completed = 0;
+     for (std::size_t i = 0; i < hits.size() && current(ticket); ++i) {
+         auto& result = results[i];
+         if (hits[i] < 0) {
+@@ -346,12 +354,29 @@
+                     throw std::runtime_error("batch winner changed during replay");
+                 return arithmetic;
+             };
+-            result = evaluate_claimed(result.ticket, replay, {}, true, allow_launch);
++            // Preserve callback errors and ordinary refusal. Only an active
++            // cooperative suspension admits an already scanned hit.
++            result = evaluate_claimed(result.ticket, replay, {}, true, replay_launch);
+             if (result.status == Status::error) break;
+         }
+-        // The entire scan was validated before the first publication.
+-        // Sink exceptions must not turn a published slot into a scan error.
+-        if (ready) ready(result);
++        ++completed;
++    }
++    // Device replay is complete. ACK must not wait for journal or network work.
++    admission.reset();
++    std::size_t published = 0;
++    while (published < completed) {
++        if (ready) ready(results[published]);
++        ++published;
++        if (!current(ticket)) break;
++    }
++    // Do not return an unpublished hit as found after replacement. Preserve
++    // a real backend error, but cancel every other undelivered outcome.
++    for (std::size_t i = published; i < hits.size(); ++i) {
++        if (results[i].status == Status::error) continue;
++        results[i].status = Status::cancelled;
++        results[i].tiles_scanned = 0;
++        results[i].share.reset();
++        results[i].error.clear();
+     }
+     return results;
+ }
