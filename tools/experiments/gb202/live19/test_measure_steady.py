@@ -53,6 +53,21 @@ class Steady(unittest.TestCase):
         with self.assertRaises(ValueError):
             measure_steady(data, rows)
 
+    def test_growth_required_in_both_segments_on_every_rank(self):
+        data, rows = run_data()
+        for key in rows:
+            for phase in ("warmup", "steady"):
+                with self.subTest(rank=key, phase=phase):
+                    # Preserve full duty, full coverage and overall growth.
+                    def stalled(t, n):
+                        if phase == "warmup":
+                            return 1 if t < 10_030_000_000 else n
+                        return 201 if 10_030_000_000 <= t <= 70_030_000_000 else n
+
+                    bad = [(t, stalled(t, n), duty) for t, n, duty in rows[key]]
+                    with self.assertRaisesRegex(ValueError, f"unproven {phase} work on rank {key}"):
+                        measure_steady(data, {**rows, key: bad})
+
     def test_selection(self):
         rows = [(0, 0, -1), [1, 1, 1000], (2, 2, 1000), (3, 3, 0), (4, 4, 1000)]
         self.assertEqual(steady_rows(rows, 1, 3, 3), [(1, 1), (2, 2)])

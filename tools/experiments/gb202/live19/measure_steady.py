@@ -50,6 +50,15 @@ def measure_steady(report, progress):
     start, stop = window
     by_rank = {key: counter_bounds(rows, start, stop, read_before_stamp=True)
                for key, rows in samples.items()}
+    # A full-duty marker alone is not work. The counter load occurs between
+    # successive stamps, so use only reads wholly inside the shared warmup.
+    for key, rows in samples.items():
+        warm_counts = [count for (prev, _), (stamp, count) in zip(rows, rows[1:])
+                       if start - 10 * SECOND < prev and stamp < start]
+        if len(warm_counts) < 2 or warm_counts[-1] <= warm_counts[0]:
+            raise ValueError(f"unproven warmup work on rank {key}")
+        if by_rank[key][0] <= 0:
+            raise ValueError(f"unproven steady work on rank {key}")
     tiles = tuple(map(sum, zip(*by_rank.values())))
     rates = tuple(Fraction(t * _HASHES_PER_TILE * SECOND, stop - start) for t in tiles)
     return dict(start_ns=start, end_ns=stop, by_rank_tiles=by_rank,
