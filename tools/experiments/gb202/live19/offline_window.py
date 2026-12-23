@@ -92,7 +92,8 @@ def check_result(rows, widths):
 
 
 def adapt_job(src, root, uid, widths):
-    if tuple(widths) not in ((1, 2), (2, 1), (1, 4), (4, 1)) or any(type(w) is not int for w in widths):
+    if (tuple(widths) not in ((1, 2), (2, 1), (1, 4), (4, 1), (1, 8), (8, 1))
+            or any(type(w) is not int for w in widths)):
         raise ValueError("unbound width order")
     if type(uid) is not int or uid <= 0 or not root.startswith("/"):
         raise ValueError("operator binding")

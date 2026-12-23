@@ -17,15 +17,15 @@ def engine():
                 e2e_request_latency_seconds_count="3", request_generation_tokens_count="3")
 
 
-def sample():
+def sample(widths=(1, 2)):
     def arm(n):
         return dict(width=n, held={"count": 2}, scan_wall_ns=2, timed_ns=3)
-    result = dict(widths=[1, 2], launched=True, group_empty=True, released=True,
+    result = dict(widths=list(widths), launched=True, group_empty=True, released=True,
                   observed=2, pid=2, ppid=1, start_ns=20, end_ns=40,
                   hardware=dict(released=True, absent=True, pid=2),
                   journals=dict(template="t", first="a", second="b"),
-                  rc=0, status="ok", report=dict(backend="sm120", first=arm(1), second=arm(2)))
-    return dict(spent=dict(clients=[], widths=[1, 2]), probe=dict(result=result),
+                  rc=0, status="ok", report=dict(backend="sm120", first=arm(widths[0]), second=arm(widths[1])))
+    return dict(spent=dict(clients=[], widths=list(widths)), probe=dict(result=result),
                 baseline=dict(engine=engine()), settled=dict(engine=engine()))
 
 
@@ -44,6 +44,21 @@ class OfflineWindow(unittest.TestCase):
         self.assertTrue(window.check_result(sample(), (1, 2)))
         with self.assertRaises(AssertionError):
             window.check_result(sample(), (2, 1))
+
+    def test_eight_order_binding(self):
+        for widths in ((1, 8), (8, 1)):
+            rows = sample(widths)
+            self.assertTrue(window.check_result(rows, widths))
+            with self.assertRaises(AssertionError):
+                window.check_result(rows, widths[::-1])
+            rows["probe"]["result"]["report"]["first"]["width"] = widths[1]
+            with self.assertRaises(AssertionError):
+                window.check_result(rows, widths)
+
+    def test_unsupported_order_refused_before_build(self):
+        for widths in ((1, 16), (16, 1), (2, 8), (8, 4), (8, 8), (True, 8), (8, 1.0)):
+            with self.assertRaisesRegex(ValueError, "unbound width order"):
+                window.adapt_job("", "/example", 5, widths)
 
     def test_inconclusive(self):
         rows = sample()
