@@ -1,0 +1,65 @@
+--- a/include/neuro/inference_gate.hpp
++++ b/include/neuro/inference_gate.hpp
+@@ -95,6 +95,13 @@
+     // Called after the coordinator has ruled out backend and result errors.
+     bool reports_drains() const noexcept { return events != nullptr; }
+     void confirm_attempt(bool check_hold = false);
++    // A refresh may lose the control stream without throwing. A valid HOLD
++    // permits settlement of verified work even though it blocks new scans.
++    bool confirm_panels() {
++        if (!current.submit) return false;
++        confirm_attempt(true);
++        return grant.permille >= 0;
++    }
+ private:
+     const std::filesystem::path path;
+     std::unique_ptr<PermitPipe> pipe;
+--- a/fleet146_engine.cpp
++++ b/fleet146_engine.cpp
+@@ -353,6 +353,12 @@
+                     }
+                     if (result.status == Status::miss) {
+                         stats.misses.fetch_add(1, std::memory_order_relaxed);
++                    } else if (controlled_scan && !deferred_error.empty()) {
++                        // This verified hit has no intent yet. Never put it in
++                        // the network queue, even during the final reply drain.
++                        ledger.finish(plan.series, index, AttemptOutcome::discarded);
++                        ++stats.found;
++                        ++stats.stale;
+                     } else {
+                         stats.found.fetch_add(1, std::memory_order_relaxed);
+                         std::unique_lock<std::mutex> lock(work_mu);
+@@ -462,15 +468,19 @@
+                                                                count, scan_group, compute, available, {});
+                     if (issued) gate.finish(begin);
+                     if (results.size() != count) throw std::runtime_error("controlled scan size");
+-                    bool all_miss = true;
++                    bool all_miss = true, has_hit = false;
+                     std::uint64_t tiles = 0;
+                     for (std::uint32_t i = 0; i < count; ++i) {
+                         const auto& r = results[i];
+                         const bool success = r.status == Status::miss || r.status == Status::found;
+                         all_miss &= i >= issued || r.status == Status::miss;
+-                        if (r.status == Status::error || (i >= issued && r.status != Status::cancelled) ||
+-                            (i < issued && !success && coordinator.current(ticket))) {
+-                            deferred_error = r.error.empty() ? "unresolved controlled scan" : r.error;
++                        has_hit |= r.status == Status::found;
++                        if (r.status == Status::error && !r.error.empty()) {
++                            deferred_error = r.error;
++                        } else if (deferred_error.empty() && (r.status == Status::error ||
++                                   (i >= issued && r.status != Status::cancelled) ||
++                                   (i < issued && !success && coordinator.current(ticket)))) {
++                            deferred_error = "unresolved controlled scan";
+                         }
+                         if (success) tiles += completed_tiles(r);
+                     }
+@@ -483,7 +493,8 @@
+                         try {
+                             if (published) {
+                                 stats.tiles.fetch_add(tiles, std::memory_order_relaxed);
+-                                gate.confirm_attempt(true);
++                                if (!gate.confirm_panels() && has_hit)
++                                    deferred_error = "controlled scan signal lost";
+                             } else {
+                                 gate.discard_panels();
+                             }
