@@ -1,0 +1,30 @@
+--- a/gate.cpp
++++ b/gate.cpp
+@@ -168,0 +169,5 @@
++        if (!n) {
++            if (!last.empty() && timer.matches(timestamp, seq))
++                return timer.recheck(wall, mono).permille == duty;
++            return timer.accept(last, wall, mono).permille == duty;
++        }
+@@ -170 +174,0 @@
+-        if (!n) return true;
+@@ -352,0 +357,10 @@
++    return last;
++}
++
++Grant Heartbeat::recheck(std::int64_t now_ms, std::int64_t steady_ms) {
++    // The caller established that its pipe cursor names this cached record.
++    if (last_stamp > now_ms) {
++        last = {};
++        return {};
++    }
++    if (now_ms - last_stamp >= ttl_ms || steady_ms >= expires) last = {};
+--- a/gate.hpp
++++ b/gate.hpp
+@@ -30,0 +31,6 @@
++    // True when the cached record is the one identified by the pipe cursors.
++    bool matches(std::int64_t stamp, std::int64_t seq) const noexcept {
++        return stamp == last_stamp && seq == last_seq;
++    }
++    // Revalidate that record on both clocks without parsing its bytes again.
++    Grant recheck(std::int64_t now_ms, std::int64_t steady_ms);
