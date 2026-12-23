@@ -1,0 +1,46 @@
+{
+  "series": {
+    "B14": {
+      "fresh88": {
+        "engine_ns": 57337420,
+        "engine_tail_ns": 0,
+        "isolation_ns": 166050764,
+        "isolation_tail_ns": 108207856,
+        "outside_ns": 3553136,
+        "overlap_ns": 57337420,
+        "parts_ns": {
+          "between_branches": 0,
+          "dispatch": 502028,
+          "isolation_only": 108713344,
+          "join": 234108,
+          "marker_after": 259666,
+          "marker_before": 179678,
+          "metrics": 22458272,
+          "protect_after": 485020,
+          "protect_before": 497502,
+          "settled_after": 656976,
+          "settled_before": 738158,
+          "status_after": 16940368,
+          "status_before": 17938780
+        },
+        "total_ns": 169603900
+      },
+      "fresh88_relative_ns": {
+        "begin": 0,
+        "end": 169603900,
+        "engine_start": 2422854,
+        "isolation_end": 167968130,
+        "isolation_start": 1917366,
+        "joined": 168202238,
+        "marker": 1415338,
+        "marker_after": 169118880,
+        "metrics": 42819906,
+        "protected": 497502,
+        "settled": 1235660,
+        "settled_after": 168859214,
+        "status_after": 59760274,
+        "status_before": 20361634
+      }
+    }
+  }
+}
