@@ -20,6 +20,23 @@ class ControlSlot:
                 and admission.live.issubset(self.spent.values())
                 and admission.completed + admission.unknown + len(admission.live) == admission.admitted)
 
+    def serial_match(self, admission, interval, plan, rid, binding):
+        """Adapt the existing verified per-request binding inside decide().
+
+        The handler retains that exact binding for both body checks. Only the
+        immutable CohortPlan is shared. No deadline or body digest is renewed.
+        """
+        if binding is None or binding[0] != interval or admission.live:
+            return None
+        marker = tuple(plan.entries.items())
+        position = 0 if interval[0] >= self.spent_until else len(self.spent)
+        if len(marker) != 2 or position >= len(marker):
+            return None
+        expected, entry = marker[position]
+        if rid != expected.encode("ascii") or binding[2] != entry["body_sha256"].encode("ascii"):
+            return None
+        return marker, rid
+
     def decide(self, admission, decision, *, pending, match):
         """match authenticates the whole set and returns (marker, RID) without awaiting.
 

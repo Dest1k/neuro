@@ -20,6 +20,7 @@ from hold_suffix import check_suffix
 from inference_control import Decision, InferencePipe, Policy, RequestGate
 from test_client_hold import signal
 import test_cohort80 as clients
+from control_witness import CohortPlan
 
 worker = None
 SERIAL_ERRORS = {
@@ -89,16 +90,18 @@ class Cohort(unittest.TestCase):
         self.assertEqual(feed.close(phases), "idle")
         idle = phases.isolated
         phases.step("headers", (clients.PID, clients.GEN, idle["at"], idle["unknown"]))
-        marker = tuple((e["rid"], e["body_sha256"]) for e in plan)
+        frozen = CohortPlan(plan)
         writes = []
         for i, entry in enumerate(plan):
             rid, body = entry["rid"], f"body-{i}".encode()
 
             def match(interval, revision):
-                if (interval == feed.interval and revision == idle["revision"]
-                        and marker[i] == (rid, sha256(body).hexdigest())):
-                    return marker, rid.encode("ascii")
+                if interval == feed.interval and revision == idle["revision"]:
+                    return slot.serial_match(adm, interval, frozen, rid.encode("ascii"), binding)
 
+            stamp = boot()
+            binding = (feed.interval, stamp + 3_000_000_000,
+                       sha256(body).hexdigest().encode("ascii"), rid.encode("ascii"))
             token, refusal = slot.decide(adm, lambda: (feed.interval, b"503"),
                                          pending=feed.pending, match=match)
             self.assertIsNone(refusal)
@@ -123,7 +126,8 @@ class Cohort(unittest.TestCase):
                     if fault == "replaced":
                         frames[-1] = dict(frames[-1])
                 return (slot.current(adm, feed.interval, feed.pending)
-                        and slot.marker == marker and token in adm.live)
+                        and slot.marker == tuple(frozen.entries.items()) and token in adm.live
+                        and boot() < binding[1])
 
             def write(data):
                 self.assertEqual(data, body)
@@ -143,11 +147,10 @@ class Cohort(unittest.TestCase):
                                       phases.end + 1)
 
             bridge = After100(hold, *args, check)
-            stamp = boot()
             before = len(frames)
             try:
-                interim = 0 if i and fault == "no-interim" else stamp
-                hold.exchange(phases, bridge, rid, body, t100=interim, until=stamp + 1_000_000_000,
+                interim = 0 if i and fault == "no-interim" else boot()
+                hold.exchange(phases, bridge, rid, body, t100=interim, until=binding[1],
                               write=write, response=response)
             except (ValueError, RuntimeError, EOFError, TimeoutError) as error:
                 if not i or not fault:

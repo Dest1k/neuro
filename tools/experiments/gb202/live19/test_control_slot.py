@@ -8,7 +8,7 @@ import unittest
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "isolate64")]
 from control_slot import ControlSlot
-from control_witness import ControlWitness
+from control_witness import CohortPlan, ControlWitness
 from gateway_admission3 import Admission
 
 
@@ -35,6 +35,59 @@ class Trial(unittest.TestCase):
     def request(self, match=True, pending=0):
         return self.slot.decide(self.adm, lambda: (list(self.lease), b"503"),
                                 pending=pending, match=lambda *args: match)
+
+    def test_serial_order_delivery_and_per_request_bindings(self):
+        source = [dict(rid=str(i)*32, body_sha256=digest*64, prompt_tokens=371,
+                       completion_tokens=192, assignment_match=True, answer_correct=True)
+                  for i, digest in enumerate("bc")]
+        plan = CohortPlan(source)
+        first, second = (key.encode("ascii") for key in plan.entries)
+        interval = [10, 10_000_000_000]
+        a = (interval, 3_000_000_010, b"b"*64, b"first")
+        early = (interval, a[1], b"c"*64, b"early")
+        b = (interval, 7_000_000_010, b"c"*64, b"second")
+
+        def admit(rid, binding, stamp, *, pending=0, frozen=plan):
+            def match(window, revision):
+                # The existing reader checks the per-request deadline and identity.
+                if binding is not None and stamp < binding[1]:
+                    return self.slot.serial_match(self.adm, window, frozen, rid, binding)
+            return self.slot.decide(self.adm, lambda: (interval, b"503"),
+                                    pending=pending, match=match)
+
+        rejected = None, b"503"
+        self.assertEqual(admit(second, early, 11), rejected)
+        self.assertEqual(admit(first, None, 11), rejected)
+        self.assertEqual(admit(first, early, 11), rejected)
+        self.assertFalse(self.slot.spent)
+        token, refusal = admit(first, a, 11)
+        self.assertIsNone(refusal)
+        self.assertEqual(admit(second, early, 12), rejected)
+        self.adm.finish(token, True)
+        self.assertEqual(admit(first, a, 12), rejected)
+        self.assertEqual(admit(second, a, 12), rejected)
+        self.assertEqual(admit(second, early, early[1]), rejected)
+        self.assertEqual(admit(second, b, b[1]-1, pending=1), rejected)
+        source.reverse()
+        token, refusal = admit(second, b, b[1]-1)
+        self.assertIsNone(refusal)
+        self.adm.finish(token, True)
+        self.assertEqual(list(self.slot.spent), [first, second])
+        self.assertEqual(admit(second, b, b[1]-1), rejected)
+        self.assertEqual((self.adm.admitted, self.adm.completed, self.adm.unknown), (9, 7, 2))
+
+        # A new window can start at position zero, but its plan may not
+        # change once the first control has consumed its position.
+        interval = [10_000_000_000, 20_000_000_000]
+        a = (interval, interval[0]+30, b"b"*64, b"first")
+        b = (interval, interval[0]+40, b"c"*64, b"second")
+        token, refusal = admit(first, a, interval[0]+1)
+        self.assertIsNone(refusal)
+        self.adm.finish(token, True)
+        source.reverse()
+        source[0]["completion_tokens"] += 1
+        self.assertEqual(admit(second, b, interval[0]+2, frozen=CohortPlan(source)), rejected)
+        self.assertTrue(self.slot.failed)
 
     def verify(self, event=None, proof=True):
         return self.trace.observe(*self.read(), event=event, proof=proof)
