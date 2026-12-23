@@ -45,8 +45,8 @@ class OfflineWindow(unittest.TestCase):
         with self.assertRaises(AssertionError):
             window.check_result(sample(), (2, 1))
 
-    def test_eight_order_binding(self):
-        for widths in ((1, 8), (8, 1)):
+    def test_wide_order_binding(self):
+        for widths in ((1, 8), (8, 1), (1, 16), (16, 1)):
             rows = sample(widths)
             self.assertTrue(window.check_result(rows, widths))
             with self.assertRaises(AssertionError):
@@ -56,7 +56,7 @@ class OfflineWindow(unittest.TestCase):
                 window.check_result(rows, widths)
 
     def test_unsupported_order_refused_before_build(self):
-        for widths in ((1, 16), (16, 1), (2, 8), (8, 4), (8, 8), (True, 8), (8, 1.0)):
+        for widths in ((1, 32), (32, 1), (2, 8), (8, 16), (8, 4), (8, 8), (True, 8), (8, 1.0)):
             with self.assertRaisesRegex(ValueError, "unbound width order"):
                 window.adapt_job("", "/example", 5, widths)
 

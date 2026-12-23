@@ -209,6 +209,14 @@ class TestRuntime(unittest.TestCase):
         self.widths = (1, 8)
         self.success()
 
+    def test_width_sixteen_first(self):
+        self.widths = (16, 1)
+        self.success()
+
+    def test_width_sixteen_second(self):
+        self.widths = (1, 16)
+        self.success()
+
     def test_inconclusive_retains_checkpoints(self):
         self.rc, self.raw = 3, b""
         result = self.invoke()
@@ -228,7 +236,7 @@ class TestRuntime(unittest.TestCase):
         return err.exception.evidence
 
     def test_order_refused(self):
-        for self.widths in ((True, 2), (True, 8), (8, 1.0), (1, 16), (16, 1), (2, 4),
+        for self.widths in ((True, 2), (True, 8), (8, 1.0), (1, 32), (32, 1), (2, 4), (16, 8),
                             (2, 8), (8, 4), (8, 8), (1, 1), (), (2, 1, 2)):
             self.failure(False)
 

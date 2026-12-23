@@ -156,7 +156,7 @@ def run(kit, scratch, widths, uuid, uid, monitor, protect, deadline_ns, *, curre
              type(uuid) is str and re.fullmatch(r"GPU-[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}", uuid),
              "invalid device or identity")
         need(type(widths) in (tuple, list) and
-             tuple(widths) in ((1, 2), (2, 1), (1, 4), (4, 1), (1, 8), (8, 1)) and
+             tuple(widths) in ((1, 2), (2, 1), (1, 4), (4, 1), (1, 8), (8, 1), (1, 16), (16, 1)) and
              all(type(w) is int for w in widths), "width order")
         widths = tuple(widths)
         result["widths"] = list(widths)
