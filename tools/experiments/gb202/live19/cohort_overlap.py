@@ -1,6 +1,7 @@
 """Summarize verified client intervals or compare two cohorts in BOOTTIME."""
 
 from hashlib import sha256
+from re import fullmatch
 
 
 def overlap_ns(rows):
@@ -190,9 +191,43 @@ def cache_vector(plan, reports, hits=None):
     return tuple(observed[rid] for rid in planned)
 
 
+def matched_profile(a, b):
+    """Match planned workload and initial conditions, keeping peaks as observations."""
+    def read(profile):
+        if type(profile) is not dict:
+            raise ValueError("invalid cohort profile")
+        for key in ("model_sha256", "checks_sha256"):
+            digest = profile.get(key)
+            if type(digest) is not str or not fullmatch("[0-9a-f]{64}", digest):
+                raise ValueError("invalid profile digest")
+        mode = profile.get("mode")
+        offsets = profile.get("offsets_ns")
+        if type(mode) is not str or mode not in ("single", "serial", "parallel"):
+            raise ValueError("invalid mode")
+        if (type(offsets) not in (list, tuple) or not 1 <= len(offsets) <= 8
+                or (mode == "single") != (len(offsets) == 1)
+                or any(type(t) is not int for t in offsets) or offsets[0] != 0
+                or any(t > u for t, u in zip(offsets, offsets[1:]))):
+            raise ValueError("invalid planned offsets")
+        for key in ("running", "waiting"):
+            if type(profile.get(key)) is not int or profile[key] < 0:
+                raise ValueError("invalid initial occupancy")
+        peak = profile.get("peak")
+        if (type(peak) is not int or not 1 <= peak <= len(offsets)
+                or (mode == "parallel") != (peak > 1)):
+            raise ValueError("client overlap inconsistent with mode")
+        return (mode, tuple(offsets), profile["model_sha256"], profile["checks_sha256"],
+                profile["running"], profile["waiting"])
+
+    left = read(a)
+    if left != read(b):
+        raise ValueError("profiles differ")
+    return dict(mode=left[0], size=len(left[1]), peak_a=a["peak"], peak_b=b["peak"])
+
+
 def cache_matched_pair(plan_a, reports_a, plan_b, reports_b, *, prepared, bind_body,
-                       hits_a=None, hits_b=None):
-    """Return client deltas only for equal, uniquely resolved cache vectors."""
+                       hits_a=None, hits_b=None, profile_a=None, profile_b=None):
+    """Compare cache vectors and, if requested, both profiles against client evidence."""
     pair = client_pair(plan_a, reports_a, plan_b, reports_b,
                        prepared=prepared, bind_body=bind_body)
     a = cache_vector(plan_a, reports_a, hits_a)
@@ -201,4 +236,10 @@ def cache_matched_pair(plan_a, reports_a, plan_b, reports_b, *, prepared, bind_b
         raise ValueError("ambiguous cache distribution")
     if a != b:
         raise ValueError("cache mismatch at cohort position")
+    if profile_a is not None or profile_b is not None:
+        profile = matched_profile(profile_a, profile_b)
+        if (profile["size"] != len(plan_a) or profile["peak_a"] != pair["a"]["peak"]
+                or profile["peak_b"] != pair["b"]["peak"]):
+            raise ValueError("profile does not describe the measured clients")
+        pair["profile"] = profile
     return {**pair, "cached_tokens": a}

@@ -8,7 +8,8 @@ import unittest
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "isolate64")]
-from cohort_overlap import cache_matched_pair, cache_vector, client_pair, cohort_overlap, overlap_ns
+from cohort_overlap import (cache_matched_pair, cache_vector, client_pair, cohort_overlap,
+                            matched_profile, overlap_ns)
 from test_cohort80 import make_plan, report
 
 
@@ -152,6 +153,48 @@ class Overlap(unittest.TestCase):
             cache_matched_pair(a, ar, b, br, hits_a=21, hits_b=20, **args)
         with self.assertRaises(ValueError):
             cache_matched_pair(a, ar, b, [dict(br[0], ok=False), br[1]], hits_b=20, **args)
+
+    def test_profile(self):
+        profile = dict(model_sha256="1" * 64, checks_sha256="e" * 64, mode="parallel",
+                       offsets_ns=[0, 0, 2], running=0, waiting=0, peak=2)
+        other = dict(profile, offsets_ns=(0, 0, 2), peak=3)
+        expected = dict(mode="parallel", size=3, peak_a=2, peak_b=3)
+        self.assertEqual(matched_profile(profile, other), expected)
+        for key in profile:
+            missing = profile.copy()
+            del missing[key]
+            with self.assertRaises(ValueError):
+                matched_profile(missing, other)
+        for changes in (dict(model_sha256="2" * 64), dict(checks_sha256="a" * 64),
+                        dict(running=1), dict(waiting=1), dict(offsets_ns=[0, 0, 3]),
+                        dict(mode="serial", peak=1)):
+            with self.assertRaises(ValueError):
+                matched_profile(profile, dict(other, **changes))
+        for changes in (dict(model_sha256="a" * 63), dict(checks_sha256="z" * 64),
+                        dict(running=False), dict(waiting=-1), dict(mode="serial"),
+                        dict(peak=1), dict(peak=4), dict(peak=True), dict(mode="single"),
+                        dict(offsets_ns=[0, 3, 2]), dict(offsets_ns=[0, False, 2])):
+            bad = dict(profile, **changes)
+            with self.assertRaises(ValueError):
+                matched_profile(bad, bad)
+
+    def test_measured_profile(self):
+        payloads = [b'{"stream":true}'] * 3
+        a, b = self.plan(payloads, 1), self.plan(payloads, 100)
+        ar = [report(e, base, cached_tokens=0) for e, base in zip(a, [1, 2, 8])]
+        br = [report(e, 40, cached_tokens=0) for e in reversed(b)]
+        left = dict(model_sha256="0" * 64, checks_sha256="e" * 64, mode="parallel",
+                    offsets_ns=[0, 0, 0], running=0, waiting=0, peak=2)
+        right = dict(left, peak=3)
+        args = dict(prepared=payloads, bind_body=self.bind)
+        pair = cache_matched_pair(a, ar, b, br, profile_a=left, profile_b=right, **args)
+        self.assertEqual(pair["profile"], dict(mode="parallel", size=3, peak_a=2, peak_b=3))
+        wrong_size = dict(left, offsets_ns=[0] * 4)
+        serial = dict(left, mode="serial", peak=1)
+        for x, y in ((left, None), (right, right), (left, left), (serial, serial),
+                     (wrong_size, dict(wrong_size, peak=3))):
+            with self.assertRaises(ValueError):
+                cache_matched_pair(a, ar, b, br, profile_a=x, profile_b=y, **args)
 
     def test_client_mismatch(self):
         bodies = [b'{"n":1}', b'{"n":2}']

@@ -5,7 +5,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from fresh_cost import fresh_breakdown, fresh_cost
+from fresh_cost import fresh_breakdown, fresh_cost, isolation_cost
 
 
 def stamps(a, b, c, d):
@@ -15,6 +15,19 @@ def stamps(a, b, c, d):
 
 
 class Spans(unittest.TestCase):
+    def test_isolation_split(self):
+        row = stamps(4, 10, 3, 11)
+        expected = fresh_breakdown(row)
+        for mark in range(3, 12):
+            marked = dict(row, isolation_listed=mark)
+            self.assertEqual(isolation_cost(marked),
+                             dict(list_ns=mark - 3, validate_ns=11 - mark, total_ns=8))
+            self.assertEqual(fresh_breakdown(marked), expected)
+        for broken in (None, row, dict(row, isolation_listed=2), dict(row, isolation_listed=12),
+                       dict(row, isolation_start=False, isolation_listed=5)):
+            with self.assertRaises(ValueError):
+                isolation_cost(broken)
+
     def test_intervals(self):
         intervals = list(combinations_with_replacement(range(3, 12), 2))
         for (a, b), (c, d) in product(intervals, repeat=2):

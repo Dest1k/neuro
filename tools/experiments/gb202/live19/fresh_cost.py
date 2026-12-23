@@ -1,6 +1,17 @@
 """Summarize one completed observation without making admission decisions."""
 
 
+def isolation_cost(m):
+    """Split one isolation interval. Accept delivery or pre-resume BOOTTIME marks."""
+    if type(m) is not dict:
+        raise ValueError("missing isolation marks")
+    start, listed, end = (m.get(k) for k in ("isolation_start", "isolation_listed", "isolation_end"))
+    if (any(type(t) is not int for t in (start, listed, end))
+            or not 0 <= start <= listed <= end):
+        raise ValueError("invalid isolation marks")
+    return dict(list_ns=listed - start, validate_ns=end - listed, total_ns=end - start)
+
+
 def fresh_cost(m):
     """Return span costs for already parsed BOOTTIME labels.
 
