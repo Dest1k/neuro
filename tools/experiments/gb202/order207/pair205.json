@@ -1,0 +1,42 @@
+{
+  "A39": [
+    {
+      "start": 0,
+      "interim": 1519023,
+      "body": 181220471,
+      "content_first": 979538645,
+      "content_last": 2074503683,
+      "eof": 2079986771,
+      "finish": 2080085638
+    },
+    {
+      "start": 1176813,
+      "interim": 2633171,
+      "body": 359617827,
+      "content_first": 1702559213,
+      "content_last": 2095409851,
+      "eof": 2100832694,
+      "finish": 2100937734
+    }
+  ],
+  "B39": [
+    {
+      "start": 287500,
+      "interim": 2896108,
+      "body": 594192436,
+      "content_first": 1647695056,
+      "content_last": 2033904374,
+      "eof": 2039530904,
+      "finish": 2039624160
+    },
+    {
+      "start": 0,
+      "interim": 1700756,
+      "body": 285930845,
+      "content_first": 1132002742,
+      "content_last": 2012946334,
+      "eof": 2018790559,
+      "finish": 2018895232
+    }
+  ]
+}
