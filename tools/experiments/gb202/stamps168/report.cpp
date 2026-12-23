@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 // JSON formatter for the stamps168 totals. Pure function of its argument.
 
-#include <string>
+#include "stamps.hpp"
 
-#include "stamps.cpp"
+#include <limits>
 
 namespace {
 
