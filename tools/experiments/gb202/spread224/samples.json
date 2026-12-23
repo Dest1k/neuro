@@ -1,0 +1,248 @@
+{
+  "b40": [
+    {
+      "completed": 361584,
+      "disjoint_ns": {
+        "between_loops": 10599295,
+        "claim": 7065930855,
+        "confirmation": 59831910,
+        "drain_finish": 9576057,
+        "grant_wait": 11529547,
+        "job_wait": 5580779,
+        "other_loop": 85049223,
+        "permission": 51075135,
+        "queue": 5876307,
+        "reserve": 104821073,
+        "run_batch": 48406773486,
+        "series": 4051867,
+        "settle": 177613506
+      },
+      "rank": 0,
+      "span_ns": 55998309040
+    },
+    {
+      "completed": 365600,
+      "disjoint_ns": {
+        "between_loops": 9612368,
+        "claim": 6905739500,
+        "confirmation": 57320591,
+        "drain_finish": 9042736,
+        "grant_wait": 11603294,
+        "job_wait": 4757696,
+        "other_loop": 74108050,
+        "permission": 46885495,
+        "queue": 5135200,
+        "reserve": 99555628,
+        "run_batch": 48614330917,
+        "series": 3617477,
+        "settle": 155768568
+      },
+      "rank": 1,
+      "span_ns": 55997477520
+    },
+    {
+      "completed": 357312,
+      "disjoint_ns": {
+        "between_loops": 10785249,
+        "claim": 6960473555,
+        "confirmation": 61522014,
+        "drain_finish": 9624956,
+        "grant_wait": 11660603,
+        "job_wait": 5137275,
+        "other_loop": 90626514,
+        "permission": 52684898,
+        "queue": 5501318,
+        "reserve": 107281964,
+        "run_batch": 48496038907,
+        "series": 3953369,
+        "settle": 183609684
+      },
+      "rank": 2,
+      "span_ns": 55998900306
+    },
+    {
+      "completed": 364560,
+      "disjoint_ns": {
+        "between_loops": 10718264,
+        "claim": 7197269885,
+        "confirmation": 61235408,
+        "drain_finish": 10091771,
+        "grant_wait": 11514277,
+        "job_wait": 5190049,
+        "other_loop": 82168521,
+        "permission": 52942102,
+        "queue": 5419614,
+        "reserve": 102947136,
+        "run_batch": 48278513313,
+        "series": 4042379,
+        "settle": 177048630
+      },
+      "rank": 3,
+      "span_ns": 55999101349
+    }
+  ],
+  "b41": [
+    {
+      "completed": 369600,
+      "disjoint_ns": {
+        "between_loops": 5911391,
+        "claim": 7011104414,
+        "confirmation": 34469518,
+        "drain_finish": 6090364,
+        "grant_wait": 6489975,
+        "job_wait": 3550094,
+        "other_loop": 65697628,
+        "permission": 31838714,
+        "queue": 3597431,
+        "reserve": 104170201,
+        "run_batch": 48549498222,
+        "series": 2774469,
+        "settle": 178590564
+      },
+      "rank": 0,
+      "span_ns": 56003782985
+    },
+    {
+      "completed": 367776,
+      "disjoint_ns": {
+        "between_loops": 5713755,
+        "claim": 6881620143,
+        "confirmation": 33209877,
+        "drain_finish": 5731865,
+        "grant_wait": 6358737,
+        "job_wait": 3464847,
+        "other_loop": 71218887,
+        "permission": 31606705,
+        "queue": 4190142,
+        "reserve": 103793527,
+        "run_batch": 48667995684,
+        "series": 2809224,
+        "settle": 182171803
+      },
+      "rank": 1,
+      "span_ns": 55999885196
+    },
+    {
+      "completed": 371840,
+      "disjoint_ns": {
+        "between_loops": 5552151,
+        "claim": 6957895396,
+        "confirmation": 33105333,
+        "drain_finish": 6160139,
+        "grant_wait": 6232432,
+        "job_wait": 3118443,
+        "other_loop": 59987319,
+        "permission": 30093047,
+        "queue": 3715342,
+        "reserve": 96602012,
+        "run_batch": 48634245932,
+        "series": 2453643,
+        "settle": 165221412
+      },
+      "rank": 2,
+      "span_ns": 56004382601
+    },
+    {
+      "completed": 372864,
+      "disjoint_ns": {
+        "between_loops": 5679203,
+        "claim": 7088700395,
+        "confirmation": 33908251,
+        "drain_finish": 6534736,
+        "grant_wait": 6651019,
+        "job_wait": 3221611,
+        "other_loop": 63109337,
+        "permission": 31965548,
+        "queue": 3442049,
+        "reserve": 101945001,
+        "run_batch": 48481115742,
+        "series": 2622721,
+        "settle": 173560311
+      },
+      "rank": 3,
+      "span_ns": 56002455924
+    }
+  ],
+  "b43": [
+    {
+      "completed": 362736,
+      "disjoint_ns": {
+        "between_loops": 10699680,
+        "claim": 6986033781,
+        "confirmation": 58813539,
+        "drain_finish": 10160498,
+        "grant_wait": 11819892,
+        "job_wait": 5313369,
+        "other_loop": 84345299,
+        "permission": 52055735,
+        "queue": 5463313,
+        "reserve": 104597412,
+        "run_batch": 48491044810,
+        "series": 3997538,
+        "settle": 176596712
+      },
+      "rank": 0,
+      "span_ns": 56000941578
+    },
+    {
+      "completed": 356176,
+      "disjoint_ns": {
+        "between_loops": 11093578,
+        "claim": 6939136585,
+        "confirmation": 60960228,
+        "drain_finish": 9730364,
+        "grant_wait": 11771883,
+        "job_wait": 5383603,
+        "other_loop": 89196411,
+        "permission": 53652710,
+        "queue": 5173691,
+        "reserve": 108343659,
+        "run_batch": 48516950006,
+        "series": 3975368,
+        "settle": 184165515
+      },
+      "rank": 1,
+      "span_ns": 55999533601
+    },
+    {
+      "completed": 360608,
+      "disjoint_ns": {
+        "between_loops": 10085004,
+        "claim": 6914132280,
+        "confirmation": 58157744,
+        "drain_finish": 8998480,
+        "grant_wait": 11600577,
+        "job_wait": 5314658,
+        "other_loop": 80708721,
+        "permission": 50814552,
+        "queue": 5212382,
+        "reserve": 100590830,
+        "run_batch": 48575993128,
+        "series": 3908647,
+        "settle": 174388559
+      },
+      "rank": 2,
+      "span_ns": 55999905562
+    },
+    {
+      "completed": 373648,
+      "disjoint_ns": {
+        "between_loops": 9569583,
+        "claim": 7028082718,
+        "confirmation": 56116535,
+        "drain_finish": 8536439,
+        "grant_wait": 10846644,
+        "job_wait": 5120404,
+        "other_loop": 74701774,
+        "permission": 47510256,
+        "queue": 5232927,
+        "reserve": 94097479,
+        "run_batch": 48495366448,
+        "series": 3776590,
+        "settle": 159439752
+      },
+      "rank": 3,
+      "span_ns": 55998397549
+    }
+  ]
+}
