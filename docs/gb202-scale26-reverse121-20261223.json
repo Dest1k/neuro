@@ -1,0 +1,369 @@
+{
+  "order": "BA",
+  "comparable": true,
+  "comparison_sha256": "41e620f1bb36af5ae27536db8959b37729f71e9e54b7ad4fb95f544c824bfe25",
+  "A28": {
+    "measurements_sha256": "445abab1a1bfbb79c0d8ccb1c6886048fee04507c50568aeeaa0c822aef61b9a",
+    "cache": [
+      256,
+      256
+    ],
+    "usage": [
+      [
+        371,
+        192
+      ],
+      [
+        371,
+        192
+      ]
+    ],
+    "clients": [
+      {
+        "start_ns": 0,
+        "body_ns": 193586797,
+        "first_ns": 1084003629,
+        "finish_ns": 2027544179,
+        "fragment_gaps_ns": [
+          12872773,
+          515116169,
+          19137669,
+          11813931,
+          11720384,
+          12045914,
+          11808082,
+          11912520,
+          11979445,
+          11863364,
+          12092535,
+          12195741,
+          13876059,
+          14375426,
+          15256362,
+          14416248,
+          14677352,
+          15210210,
+          14079067,
+          15202153,
+          14265950,
+          14557276,
+          15012924,
+          28512600,
+          3993098,
+          12085060,
+          12582546,
+          12756220,
+          13674924,
+          12915345,
+          13131029,
+          12437366
+        ]
+      },
+      {
+        "start_ns": 2372162,
+        "body_ns": 379647545,
+        "first_ns": 1610050441,
+        "finish_ns": 2045263025,
+        "fragment_gaps_ns": [
+          18944877,
+          11773044,
+          11699422,
+          12067601,
+          11866318,
+          11886146,
+          11961516,
+          11854978,
+          12119090,
+          12138336,
+          13940949,
+          14406120,
+          15241261,
+          14392226,
+          14819720,
+          15043234,
+          14384075,
+          14926975,
+          14269192,
+          14434358,
+          15123680,
+          28453610,
+          4079045,
+          12001215,
+          12598420,
+          12810996,
+          13685574,
+          12808090,
+          13162230,
+          14320520,
+          9737328,
+          9207892
+        ]
+      }
+    ],
+    "delivered": 2,
+    "elapsed_ns": 2047635187,
+    "settled_after_last_finish_ns": 189250456,
+    "overlap_ns": 409156768,
+    "engine_sum_s": {
+      "e2e_request_latency": 3.38101220132,
+      "request_decode_time": 1.37444063195,
+      "request_prefill_time": 1.34733739309,
+      "request_queue_time": 7.89799960331e-05,
+      "request_time_per_output_token": 0.00719602425103,
+      "time_to_first_token": 2.009034633635
+    },
+    "decode_intervals_per_s": 277.93124789830614,
+    "access_ns": 13485525938,
+    "restored_ns": 45200632772,
+    "hardware_observation": {
+      "count": 247,
+      "fresh_ns": 5418908,
+      "min_free": [
+        5642,
+        5642,
+        5642,
+        5642
+      ],
+      "peak": [
+        77,
+        80,
+        69,
+        73
+      ],
+      "retiring_ns": 348135124,
+      "strict_ns": 150529772
+    }
+  },
+  "B27": {
+    "measurements_sha256": "f1c679d87033665cee4086acf41cf387e011c0da05c74c5f698244d39c7be3c9",
+    "cache": [
+      256,
+      256
+    ],
+    "usage": [
+      [
+        371,
+        192
+      ],
+      [
+        371,
+        192
+      ]
+    ],
+    "clients": [
+      {
+        "start_ns": 3050378,
+        "body_ns": 391366387,
+        "first_ns": 1521962614,
+        "finish_ns": 1961344559,
+        "fragment_gaps_ns": [
+          18449373,
+          12688865,
+          12984129,
+          12628975,
+          13359916,
+          13610091,
+          13597111,
+          14249849,
+          14620664,
+          20975660,
+          12875168,
+          12255124,
+          15460920,
+          15288522,
+          15906113,
+          14261025,
+          13971982,
+          13847694,
+          13437040,
+          13148457,
+          13494409,
+          12504033,
+          12587014,
+          12708799,
+          12547461,
+          12262546,
+          12287941,
+          12202872,
+          12172408,
+          14464100,
+          9614639,
+          9069067
+        ]
+      },
+      {
+        "start_ns": 0,
+        "body_ns": 197779832,
+        "first_ns": 1031244781,
+        "finish_ns": 1943789997,
+        "fragment_gaps_ns": [
+          16069584,
+          476858976,
+          19029944,
+          12710076,
+          12867244,
+          12730625,
+          13357567,
+          13533084,
+          13704893,
+          14233779,
+          14588920,
+          20838093,
+          12795299,
+          12453840,
+          15484752,
+          15296275,
+          15498329,
+          14795892,
+          13918800,
+          13833988,
+          13392211,
+          13196325,
+          13533395,
+          12413994,
+          12625235,
+          12695732,
+          12544260,
+          12266944,
+          12297775,
+          12208965,
+          12129108,
+          12524032
+        ]
+      }
+    ],
+    "delivered": 2,
+    "elapsed_ns": 1964394937,
+    "settled_after_last_finish_ns": 200123474,
+    "overlap_ns": 412659725,
+    "engine_sum_s": {
+      "e2e_request_latency": 3.20636987686,
+      "request_decode_time": 1.34613258898,
+      "request_prefill_time": 1.240564783046,
+      "request_queue_time": 7.7667995356e-05,
+      "request_time_per_output_token": 0.00704781460199,
+      "time_to_first_token": 1.86242723465
+    },
+    "decode_intervals_per_s": 283.77590968914245,
+    "access_ns": 42582139968,
+    "restored_ns": 62501925668,
+    "hardware_observation": {
+      "count": 612,
+      "fresh_ns": 4043031,
+      "min_free": [
+        5642,
+        5642,
+        5642,
+        5642
+      ],
+      "peak": [
+        82,
+        82,
+        72,
+        75
+      ],
+      "retiring_ns": 312104114,
+      "strict_ns": 137583855
+    }
+  },
+  "work": {
+    "result_sha256": "0de353fe11e9bd79e62defe37930d879c55ad4d4ff4ba4e7aa823cd5545e0caa",
+    "elapsed_ns": 5750658113,
+    "ranks": {
+      "0": {
+        "classified_completions": 4224,
+        "classified_cancelled": 0,
+        "classified_tiles": 259522560,
+        "pre_hold_tiles": 192675840,
+        "resumed_tiles": 66846720,
+        "active_ns": 1670861440,
+        "resume": {
+          "settled_to_grant_ns": 179833072,
+          "grant_to_admit_ns": 21691996,
+          "first_batch_ns": 247185,
+          "settled_to_first_ns": 201772253,
+          "resumed_batches": 1088,
+          "later_batches": 1087,
+          "later_tiles": 66785280,
+          "later_ns": 256513123
+        },
+        "to_ack_ns": [
+          776834,
+          1353736
+        ],
+        "outstanding_ns": 0
+      },
+      "1": {
+        "classified_completions": 4032,
+        "classified_cancelled": 2,
+        "classified_tiles": 247726080,
+        "pre_hold_tiles": 185917440,
+        "resumed_tiles": 61808640,
+        "active_ns": 1674554597,
+        "resume": {
+          "settled_to_grant_ns": 179833072,
+          "grant_to_admit_ns": 21618646,
+          "first_batch_ns": 11756442,
+          "settled_to_first_ns": 213208160,
+          "resumed_batches": 1006,
+          "later_batches": 1005,
+          "later_tiles": 61747200,
+          "later_ns": 245083564
+        },
+        "to_ack_ns": [
+          298128,
+          1048589
+        ],
+        "outstanding_ns": 236994
+      },
+      "2": {
+        "classified_completions": 4178,
+        "classified_cancelled": 2,
+        "classified_tiles": 256696320,
+        "pre_hold_tiles": 194457600,
+        "resumed_tiles": 62238720,
+        "active_ns": 1672744969,
+        "resume": {
+          "settled_to_grant_ns": 179833072,
+          "grant_to_admit_ns": 21640191,
+          "first_batch_ns": 11649201,
+          "settled_to_first_ns": 213122464,
+          "resumed_batches": 1013,
+          "later_batches": 1012,
+          "later_tiles": 62177280,
+          "later_ns": 245369780
+        },
+        "to_ack_ns": [
+          347958,
+          1216465
+        ],
+        "outstanding_ns": 283056
+      },
+      "3": {
+        "classified_completions": 4199,
+        "classified_cancelled": 2,
+        "classified_tiles": 257986560,
+        "pre_hold_tiles": 195317760,
+        "resumed_tiles": 62668800,
+        "active_ns": 1694093597,
+        "resume": {
+          "settled_to_grant_ns": 179833072,
+          "grant_to_admit_ns": 21201956,
+          "first_batch_ns": 12632284,
+          "settled_to_first_ns": 213667312,
+          "resumed_batches": 1020,
+          "later_batches": 1019,
+          "later_tiles": 62607360,
+          "later_ns": 244799060
+        },
+        "to_ack_ns": [
+          253923,
+          909745
+        ],
+        "outstanding_ns": 194523
+      }
+    },
+    "independent_credit": false,
+    "pool_acceptance_checked": false
+  }
+}
