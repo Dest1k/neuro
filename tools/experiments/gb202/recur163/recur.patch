@@ -1,0 +1,125 @@
+--- a/engine.cpp
++++ b/engine.cpp
+@@ -499 +499,2 @@
+-                    const bool grouped = clean && issued && count - issued >= 2;
++                    const auto first = plan.index + issued;
++                    const bool grouped = clean && first > 0 && issued < count && count - issued >= 2;
+@@ -503 +504 @@
+-                        ledger.cancel_suffix(plan.series, plan.index + issued, plan.index + count);
++                        ledger.cancel_suffix(plan.series, first, plan.index + count);
+@@ -506 +507,2 @@
+-                    if (clean && issued == count) clean_end += count;
++                    // Both misses and cancellations have been settled for this batch.
++                    if (clean) clean_end += count;
+--- a/ledger.cpp
++++ b/ledger.cpp
+@@ -988,2 +988,3 @@
+-                a.outcome == (i < first ? AttemptOutcome::miss : AttemptOutcome::running),
+-                "expected completed misses followed by a running suffix");
++                (i < first ? (a.outcome == AttemptOutcome::miss || a.outcome == AttemptOutcome::cancelled)
++                           : a.outcome == AttemptOutcome::running),
++                "expected settled misses or cancellations followed by a running suffix");
+--- a/ledger.hpp
++++ b/ledger.hpp
+@@ -76 +76,2 @@
+-    // CUT138 synthetic misses only. The caller has verified that [first,end)
++    // The live grouped prefix contains only misses or cancellations.
++    // The caller has verified that [first,end)
+--- a/test_suffix.cpp
++++ b/test_suffix.cpp
+@@ -2 +2 @@
+-// The full prefix is known to have missed. The suffix was never issued.
++// The known prefix contains only misses or cancellations. The suffix was never issued.
+@@ -88,5 +88,74 @@
+-    reject([&]{ l.cancel_suffix(id, 32, 34); }); // earlier non-miss
+-    l.finish(id, 32, AttemptOutcome::found);
+-    l.finish(id, 33, AttemptOutcome::error);
+-    check(renames == before + 4, "found/error failed to persist");
+-}
++    l.cancel_suffix(id, 32, 34);
++    l.reserve_attempt(id, 34, true);
++    l.reserve_attempt(id, 35, true);
++    l.finish(id, 34, AttemptOutcome::found);
++    l.finish(id, 35, AttemptOutcome::error);
++    check(renames == before + 6, "found/error failed to persist");
++}
++void repeat(const fs::path& path) {
++    MinerLedger l(path, "suffix141");
++    const auto id = l.claim(job(), true).series;
++    for (unsigned group = 0; group < 4; ++group) {
++        const unsigned base = group * 16;
++        for (unsigned i = 0; i < 16; ++i) l.reserve_attempt(id, base + i, true);
++        for (unsigned i = 0; i < 9; ++i) l.finish(id, base + i, AttemptOutcome::miss);
++        const int before = renames, flush = syncs;
++        l.cancel_suffix(id, base + 9, base + 16);
++        check(renames == before + 1 && syncs == flush + 2,
++              "expected one repeated cancellation checkpoint");
++    }
++    const auto folded = l.folded();
++    check(folded.misses == 36 && folded.cancelled == 28 && !folded.interrupted,
++          "wrong repeated fold");
++}
++// Interrupt the second cancellation, preserving the first durable prefix.
++void second_failure(const fs::path& path, Failure fail) {
++    std::uint64_t id;
++    {
++        MinerLedger l(path, "suffix141");
++        id = l.claim(job(), true).series;
++        reserve(l, id, 16, 9);
++        l.cancel_suffix(id, 9, 16);
++        for (unsigned i = 16; i < 32; ++i) l.reserve_attempt(id, i, true);
++        for (unsigned i = 16; i < 25; ++i) l.finish(id, i, AttemptOutcome::miss);
++        fault = fail;
++        reject([&]{ l.cancel_suffix(id, 25, 32); });
++        check(fault == none && !l.healthy(), "writer survived failed second checkpoint");
++        reject([&]{ l.cancel_suffix(id, 25, 32); });
++        reject([&]{ l.reserve_attempt(id, 32, true); });
++    }
++    MinerLedger l(path, "suffix141");
++    auto plan = l.claim(job());
++    if (fail == before_rename) {
++        const auto f = l.folded();
++        check(plan.series != id && plan.index == 0 &&
++              f.misses == 9 && f.cancelled == 7 && f.interrupted == 48,
++              "pre-rename recovery lost the previous group or reused its reservation");
++        return;
++    }
++    check(plan.series == id && plan.index == 32, "wrong boundary after second rename");
++    for (unsigned i = 32; i < 64; ++i) l.reserve_attempt(id, i, true);
++    // Grouped is transient. A reopened prefix cannot authorize another grouped update.
++    reject([&]{ l.cancel_suffix(id, 32, 64); });
++    for (unsigned i = 32; i < 64; ++i) l.finish(id, i, AttemptOutcome::miss);
++    const auto f = l.folded();
++    check(f.misses == 50 && f.cancelled == 14 && !f.interrupted,
++          "second checkpoint did not survive reopen");
++}
++
++void bad_prefix(const fs::path& path, AttemptOutcome outcome, bool intent) {
++    MinerLedger l(path, "suffix141");
++    const auto connection = l.next_connection();
++    const auto id = l.claim(job(), true).series;
++    reserve(l, id, 16, 9);
++    l.cancel_suffix(id, 9, 16);
++    for (unsigned i = 16; i < 32; ++i) l.reserve_attempt(id, i, true);
++    if (outcome != AttemptOutcome::running) l.finish(id, 16, outcome);
++    if (intent) l.intent(id, 16, connection, 1);
++    const int before = renames;
++    reject([&]{ l.cancel_suffix(id, 17, 32); });
++    check(before == renames, "invalid prefix caused a checkpoint");
++    for (unsigned i = 17; i < 32; ++i) l.finish(id, i, AttemptOutcome::cancelled);
++    if (intent) l.uncertain(id, 16);
++}
++
+@@ -137,0 +207,7 @@
++    repeat(dir/"repeat");
++    second_failure(dir/"second-before", before_rename);
++    second_failure(dir/"second-after", after_rename);
++    bad_prefix(dir/"running", AttemptOutcome::running, false);
++    bad_prefix(dir/"found-prefix", AttemptOutcome::found, false);
++    bad_prefix(dir/"intent", AttemptOutcome::found, true);
++    bad_prefix(dir/"error", AttemptOutcome::error, false);
+@@ -140,2 +216,2 @@
+-    std::cout << "PASS suffix validation, one checkpoint, recovery, single transitions\n";
+-}
++    std::cout << "PASS repeated cancellations, recovery and invalid prefixes\n";
++}
