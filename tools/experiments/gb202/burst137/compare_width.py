@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Compare already-closed WIDTH129 or WIDTH132 trials. Read-only, no worker or site commands."""
+"""Compare two closed BURST137 trials with opposite width orders. Read-only."""
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -12,6 +12,7 @@ trace = runpy.run_path(str(HERE / "verify.py"))
 journal = runpy.run_path(str(HERE / "journal_pair.py"))
 need = journal["need"]
 MANIFEST = "e540800c82f67f871040bd6e2d856293d287aa245977419ad2e8381877b42b54"
+CANDIDATES = (2, 4, 8)
 
 
 def measured(folder, order, b3):
@@ -66,11 +67,12 @@ def compare(forward, reverse):
     need(forward["operation"] != reverse["operation"] and
          forward["generation"] != reverse["generation"], "duplicate window")
     width = forward["report"]["second"]["width"]
-    need(type(width) is int and width in (2, 4), "unbound candidate width")
+    need(type(width) is int and width in CANDIDATES, "unbound candidate width")
     rows = []
     for case, order in ((forward, [1, width]), (reverse, [width, 1])):
         rpt = case["report"]
-        need(rpt["backend"] == "sm120" and [rpt[k]["width"] for k in ("first", "second")] == order,
+        actual = [rpt[k]["width"] for k in ("first", "second")]
+        need(rpt["backend"] == "sm120" and all(type(w) is int for w in actual) and actual == order,
              "expected two reciprocal hardware windows")
         arms = {rpt[k]["width"]: rpt[k] for k in ("first", "second")}
         for arm in arms.values():
@@ -93,7 +95,7 @@ if __name__ == "__main__":
     parser.add_argument("forward")
     parser.add_argument("reverse")
     parser.add_argument("helper")
-    parser.add_argument("--width", choices=(2, 4), default=2, type=int)
+    parser.add_argument("--width", choices=CANDIDATES, default=2, type=int)
     args = parser.parse_args()
     digest = journal["checksum"](args.helper)
     print(json.dumps(compare(measured(args.forward, [1, args.width], digest),

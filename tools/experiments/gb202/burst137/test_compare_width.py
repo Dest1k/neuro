@@ -11,17 +11,17 @@ from unittest.mock import patch
 mod = runpy.run_path(str(Path(__file__).with_name("compare_width.py")))
 
 
-def pair(reverse=False):
+def pair(reverse=False, width=2):
     def arm(width, elapsed, scan):
         return dict(width=width, timed_ns=elapsed, scan_wall_ns=scan,
                     outside_scan_ns=elapsed - scan,
                     local_th_s=mod["trace"]["HASHES"] / (elapsed*1000))
 
     one = arm(1, 150 if reverse else 120, 100)
-    two = arm(2, 125 if reverse else 100, 105 if reverse else 90)
+    candidate = arm(width, 125 if reverse else 100, 105 if reverse else 90)
     return dict(operation=f"op{int(reverse)}", generation=f"generation{int(reverse)}",
-                report=dict(backend="sm120", first=two if reverse else one,
-                            second=one if reverse else two))
+                report=dict(backend="sm120", first=candidate if reverse else one,
+                            second=one if reverse else candidate))
 
 
 class Compare(unittest.TestCase):
@@ -43,18 +43,26 @@ class Compare(unittest.TestCase):
         self.assertFalse(r["same_direction"])
         self.assertLess(r["rows"][1]["local_gain_pct"], 0)
 
-    def test_four_and_mixed_orders(self):
-        forward, reverse = pair(), pair(True)
-        forward["report"]["second"]["width"] = 4
-        with self.assertRaises(ValueError):
-            mod["compare"](forward, reverse)
-        reverse["report"]["first"]["width"] = 4
-        result = mod["compare"](forward, reverse)
-        self.assertEqual([x["order"] for x in result["rows"]], [[1, 4], [4, 1]])
-        for row in result["rows"]:
-            self.assertEqual(row["width4"]["width"], 4)
-            self.assertNotIn("width2", row)
-            self.assertEqual(row["local_gain_pct"], 20)
+    def test_reciprocal_widths(self):
+        for width in (2, 4, 8):
+            with self.subTest(width=width):
+                result = mod["compare"](pair(width=width), pair(True, width))
+                self.assertEqual([x["order"] for x in result["rows"]], [[1, width], [width, 1]])
+                for row in result["rows"]:
+                    self.assertEqual({k for k in row if k.startswith("width")}, {"width1", f"width{width}"})
+                    self.assertEqual(row[f"width{width}"]["width"], width)
+                    self.assertEqual(row["local_gain_pct"], 20)
+
+    def test_mixed_or_unsupported(self):
+        for width in (2, 4, 8):
+            for other in (2, 4, 8, 16, float(width)):
+                if type(other) is int and width == other:
+                    continue
+                with self.subTest(width=width, other=other), self.assertRaises(ValueError):
+                    mod["compare"](pair(width=width), pair(True, other))
+        for width in (0, 1, 3, 16, 8.0, True):
+            with self.subTest(width=width), self.assertRaises(ValueError):
+                mod["compare"](pair(width=width), pair(True, width))
 
     def test_refusals(self):
         for k in ("generation", "operation"):
