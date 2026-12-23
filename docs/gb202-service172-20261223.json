@@ -1,0 +1,16 @@
+{
+  "schema": "neuro.service172.v1",
+  "date": "2026-12-23",
+  "sample_count_per_cell": 1,
+  "cpu_only": true,
+  "gpu_execution_observed": false,
+  "external_pool": false,
+  "results": [
+    {"variant":"ordinary","scenario":"no_hold","total_window_ns":72563601,"cancel_service_ns":0,"request_wait_ns":0,"scan_ns":71424394,"cancel_ops":0,"misses":64,"cancelled":0,"cancel_service_ratio":0.000000,"request_wait_ratio":0.000000},
+    {"variant":"ordinary","scenario":"one_hold","total_window_ns":743004,"cancel_service_ns":493101,"request_wait_ns":133900,"scan_ns":0,"cancel_ops":7,"misses":57,"cancelled":7,"cancel_service_ratio":0.663659,"request_wait_ratio":0.180214},
+    {"variant":"ordinary","scenario":"repeated_upper","total_window_ns":46717093,"cancel_service_ns":1638009,"request_wait_ns":36672252,"scan_ns":27025612,"cancel_ops":22,"misses":36,"cancelled":28,"cancel_service_ratio":0.035062,"request_wait_ratio":0.784986},
+    {"variant":"recur163","scenario":"no_hold","total_window_ns":77652621,"cancel_service_ns":0,"request_wait_ns":0,"scan_ns":72927601,"cancel_ops":0,"misses":64,"cancelled":0,"cancel_service_ratio":0.000000,"request_wait_ratio":0.000000},
+    {"variant":"recur163","scenario":"one_hold","total_window_ns":234502,"cancel_service_ns":67101,"request_wait_ns":76100,"scan_ns":0,"cancel_ops":1,"misses":57,"cancelled":7,"cancel_service_ratio":0.286143,"request_wait_ratio":0.324517},
+    {"variant":"recur163","scenario":"repeated_upper","total_window_ns":46663993,"cancel_service_ns":503803,"request_wait_ns":38006557,"scan_ns":28082216,"cancel_ops":4,"misses":36,"cancelled":28,"cancel_service_ratio":0.010796,"request_wait_ratio":0.814473}
+  ]
+}
