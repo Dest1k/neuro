@@ -1,0 +1,31 @@
+--- a/native/host/inference_gate.cpp
++++ b/native/host/inference_gate.cpp
+@@ -151,0 +152,6 @@
++    }
++
++    bool quiet() const {
++        if (broken || !queued.empty()) return false;
++        pollfd watch{fd, POLLIN, 0};
++        return ::poll(&watch, 1, 0) == 0;
+@@ -541,0 +548,21 @@
++steady_clock::time_point InferenceGate::begin_panel() {
++    current.admitted = ns(Clock::now());
++    return begin_compute();
++}
++
++void InferenceGate::discard_panels() {
++    // All issued work went stale or no panel was issued. A pending
++    // grant is not a measured resumption until useful work completes.
++    current = {};
++    poll = {};
++    service_control();
++}
++
++bool InferenceGate::panel_available() const {
++    // Defer all reads (including renewals), reclaim and ACK to refresh().
++    // A real HOLD is first consumed only after synchronized device readback.
++    if (!supports_panels() || grant.permille <= 0 ||
++        current.done || !pipe->quiet()) return false;
++    return Clock::now() < Clock::time_point(milliseconds(heartbeat.expiry_ms()));
++}
++

@@ -1,0 +1,9 @@
+--- a/native/include/neuro/inference_gate.hpp
++++ b/native/include/neuro/inference_gate.hpp
+@@ -67,0 +68,6 @@
++    // Full duty only for multi-panel admission. No consumption inside a scan.
++    Clock::time_point begin_panel();
++    bool supports_panels() const noexcept { return pipe && events && drain_tiles && !proof_mode; }
++    bool panel_available() const;
++    void discard_panels();
++    bool full_duty() const noexcept { return grant.permille == 1000; }

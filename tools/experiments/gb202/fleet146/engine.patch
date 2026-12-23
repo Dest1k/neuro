@@ -1,0 +1,99 @@
+--- a/native/host/miner_engine.cpp
++++ b/native/host/miner_engine.cpp
+@@ -178,2 +178,6 @@
+-    if (options.scan_batch && (!options.defer_a_noise || !options.reserve_group || options.gate))
+-        throw std::invalid_argument("batch scanning requires standalone deferred CUDA and grouped reservations");
++    const bool controlled_scan = options.gate && options.scan_batch;
++    if (controlled_scan && (!compute || !options.gate->supports_panels() ||
++                            options.shape.rows != 1536 || options.shape.cols != 5120))
++        throw std::invalid_argument("controlled scan requires compact panel and drain events");
++    if (options.scan_batch && (!options.defer_a_noise || !options.reserve_group))
++        throw std::invalid_argument("batch scanning requires deferred CUDA and grouped reservations");
+@@ -220,0 +225,3 @@
++        // A recovered or partially replayed series uses ordinary finish().
++        std::uint64_t clean_series = 0;
++        std::uint32_t clean_end = 0;
+@@ -293 +300 @@
+-                const auto plan = ledger.claim(*ticket.job, options.reserve_group, bool(options.scan_batch));
++                const auto plan = ledger.claim(*ticket.job, options.reserve_group, bool(options.scan_batch) && !controlled_scan);
+@@ -318 +325 @@
+-                    (options.gate && !options.gate->permitted(rollover && options.reserve_group))) continue;
++                    (options.gate && !options.gate->permitted(controlled_scan || (rollover && options.reserve_group)))) continue;
+@@ -366,0 +374,8 @@
++                if (controlled_scan) {
++                    const unsigned width = options.gate->full_duty() ? 16u : 1u;
++                    count = std::min(count, width);
++                    if (!plan.index) {
++                        clean_series = plan.series;
++                        clean_end = 0;
++                    }
++                }
+@@ -420,0 +436,68 @@
++                    continue;
++                }
++                if (controlled_scan) {
++                    auto& gate = *options.gate;
++                    std::uint32_t issued = 0;
++                    Clock::time_point begin{};
++                    const auto available = [&] {
++                        return !stop.load() && gate.panel_available();
++                    };
++                    const auto scan_group = [&](std::uint32_t n, const NextPanel& next) {
++                        return options.scan_batch(n, [&]() {
++                            const auto* panel = next();
++                            if (panel && !issued) {
++                                // Stamp the admission already checked by the producer.
++                                begin = gate.begin_panel();
++                            }
++                            if (panel) ++issued;
++                            return panel;
++                        }, {});
++                    };
++                    // A scan returns only after stream synchronization. Hold all
++                    // publication until replay and ticket validation have ended.
++                    const auto results = coordinator.run_batch(ticket, plan.seed, plan.index,
++                                                               count, scan_group, compute, available, {});
++                    if (issued) gate.finish(begin);
++                    if (results.size() != count) throw std::runtime_error("controlled scan size");
++                    bool all_miss = true;
++                    std::uint64_t tiles = 0;
++                    for (std::uint32_t i = 0; i < count; ++i) {
++                        const auto& r = results[i];
++                        const bool success = r.status == Status::miss || r.status == Status::found;
++                        all_miss &= i >= issued || r.status == Status::miss;
++                        if (r.status == Status::error || (i >= issued && r.status != Status::cancelled) ||
++                            (i < issued && !success && coordinator.current(ticket))) {
++                            deferred_error = r.error.empty() ? "unresolved controlled scan" : r.error;
++                        }
++                        if (success) tiles += completed_tiles(r);
++                    }
++                    // If the grant was revoked during replay, never report
++                    // successful drain of an unverified winner.
++                    const bool published = deferred_error.empty() && tiles != 0;
++                    if (deferred_error.empty()) {
++                        try {
++                            if (published) {
++                                stats.tiles.fetch_add(tiles, std::memory_order_relaxed);
++                                gate.confirm_attempt(true);
++                            } else {
++                                gate.discard_panels();
++                            }
++                        } catch (...) {
++                            // Even a failed event sink must settle each slot
++                            // exactly once. Never retry a possible partial ACK.
++                            deferred_error = "controlled scan confirmation failed";
++                            stop.store(true);
++                        }
++                    }
++                    const bool clean = deferred_error.empty() && all_miss && clean_series == plan.series &&
++                                       clean_end == plan.index;
++                    const bool grouped = clean && issued && count - issued >= 2;
++                    for (std::uint32_t i = 0; i < (grouped ? issued : count); ++i)
++                        finish(plan.index + i, results[i], published);
++                    if (grouped) {
++                        ledger.cancel_suffix(plan.series, plan.index + issued, plan.index + count);
++                        stats.cancelled.fetch_add(count - issued, std::memory_order_relaxed);
++                    }
++                    if (clean && issued == count) clean_end += count;
++                    else clean_series = 0;
++                    if (!deferred_error.empty()) stop.store(true);
