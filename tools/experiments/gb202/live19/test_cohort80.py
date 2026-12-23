@@ -6,6 +6,7 @@ import unittest
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "isolate64")]
+from cohort_overlap import cohort_overlap
 from control_slot import ControlSlot
 from control_witness import CohortWitness
 from gateway_admission3 import Admission
@@ -261,8 +262,9 @@ class Cohort80(unittest.TestCase):
             return slot.decide(feed.admission, decision, pending=feed.pending, match=match)
 
         self.assertEqual(admit(dict(plan[0], body_sha256="0" * 64)), (None, b"503"))
+        reports = []
         for batch in ([plan] if overlap else [[e] for e in plan]):
-            clients = []
+            bodies = []
             for entry in batch:
                 token, refusal = admit(entry)
                 self.assertIsNone(refusal)
@@ -271,7 +273,14 @@ class Cohort80(unittest.TestCase):
                 self.assertEqual(feed.admission.decide(decision), (None, b"503"))
                 # The client associated with this admitted RID gets the interim response.
                 phases.step("body", {"rid": entry["rid"], "hold": True})
-                clients.append((token, report(entry, phases.end + 1)))
+                bodies.append((token, entry, phases.end))
+            # All body marks of this batch are known before any report is built.
+            common = max(end for _, _, end in bodies) + 1
+            clients = []
+            for token, entry, end in bodies:
+                proof = report(entry, common if overlap else end + 1)
+                reports.append(proof)
+                clients.append((token, proof))
             for index, (token, proof) in enumerate(reversed(clients)):
                 if index % 2:
                     feed.admission.finish(token, True)
@@ -281,6 +290,13 @@ class Cohort80(unittest.TestCase):
                     feed.admission.finish(token, True)
                     phases.step()
         self.assertEqual(phases.phase, "delivered")
+        summary = cohort_overlap(plan, reports)
+        if overlap and len(plan) >= 2:
+            self.assertEqual(summary["peak"], len(plan))
+            self.assertGreater(summary["overlap_ns"], 0)
+        else:
+            self.assertEqual(summary["peak"], 1)
+            self.assertEqual(summary["overlap_ns"], 0)
         self.assertEqual(phases.step("settled", True), "settled")
         self.assertEqual(phases.last["completed"], len(plan))
         feed.interval = None
