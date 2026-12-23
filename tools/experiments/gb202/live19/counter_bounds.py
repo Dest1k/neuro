@@ -1,13 +1,21 @@
 """Bounds on work completed between two times, using cumulative counters.
 
 Pass already verified samples from one uninterrupted generation on a shared
-clock. The counter must refer to the sample time. A smoothed rate is not a
-counter. These bounds cover sampling gaps, not clock or attribution errors.
+clock. A smoothed rate cannot serve as a counter. These bounds assume
+correct attribution and clock alignment.
 """
 
 
-def counter_bounds(samples, start, end):
-    """Bound count(end) - count(start) without assuming a rate between samples."""
+def counter_bounds(samples, start, end, *, read_before_stamp=False):
+    """Bound count(end) - count(start) without interpolating.
+
+    Default samples refer exactly to their timestamps. For serialized
+    NPROG1 reads, the load precedes the stamp and follows the previous
+    stamp. At a boundary we need a load definitely beyond that tick to
+    bound the count from above. The first stamp alone cannot prove this.
+    """
+    if type(read_before_stamp) is not bool:
+        raise ValueError("invalid sampling mode")
     if type(start) is not int or type(end) is not int or not 0 <= start < end:
         raise ValueError("invalid interval")
     if type(samples) not in (list, tuple) or len(samples) < 2:
@@ -24,11 +32,13 @@ def counter_bounds(samples, start, end):
             raise ValueError("unordered samples or counter reset")
         if stamp <= start:
             before_start = count
-        if stamp >= start and after_start is None:
+        past_start = previous_stamp > start if read_before_stamp else stamp >= start
+        past_end = previous_stamp > end if read_before_stamp else stamp >= end
+        if past_start and after_start is None:
             after_start = count
         if stamp <= end:
             before_end = count
-        if stamp >= end and after_end is None:
+        if past_end and after_end is None:
             after_end = count
         previous_stamp, previous_count = stamp, count
 
@@ -37,12 +47,13 @@ def counter_bounds(samples, start, end):
     return max(0, before_end - after_start), after_end - before_start
 
 
-def fleet_bounds(by_rank, start, end):
+def fleet_bounds(by_rank, start, end, *, read_before_stamp=False):
     """Sum per-card bounds over the same interval. Never extrapolate missing ranks."""
     if (type(by_rank) is not dict or len(by_rank) not in (1, 2, 4)
             or set(by_rank) != {str(i) for i in range(len(by_rank))}):
         raise ValueError("expected contiguous card identifiers")
-    pairs = [counter_bounds(samples, start, end) for samples in by_rank.values()]
+    pairs = [counter_bounds(samples, start, end, read_before_stamp=read_before_stamp)
+             for samples in by_rank.values()]
     return tuple(map(sum, zip(*pairs)))
 
 

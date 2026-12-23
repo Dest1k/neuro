@@ -9,6 +9,31 @@ from counter_bounds import common_window, counter_bounds, fleet_bounds
 
 
 class CounterBounds(unittest.TestCase):
+    def test_serialized_reads(self):
+        samples = [(1, 0), (3, 5), (5, 6), (7, 9), (9, 15), (11, 17)]
+        # A load in the same tick can precede a later increment at that tick.
+        self.assertEqual(counter_bounds(samples, 1, 7), (9, 9))
+        self.assertEqual(counter_bounds(samples, 1, 7, read_before_stamp=True), (3, 17))
+        fleet = {str(i): samples for i in range(4)}
+        self.assertEqual(fleet_bounds(fleet, 1, 7, read_before_stamp=True), (12, 68))
+        fleet["2"] = samples[:-1]
+        with self.assertRaises(ValueError):
+            fleet_bounds(fleet, 1, 7, read_before_stamp=True)
+        with self.assertRaises(ValueError):
+            counter_bounds(samples, 1, 7, read_before_stamp=1)
+
+    def test_delayed_stamps_contain_true_change(self):
+        # Enumerate monotone counters and every load time between stamps.
+        stamps = (0, 2, 4, 6, 8)
+        for increments in combinations_with_replacement(range(9), 3):
+            counts = [sum(i <= t for i in increments) for t in range(9)]
+            for reads in product(*(range(a, b + 1) for a, b in zip(stamps, stamps[1:]))):
+                samples = list(zip(stamps, (counts[t] for t in (0, *reads))))
+                for start, end in ((0, 1), (1, 5), (2, 4), (0, 5)):
+                    lo, hi = counter_bounds(samples, start, end, read_before_stamp=True)
+                    self.assertLessEqual(lo, counts[end] - counts[start])
+                    self.assertGreaterEqual(hi, counts[end] - counts[start])
+
     def test_exact_and_sparse(self):
         samples = [(0, 4), (2, 10), (6, 12), (9, 20)]
         self.assertEqual(counter_bounds(samples, 2, 6), (2, 2))
