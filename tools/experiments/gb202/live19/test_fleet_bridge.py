@@ -11,8 +11,9 @@ sys.path[:0] = [str(here), str(here.parents[2])]
 
 import client_hold
 import gpu0_bridge as bridge
+from fanout import publish
 from fleet_geometry import FleetGeometry
-from inference_control import Policy, RequestGate
+from inference_control import Decision, Policy, RequestGate
 
 OFFSET = 10_000
 TILES = FleetGeometry.select(panel_mode="compact").tiles_per_attempt
@@ -32,10 +33,12 @@ class Fleet:
         self.observer = SimpleNamespace(arm=lambda: None, wait=self.wait)
 
     def frame(self, at, seq, duty, epoch):
-        self.frames.append(dict(start_ns=at, end_ns=at+4, epoch=epoch,
-                                sequences={k: seq + int(k) for k in self.ranks},
-                                writes={k: [at+int(k), at+int(k)+1] for k in self.ranks},
-                                duty=[duty] * len(self.ranks)))
+        writers = {k: SimpleNamespace(send=lambda d, n=seq+int(k): n)
+                   for k in self.ranks}
+        ticks = iter(t for i in range(len(self.ranks)) for t in (at+i, at+i+1))
+        frame = publish(self.ranks, writers, Decision(duty, False, "mock"),
+                        epoch, at, at+5, ticks.__next__, lambda: None)
+        self.frames.append(frame)
 
     def publish(self, decision, epoch, sample):
         self.frame(100, 3, decision.permille, epoch)
