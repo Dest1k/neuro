@@ -24,6 +24,7 @@ class GroupHold:
         self.first = None
         self.tickets = ()
         self.exchanging = False
+        self._serial_phases = None
 
     def exchange(self, phases, bridge, rid, body, *, t100, until, write, response):
         """One serial client, called only after its complete HTTP 100.
@@ -39,6 +40,10 @@ class GroupHold:
         gate = bridge.args[0]
         attempted = False
         try:
+            if not self.tickets:
+                self._serial_phases = phases
+            elif phases is not self._serial_phases:
+                raise ValueError("changed delivery witness")
             if type(body) is not bytes or not body or bridge(t100, until) is not True:
                 raise ValueError("unconfirmed body")
             with phases.lock:
@@ -66,6 +71,30 @@ class GroupHold:
             raise
         finally:
             self.exchanging = False
+
+    def close_serial(self):
+        """Close both delivered tickets. Return the version for the next positive write.
+
+        The publisher must still perform a fresh idle observation and compare
+        (epoch, revision) inside its locked callback before resuming.
+        """
+        phases = self._serial_phases
+        if (self.failed or self.exchanging or phases is None or self.remaining
+                or len(self.tickets) != 2):
+            raise ValueError("incomplete serial pair")
+        gate = self.source[0]
+        with phases.lock:
+            if phases.phase != "settled":
+                raise ValueError("delivery and idle required")
+            with gate._lock:
+                if gate._pending or gate._epoch != self.epoch:
+                    raise ValueError("unconfirmed or changed demand")
+                expected = self.epoch, gate._revision + len(self.tickets)
+            gate.end_group(self.tickets)
+            with gate._lock:
+                if gate.failed or (gate._epoch, gate._revision) != expected:
+                    raise ValueError("changed request group")
+        return expected
 
     def __call__(self, gate, observer, frames, outputs, generations, *, deadline_ns, check):
         if self.failed or not self.remaining:

@@ -2,6 +2,7 @@
 from contextlib import ExitStack
 from hashlib import sha256
 from pathlib import Path
+from threading import RLock
 import secrets
 import subprocess
 import sys
@@ -43,6 +44,48 @@ def idle_telemetry():
 
 
 class Cohort(unittest.TestCase):
+    def test_serial_close_races(self):
+        for fault in ("pending", "during", "intervening", "fresh"):
+            with self.subTest(fault=fault):
+                writes = []
+                gate = RequestGate(lambda d, e, s: writes.append(d.permille), Policy())
+                hold = GroupHold(2)
+                hold.source = (gate, None, [])
+                hold._serial_phases = SimpleNamespace(phase="settled", lock=RLock())
+                for i in range(2):
+                    ticket, = gate.arrive()
+                    hold.tickets += (ticket,)
+                    hold.epoch = ticket.epoch
+                    hold.remaining -= 1
+                    if not i or fault != "pending":
+                        gate.payload(ticket)
+
+                if fault == "during":
+                    end_group = gate.end_group
+
+                    def end_then_arrive(tickets):
+                        end_group(tickets)
+                        gate.arrive()
+                    gate.end_group = end_then_arrive
+                elif fault == "intervening":
+                    gate.end(gate.arrive()[0])
+
+                if fault == "fresh":
+                    hold.close_serial()
+
+                    def interrupted_read():
+                        gate.arrive()
+                        return idle_telemetry()
+                    action = gate.observe(interrupted_read, confirmed_idle=True)
+                    self.assertEqual(action, Decision(0, False, "superseded"))
+                else:
+                    with self.assertRaises(ValueError):
+                        hold.close_serial()
+                    if fault != "during":
+                        self.assertEqual(gate._open, set(hold.tickets))
+                self.assertTrue(gate._open)
+                self.assertTrue(writes and not any(writes))
+
     def test_suffix(self):
         cmds = {3: (10, 11, 0), 4: (11, 13, 0), 5: (14, 14, 0)}
         counts = dict.fromkeys(cmds, 61440)
@@ -139,6 +182,8 @@ class Cohort(unittest.TestCase):
 
             def response():
                 self.assertIn(bridge.ticket, gate._pending)
+                with self.assertRaisesRegex(ValueError, "incomplete serial pair"):
+                    hold.close_serial()
                 if not i:
                     adm.finish(token, True)
                 elif fault == "broken":
@@ -177,6 +222,9 @@ class Cohort(unittest.TestCase):
         self.assertIsNone(fault)
         self.assertEqual(writes, list(tickets))
         self.assertEqual(phases.step(), "delivered")
+        with self.assertRaisesRegex(ValueError, "delivery and idle"):
+            hold.close_serial()
+        self.assertEqual(gate._open, set(tickets.values()))
         self.assertEqual(phases.step("settled", True), "settled")
         return phases
 
@@ -197,7 +245,11 @@ class Cohort(unittest.TestCase):
             frames, outputs, generations = [], {"0": path}, {"0": generation}
             observer = stack.enter_context(observe(outputs))
 
+            expected = None
+
             def publish(action, epoch, sample):
+                if serial and action.permille and frames:
+                    self.assertEqual((epoch, gate._revision), expected)
                 start = now()
                 seq = pipe.send(action)
                 end = now()
@@ -233,10 +285,17 @@ class Cohort(unittest.TestCase):
                 return True
 
             def resume(phases):
+                nonlocal expected
                 self.assertEqual(phases.step(), "settled")
                 self.assertEqual(list(tickets), [e["rid"] for e in plan])
                 self.assertEqual(hold.remaining, 0)
-                gate.end_group(tuple(reversed(tickets.values())))
+                if serial:
+                    expected = hold.close_serial()
+                    self.assertEqual(expected, (2, 6))
+                    with self.assertRaises(ValueError):
+                        hold.close_serial()
+                else:
+                    gate.end_group(tuple(reversed(tickets.values())))
                 self.assertTrue(all(f["duty"] == [0] for f in frames[1:]))
                 mark = len(frames)
                 action = gate.observe(idle_telemetry, confirmed_idle=True)

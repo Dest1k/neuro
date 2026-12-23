@@ -15,9 +15,9 @@ def _ordered(*marks):
         raise ValueError("invalid timeline")
 
 
-def client_ns(report):
+def client_ns(report, *, expected=None):
     """Client-visible delays. Stream gaps are not model token intervals."""
-    delivered(report)
+    delivered(report, expected)
     start, interim, body, first, eof = (report[key + "_ns"] for key in
                                        ("start", "interim", "body", "content_first", "eof"))
     chunks = report["chunk_ns"]
