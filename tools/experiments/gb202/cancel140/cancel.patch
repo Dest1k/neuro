@@ -1,0 +1,45 @@
+--- a/native/include/neuro/miner_ledger.hpp
++++ b/native/include/neuro/miner_ledger.hpp
+@@ -68,9 +68,10 @@
+     // seven more series while the device works. In-memory counters and
+     // the order of reserve/finish/intent are unchanged. A superseding
+     // write (including a late ACK) makes this a no-op.
+     bool extend_window(std::uint64_t series);
+     // After group coverage is superseded, already reserved grouped misses
+-    // may share a checkpoint until the last in-flight sibling completes.
+-    // Found, send intent and terminal network transitions always persist.
++    // and continuous grouped cancellations may share a checkpoint until the
++    // last in-flight sibling completes. Other cancellations, found, send
++    // intent and terminal network transitions always persist.
+     void finish(std::uint64_t series, std::uint32_t index, AttemptOutcome outcome);
+     void intent(std::uint64_t series, std::uint32_t index, std::uint64_t connection, int request_id);
+--- a/native/host/miner_ledger.cpp
++++ b/native/host/miner_ledger.cpp
+@@ -988,8 +988,11 @@
+                          !attempt.intent && outcome == AttemptOutcome::discarded;
+     require(computed || discard, "invalid attempt completion transition");
++    const bool continuous_cancel = outcome == AttemptOutcome::cancelled && attempt.grouped &&
++        std::all_of(series.attempts.begin(), series.attempts.begin() + index,
++                    [](const AttemptRec& a) { return a.reserved && a.outcome != AttemptOutcome::running; });
+     attempt.outcome = outcome;
+     if (outcome == AttemptOutcome::miss && impl_->covered_series == series_id &&
+         index >= impl_->covered_from) {
+         if (series_settled(series)) {
+             const bool all_missed = impl_->window.remaining && std::all_of(
+                 series.attempts.begin(), series.attempts.end(),
+@@ -1001,10 +1004,11 @@
+     }
+     // A hit, intent or ACK invalidates speculative coverage. Its checkpoint
+     // still records every already reserved slot as consumed. Coalesce only
+-    // grouped misses while a sibling is running. Recovery treats those slots
+-    // as interrupted. The last completion writes the exact prefix, and the
+-    // next reservation still has to re-establish coverage for unseen slots.
+-    if (outcome == AttemptOutcome::miss && attempt.grouped &&
++    // grouped misses and continuous cancellations while a sibling is running.
++    // Recovery treats those slots as interrupted. The last completion writes the
++    // exact prefix, and the next reservation still has to re-establish coverage
++    // for unseen slots.
++    if ((outcome == AttemptOutcome::miss || continuous_cancel) && attempt.grouped &&
+         std::any_of(series.attempts.begin(), series.attempts.end(), [](const AttemptRec& a) {
+             return a.reserved && a.grouped && a.outcome == AttemptOutcome::running;
+         })) {
