@@ -7,7 +7,7 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "isolate64")]
 from concurrent.futures import ThreadPoolExecutor
 
-from phases import Phases, LIMIT_NS, validate_open
+from phases import Phases, LIMIT_NS, validate_open, recovery_observation
 
 PID, GEN = 42, "a" * 32
 LEASE = (1_500_000, 110_000_000_000)
@@ -68,6 +68,83 @@ class TestPhases(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.p.step()
         self.assertEqual(self.f.reads, reads)
+
+    def busy_cutoff(self):
+        self.r.update(admitted=5, active=1)
+        self.assertEqual(self.close(), "draining")
+        return lambda: self.f.at
+
+    def test_pending_read(self):
+        clock = self.busy_cutoff()
+        before = self.p.last, self.p.samples, self.p.end
+        self.f.fail = True
+        self.assertEqual(self.p.step(drain_clock=clock), "draining")
+        self.assertEqual((self.p.last, self.p.samples, self.p.end), before)
+        self.assertEqual(self.p.drain_timeouts, 1)
+        self.f.fail = False
+        self.complete()
+        self.f.gap = 70_000_000
+        self.assertEqual(self.p.step(drain_clock=clock), "draining")
+        self.f.gap = 1_000_000
+        self.assertEqual(self.p.step(drain_clock=clock), "idle")
+        self.assertEqual(self.p.max_gap_ns, self.p.max_drain_gap_ns)
+        self.assertLess(self.p.max_strict_gap_ns, LIMIT_NS)
+        self.f.gap = LIMIT_NS
+        with self.assertRaises(ValueError):
+            self.p.step()
+        self.assertEqual(self.p.phase, "failed")
+
+    def test_drain_keeps_identity_and_accounting(self):
+        for change in (dict(revision=5), dict(interval=[LEASE[0], LEASE[1] - 1]),
+                       dict(active=0, unknown=1), dict(active=2, admitted=6),
+                       dict(generation="b" * 32)):
+            with self.subTest(change=change):
+                self.setUp()
+                clock = self.busy_cutoff()
+                self.f.gap = 60_000_000
+                self.r.update(change)
+                with self.assertRaises(ValueError):
+                    self.p.step(drain_clock=clock)
+                self.assertEqual(self.p.phase, "failed")
+
+    def test_drain_expiry(self):
+        self.busy_cutoff()
+        self.f.fail = True
+        clock = iter([LEASE[0] + 1, LEASE[0] + 55_000_000_000])
+        with self.assertRaises(TimeoutError):
+            self.p.step(drain_clock=lambda: next(clock))
+        self.assertEqual(self.p.phase, "failed")
+
+    def test_drain_never_authorizes_body(self):
+        clock = self.busy_cutoff()
+        with self.assertRaises(ValueError):
+            self.p.step("body", True, drain_clock=clock)
+
+    def test_timing_after_headers(self):
+        self.start()
+        self.f.fail = True
+        with self.assertRaises(TimeoutError):
+            self.p.step()
+        self.assertEqual(self.p.phase, "failed")
+
+    def test_recovery_read(self):
+        t = [1]
+        def clock():
+            return t[0]
+
+        def read():
+            t[0] += LIMIT_NS
+            if t[0] < 2 * LIMIT_NS:
+                raise TimeoutError
+            return {"at": t[0]}, t[0] - 1, t[0]
+
+        self.assertEqual(recovery_observation(read, clock, lambda dt: None, 3 * LIMIT_NS)[2],
+                         2 * LIMIT_NS + 1)
+        with self.assertRaises(TimeoutError):
+            recovery_observation(read, clock, lambda dt: None, t[0] + LIMIT_NS)
+        with self.assertRaises(ValueError):
+            recovery_observation(lambda: ({"at": 3}, 1, LIMIT_NS + 1), clock,
+                                 lambda dt: None, 10 * LIMIT_NS)
 
     def test_server_first_and_new_public_work_on_open(self):
         self.start()

@@ -59,6 +59,28 @@ def validate_open(row, begin, end, pid, generation, *, floor, reconciled=None):
     return row
 
 
+def recovery_observation(read, clock, sleep, until):
+    """Retry only the read-only status endpoint after reopening.
+
+    Keep the reader's original per-sample deadline. No health request,
+    release or other action is executed by this function.
+    """
+    while until - clock() >= LIMIT_NS:
+        try:
+            sample = read()
+        except TimeoutError:
+            if until - clock() <= LIMIT_NS:
+                raise
+            sleep(.01)
+            continue
+        row, begin, end = sample
+        require(0 < begin <= row["at"] <= end < begin + LIMIT_NS)
+        if end < until and clock() < until:
+            return sample
+        break
+    raise TimeoutError("gateway recovery observation")
+
+
 class Phases:
     @classmethod
     def from_floor(cls, pid, generation, read3, *, floor, reconciled=None, cohort_plan=None):
@@ -99,6 +121,7 @@ class Phases:
         self._last, self.end = dict(row), end
         self.phase = "open"
         self.samples, self.max_gap_ns = 1, 0
+        self.max_drain_gap_ns = self.max_strict_gap_ns = self.drain_timeouts = 0
         self.max_read_ns = end - begin
 
     @property
@@ -118,13 +141,28 @@ class Phases:
             require(self.phase == "idle")
             return deepcopy(self._drain.last)
 
-    def step(self, event=None, proof=None, *, lease=None):
-        """Take exactly one sample, return phase, latch failure on every error."""
+    def step(self, event=None, proof=None, *, lease=None, drain_clock=None):
+        """Only a passive timeout during a bounded drain can leave the phase pending."""
         with self.lock:
             phase = self.phase
             require(phase not in ("failed", "opened"))
             self.phase = "failed"
-            row, begin, end = self._read(self._pid, self._generation)
+            draining = drain_clock is not None
+            if draining:
+                require(phase == "draining" and event is proof is lease is None)
+                limit = min(self._lease[0] + 55_000_000_000, self._lease[1])
+                require(drain_clock() < limit)
+            try:
+                row, begin, end = self._read(self._pid, self._generation)
+            except TimeoutError:
+                if not draining or drain_clock() >= limit:
+                    raise
+                # No sample, transition, credit or renewed deadline.
+                self.drain_timeouts += 1
+                self.phase = "draining"
+                return self.phase
+            if draining:
+                require(end < limit and drain_clock() < limit)
             if self._cutover and event == "headers":
                 # Bind independent evidence only after drain. This step's
                 # fresh read must still agree with the sealed control totals.
@@ -143,7 +181,9 @@ class Phases:
                     require(0 < lease[1] - lease[0] <= 125_000_000_000)
                     self._lease = lease
                 new = "draining"
-                if self._drain.observe(row, begin, end, self._lease):
+                # After a long gap, require another fresh sample before going idle.
+                idle = self._drain.observe(row, begin, end, self._lease)
+                if idle and row["at"] - self._last["at"] < LIMIT_NS:
                     if self._cohort_plan is None:
                         self._control = ControlWitness(self._pid, self._generation,
                                                        self._lease, row, begin, end)
@@ -169,7 +209,12 @@ class Phases:
             else:
                 new = self._control.observe(row, begin, end, event=event, proof=proof)
             gap = row["at"] - self._last["at"]
-            require(self.end < begin and end - begin < LIMIT_NS and 0 < gap < LIMIT_NS)
+            require(self.end < begin and end - begin < LIMIT_NS and gap > 0)
+            if draining:
+                self.max_drain_gap_ns = max(self.max_drain_gap_ns, gap)
+            else:
+                require(gap < LIMIT_NS)
+                self.max_strict_gap_ns = max(self.max_strict_gap_ns, gap)
             self._last, self.end = deepcopy(row), end
             self.max_gap_ns = max(self.max_gap_ns, gap)
             self.max_read_ns = max(self.max_read_ns, end - begin)
