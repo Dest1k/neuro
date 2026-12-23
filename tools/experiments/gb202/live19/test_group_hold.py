@@ -44,6 +44,53 @@ def idle_telemetry():
 
 
 class Cohort(unittest.TestCase):
+    def test_resume_renewals(self):
+        # B19 reached the first grant. The next publication, 48 ms later,
+        # used the ordinary cold idle filter even though the group was closed.
+        for case in ("first-only", "steady", "arrival", "lost", "pressure", "gap"):
+            with self.subTest(case=case):
+                ns, writes = 1_000_000_000, []
+
+                def publish(action, epoch, sample):
+                    if action.permille:
+                        self.assertEqual((epoch, gate._revision), version)
+                    writes.append(action)
+
+                gate = RequestGate(publish, Policy(), clock=lambda: ns)
+                hold = GroupHold(2)
+                hold.source = (gate, None, [])
+                hold._serial_phases = SimpleNamespace(phase="settled", lock=RLock())
+                for _ in range(2):
+                    ticket, = gate.arrive()
+                    hold.tickets += (ticket,)
+                    hold.epoch = ticket.epoch
+                    hold.remaining -= 1
+                    gate.payload(ticket)
+                version = hold.close_serial()
+                self.assertEqual(gate.observe(idle_telemetry, confirmed_idle=True).permille, 1000)
+                ns += 350_000_000 if case == "gap" else 48_346_440
+                if case == "arrival":
+                    gate.arrive()
+                if case == "lost":
+                    gate.lost()
+
+                def sample():
+                    reading = idle_telemetry()
+                    if case == "pressure":
+                        reading.kv_fraction = .96
+                    return reading
+
+                action = gate.observe(sample, confirmed_idle=case != "first-only")
+                if case == "steady":
+                    for _ in range(9):
+                        ns += 45_000_000
+                        gate.observe(sample, confirmed_idle=True)
+                    self.assertEqual([x.permille for x in writes], [0, 0] + [1000]*11)
+                else:
+                    self.assertEqual(action.permille, 0)
+                    if case == "first-only":
+                        self.assertEqual(action.reason, "idle-check")
+
     def test_serial_close_races(self):
         for fault in ("pending", "during", "intervening", "fresh"):
             with self.subTest(fault=fault):
