@@ -1,0 +1,136 @@
+{
+  "rows": [
+    {
+      "order": [
+        1,
+        2
+      ],
+      "saved_ns": {
+        "timed_ns": 1668597,
+        "scan_wall_ns": 1541719,
+        "outside_scan_ns": 126878
+      },
+      "local_gain_pct": 31.161731845401228,
+      "width1": {
+        "width": 1,
+        "timed_ns": 7023232,
+        "scan_wall_ns": 6713792,
+        "outside_scan_ns": 309440,
+        "ack_ns": 142798,
+        "local_th_s": 146.76891651023345,
+        "held": {
+          "count": 9,
+          "min_bytes": 616562688,
+          "max_bytes": 616562688
+        }
+      },
+      "width2": {
+        "width": 2,
+        "timed_ns": 5354635,
+        "scan_wall_ns": 5172073,
+        "outside_scan_ns": 182562,
+        "ack_ns": 142375,
+        "local_th_s": 192.5046527055532,
+        "held": {
+          "count": 11,
+          "min_bytes": 616562688,
+          "max_bytes": 616562688
+        }
+      }
+    },
+    {
+      "order": [
+        2,
+        1
+      ],
+      "saved_ns": {
+        "timed_ns": 1484878,
+        "scan_wall_ns": 1372907,
+        "outside_scan_ns": 111971
+      },
+      "local_gain_pct": 27.866910214071112,
+      "width1": {
+        "width": 1,
+        "timed_ns": 6813341,
+        "scan_wall_ns": 6512486,
+        "outside_scan_ns": 300855,
+        "ack_ns": 144415,
+        "local_th_s": 151.29026288864745,
+        "held": {
+          "count": 10,
+          "min_bytes": 616562688,
+          "max_bytes": 616562688
+        }
+      },
+      "width2": {
+        "width": 2,
+        "timed_ns": 5328463,
+        "scan_wall_ns": 5139579,
+        "outside_scan_ns": 188884,
+        "ack_ns": 139658,
+        "local_th_s": 193.45018461045896,
+        "held": {
+          "count": 9,
+          "min_bytes": 616562688,
+          "max_bytes": 616562688
+        }
+      }
+    }
+  ],
+  "mean_saved_ns": 1576737.5,
+  "same_direction": true,
+  "completed_per_timed_arm": 32,
+  "pool_credit_measured": false,
+  "windows": [
+    {
+      "order": [
+        1,
+        2
+      ],
+      "timing_ns": {
+        "released": 11729635774,
+        "restored": 31859506704
+      },
+      "drained": 1,
+      "max_gap_ns": 143755968,
+      "retiring_ns": 340952094,
+      "peak_c": [
+        78,
+        80,
+        70,
+        75
+      ],
+      "min_free_mib": [
+        5642,
+        5642,
+        5642,
+        5642
+      ]
+    },
+    {
+      "order": [
+        2,
+        1
+      ],
+      "timing_ns": {
+        "released": 14968893965,
+        "restored": 46161677771
+      },
+      "drained": 1,
+      "max_gap_ns": 143433812,
+      "retiring_ns": 404585880,
+      "peak_c": [
+        83,
+        85,
+        75,
+        77
+      ],
+      "min_free_mib": [
+        5642,
+        5642,
+        5642,
+        5642
+      ]
+    }
+  ]
+}
