@@ -1,0 +1,42 @@
+{
+  "B26": {
+    "release_to_fresh_ns": 5522513,
+    "fresh_ns": 173541958,
+    "fresh_end_to_publish_ns": 3215993,
+    "publish_to_write_ns": 21588409,
+    "write_group_ns": 152420,
+    "fresh_to_last_write_ns": 198498780,
+    "margin_180_ns": -18498780,
+    "margin_200_ns": 1501220
+  },
+  "B27": {
+    "release_to_fresh_ns": 4874300,
+    "fresh_ns": 171369320,
+    "fresh_end_to_publish_ns": 3589452,
+    "publish_to_write_ns": 18221800,
+    "write_group_ns": 183908,
+    "fresh_to_last_write_ns": 193364480,
+    "margin_180_ns": -13364480,
+    "margin_200_ns": 6635520
+  },
+  "B28": {
+    "release_to_fresh_ns": 6184624,
+    "fresh_ns": 172509920,
+    "fresh_end_to_publish_ns": 3868676,
+    "publish_to_write_ns": 22203294,
+    "write_group_ns": 162735,
+    "fresh_to_last_write_ns": 198744625,
+    "margin_180_ns": -18744625,
+    "margin_200_ns": 1255375
+  },
+  "B29": {
+    "release_to_fresh_ns": 4857671,
+    "fresh_ns": 174343720,
+    "fresh_end_to_publish_ns": 2686229,
+    "publish_to_write_ns": 21883960,
+    "write_group_ns": 163020,
+    "fresh_to_last_write_ns": 199076929,
+    "margin_180_ns": -19076929,
+    "margin_200_ns": 923071
+  }
+}
