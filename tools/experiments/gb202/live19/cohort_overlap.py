@@ -97,7 +97,8 @@ def client_pair(plan_a, reports_a, plan_b, reports_b, *, prepared, bind_body):
 
     Pass the shared prepared bytes per plan position and the client's
     pure bind_body. The wire digest includes the per-window request ID.
-    Cache state and profile matching remain the caller's responsibility.
+    For a comparison with per-request cache evidence use cache_matched_pair.
+    Profile and concurrency matching remain the caller's responsibility.
     """
     summary_a = cohort_overlap(plan_a, reports_a)
     summary_b = cohort_overlap(plan_b, reports_b)
@@ -133,3 +134,71 @@ def client_pair(plan_a, reports_a, plan_b, reports_b, *, prepared, bind_body):
         })
 
     return {"a": summary_a, "b": summary_b, "deltas": rows}
+
+
+def cache_vector(plan, reports, hits=None):
+    """Resolve cached tokens in plan order, or return None for ambiguous data.
+
+    Only supply hits for a trusted counter delta covering exactly this group.
+    Missing usage is unknown. A reported zero is an observation.
+    """
+    if type(plan) not in (list, tuple) or not 1 <= len(plan) <= 8:
+        raise ValueError("invalid cohort size")
+    if type(reports) not in (list, tuple) or len(reports) != len(plan):
+        raise ValueError("each planned rid needs exactly one report")
+    if hits is not None and (type(hits) is not int or hits < 0):
+        raise ValueError("invalid cache total")
+
+    planned = {}
+    for entry in plan:
+        if type(entry) is not dict:
+            raise ValueError("invalid plan entry")
+        rid, limit = entry.get("rid"), entry.get("prompt_tokens")
+        if type(rid) is not str or not rid or rid in planned:
+            raise ValueError("invalid or duplicate planned rid")
+        if type(limit) is not int or limit <= 0:
+            raise ValueError("invalid prompt_tokens")
+        planned[rid] = limit
+
+    observed = {}
+    for report in reports:
+        if type(report) is not dict:
+            raise ValueError("invalid report")
+        rid = report.get("rid")
+        if type(rid) is not str or rid not in planned or rid in observed:
+            raise ValueError("missing, foreign or duplicate report rid")
+        value = report.get("cached_tokens")
+        if "cached_tokens" in report and (type(value) is not int or not 0 <= value <= planned[rid]):
+            raise ValueError("invalid cached_tokens")
+        observed[rid] = value
+
+    missing = [rid for rid in planned if observed[rid] is None]
+    if hits is None:
+        return None if missing else tuple(observed[rid] for rid in planned)
+
+    remaining = hits - sum(value for value in observed.values() if value is not None)
+    capacity = sum(planned[rid] for rid in missing)
+    if not 0 <= remaining <= capacity:
+        raise ValueError("incompatible cache total")
+    for rid in missing:
+        # All other unknown requests can absorb at most capacity - planned[rid].
+        low = max(0, remaining - (capacity - planned[rid]))
+        high = min(planned[rid], remaining)
+        if low != high:
+            return None
+        observed[rid] = low
+    return tuple(observed[rid] for rid in planned)
+
+
+def cache_matched_pair(plan_a, reports_a, plan_b, reports_b, *, prepared, bind_body,
+                       hits_a=None, hits_b=None):
+    """Return client deltas only for equal, uniquely resolved cache vectors."""
+    pair = client_pair(plan_a, reports_a, plan_b, reports_b,
+                       prepared=prepared, bind_body=bind_body)
+    a = cache_vector(plan_a, reports_a, hits_a)
+    b = cache_vector(plan_b, reports_b, hits_b)
+    if a is None or b is None:
+        raise ValueError("ambiguous cache distribution")
+    if a != b:
+        raise ValueError("cache mismatch at cohort position")
+    return {**pair, "cached_tokens": a}

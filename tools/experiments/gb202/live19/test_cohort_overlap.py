@@ -8,7 +8,7 @@ import unittest
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "isolate64")]
-from cohort_overlap import client_pair, cohort_overlap, overlap_ns
+from cohort_overlap import cache_matched_pair, cache_vector, client_pair, cohort_overlap, overlap_ns
 from test_cohort80 import make_plan, report
 
 
@@ -87,6 +87,71 @@ class Overlap(unittest.TestCase):
                 "deltas": [dict(first_ns=i, finish_ns=-15-i) for i in range(size)],
             })
             self.assertEqual((a, ar, b, br), original)
+
+    def test_cache_vector_by_enumeration(self):
+        # Generate every allowed vector independently of the bounds algorithm.
+        for size in (1, 2, 3):
+            for bounds in product((1, 2, 3), repeat=size):
+                plan = [dict(rid=str(i), prompt_tokens=p) for i, p in enumerate(bounds)]
+                for observed in product(*(range(-1, p + 1) for p in bounds)):
+                    reports = [dict(rid=str(i)) if v < 0 else dict(rid=str(i), cached_tokens=v)
+                               for i, v in enumerate(observed)][::-1]
+                    feasible = list(product(*(range(p + 1) if v < 0 else [v]
+                                              for p, v in zip(bounds, observed))))
+                    for hits in [None, *range(sum(bounds) + 2)]:
+                        choices = [v for v in feasible if hits is None or sum(v) == hits]
+                        if not choices:
+                            with self.assertRaises(ValueError):
+                                cache_vector(plan, reports, hits)
+                        else:
+                            expected = choices[0] if len(choices) == 1 else None
+                            self.assertEqual(cache_vector(plan, reports, hits), expected)
+
+    def test_cache_fields(self):
+        p = dict(rid="one", prompt_tokens=371)
+        r = dict(rid="one")
+        for bad in (True, -1, 0.0, "0", 372):
+            with self.assertRaises(ValueError):
+                cache_vector([p], [dict(r, cached_tokens=bad)])
+            with self.assertRaises(ValueError):
+                cache_vector([p], [r], bad)
+        for plan, reports in (([], []), ([p] * 9, [r] * 9), ([p], []),
+                              ([p], [dict(r, cached_tokens=None)]),
+                              ([dict(p, prompt_tokens=True)], [r]),
+                              ([p, p], [r, r]), ([p, dict(p, rid="two")], [r, r]),
+                              ([p], [dict(rid="other")]), ([p], [dict(rid=[])])):
+            with self.assertRaises(ValueError):
+                cache_vector(plan, reports)
+        plan = make_plan(8)
+        reports = tuple(dict(rid=e["rid"]) for e in reversed(plan))
+        total = sum(e["prompt_tokens"] for e in plan)
+        self.assertEqual(cache_vector(plan, reports, 0), (0,) * 8)
+        self.assertEqual(cache_vector(plan, reports, total), tuple(range(100, 108)))
+        self.assertIsNone(cache_vector(plan, reports, total - 1))
+
+    def test_cache_matched_pair(self):
+        bodies = [b'{"stream":true}'] * 2
+        a, b = self.plan(bodies, 1), self.plan(bodies, 100)
+        ar = [report(a[0], 10, cached_tokens=20), report(a[1], 15, cached_tokens=0)]
+        br = [report(b[1], 35, cached_tokens=0), report(b[0], 30)]
+        args = dict(prepared=bodies, bind_body=self.bind)
+        original = deepcopy((a, ar, b, br))
+        result = cache_matched_pair(a, ar, b, br, hits_b=20, **args)
+        self.assertEqual(result.pop("cached_tokens"), (20, 0))
+        self.assertEqual(result, client_pair(a, ar, b, br, **args))
+        self.assertEqual((a, ar, b, br), original)
+        with self.assertRaisesRegex(ValueError, "ambiguous"):
+            cache_matched_pair(a, ar, b, br, **args)
+        with self.assertRaisesRegex(ValueError, "ambiguous"):
+            cache_matched_pair(a, [report(e, 10) for e in a], b, [report(e, 30) for e in b],
+                               hits_a=20, hits_b=20, **args)
+        with self.assertRaisesRegex(ValueError, "cache mismatch"):
+            cache_matched_pair(a, ar, b, [dict(br[0], cached_tokens=20), br[1]],
+                               hits_a=20, hits_b=20, **args)
+        with self.assertRaisesRegex(ValueError, "incompatible"):
+            cache_matched_pair(a, ar, b, br, hits_a=21, hits_b=20, **args)
+        with self.assertRaises(ValueError):
+            cache_matched_pair(a, ar, b, [dict(br[0], ok=False), br[1]], hits_b=20, **args)
 
     def test_client_mismatch(self):
         bodies = [b'{"n":1}', b'{"n":2}']
