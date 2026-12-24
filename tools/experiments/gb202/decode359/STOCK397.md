@@ -772,3 +772,20 @@ journals. The 32 related tests also passed. The host, live validation
 and dispatch endpoints were simulated. No live window opened. The
 remaining integration must supply the actual locked host and protection
 callbacks and demonstrate independent recovery before limiting access.
+
+## Binding the temporary host to each role
+
+The controller now has a local implementation of the operator lock and
+registered pair lookup for the temporary gateway. The host becomes usable
+only after its gateway PID and boot match the release. The worker checks
+its permission before and after the access protection check. The recovery
+role uses its own recovery checks after controller loss. The controller
+and observer cannot issue worker operations through the host guard.
+
+Ten local cases exercised the file lock, owner identity, time reserve,
+board refusal, revocation during protection, a replaced gateway, a view
+inherited from another PID, role separation and recovery after issuer
+loss. The 41 adjacent launcher tests passed. These checks used local
+temporary directories and simulated site interfaces. The resident units
+still need a complete joint launch and confirmed independent return on
+the target before access can be restricted.
