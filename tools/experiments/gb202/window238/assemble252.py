@@ -22,12 +22,14 @@ def checks(job, one):
     return sha256(text.encode()).hexdigest()
 
 
-def sources(originals, leg, *, operator, timer, resume=False):
+def sources(originals, leg, *, operator, timer, resume=False, readback278=False, package=None):
     """Prepare a copy with the new client and independent observer, before site binding.
 
     All inputs come from verified manifests. The caller owns session binding,
     deployment identity, freshness and worker placement.
     """
+    if (readback278 and not resume) or ((package is not None) != (readback278 and leg == "B")):
+        raise ValueError("paired reader requires resume on both legs and package only on B")
     t = pair249.schedule(leg)
     before = {k: originals[k].decode() for k in bindings.REQUIRED}
     built, _ = bundle.build(t, before, **operator)
@@ -36,8 +38,16 @@ def sources(originals, leg, *, operator, timer, resume=False):
     job = guard252.adapt(files[JOB], leg, **timer)
     if resume:
         job = resume265.job(job)
+        if readback278:
+            # Shared code must remain byte-identical across the two request
+            # paths. The control never invokes the worker's resume callback.
+            from tools.experiments.gb202.window238 import adapter278
+            job = adapter278.job(job, files["release/readback.py"].encode(), leg)
         if leg == "B":
             worker = resume265.worker(originals["release/worker25.py"].decode())
+            if package is not None:
+                from tools.experiments.gb202.window238 import package278
+                worker = adapter278.worker(package278.worker(worker, package), package["package/check278"])
             files["release/worker25.py"] = worker
             files["session81.py"] = resume265.with_worker_pin(files["session81.py"], worker)
     one = originals[ONE].decode()

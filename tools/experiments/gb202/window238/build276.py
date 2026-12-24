@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Build a fixed synthetic reader from the unmodified upstream 1.0.9 archive.
+"""Build a fixed read-only helper from the unmodified upstream 1.0.9 archive.
 
 Run in an empty scratch directory. Supply the verified local tarball. No
 downloads, installation, service actions or invocation of the resulting reader.
@@ -15,9 +15,9 @@ import sys
 UPSTREAM = "a3c304cd9ba061239ee0474f9afb938a9bb99d89b960246f66f0c3a0a85e14cd"
 
 
-def build(archive):
+def build(archive, *, check278=False):
     directory = Path("nftables-1.0.9")
-    output = Path("render276").absolute()
+    output = Path("check278" if check278 else "render276").absolute()
     if directory.exists() or output.exists() or sha256(archive.read_bytes()).hexdigest() != UPSTREAM:
         raise ValueError("need a fresh directory and the verified upstream archive")
     subprocess.run(["tar", "-xJf", str(archive)], check=True)
@@ -35,7 +35,7 @@ def build(archive):
     subprocess.run(["make", "-C", "src", "-j4", "libnftables.la"], cwd=directory, check=True)
     flags = shlex.split(os.environ.get("CFLAGS", "-O2"))
     ldflags = shlex.split(os.environ.get("LDFLAGS", ""))
-    main = Path(__file__).resolve().with_name("render276.c")
+    main = Path(__file__).resolve().with_name(output.name + ".c")
     subprocess.run([*shlex.split(os.environ.get("CC", "cc")), *flags, "-Iinclude",
                     str(main), "src/.libs/libnftables.a", *ldflags, "-lnftnl", "-lmnl",
                     "-lgmp", "-Wl,-z,relro,-z,now", "-pie", "-o", str(output)],
@@ -44,4 +44,6 @@ def build(archive):
 
 
 if __name__ == "__main__":
-    build(Path(sys.argv[1]))
+    if len(sys.argv) not in (2, 3) or sys.argv[2:] not in ([], ["--check278"]):
+        raise SystemExit("usage: build276.py ARCHIVE [--check278]")
+    build(Path(sys.argv[1]), check278=bool(sys.argv[2:]))
