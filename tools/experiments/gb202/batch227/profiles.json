@@ -1,0 +1,190 @@
+{
+  "B40": {
+    "completed": 1449056,
+    "span_ns": 223993788215,
+    "timers": {
+      "batch_clear": {
+        "calls": 90566,
+        "total_ns": 517633496
+      },
+      "batch_enqueue": {
+        "calls": 1449056,
+        "total_ns": 40292622053
+      },
+      "batch_resident": {
+        "calls": 90566,
+        "total_ns": 14502750
+      },
+      "batch_sync": {
+        "calls": 90566,
+        "total_ns": 60470027653
+      },
+      "claim": {
+        "calls": 90566,
+        "total_ns": 28129413795
+      },
+      "directory_sync": {
+        "calls": 22653,
+        "total_ns": 9745507897
+      },
+      "file_sync": {
+        "calls": 22653,
+        "total_ns": 13522550996
+      },
+      "prepare_zero_b": {
+        "calls": 1449056,
+        "total_ns": 82430966067
+      },
+      "rewrite": {
+        "calls": 22653,
+        "total_ns": 27887758703
+      },
+      "run_batch": {
+        "calls": 90566,
+        "total_ns": 193795656623
+      }
+    },
+    "width": 16
+  },
+  "B41": {
+    "completed": 1482080,
+    "span_ns": 224010506706,
+    "timers": {
+      "batch_clear": {
+        "calls": 46315,
+        "total_ns": 342634428
+      },
+      "batch_enqueue": {
+        "calls": 1482080,
+        "total_ns": 40945102822
+      },
+      "batch_resident": {
+        "calls": 46315,
+        "total_ns": 8675827
+      },
+      "batch_sync": {
+        "calls": 46315,
+        "total_ns": 58434020368
+      },
+      "claim": {
+        "calls": 46315,
+        "total_ns": 27939320348
+      },
+      "directory_sync": {
+        "calls": 23174,
+        "total_ns": 9455480039
+      },
+      "file_sync": {
+        "calls": 23174,
+        "total_ns": 13504519386
+      },
+      "prepare_zero_b": {
+        "calls": 1482080,
+        "total_ns": 85015529008
+      },
+      "rewrite": {
+        "calls": 23174,
+        "total_ns": 27787586380
+      },
+      "run_batch": {
+        "calls": 46315,
+        "total_ns": 194332855580
+      }
+    },
+    "width": 32
+  },
+  "B44": {
+    "completed": 1508768,
+    "span_ns": 224003470873,
+    "timers": {
+      "batch_clear": {
+        "calls": 47149,
+        "total_ns": 319047118
+      },
+      "batch_enqueue": {
+        "calls": 1508768,
+        "total_ns": 39895601647
+      },
+      "batch_resident": {
+        "calls": 47149,
+        "total_ns": 8062830
+      },
+      "batch_sync": {
+        "calls": 47149,
+        "total_ns": 66254272090
+      },
+      "claim": {
+        "calls": 47149,
+        "total_ns": 27262134632
+      },
+      "directory_sync": {
+        "calls": 23582,
+        "total_ns": 9420739939
+      },
+      "file_sync": {
+        "calls": 23582,
+        "total_ns": 13191745572
+      },
+      "prepare_zero_b": {
+        "calls": 1508768,
+        "total_ns": 79711541740
+      },
+      "rewrite": {
+        "calls": 23582,
+        "total_ns": 27103754216
+      },
+      "run_batch": {
+        "calls": 47149,
+        "total_ns": 195130891977
+      }
+    },
+    "width": 32
+  },
+  "B45": {
+    "completed": 1447136,
+    "span_ns": 224002779184,
+    "timers": {
+      "batch_clear": {
+        "calls": 90446,
+        "total_ns": 536951930
+      },
+      "batch_enqueue": {
+        "calls": 1447136,
+        "total_ns": 40873052849
+      },
+      "batch_resident": {
+        "calls": 90446,
+        "total_ns": 15018088
+      },
+      "batch_sync": {
+        "calls": 90446,
+        "total_ns": 57882882719
+      },
+      "claim": {
+        "calls": 90446,
+        "total_ns": 27549512793
+      },
+      "directory_sync": {
+        "calls": 22656,
+        "total_ns": 9423149856
+      },
+      "file_sync": {
+        "calls": 22656,
+        "total_ns": 13244457636
+      },
+      "prepare_zero_b": {
+        "calls": 1447136,
+        "total_ns": 84455255751
+      },
+      "rewrite": {
+        "calls": 22656,
+        "total_ns": 27347825485
+      },
+      "run_batch": {
+        "calls": 90446,
+        "total_ns": 194267154977
+      }
+    },
+    "width": 16
+  }
+}
