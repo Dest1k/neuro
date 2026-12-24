@@ -88,9 +88,9 @@ class Coincide365Tests(unittest.TestCase):
         self.assertEqual(result["hardware"], "unknown")
         result = self.classify(summary, hardware_evidence=self.sm_evidence(),
                                **self.identity_kwargs())
-        self.assertEqual(result["hardware"], "confirmed")
+        self.assertEqual(result["hardware"], "unknown")
         self.assertEqual({row["hardware"] for row in result["per_gpu"].values()},
-                         {"confirmed"})
+                         {"unknown"})
 
     def test_different_decode_or_trace_is_unknown_not_composable(self):
         summary = self.summarize(trace(decode(0, 100), kraken(10, 15)))
@@ -173,13 +173,13 @@ class Coincide365Tests(unittest.TestCase):
                                hardware_evidence=self.sm_evidence(intervals),
                                **self.identity_kwargs())
         self.assertEqual({row["hardware"] for row in result["per_gpu"].values()},
-                         {"confirmed"})
+                         {"unknown"})
         self.assertEqual(result["joint"]["status"], "no-overlap")
         self.assertEqual(result["hardware"], "unknown")
 
     def test_sm_interval_error_is_eroded_before_containment(self):
         summary = self.summarize(trace(decode(0, 100), kraken(10, 15)))
-        for error_ns, expected in ((1, "confirmed"), (0, "unknown"), (5, "unknown")):
+        for error_ns, expected in ((1, "unknown"), (0, "unknown"), (5, "unknown")):
             with self.subTest(error_ns=error_ns):
                 result = self.classify(
                     summary,
@@ -204,6 +204,42 @@ class Coincide365Tests(unittest.TestCase):
         result = self.classify(summary, hardware_evidence=self.sm_evidence(), **kwargs)
         self.assertEqual(result["hardware"], "unknown")
 
+    def test_sm_fields_are_explicitly_unbound_after_summary(self):
+        summary = self.summarize(trace(decode(0, 100), kraken(10, 15)))
+        result = self.classify(summary, hardware_evidence=self.sm_evidence(),
+                               **self.identity_kwargs())
+        self.assertEqual(result["hardware"], "unknown")
+        self.assertEqual(result["hardware_evidence_status"], "unbound")
+        self.assertTrue(all(row["hardware"] == "unknown"
+                            for row in result["per_gpu"].values()))
+
+    def test_gpu_swap_and_truncated_summary_cannot_create_hardware_proof(self):
+        original = self.summarize(trace(decode(0, 100), kraken(10, 15)))
+        swapped_cards = trace(decode(0, 100), kraken(10, 15))
+        swapped_cards["0"]["uuid"], swapped_cards["1"]["uuid"] = (
+            swapped_cards["1"]["uuid"], swapped_cards["0"]["uuid"])
+        swapped = self.summarize(swapped_cards)
+        self.assertEqual(swapped, original)
+        result = self.classify(swapped)
+        self.assertEqual(result["hardware"], "unknown")
+        truncated = dict(original)
+        truncated["by_rank"] = dict(original["by_rank"])
+        del truncated["by_rank"]["3"]
+        result = self.classify(truncated)
+        self.assertEqual(result["per_gpu"]["3"]["status"], "unknown")
+        self.assertEqual(result["joint"]["status"], "unknown")
+        self.assertEqual(result["hardware"], "unknown")
+
+    def test_two_joint_windows_are_preserved_without_confirmation(self):
+        summary = self.summarize(trace(decode(0, 100), kraken(10, 12),
+                                         kraken(13, 15)))
+        self.assertEqual(summary["all_four"]["intervals_ns"], [(10, 12), (13, 15)])
+        result = self.classify(summary)
+        self.assertEqual(result["joint"]["status"], "overlap")
+        self.assertEqual(result["joint"]["lower_ns"], 4)
+        self.assertEqual(result["joint"]["intervals_ns"], [(10, 12), (13, 15)])
+        self.assertEqual(result["hardware"], "unknown")
+
     def test_report_reuses_kernels359_and_separates_outcomes(self):
         report = json.loads((REPO / "reports" / "coincide365-20261224.json")
                             .read_text(encoding="utf-8"))
@@ -215,8 +251,9 @@ class Coincide365Tests(unittest.TestCase):
         self.assertTrue(report["per_gpu_and_joint_are_distinct"])
         self.assertTrue(report["hardware_unknown_without_sm_witness"])
         self.assertTrue(report["duration_only_sm_evidence_rejected"])
-        self.assertTrue(report["temporal_interval_and_identity_binding_required"])
-        self.assertTrue(report["joint_sm_interval_required"])
+        self.assertTrue(report["hardware_confirmation_removed_for_unbound_summary"])
+        self.assertTrue(report["multiple_joint_windows_preserved"])
+        self.assertTrue(report["rank_coverage_required"])
         self.assertFalse(report["hardware_used"])
         self.assertEqual(report["accepted_c_min_free_mib"], 4547)
 

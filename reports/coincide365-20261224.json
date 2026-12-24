@@ -2,105 +2,87 @@
   "schema": "coincide365.v1",
   "event_id": "ASTRA-KIMI-NEURO-COINCIDE365-20261224-R1",
   "task_id": "NEURO-COINCIDE365-20261224",
-  "base_commit": "023ed389f9cce78e92a52aee41faead327e0ef87",
+  "tracebind370_event": "ASTRA-KIMI-NEURO-TRACEBIND370-20261224-R1",
+  "base_commit": "258901f56ae8c850b6ec34a8e12617bad9f127db",
   "kernels359_commit": "09cef76",
   "kernels359_sha256": "acddf2b3757bc1c1d852917e831ac5e67cb824d84a9abef2cc73519fa93bcfb7",
   "calculator_reused": true,
   "duplicate_calculator": false,
   "per_gpu_and_joint_are_distinct": true,
   "hardware_unknown_without_sm_witness": true,
+  "hardware_confirmation_removed_for_unbound_summary": true,
+  "multiple_joint_windows_preserved": true,
+  "rank_coverage_required": true,
   "duration_only_sm_evidence_rejected": true,
-  "temporal_interval_and_identity_binding_required": true,
-  "joint_sm_interval_required": true,
-  "attest368_counterexample": {
-    "reported_sm_overlap_ns": 5000,
-    "result": "unknown because duration-only evidence has no temporal containment"
-  },
   "hardware_used": false,
   "production_changed": false,
   "accepted_c_min_free_mib": 4547,
   "original_c_snapshot_free_mib": 144,
   "ten_simultaneous_1m_performed": false,
   "live_vram_measurement_required": true,
+  "source_boundary": {
+    "validated_by_kernels359_before_summary": [
+      "GPU UUID",
+      "decode and kraken context pairs",
+      "event-to-context attribution",
+      "continuous coverage",
+      "clock_id and bounded error_ns",
+      "loss counts"
+    ],
+    "absent_from_summary": [
+      "original GPU UUID mapping",
+      "original context IDs",
+      "original event pairs"
+    ],
+    "consequence": "identity_kwargs or sm_evidence from the same unverified line are circular and cannot independently bind the summary",
+    "resolution": "confirmed removed for every per-rank and joint hardware outcome; hardware remains unknown",
+    "hardware_evidence_status": "unbound when SM fields are supplied, unavailable otherwise",
+    "hardware_reason": "source-binding-unavailable"
+  },
+  "outcomes": {
+    "per_gpu": "overlap, no-overlap or unknown by lower/upper intervals; hardware always unknown",
+    "joint": "intersection across exactly four ranks only with complete by_rank; rank-coverage otherwise",
+    "hardware": "always unknown after summarize; no confirmed outcome",
+    "multiple_windows": "all common intervals_ns are preserved without forcing one intersection of all windows",
+    "pool_accepted_work": null
+  },
+  "astra_examples": {
+    "staggered_overlap": {
+      "per_gpu_lower_ns": 5,
+      "joint_status": "no-overlap",
+      "hardware": "unknown"
+    },
+    "duration_only_5000": {
+      "result": "unknown; no hardware confirmation"
+    },
+    "two_common_windows": {
+      "intervals_ns": [
+        [10, 12],
+        [13, 15]
+      ],
+      "joint_lower_ns": 4,
+      "joint_status": "overlap",
+      "hardware": "unknown"
+    },
+    "gpu_uuid_swap": "summary can remain identical while hardware remains unknown",
+    "truncated_by_rank": "rank-coverage and unknown"
+  },
   "find1": {
     "event_id": "KIMI-ASTRA-NEURO-COINCIDE365-20261224-FIND1",
     "message_sha256": "5de24ee64b3d703f0816229de1d644a26c6be89721c3a8e589cc25abc7c95dbc",
     "handoff_sha256": "5be270ee925b15e6962d158634b0b49d96e2fb479f09b685258ba8c3e8ff9fe9",
     "status": "ENQUEUED and inbox-verified"
   },
-  "evidence_contract": {
-    "required": [
-      "actual device kernel intervals for decode and kraken contexts",
-      "one decode epoch and one trace identity across the group",
-      "GPU/rank and process/context identity",
-      "continuous coverage for both contexts",
-      "one clock_id with bounded endpoint error",
-      "zero lost records"
-    ],
-    "inner_intervals": "endpoint erosion by error_ns, proving overlap only when lower_ns > 0",
-    "outer_intervals": "endpoint expansion by error_ns; upper_ns == 0 proves no overlap",
-    "upper_positive_lower_zero": "unknown, neither overlap nor its absence",
-    "touching_boundaries": "no-overlap when exact, unknown if uncertainty leaves a positive outer only",
-    "identity_or_clock_mismatch": "all outcomes forced unknown",
-    "missing_rank": "joint and hardware outcomes unknown",
-    "expected_identity_fields": "decode_id, trace_id and clock_id must be nonempty strings; gpu_ids must be nonempty and unique; None or empty values never match",
-    "sm_attestation": {
-      "required_fields": [
-        "intervals_ns",
-        "error_ns",
-        "decode_id",
-        "trace_id",
-        "clock_id",
-        "trace_sha256",
-        "gpu_uuid",
-        "two distinct kernel_ids"
-      ],
-      "per_rank_rule": "every eroded interval must be contained in the corresponding kernels359 by_rank interval",
-      "joint_rule": "the common intersection of all rank intervals must be nonempty and contained in all_four intervals",
-      "duration_only_fields_rejected": true
-    }
-  },
-  "outcomes": {
-    "per_gpu": "overlap, no-overlap or unknown independently for each GPU",
-    "joint": "intersection across all ranks only when evidence is complete; individual positives need not coincide",
-    "hardware": "confirmed only when every rank supplies eroded SM intervals contained in its kernels359 intervals and their common interval is contained in all_four; duration-only, missing or contradictory evidence is unknown",
-    "pool_accepted_work": null,
-    "pool_boundary": "overlap and local rates never create authenticated pool acceptance"
-  },
-  "astra_example": {
-    "engine_ns": [0, 100],
-    "mining_stagger_ns": 10,
-    "per_gpu_overlap_ns": 5,
-    "joint_overlap_ns": 0,
-    "per_gpu_status": "overlap",
-    "joint_status": "no-overlap",
-    "hardware_without_sm_witness": "unknown"
-  },
-  "without_engine_changes": {
-    "available_but_insufficient": [
-      "DP engine_idx=0 lifecycle snapshots",
-      "API launch and SSE timestamps",
-      "grants and request counters",
-      "NVML samples and process contexts",
-      "frontend output assembly timestamps"
-    ],
-    "not_available_from_existing_r43_records": [
-      "actual per-rank device kernel start/end",
-      "bounded cross-GPU clock mapping",
-      "continuous both-context coverage",
-      "SM-resident proof"
-    ]
-  },
   "minimal_sol_check": {
-    "order": "GPU0 first without an additional barrier; all four only after stability and never extrapolated to TP8",
+    "order": "GPU0 first without an additional barrier; all four only after stability and no TP8 extrapolation",
     "trace": "CUPTI activity actual kernel start/end, GPU UUID, context IDs and correlation IDs bound to one decode epoch by NVTX",
-    "clock": "one host-monotonic bracket before and after the trace with bounded error_ns; no per-kernel barriers; incompatible clocks remain unknown",
-    "analysis": "use pinned kernels359.summarize, then classify_summary only for status semantics",
-    "hardware_claim": "separate diagnostic CUPTI PC sampling/CTA activity or equivalent SM-resident evidence; positive kernel overlap alone is insufficient"
+    "clock": "host-monotonic brackets before and after with bounded error_ns; no per-kernel barriers; incompatible clocks remain unknown",
+    "analysis": "use pinned kernels359.summarize and classify_summary only for interval status",
+    "hardware_claim": "requires independently bound capture-time attestation; absence remains unknown and does not itself forbid the one-GPU probe"
   },
   "verification": {
     "command": "python3 -B -m unittest discover -s tools/experiments/gb202/coincide365 -p 'test_*.py' -v",
-    "test_count": 13,
+    "test_count": 16,
     "status": "passed",
     "real_kernels359_loaded_from_git_object": "09cef76 with SHA-256 match",
     "hardware_or_live_pool_validation": false
