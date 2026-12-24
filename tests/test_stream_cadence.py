@@ -43,6 +43,22 @@ class CadenceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.measure([Release("a", 0, 10, 64)], expected_events=2)
 
+    def test_prefix_deficit_and_full_stalls_expose_grouping(self):
+        uniform = self.measure(
+            [Release("a", i, i + 1, 1) for i in range(4)],
+            end_ns=4, expected_amount=4,
+        )
+        burst = self.measure(
+            [Release("a", 0, 4, 4)], end_ns=4, expected_amount=4,
+        )
+        self.assertEqual(uniform["prefix_deficit_amount_ns"], 10)
+        self.assertEqual(burst["prefix_deficit_amount_ns"], 16)
+        self.assertEqual(uniform["prefix_deficit_fraction"], .625)
+        self.assertEqual(burst["prefix_deficit_fraction"], 1)
+        self.assertEqual(uniform["max_stall_ns"], 1)
+        self.assertEqual(burst["max_stall_ns"], 4)
+        self.assertNotIn("server_itl_ms", uniform)
+
     def test_single_event_has_no_p99(self):
         result = self.measure([Release("a", 0, 20, 64)])
         self.assertIsNone(result["p99_ns"])

@@ -1,4 +1,4 @@
-"""Descriptive stream cadence on one clock, never an input to qualification."""
+"""Descriptive stream cadence and exact prefix deficit on one clock."""
 from dataclasses import dataclass
 
 
@@ -50,11 +50,19 @@ def describe(releases, *, attempt, source, start_ns, end_ns, expected_events,
 
     span = times[-1] - times[0]
     excess = sum(max(0, duration - stall_ns) for duration in gaps)
+    full_stalls = [times[0] - start_ns, *gaps, end_ns - times[-1]]
+    horizon = end_ns - start_ns
+    deficit = expected_amount * horizon - sum(
+        amount * (end_ns - stamp) for stamp, amount in zip(times, sizes)
+    )
     return dict(source=source, unit="tokens" if source == "engine_groups" else "characters",
                 event_count=count, empty_events=count-len(times), releases=len(times),
                 release_sizes=sizes, time_to_first_ns=times[0]-start_ns,
                 tail_ns=end_ns-times[-1], span_ns=span, gaps_ns=gaps,
                 p50_ns=percentile(50), p95_ns=percentile(95), p99_ns=percentile(99),
-                max_ns=max(gaps, default=None), stall_threshold_ns=stall_ns,
+                max_ns=max(gaps, default=None), max_stall_ns=max(full_stalls),
+                stall_threshold_ns=stall_ns,
                 stalls=sum(d > stall_ns for d in gaps), excess_ns=excess,
-                excess_fraction=excess/span if span else None)
+                excess_fraction=excess/span if span else None,
+                prefix_deficit_amount_ns=deficit,
+                prefix_deficit_fraction=deficit / (expected_amount * horizon))
