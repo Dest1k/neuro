@@ -789,3 +789,18 @@ loss. The 41 adjacent launcher tests passed. These checks used local
 temporary directories and simulated site interfaces. The resident units
 still need a complete joint launch and confirmed independent return on
 the target before access can be restricted.
+
+## Coordinating the controller and worker entries
+
+The guardian now binds the local listener and prepares the resident input
+before launching the controller. The worker launch stays behind confirmation
+of the temporary gateway and receipt of the prepared operation. Both holders
+select their role from the actual service identity. They use the same
+deadline, separate gateway and model journals and the existing TEMP binding.
+
+Seven new isolated cases and 51 related tests passed. A lost controller
+reply prevented the worker launch. Even a successful simulated supervisor
+without independent gateway return evidence could not report success.
+The tests supplied local stand-ins for service launch and the host.
+Actual service activation, return on control loss and an OBS versus Q
+hardware comparison remain outstanding.
