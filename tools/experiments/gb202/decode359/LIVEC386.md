@@ -189,3 +189,22 @@ for CUTREAD387 and 0.323 ns with accounting. Full batches took 0.366 and
 0.365 ns per record respectively. This single-thread inlined workload
 shows no meaningful throughput gain. It says nothing about cross-thread
 revocation or GPU yield. The live executor was unchanged.
+
+### PUBLISH404 · publish the batch totals together
+
+[Counter404](publish404.hpp) pairs the consumed and discarded counts in
+one 64-bit release store. A reader uses one acquire load. Exactly one
+writer updates both 32-bit totals. Before either total overflows, the
+writer must close the accounting interval and retain outstanding counts.
+A declined update leaves both totals unchanged. Reset only after all
+readers have left. This option requires lock-free 64-bit atomics.
+
+The [CPU comparison](publish404_test.cpp) checked the overflow boundaries,
+the final pair and a fixed 1-to-2 ratio during competing reads. It passed
+with UBSan and with `g++ -std=c++17 -pthread -O3`. Five optimized runs of
+1,048,576 updates each gave median writer times of 0.421 ns per batch for
+the packed store and 5.388 ns for a packed atomic add. These are local
+loop averages for constant increments. Reader scheduling and overlap
+were uncontrolled. The add is a synthetic reference without overflow
+handling. This does not measure a gain in the executor, explain a GPU
+latency difference or change the operating configuration.
