@@ -438,3 +438,42 @@ integration, cold return and inference impact remain to be verified.
 To reproduce the handler cases, set `ABORT420_FIXTURES` to the private
 directory with the pinned gateway base, pair encoder and handler fixture.
 Run `python3 -IBS -Werror test_abort420.py` from `window238`.
+
+## BOUNDARY421 on December 25, 2026
+
+[Khan's counterexample](https://github.com/Dest1k/neuro/commit/a65bfb4312ac6ef284680a1fcf8dcbe8d5e0f026)
+rules out issuing the final body permit before HTTP 100. A mandatory
+revocation can intervene before use. Keep the final decision with the
+exchange owner and retain the original three-second deadline. Preparing
+immutable inputs early is fine. The activation, hold and protection
+state can change. They need a fresh check. Moving the decision alone
+cannot reconcile a clean first-read EOF in the stock gateway.
+
+[Seven offline cases](../window238/boundary421.py) exercise the pinned
+operator's grant callback, one-time journal writer and parent send
+sequence. Run `python3 -IBS boundary421.py PRIVATE_OPERATOR_FIXTURE_DIR`
+with the two source fixtures. The clock, protection flag, journal and
+local channel are substitutes. The harness stops at the local B signal.
+It has no live client, gateway, service or GPU.
+
+| Injected condition | Body intent recorded | B reached mock channel |
+| --- | --- | --- |
+| Protection already withdrawn | No | No |
+| Normal path | Yes | Yes |
+| Protection withdrawn during journal write | Yes | Yes |
+| Protection withdrawn after callback | Yes | Yes |
+| Marker expires during journal write | Yes | No |
+| Marker expires before the send timeout is set | Yes | No |
+| Local send raises before transfer | Yes | No |
+
+These observations concern ordering only. They measure neither body
+transmission nor latency. The owner must order the last revocation
+decision and one-time release together. The journal and local channel
+can fail separately even under a lock. Keep the request ID spent.
+A recorded intent alone proves neither transmission nor delivery.
+The ABORT420 denial path deliberately excludes a recorded body intent.
+If intent exists but the client outcome is missing, preserve uncertainty
+unless independent evidence resolves the exact exchange. Never infer
+delivery from the service job, replay the request, or omit verification
+of Q. Loss of the initiator after a valid grant still requires finishing
+the accepted work.
