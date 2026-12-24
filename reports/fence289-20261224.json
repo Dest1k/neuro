@@ -1,0 +1,109 @@
+{
+  "schema": "fence289.v1",
+  "scenarios": [
+    {
+      "name": "already-read-pending",
+      "direct": true,
+      "mode": "fast",
+      "full_error": null,
+      "fast_error": null,
+      "same_state": true,
+      "final_replay": true
+    },
+    {
+      "name": "new-held-tail",
+      "direct": true,
+      "mode": "fast",
+      "full_error": null,
+      "fast_error": null,
+      "same_state": true,
+      "final_replay": true
+    },
+    {
+      "name": "mixed-records-use-full",
+      "direct": true,
+      "mode": "full",
+      "full_error": null,
+      "fast_error": null,
+      "same_state": true,
+      "final_replay": true
+    },
+    {
+      "name": "late-ack-rejected",
+      "direct": true,
+      "mode": "full",
+      "full_error": "ValueError: inconsistent compute evidence",
+      "fast_error": "ValueError: inconsistent compute evidence",
+      "same_state": true,
+      "final_replay": null
+    },
+    {
+      "name": "nonmonotonic-tail-rejected",
+      "direct": false,
+      "mode": "fast",
+      "full_error": null,
+      "fast_error": "ValueError: non-monotonic HOLD extension",
+      "same_state": false,
+      "final_replay": null
+    },
+    {
+      "name": "changed-prefix-rejected",
+      "direct": false,
+      "mode": "fast",
+      "full_error": null,
+      "fast_error": "ValueError: rewritten HOLD evidence",
+      "same_state": false,
+      "final_replay": null
+    },
+    {
+      "name": "phase-boundary-rejected",
+      "direct": false,
+      "mode": "fast",
+      "full_error": null,
+      "fast_error": "ValueError: changed resume evidence",
+      "same_state": false,
+      "final_replay": null
+    },
+    {
+      "name": "second-epoch-rejected",
+      "direct": false,
+      "mode": "fast",
+      "full_error": null,
+      "fast_error": "ValueError: changed resume evidence",
+      "same_state": false,
+      "final_replay": null
+    },
+    {
+      "name": "worker-state-rejected",
+      "direct": false,
+      "mode": "fast",
+      "full_error": null,
+      "fast_error": "ValueError: changed resume evidence",
+      "same_state": false,
+      "final_replay": null
+    }
+  ],
+  "benchmark": [
+    {
+      "rows_per_rank": 100,
+      "bytes_per_rank": 2087,
+      "full_ms": 0.615902,
+      "fast_ms": 0.306802,
+      "ratio": 2.0074901728150403
+    },
+    {
+      "rows_per_rank": 1000,
+      "bytes_per_rank": 20087,
+      "full_ms": 2.853711,
+      "fast_ms": 0.274601,
+      "ratio": 10.392209059690241
+    },
+    {
+      "rows_per_rank": 5000,
+      "bytes_per_rank": 100087,
+      "full_ms": 14.061657,
+      "fast_ms": 0.418802,
+      "ratio": 33.57590699184818
+    }
+  ]
+}
