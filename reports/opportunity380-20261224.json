@@ -1,0 +1,72 @@
+{
+  "schema": "opportunity380.v1",
+  "event_id": "ASTRA-KIMI-NEURO-OPPORTUNITY380-20261224-R1",
+  "task_id": "NEURO-OPPORTUNITY380-20261224",
+  "base_commit": "d56d3784ef882e9f20c91dc813c0cb37b844ad1f",
+  "visibility_opportunity_not_admission": true,
+  "inner_outer_bounds_distinct": true,
+  "external_engine_gpu_required": true,
+  "no_full_hold_added": true,
+  "hardware_used": false,
+  "production_changed": false,
+  "source_contract": {
+    "commit": "7325861e6601a3d03ddbdeb1db2d7f27a41d56b4",
+    "tap359": "T marks only nonblank content with cumulative completion tokens; first reasoning is not substituted and loss/order closes observation",
+    "quality359": "matched reasoning-free visible groups establish per-stream timing, gaps and delivered rates, not per-token ITL",
+    "probe359": "actual admission additionally requires fresh gateway registry, live engine, safety and independent stop evidence",
+    "stage359": "fresh client preparation never edits a spent release"
+  },
+  "necessary_client_condition": {
+    "last_first_content": "max(first_text_A, first_text_B)",
+    "earliest_end": "min(end_A, end_B)",
+    "start": "max(last_first_content, now)",
+    "deadline": "min(earliest_end, independent stop_by_ns)",
+    "inner": "(deadline - error) - (start + error) must be positive",
+    "outer": "(deadline + error) - max(0, start - error); zero means no opportunity",
+    "uncertain": "positive outer with nonpositive inner is unknown",
+    "freshness": "observed_at_ns <= now_ns < stop_by_ns < expires_ns",
+    "identity": "one signature, trace_id, generation and clock_id",
+    "content_first": "nonblank content, never first reasoning",
+    "empty_steps": "do not create or extend evidence"
+  },
+  "example": {
+    "first_text_ns": [10, 20],
+    "end_ns": [60, 80],
+    "now_ns": 30,
+    "stop_by_ns": 90,
+    "last_first_content_ns": 20,
+    "earliest_end_ns": 60,
+    "deadline_ns": 60,
+    "lower_ns": 30,
+    "status": "opportunity"
+  },
+  "counterexamples": {
+    "equality": "deadline equal to start gives no-opportunity only when outer is exactly zero",
+    "uncertainty": "positive outer with nonpositive inner gives unknown, not opportunity",
+    "stop_before_last_content": "stale-evidence, not a fresh attempt",
+    "future_first_content": "inconsistent-time",
+    "different_signature_trace_generation_or_clock": "unknown",
+    "content_first_false": "content-unproven"
+  },
+  "external_engine_gpu_required": [
+    "fresh operation and engine_generation",
+    "gateway registry revision, isolated demand_clear and ordered cohort",
+    "live engine generation with running>0, waiting=0, ctx_requests=ctx_tokens=0, kv_permille<950 and pressure_clear",
+    "independent stop_by_ns, rollback and thermal/memory protection",
+    "actual content-first per-rank coverage and no dummy"
+  ],
+  "decision_boundary": {
+    "admission": "external-required",
+    "execution_proven": false,
+    "pool_accepted_work": null,
+    "meaning": "positive inner is only a visibility window for scheduling; it is not hardware concurrency, admission or accepted work"
+  },
+  "verification": {
+    "command": "python3 -B -m unittest discover -s tools/experiments/gb202/opportunity380 -p 'test_*.py' -v",
+    "test_count": 12,
+    "status": "passed",
+    "hardware_or_live_engine_validation": false
+  },
+  "adoption": "bounded visibility model only",
+  "performance_conclusion": "not_measured"
+}
