@@ -482,6 +482,64 @@ class PairView447Test(unittest.TestCase):
         self.assertEqual(output["observer_phases"],
                          {"status": "unknown", "attribution": "unknown"})
 
+    def test_cli_bad_optional_serialization_preserves_client_not_snapshot(self):
+        for ndjson in (None, [None], ["α"], {"line": "x"}):
+            with self.subTest(ndjson=ndjson):
+                payload = dict(seal="seal", activations=self.activations,
+                               plans=self.plans, records=self.records,
+                               verified=True, same_recipe=True,
+                               ndjson=ndjson, domain="synthetic", generation=359,
+                               snapshot=self.snapshot)
+                with tempfile.TemporaryDirectory() as directory:
+                    path = Path(directory) / "input.json"
+                    path.write_text(json.dumps(payload))
+                    tool = ALIGN / "capture430" / "capture430.py"
+                    result = subprocess.run(
+                        [sys.executable, "-B", str(tool), str(path), "--pair-view",
+                         "--serial-source", SOURCE, "--service-source", SERVICE,
+                         "--align-source", str(ALIGN)], capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                output = json.loads(result.stdout)
+                self.assertIn("ttfc_ns", output["measurements"]["OBS"])
+                self.assertEqual(output["observer_phases"],
+                                 {"status": "unknown", "attribution": "unknown"})
+                self.assertTrue(output["tail_unknown"])
+
+    def test_strict_snapshot_rejects_bad_serialization(self):
+        for ndjson in (None, [None], ["α"], {"line": "x"}):
+            with self.subTest(ndjson=ndjson):
+                payload = dict(seal="seal", activations=self.activations,
+                               plans=self.plans, records=self.records,
+                               verified=True, same_recipe=True,
+                               ndjson=ndjson, domain="synthetic", generation=359,
+                               snapshot=self.snapshot)
+                with tempfile.TemporaryDirectory() as directory:
+                    path = Path(directory) / "input.json"
+                    path.write_text(json.dumps(payload))
+                    tool = ALIGN / "capture430" / "capture430.py"
+                    result = subprocess.run(
+                        [sys.executable, "-B", str(tool), str(path), "--snapshot",
+                         "--serial-source", SOURCE, "--service-source", SERVICE,
+                         "--align-source", str(ALIGN)], capture_output=True, text=True)
+                self.assertNotEqual(result.returncode, 0)
+
+    def test_bad_optional_serialization_does_not_hide_invalid_pair(self):
+        self.records["Q"]["seal"] = "another-operation"
+        payload = dict(seal="seal", activations=self.activations,
+                       plans=self.plans, records=self.records,
+                       verified=True, same_recipe=True,
+                       ndjson=None, domain="synthetic", generation=359,
+                       snapshot=self.snapshot)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "input.json"
+            path.write_text(json.dumps(payload))
+            tool = ALIGN / "capture430" / "capture430.py"
+            result = subprocess.run(
+                [sys.executable, "-B", str(tool), str(path), "--pair-view",
+                 "--serial-source", SOURCE, "--service-source", SERVICE,
+                 "--align-source", str(ALIGN)], capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+
     def test_invalid_client_pair_has_no_pair_or_observer_result(self):
         self.records["Q"]["seal"] = "another-operation"
         with self.assertRaises(ValueError):

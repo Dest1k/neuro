@@ -211,6 +211,21 @@ def summarize_pairview(records, raw, snapshot, *, seal, activations, plans,
     return result
 
 
+def _encode_ndjson(value):
+    if value is None:
+        return None
+    if isinstance(value, str):
+        return value.encode("ascii")
+    if not isinstance(value, (list, tuple)):
+        raise TypeError("ndjson must be a string or list of strings")
+    lines = []
+    for line in value:
+        if not isinstance(line, str):
+            raise TypeError("ndjson line must be a string")
+        lines.append(line.encode("ascii") + b"\n")
+    return b"".join(lines)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input", type=Path)
@@ -247,10 +262,13 @@ def main():
         raise ValueError("domain supplied without ALIGN416")
     if args.snapshot or args.pair_view:
         ndjson = payload.get("ndjson", [])
-        if isinstance(ndjson, str):
-            raw = ndjson.encode("ascii")
+        if args.pair_view:
+            try:
+                raw = _encode_ndjson(ndjson)
+            except (TypeError, UnicodeError):
+                raw = None
         else:
-            raw = b"".join(line.encode("ascii") + b"\n" for line in ndjson)
+            raw = _encode_ndjson(ndjson)
         if args.pair_view:
             generation = payload.get("generation")
             if payload.get("snapshot") is not None and generation is None:

@@ -1,0 +1,49 @@
+{
+  "schema": "neuro.pairfix451.result.v1",
+  "task": "NEURO-PAIRFIX451-20261225",
+  "source_event": "ASTRA-KIMI-NEURO-PAIRFIX451-20261225-R1",
+  "date": "2026-12-25",
+  "status": "completed",
+  "scope": "pair-view optional NDJSON serialization fallback",
+  "fix": {
+    "encoder": "ASCII strings or list/tuple of strings only; mappings and non-string entries rejected",
+    "pair_view_invalid_ndjson": "treated as missing observer evidence, never converted to valid bytes",
+    "client_result": "preserved with observer unknown and tail_unknown=true",
+    "strict_snapshot": "same invalid input remains fatal without fallback",
+    "client_pair_validation": "unchanged and still rejects invalid pairs",
+    "generation_required_with_snapshot_metadata": true
+  },
+  "counterexamples": [
+    "ndjson=null",
+    "ndjson=[null]",
+    "non-ASCII string",
+    "dictionary input",
+    "invalid client pair during optional serialization failure"
+  ],
+  "verification": {
+    "full_suite": {
+      "tests": 36,
+      "passed": 36,
+      "failed": 0
+    },
+    "default_without_optional_sources": {
+      "passed": 2,
+      "skipped": 34,
+      "failed": 0
+    },
+    "source_check": {
+      "command": "python3 -B tools/neuroctl.py source-check",
+      "passed": true
+    },
+    "independent_review": {
+      "reviewer": "agent-36",
+      "blockers": 0,
+      "optional_caveats": 0
+    }
+  },
+  "external_effects": {
+    "kit1_or_live_configuration_modified": false,
+    "model_service_users_or_hardware": false,
+    "github_actions": false
+  }
+}

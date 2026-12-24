@@ -74,19 +74,21 @@
       "missing_or_corrupt_snapshot_preserves_client": true,
       "invalid_client_pair_rejected": true,
       "generation_required_only_with_snapshot": true,
-      "trailing_bytes_marks_incomplete": true
+      "trailing_bytes_marks_incomplete": true,
+      "optional_serialization_failure_preserves_client": true,
+      "strict_snapshot_serialization_failure_rejected": true
     }
   },
   "verification": {
     "full_integration": {
-      "tests": 33,
-      "passed": 33,
+      "tests": 36,
+      "passed": 36,
       "failed": 0,
       "sources": "actual serial417, service414/quality359 and ALIGN416"
     },
     "default_without_optional_sources": {
       "passed": 2,
-      "skipped": 31,
+      "skipped": 34,
       "failed": 0
     },
     "source_check": {
