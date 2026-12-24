@@ -1,0 +1,221 @@
+{
+  "schema": "capture292.v1",
+  "output_series": [
+    {
+      "rows_per_rank": 100,
+      "bytes_per_rank": 2087,
+      "pause": {
+        "commands": 33500,
+        "record_bytes": 175702,
+        "progress": 135200,
+        "other_ns": 679102,
+        "frozen": 13900,
+        "frozen_bytes": 3077,
+        "total_ns": 1037404
+      },
+      "still": {
+        "commands": 0,
+        "record_bytes": 0,
+        "progress": 20700,
+        "other_ns": 490102,
+        "frozen": 21400,
+        "frozen_bytes": 6154,
+        "total_ns": 532202
+      },
+      "pair_cost": {
+        "marshal_ms": 0.0497,
+        "typed_ms": 0.090201
+      }
+    },
+    {
+      "rows_per_rank": 1000,
+      "bytes_per_rank": 20087,
+      "pause": {
+        "commands": 143800,
+        "record_bytes": 1570807,
+        "progress": 1757007,
+        "other_ns": 1906307,
+        "frozen": 23500,
+        "frozen_bytes": 3077,
+        "total_ns": 5401421
+      },
+      "still": {
+        "commands": 0,
+        "record_bytes": 0,
+        "progress": 37500,
+        "other_ns": 716303,
+        "frozen": 36500,
+        "frozen_bytes": 6154,
+        "total_ns": 790303
+      },
+      "pair_cost": {
+        "marshal_ms": 0.0822,
+        "typed_ms": 0.145501
+      }
+    },
+    {
+      "rows_per_rank": 5000,
+      "bytes_per_rank": 100087,
+      "pause": {
+        "commands": 37900,
+        "record_bytes": 4368019,
+        "progress": 4897618,
+        "other_ns": 3847816,
+        "frozen": 16300,
+        "frozen_bytes": 3077,
+        "total_ns": 13167653
+      },
+      "still": {
+        "commands": 0,
+        "record_bytes": 0,
+        "progress": 22600,
+        "other_ns": 616502,
+        "frozen": 23000,
+        "frozen_bytes": 6154,
+        "total_ns": 662102
+      },
+      "pair_cost": {
+        "marshal_ms": 0.0535,
+        "typed_ms": 0.0924
+      }
+    }
+  ],
+  "frame_series": [
+    {
+      "extra_frames": 0,
+      "bytes_per_rank": 2087,
+      "pause": {
+        "commands": 43201,
+        "record_bytes": 206700,
+        "progress": 172300,
+        "other_ns": 832204,
+        "frozen": 16800,
+        "frozen_bytes": 3077,
+        "total_ns": 1271205
+      },
+      "still": {
+        "commands": 0,
+        "record_bytes": 0,
+        "progress": 27101,
+        "other_ns": 513000,
+        "frozen": 26101,
+        "frozen_bytes": 6154,
+        "total_ns": 566202
+      },
+      "pair_cost": {
+        "marshal_ms": 0.062501,
+        "typed_ms": 0.1205
+      }
+    },
+    {
+      "extra_frames": 1000,
+      "bytes_per_rank": 2090,
+      "pause": {
+        "commands": 1399406,
+        "record_bytes": 215000,
+        "progress": 160001,
+        "other_ns": 1056204,
+        "frozen": 508402,
+        "frozen_bytes": 183077,
+        "total_ns": 3339013
+      },
+      "still": {
+        "commands": 0,
+        "record_bytes": 0,
+        "progress": 26901,
+        "other_ns": 534802,
+        "frozen": 946403,
+        "frozen_bytes": 366154,
+        "total_ns": 1508106
+      },
+      "pair_cost": {
+        "marshal_ms": 1.461306,
+        "typed_ms": 10.678543
+      }
+    },
+    {
+      "extra_frames": 5000,
+      "bytes_per_rank": 2090,
+      "pause": {
+        "commands": 7030529,
+        "record_bytes": 414102,
+        "progress": 220500,
+        "other_ns": 3140313,
+        "frozen": 2907811,
+        "frozen_bytes": 903077,
+        "total_ns": 13713255
+      },
+      "still": {
+        "commands": 0,
+        "record_bytes": 0,
+        "progress": 21099,
+        "other_ns": 619504,
+        "frozen": 6145025,
+        "frozen_bytes": 1806154,
+        "total_ns": 6785628
+      },
+      "pair_cost": {
+        "marshal_ms": 10.623242,
+        "typed_ms": 44.81078
+      }
+    }
+  ],
+  "state_cases": [
+    {
+      "name": "unchanged",
+      "marshal_changed": false,
+      "typed_changed": false,
+      "small_changed": false,
+      "dict_changed": false
+    },
+    {
+      "name": "delivery",
+      "marshal_changed": true,
+      "typed_changed": true,
+      "small_changed": false,
+      "dict_changed": true
+    },
+    {
+      "name": "second_epoch",
+      "marshal_changed": true,
+      "typed_changed": true,
+      "small_changed": true,
+      "dict_changed": true
+    },
+    {
+      "name": "worker_state",
+      "marshal_changed": true,
+      "typed_changed": true,
+      "small_changed": false,
+      "dict_changed": true
+    },
+    {
+      "name": "older_frame",
+      "marshal_changed": true,
+      "typed_changed": true,
+      "small_changed": false,
+      "dict_changed": true
+    },
+    {
+      "name": "bool_vs_int_epoch",
+      "marshal_changed": true,
+      "typed_changed": true,
+      "small_changed": false,
+      "dict_changed": false
+    },
+    {
+      "name": "fresh_fields_ignored",
+      "marshal_changed": false,
+      "typed_changed": false,
+      "small_changed": false,
+      "dict_changed": false
+    },
+    {
+      "name": "mapping_order",
+      "marshal_changed": true,
+      "typed_changed": true,
+      "small_changed": false,
+      "dict_changed": false
+    }
+  ]
+}

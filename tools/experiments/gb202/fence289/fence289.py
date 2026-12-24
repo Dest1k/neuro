@@ -51,9 +51,9 @@ def _exec(raw, names, scope, *, assignments=()):
     exec(code, scope)
 
 
-def load_engine(bench_path, worker_path):
+def load_engine(bench_path, worker_path, worker_digest=WORKER_SHA256):
     bench_raw = _read_verified(bench_path, BENCH_SHA256)
-    worker_raw = _read_verified(worker_path, WORKER_SHA256)
+    worker_raw = _read_verified(worker_path, worker_digest)
     package = Path(bench_path).parent
     scope = dict(marshal=marshal, re=re, hashlib=__import__("hashlib"), __package__="")
     _exec(_read_verified(package / "bench_fleet_window.py",
