@@ -1,0 +1,62 @@
+{
+  "schema": "coalesce376.v1",
+  "event_id": "ASTRA-KIMI-NEURO-COALESCE376-20261224-R1",
+  "task_id": "NEURO-COALESCE376-20261224",
+  "base_commit": "93ea23a5fac35668fae1f1080f519c8fe72b4b38",
+  "actual_collector_methods_executed": true,
+  "bounded_metadata_per_collector": true,
+  "transmitted_objects_modified": false,
+  "text_or_original_ids_recorded": false,
+  "pre_sse_boundary_explicit": true,
+  "overflow_loses_bounded_property": true,
+  "hardware_used": false,
+  "production_changed": false,
+  "source_facts": {
+    "output_processor_sha256": "2ebe108d90d38c6a0c65d1b34d1d6c3f9aba33224e340acd590cf922be1ef201",
+    "collector": "RequestOutputCollector at output_processor.py:53-103",
+    "put": "non-blocking operation; DELTA merge when producer is ahead",
+    "get_nowait": "non-blocking operation returning and clearing the stored output",
+    "execution_method": "actual class definition extracted by AST from the hash-pinned file and executed with a structural RequestOutput fixture",
+    "fixture_add_boundary": "fixture add only appends new_token_ids and ORs finished to exercise collector merge; it is not a claim that the original add implementation has been independently verified"
+  },
+  "observation_contract": {
+    "offer": "snapshot ordinal range, merged_count and post-truncation token count without changing the transmitted object",
+    "drain": "actual get_nowait must return exactly the snapshotted token total and finished state",
+    "generator_delivery": "true only after actual collector drain",
+    "client_visibility": "not-proven before a separate visible marker",
+    "sse_proven": false,
+    "metadata_fields": [
+      "generation",
+      "first_ordinal and last_ordinal",
+      "merged_count",
+      "tokens_after_truncation",
+      "first_group and last_step",
+      "iteration_index",
+      "drained_ns and visible_ns"
+    ],
+    "excluded": [
+      "text",
+      "token IDs",
+      "original request IDs",
+      "prompt or response content"
+    ]
+  },
+  "bounds": {
+    "max_pending": 32,
+    "overflow": "the 33rd pending offer is rejected and bounded_result becomes unknown with observation-lost",
+    "first_group": "first nonempty group of the entire trace, including after a fully empty initial span",
+    "long_sequence": "1000 offers in bounded 31-item spans produce visible_count=1000 and visible_tokens=2000",
+    "metadata_cost": "constant summary per collector plus at most max_pending ordinals and token count; no full output history",
+    "desync": "explicit ordinal mismatch is rejected",
+    "close_with_pending": "unknown with pending-not-drained",
+    "reset": "stale generation is rejected and state is recreated"
+  },
+  "verification": {
+    "command": "python3 -B -m unittest discover -s tools/experiments/gb202/coalesce376 -p 'test_*.py' -v",
+    "test_count": 12,
+    "status": "passed",
+    "hardware_or_live_sse_validation": false
+  },
+  "adoption": "isolated collector/drain contract only",
+  "performance_conclusion": "not_measured"
+}
