@@ -339,3 +339,42 @@ The two archived B64 controls were checked individually. They did not
 constitute an OBS/Q pair. For the optional fixtures set
 `NEURO_CLOSED_CONTROL` to the private B64 control directory and
 `NEURO_ALIGN_SOURCE` to the directory containing align416 and slicetime403.
+
+## CAPTURE417 on December 24, 2026
+
+Sol exercised loss of both the controller and worker on the target with
+access open. The independent handler confirmed the original running Q
+in **1.685 s** from the trigger. Both process groups survived under
+their parents through handler exit. Network rules matched before and
+after process loss in an isolated namespace. The first snapshot left
+cleanup unconfirmed. A later read found all three temporary units and
+groups gone, with no remaining main processes, runtime directory or
+test table on the live network.
+
+The gateway stayed open. The same Q generation continued serving and
+OBS remained in the created state. No model request, GPU grant or switch
+occurred. Cold restoration remains unmeasured. The plan reserves 4,460 s
+for that path. The live recovery handler was still unarmed at this point.
+
+The operator now retains the original client exit event, filtered report,
+activation binding and paired clock readings for each role. The local
+suite passed 71 new checks and 218 regressions. Only synthetic records
+reached the paired analysis. Prefill, decode and service impact remain
+unmeasured.
+
+Six partial protection reads plus final checks took 2.268 s on open Q.
+The live path through HTTP 100 and body authorization performs at least
+six full checks inside a three-second interval. The sample omitted live
+rule and process checks, slot publication, journal writes, client startup
+and the HTTP exchange. It establishes no time margin for body release.
+
+### Remaining failure case before closing access
+
+If the worker disappears after a start or stop intent but before the
+outcome is saved, recovery stops at an unresolved command. Keep a single
+independent owner of that command through durable completion. Reconcile
+any lost reply against the exact instance, activation and completed
+service job for the current operation. Exclude late or competing starts
+before returning to Q. Never replay an uncertain command. Verify this
+failure case before restricting access, then use the existing OBS
+instance and confirm real model responses after switching and returning.
