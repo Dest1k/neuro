@@ -1,0 +1,68 @@
+{
+  "schema": "neuro.join382.result.v1",
+  "task": "NEURO-JOIN382-20261224",
+  "source_event": "ASTRA-KIMI-NEURO-JOIN382-20261224-R1",
+  "date": "2026-12-24",
+  "status": "passed",
+  "scope": "isolated synthetic CPU only",
+  "implementation": {
+    "path": "tools/experiments/gb202/join382/join382.py",
+    "captures": 2,
+    "distinct_captures_required": true,
+    "maximum_probe_decide_calls": 1,
+    "assembly_time": "O(T) retained content groups",
+    "additional_space": "O(1), excluding fixed output streams and snapshot",
+    "background_work": false,
+    "io": false
+  },
+  "pinned_inputs": {
+    "commit": "91f57ec32bd272cd2c868d967b9540cc81782419",
+    "tap359_sha256": "3d46667f396e834cb28b78b2c77ec11ddb56710fe61666e5040538423cd6daf3",
+    "probe359_sha256": "5fe6a8bebeafa620893578dccab3de0c3937e885763942cad332543c3bc3a25d"
+  },
+  "verification": {
+    "unit": {
+      "command": "python3 -B -m unittest discover -s tools/experiments/gb202/join382 -p 'test_*.py' -v",
+      "tests": 12,
+      "passed": 12,
+      "failed": 0
+    },
+    "source_check": {
+      "command": "python3 -B tools/neuroctl.py source-check",
+      "passed": true
+    },
+    "independent_review": {
+      "reviewer": "agent-36",
+      "initial_finding": "Capture count and identity were not constrained",
+      "resolution": "Require exactly two distinct Capture objects and add failing-first counterexamples",
+      "final_blockers": 0
+    }
+  },
+  "covered_counterexamples": [
+    "cross-capture arrival permutation",
+    "stale gateway and engine observations",
+    "missing first content",
+    "finish after first content",
+    "capture ordering loss",
+    "expired evidence",
+    "backdated stream expiry",
+    "new demand and close",
+    "repeated assessment",
+    "single-capture assembly",
+    "duplicate-capture assembly"
+  ],
+  "not_established": [
+    "GPU overlap",
+    "per-token ITL",
+    "pool acceptance",
+    "hardware behavior",
+    "service readiness",
+    "CPU wall-clock performance"
+  ],
+  "external_effects": {
+    "gooxi_or_spark": false,
+    "model_or_pool": false,
+    "service_or_executor": false,
+    "observers_or_inotify_created": false
+  }
+}
