@@ -57,13 +57,26 @@ _MATCH = """ assert all(origin[k]==v for k,v in state['cfg'].items())
 """
 
 
-def adapt(text, leg, *, builder_sha, origin_sha):
+_B50 = """ assert last==p/'b49' and ref is None and name=='b50'
+ close=get(last/'closed.json')
+ assert close['leg']=='B' and close['no_window'] is True
+ config_origin=sha(last/'retire/verify.json')
+ assert config_origin==origin259
+ fresh=cfg_new(last)
+ previous=verified=restored=pair_proof=None
+"""
+_A43 = """ assert ref=='b50' and name=='a43'
+"""
+
+
+def adapt(text, leg, *, builder_sha, origin_sha, continuation=False):
     """Replace only prepare after session.adapt(..., retire=...) for the given leg.
 
-    builder_sha pins the new build81.py. origin_sha pins clear247/state.json.
+    builder_sha pins the new build81.py. origin_sha pins clear247/state.json
+    or, for PAIR261, the independently verified no-window return of B49.
     No file access, release generation, slot reservation or issuance here.
     """
-    if (type(text) is not str or type(leg) is not str or leg not in ("A", "B")
+    if (type(continuation) is not bool or type(text) is not str or type(leg) is not str or leg not in ("A", "B")
             or any(type(v) is not str or not re.fullmatch("[0-9a-f]{64}", v)
                    for v in (builder_sha, origin_sha))):
         raise ValueError("invalid preparation arguments")
@@ -97,8 +110,20 @@ def adapt(text, leg, *, builder_sha, origin_sha):
   assert cfg['uuid']==ids[0]==gpu and cfg['worker_generation']==generation
  out=p/name
 """
-    code = old[:start] + prefix + (_B if leg == "B" else _A) + load
-    code += (_MATCH if leg == "B" else "") + build + old[end:]
+    proof, match = (_B, _MATCH) if leg == "B" else (_A, "")
+    if continuation:
+        # W32 cfg_new already verifies the no-window receipt and worker removal.
+        # Its fresh_cfg drops the prior UUIDs and generations, keeps the quiet
+        # floor and uses the retirement sample for last_seen. Compare all keys.
+        if leg == "B":
+            proof, match = _B50, " assert origin==fresh\n"
+        else:
+            proof = _A43 + _A
+        new_generation = " generation=secrets.token_hex(16)\n"
+        build = session._once(build, new_generation, new_generation +
+                              " assert generation!=get(p/'b49/binding.json')['generation']\n"
+                              " assert previous is None or generation!=previous['generation252']\n")
+    code = old[:start] + prefix + proof + load + match + build + old[end:]
     # Reuse the pre-build evidence. Keep client bytes, CHECKS26 and identity
     # comparisons, then write the same linked preparation-only inventory.
     code = session._once(code, """ pair_proof=None

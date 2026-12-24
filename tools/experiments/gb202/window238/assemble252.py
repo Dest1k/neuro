@@ -32,6 +32,7 @@ def sources(originals, leg, *, operator, timer):
     before = {k: originals[k].decode() for k in bindings.REQUIRED}
     built, _ = bundle.build(t, before, **operator)
     files = pair249.configure_request(built, originals["release/client.py"])
+    files["release/board.py"] = originals["release/board.py"].decode()
     job = guard252.adapt(files[JOB], leg, **timer)
     one = originals[ONE].decode()
     old = checks(before[JOB], one)

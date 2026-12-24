@@ -30,9 +30,12 @@ def configs(origin, ids):
     # new public request. Only the earlier reconciled floor must be quiet.
     b = dict(deepcopy(origin), physical_uuids=ids, uuid=ids[0],
              worker_generation="5"*32, generation252="5"*32)
-    f = origin["floor"]
+    # A no-window recovery can advance counters while keeping the old quiet
+    # floor. Simulate delivery of any earlier accepted work before this pair.
+    f = origin["last_seen"]
     floor = dict(f, revision=f["revision"]+2, admitted=f["admitted"]+2,
-                 completed=f["completed"]+2, at=f["at"]+100)
+                 completed=f["admitted"]-f["unknown"]+2, at=f["at"]+100,
+                 active=0, pending=0)
     a = dict(deepcopy(origin), physical_uuids=ids, generation252="6"*32, floor=floor,
              last_seen=dict(floor, at=floor["at"]+1, admitted=floor["admitted"]+1, active=1),
              reconciled=(origin["PROXY"], origin["APPGEN"], floor["at"], floor["unknown"]),
@@ -69,15 +72,31 @@ class Site(unittest.TestCase):
     def check_pair(self, origin, b, a, first, second):
         for cfg, previous, src in ((b, None, first), (a, b, second)):
             initial = dict(src)
-            out = site252.rebind(src, cfg, origin=origin, previous=previous)
+            full = "release/board.py" in src
+            bind = site252.rebind if full else site252._rebind_job
+            out = bind(src, cfg, origin=origin, previous=previous)
             self.assertTrue(src == initial)
             self.assertTrue(literal(out[JOB], "NEW") == gateway.RESULT_SHA256)
             self.assertTrue(literal(out[JOB], "expected") == cfg)
             self.assertTrue(literal(out[STAGE], "expect") == {k: cfg[k] for k in origin249._STAGE})
-            self.assertEqual({k for k in out if out[k] != src[k]}, {JOB, STAGE, POST})
+            changed = {JOB, STAGE, POST}
+            if full:
+                changed.add("release/board.py")
+            self.assertEqual({k for k in out if out[k] != src[k]}, changed)
             self.assertTrue(POST_LINK + repr(sha256(out[JOB].encode()).hexdigest()) in out[POST])
             with self.assertRaises(ValueError):
-                site252.rebind(out, cfg, origin=origin, previous=previous)
+                bind(out, cfg, origin=origin, previous=previous)
+
+    def test_no_window_retains_floor_and_advances_last_seen(self):
+        origin, _, _, first, second = synthetic()
+        origin["last_seen"].update(at=400, admitted=49, completed=49, refused=2)
+        b, a = configs(origin, ["g0", "g1", "g2", "g3"])
+        self.assertEqual(b["floor"]["admitted"], 3)
+        self.assertEqual(a["floor"]["completed"], 51)
+        self.check_pair(origin, b, a, first, second)
+        regressed = dict(a, floor=dict(a["floor"], admitted=4, completed=4))
+        with self.assertRaises(ValueError):
+            site252._rebind_job(second, regressed, origin=origin, previous=b)
 
     def test_return_and_links(self):
         self.check_pair(*synthetic())
@@ -89,13 +108,13 @@ class Site(unittest.TestCase):
                     dict(b, generation252="9"*32, worker_generation="9"*32),
                     dict(b, APPGEN="f"*32), dict(b, app_hash=gateway.BASE_SHA256)):
             with self.assertRaises(ValueError):
-                site252.rebind(first, bad, origin=origin)
+                site252._rebind_job(first, bad, origin=origin)
         with self.assertRaises(ValueError):
-            site252.rebind(first, b, origin={k: v for k, v in origin.items() if k != "floor"})
+            site252._rebind_job(first, b, origin={k: v for k, v in origin.items() if k != "floor"})
         for src in (first | {JOB: first[JOB]+"\n"}, first | {STAGE: first[STAGE]*2},
                     first | {POST: first[POST]*2}, first | {"release/client.py": ""}):
             with self.assertRaises(ValueError):
-                site252.rebind(src, b, origin=origin)
+                site252._rebind_job(src, b, origin=origin)
         for bad in (dict(a, generation252=b["generation252"]), dict(a, APPGEN="d"*32),
                     dict(a, **origin), dict(a, last_seen=dict(a["last_seen"], pid=4)),
                     dict(a, last_seen=dict(a["last_seen"], refused=0)), dict(a, wire=b["template"]),
@@ -103,11 +122,11 @@ class Site(unittest.TestCase):
                     dict(a, reconciled=b["reconciled"]),
                     dict(a, reconciled=(*a["reconciled"][:3], False))):
             with self.assertRaises(ValueError):
-                site252.rebind(second, bad, origin=origin, previous=b)
+                site252._rebind_job(second, bad, origin=origin, previous=b)
         with self.assertRaises(ValueError):
-            site252.rebind(second, a, origin=origin)
+            site252._rebind_job(second, a, origin=origin)
         with self.assertRaises(ValueError):
-            site252.rebind(second, a, origin=origin, previous=dict(b, generation252="8"*32))
+            site252._rebind_job(second, a, origin=origin, previous=dict(b, generation252="8"*32))
 
     @unittest.skipUnless(SCALE and all(ROOTS.values()), "provide G03 and pair source snapshots")
     def test_archived_templates(self):
@@ -128,6 +147,7 @@ class Site(unittest.TestCase):
             job = src[JOB] + "\n# isolated test insertion\n"
             src[POST] = bindings._link(src[POST], POST_LINK, src[JOB], job)
             src[JOB] = job
+            src["release/board.py"] = (root / "release/board.py").read_text()
             sources.append(src)
         prior = literal(sources[0][JOB], "expected")
         pins = data("return249/canonical.json")["data"]

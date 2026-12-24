@@ -18,9 +18,10 @@ class Mandate(unittest.TestCase):
             return Path(ROOTS[k]).read_text()
 
         cls.operator = read("OPERATOR")
-        cls.inputs = {leg: prepare259.adapt(
-            session.adapt(read("SESSION"), cls.operator, pair249.schedule(leg),
-                          retire=read("RETIRE")), leg, **PINS) for leg in ("A", "B")}
+        base = {leg: session.adapt(read("SESSION"), cls.operator, pair249.schedule(leg),
+                                   retire=read("RETIRE")) for leg in ("A", "B")}
+        cls.inputs = {k: prepare259.adapt(v, k, **PINS) for k, v in base.items()}
+        cls.resumed = {k: prepare259.adapt(v, k, continuation=True, **PINS) for k, v in base.items()}
 
     def test_paired_scope(self):
         for leg, raw in self.inputs.items():
@@ -56,6 +57,46 @@ class Mandate(unittest.TestCase):
                         ns[fn](name, leg) if fn == "prepare" else ns[fn](name)
             with self.assertRaises(AssertionError):
                 ns["prepare"]("a43" if leg == "A" else "b49", leg, "b48")
+
+    def test_pair261_control_and_receipt(self):
+        for leg, raw in self.resumed.items():
+            text = mandate259.adapt(raw, leg, "/fixture", continuation=True)
+            self.assertIn("eid=event+'-PAIR261'", text)
+            self.assertIn("eid,reply+'-PAIR259-RESULT1']", text)
+            self.assertIn("assert 'received' in receipts(eid,'sol',mm)", text)
+            self.assertNotIn("JOIN252-RESULT1", text)
+            self.assertIn("assert not os.path.lexists(pending)", text)
+            self.assertIn("assert last==new_open()", text)
+            self.assertIn("api['command_check_stop']", text)
+            self.assertIn("ref.read_text().splitlines().count(root)==1", text)
+            args = ("b50", "B", None) if leg == "B" else ("a43", "A", "b50")
+            self.assertIn(f"assert (name,leg,ref)=={args!r}", text)
+            self.assertIn(f"assert name=={args[0]!r} and name=='b50'", text)
+            launch = session._assemble_verified(text, self.operator)
+            self.assertIn("_pair_link(folder,bind,last)", launch)
+            compile(launch, "<launch>", "exec")
+            funcs = [n for n in ast.parse(text).body if isinstance(n, ast.FunctionDef)
+                     and n.name in ("prepare", "run", "deliver", "reply_ok")]
+            calls, receipts = [], []
+            ns = dict(known=lambda *a: calls.append(a) or receipts, event="assignment")
+            exec(compile(ast.Module(funcs, []), "<wrong>", "exec", optimize=0), ns)
+            with self.assertRaises(AssertionError):
+                ns["reply_ok"]()
+            receipts.append("received")
+            self.assertTrue(ns["reply_ok"]())
+            self.assertEqual(calls, [("PAIR259-RESULT1", "assignment")]*2)
+            for fn in ("run", "deliver"):
+                with self.assertRaises(AssertionError):
+                    ns[fn]("b49")
+            with self.assertRaises(AssertionError):
+                ns["prepare"]("b49", "B") if leg == "B" else ns["prepare"]("a43", "A", "b49")
+
+    def test_refuse_mixed_modes(self):
+        for leg in ("A", "B"):
+            for raw, mode in ((self.inputs[leg], True), (self.resumed[leg], False),
+                              (self.resumed[leg], 1)):
+                with self.assertRaises(ValueError):
+                    mandate259.adapt(raw, leg, "/fixture", continuation=mode)
 
     def test_reject_stale_source(self):
         raw = self.inputs["B"]

@@ -15,11 +15,11 @@ def _replace(text, left, right, pin, body):
     return session._once(text, old, body)
 
 
-_CONTROL = """ eid=event+'-PAIR259'
+_CONTROL = """ eid=event+'-{control}'
  qr,mm,path=api['stored_message'](k,eid,'sol')
  assert path==k/'queues/sol/inbox'/(eid+'.json')
  assert qr['message']['sha256']==sha(k/'messages'/(eid+'.json'))
- assert [mm[f] for f in ('kind','sender','recipient','task_id','attempt','authority_epoch','event_id','reply_to')]==['CONTROL','astra','sol',task,1,5,eid,reply+'-JOIN252-RESULT1']
+ assert [mm[f] for f in ('kind','sender','recipient','task_id','attempt','authority_epoch','event_id','reply_to')]==['CONTROL','astra','sol',task,1,5,eid,reply+'-{result}']
  ref=api['authenticate_raw_reference'](mm['ref'],'payload')
  assert ref==l/(eid+'.md') and sha(ref)==mm['ref']['sha256']
  assert 'received' in receipts(eid,'sol',mm)
@@ -32,15 +32,18 @@ _CONTROL = """ eid=event+'-PAIR259'
 """
 
 
-def adapt(text, leg, kit):
+def adapt(text, leg, kit, *, continuation=False):
     """Keep assignment, explicit stops, current scope and independent recovery."""
     folder = PurePosixPath(kit)
-    if leg not in ("A", "B") or not folder.is_absolute() or ".." in folder.parts:
+    if type(continuation) is not bool or leg not in ("A", "B") or not folder.is_absolute() or ".." in folder.parts:
         raise ValueError("invalid leg or operator path")
-    name, ref = ("b49", None) if leg == "B" else ("a43", "b49")
+    worker, control, result = (("b50", "PAIR261", "PAIR259-RESULT1") if continuation
+                               else ("b49", "PAIR259", "JOIN252-RESULT1"))
+    name, ref = (worker, None) if leg == "B" else ("a43", worker)
+    resumed = "assert last==p/'b49' and ref is None" if leg == "B" else "assert ref=='b50'"
     if (session.CHARTER_SHA256 not in text or session.SCOPE_SHA256 not in text
             or "api['command_check_stop']" not in text
-            or "ns['prepare259']" not in text):
+            or "ns['prepare259']" not in text or (resumed in text) != continuation):
         raise ValueError("require the adapted preparation and active scope")
     # Replace the recursive queue walk, leaving the explicit revocation checks
     # immediately above it in current(). Unrelated conversations are immaterial.
@@ -49,16 +52,16 @@ def adapt(text, leg, kit):
                     f"v81=P({str(folder / leg)!r})\nchecked259={{}}\n")
     text = _replace(text, " assert 'received' in work1()", "def known(tag,origin):",
                     "c51e4ab706cacbcc72c1dc4a3a1197310610ab385614a8257844e5264ee5a1f8",
-                    _CONTROL)
+                    _CONTROL.format(control=control, result=result))
     text = _replace(text, "def reply_ok():", "def new_open():",
                     "dd00c90d50c6376f47756717241f6f9b6b7eaafb191e5935a22745eacf2d9a5b",
-                    "def reply_ok():\n assert 'received' in known('JOIN252-RESULT1',event)\n return True\n")
+                    f"def reply_ok():\n assert 'received' in known({result!r},event)\n return True\n")
     # Fail even when the interpreter was accidentally started with -O.
     text = "if not __debug__:raise RuntimeError('checks disabled')\n" + text
     for func, args, check in (
         ("prepare", "name,leg,ref=None", f"(name,leg,ref)=={(name, leg, ref)!r}"),
         ("run", "name", f"name=={name!r}"),
-        ("deliver", "name", f"name=={name!r} and name=='b49'"),
+        ("deliver", "name", f"name=={name!r} and name=={worker!r}"),
     ):
         head = f"def {func}({args}):\n"
         text = session._once(text, head, head + f" assert {check}\n")

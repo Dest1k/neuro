@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Rebind pair249 guest texts in memory. Never load a controller or issue a grant."""
 import ast
+from hashlib import sha256
 import re
 
 from tools.experiments.gb202.window238 import bindings, gateway, origin249
@@ -89,7 +90,7 @@ def _check_pair(cfg, origin, previous, old):
     _require(previous["last_seen"]["at"] < floor["at"] <= last["at"])
 
 
-def rebind(bundle, cfg, *, origin, previous=None):
+def _rebind_job(bundle, cfg, *, origin, previous=None):
     """Update an authenticated request bundle after any guard edit and post relink.
 
     origin is the result of origin249.build. Supply the actual B expected dict
@@ -117,3 +118,55 @@ def rebind(bundle, cfg, *, origin, previous=None):
         return out
     except (AttributeError, IndexError, KeyError, SyntaxError, TypeError) as exc:
         raise ValueError("invalid pair sources or configuration") from exc
+
+
+# Immutable W32 monitor templates. No driver, sampling thread or guest code
+# outside the two pinned definitions is needed to exercise the binding.
+_BOARD = "release/board.py"
+_BOARD_PINS = {
+    "A": "ac7649d9d7d010eb5e74e6b7725e838f504a00443742b6aca1142c1db653e792",
+    "B": "7692edef2f793180d8edc6c165d4fc78751edf60a70ac6bb191a8e0078169c35",
+}
+
+
+def _trace_class(source):
+    nodes = [n for n in ast.parse(source).body
+             if (isinstance(n, ast.ClassDef) and n.name == "_Trace")
+             or (isinstance(n, ast.FunctionDef) and n.name == "_need")]
+    _require([n.name for n in nodes] == ["_need", "_Trace"])
+    ns = {}
+    exec(compile(ast.Module(nodes, []), "<offline trace>", "exec",
+                 dont_inherit=True, optimize=0), ns)
+    return ns["_Trace"]
+
+
+def _monitor(source, job, leg):
+    _require(sha256(source.encode()).hexdigest() == _BOARD_PINS[leg])
+    stock = _literal(job, "expected")["stock"]
+    node, = (n for n in ast.parse(job).body if isinstance(n, ast.Assign)
+             and len(n.targets) == 1 and getattr(n.targets[0], "id", None) == "RANKS19")
+    ranks = ast.literal_eval(node.value)
+    _require(type(ranks) is list and len(ranks) == 4 and type(stock) is int and stock > 1
+             and all(type(pid) is int and pid > 1 for pid in ranks)
+             and len(set(ranks)) == 4 and stock not in ranks)
+    _require(job.count("monitor=Monitor(expected['stock'],RANKS19)") == 1)
+    # The job already checks the four process births and device layout.
+    # Never infer the next stock process from a previous leg's monitor.
+    source, n = re.subn(r'stock_pid == [0-9]+, "stock binding"',
+                        f'stock_pid == {stock}, "stock binding"', source)
+    _require(n == 1)
+    source, n = re.subn(r'tuple\(ranks\) == \([0-9, ]+\), "rank binding"',
+                        f'tuple(ranks) == {tuple(ranks)!r}, "rank binding"', source)
+    _require(n == 1)
+    trace = _trace_class(source)(stock, ranks)
+    _require((trace.stock, trace.ranks, trace.mode) == (stock, tuple(ranks), "stock"))
+    return source
+
+
+def rebind(bundle, cfg, *, origin, previous=None):
+    """Build the whole site-dependent inventory before packing or signing it."""
+    if _BOARD not in bundle:
+        raise ValueError("missing monitor template")
+    out = _rebind_job(bundle, cfg, origin=origin, previous=previous)
+    out[_BOARD] = _monitor(bundle[_BOARD], out[_JOB], "B" if previous is None else "A")
+    return out
