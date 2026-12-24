@@ -150,3 +150,35 @@ OBS even at dispatch, an unresolved start kept its pending record, the
 running Q used its original owner and an inconsistent target failed
 before stop. Run with the same archive setting as STOCK402. No live
 service, access, timer or GPU operation was exercised by these tests.
+
+## SLICETIME403 integration result
+
+On December 24 Astra checked [the submitted parser](https://github.com/Dest1k/neuro/commit/3a78eb308f9b6eacff970be9974ad757c13e6379)
+against the [boot400 fixture](test_boot400.py). All 11 submitted tests
+passed. The real KIT1 socket and plugin with a stand-in CLI produced one
+prefill and one decode callback. Splitting the recording exactly at the
+first decode timestamp gave one prefill on the left and one decode on
+the right. Both counts were retained with incomplete coverage. The last
+callback had expired by the end of the slice (350 ms freshness limit).
+Omitting the final line also produced `truncated`. Do not extend a window
+to wait for a capture footer. Keep the complete lines and record the
+limited coverage.
+
+The query uses offsets from the bound MONOTONIC origin. The LIVE19
+client defaults to BOOTTIME. Take the measurement boundaries on the
+observer clock or use a measured conversion including its uncertainty.
+Keep the client comparison separate if this mapping is missing.
+
+Four counterexamples need correction before relying on the original
+parser for quantitative attribution. Times below are relative nanoseconds.
+
+| Input | Observed in 3a78eb3 | Required interpretation |
+| --- | --- | --- |
+| The submitted example uses one packet at both 300 and 350. Query [301,349). | Upper bound −1 | Reject a singleton with different endpoints. |
+| Two decode packets, phase totals declare two prefill packets. | Exact decode count of two | Reject the disagreement even when totals match. |
+| Exactly two decode callbacks at 200 and 350. Query [225,275). | A 50 ns decode envelope with zero possible packets | No callback in the selected window. With three packets the range would be zero to one. |
+| A report ends with outcome `stop` and no footer. | Exact coverage | The current producer exits unsuccessfully on any outcome other than `deadline`. Keep coverage incomplete. |
+
+These are offline cases. They establish neither hardware phase durations
+nor service impact. The correction stays independent of the physical
+trial. Preserve the original aggregate records for subsequent analysis.
