@@ -1,0 +1,168 @@
+--- a/pairwindow.py
++++ b/pairwindow.py
+@@ -1,10 +1,8 @@
+-"""Offline switch recipe. External evidence is supplied by the simulator only."""
++"""Single Q/OBS switch. The operator supplies verified I/O and independent recovery."""
+ import re
+ from dataclasses import replace
+
+-from pin_guard import Docker, Gate, INV, ROLE, Refused, digest, quiet, require
+-
+-RESERVE = 60 * 60
++from pin_guard import Docker, Gate, INV, Pin, ROLE, Refused, digest, quiet, require
+
+
+ def parked(k):
+@@ -22,10 +20,18 @@
+
+
+ class Window:
+-    def __init__(self, store, io, pins, deadline):
++    def __init__(self, store, io, pins, deadline, *, baseline, reserve):
+         self.store, self.io, self.pins = store, io, dict(pins)
+         self.docker, self.deadline = Docker(io), deadline
+-        require(set(pins) == set("ABCPQ") and len({p.cid for p in pins.values()}) == 5, "bad inventory")
++        require(set(self.pins) == {"Q", "OBS"} and isinstance(baseline, Pin)
++                and self.pins["Q"] == baseline and isinstance(self.pins["OBS"], Pin),
++                "expected the saved Q and observer pins")
++        obs = self.pins["OBS"]
++        require(obs.cid != baseline.cid and obs.image == baseline.image
++                and obs.spec != baseline.spec, "invalid observer variant")
++        require(type(reserve) is int and reserve > 0 and type(deadline) is int,
++                "missing cold recovery budget")
++        self.reserve = reserve
+         self.boot = io.boot()
+         self.overrun = False
+
+@@ -51,13 +57,13 @@
+             require(parked(selected) not in names, "occupied archive name")
+
+     def budget(self, target, required, starts):
+-        if target != "A":
+-            require(type(required) is int and required >= 35 * 60 + 15 * 60
+-                    and self.deadline - self.io.now() > RESERVE + required, "return deadline")
+-        require(type(starts) is int and starts >= (1 if target == "A" else 2), "StartLimit reserve")
++        require(target in self.pins and type(required) is int, "invalid leg")
++        if target != "Q":
++            require(required > 0 and self.deadline - self.io.now() > self.reserve + required, "return deadline")
++        require(type(starts) is int and starts >= (1 if target == "Q" else 2), "StartLimit reserve")
+
+     def policy(self, expected):
+-        # The temporary drop-in must be verified before touching A. No assumption
++        # The temporary drop-in must be verified before touching Q. No assumption
+         # that a killed or never-executed process can return a particular code.
+         f = self.facts()
+         require(f.get("restart_policy") == expected and f.get("policy_loaded") is True
+@@ -148,6 +154,8 @@
+         # No retry of an interrupted effect. Only a separate, verified stop.
+         # A late reply to promotion may hide an already protected service.
+         g = self.store.read()
++        require(not g.stopping and g.mode != "pending",
++                "reconcile unresolved service dispatch before another command")
+         if g.hold_proof:
+             # The coordinator may have lost its hold despite the same stopped unit.
+             # Reassert it only after an explicit negative read and matching evidence.
+@@ -233,8 +241,8 @@
+                 and self.io.now() < pending.until, "no fresh invocation")
+         self.inventory(target)
+         require(re.fullmatch(INV, inv), "bad invocation")
+-        limit = self.deadline - RESERVE if target != "A" else self.deadline
+-        cut = min(pending.until, limit - required) if target != "A" else pending.until
++        limit = self.deadline - self.reserve if target != "Q" else self.deadline
++        cut = min(pending.until, limit - required) if target != "Q" else pending.until
+         with self.store.lock("permit-" + inv):
+             current = self.policy("no")
+             require(current["inv"] == inv and current["unit"] == "active"
+@@ -263,7 +271,7 @@
+                     "health", "models", "stream", "tools", "clients", "cache_isolation",
+                     "limits", "governor", "no_errors")), "acceptance failed")
+         self.inventory(target, True)
+-        if target == "A":
++        if target == "Q":
+             self.overrun = self.io.now() >= self.deadline
+         else:
+             require(self.io.now() < limit, "reserve reached")
+@@ -273,14 +281,13 @@
+             require(source in self.pins and target in self.pins and source != target, "invalid leg")
+             f = self.eligible(target, required)
+             g = self.store.read()
+-            initial = (source == "A" and g.seq == 0 and g.owner
+-                       and g == Gate.initial(self.pins["A"], self.boot, g.owner))
++            expected = "service" if source == "Q" else "spent"
+             require(f["unit"] == "active" and f["inv"] == g.owner and g.owner and g.pin == self.pins[source]
+-                    and (initial or g.mode in ("spent", "service")) and f["restart_pending"] is False
++                    and g.mode == expected and f["restart_pending"] is False
+                     and f["main_pid"] > 0, "source not owned")
+             s = self.io.control("status")
+             require(s.get("model_hold") is False and
+-                    (target == "A" or s.get("engine_state") == "ready"), "source unavailable")
++                    (target == "Q" or s.get("engine_state") == "ready"), "source unavailable")
+             self.inventory(source, True)
+             self.budget(target, required, self.policy("no")["slots"])
+             try:
+@@ -290,6 +297,9 @@
+             return self.attempt(source, target, required, g.owner)
+
+     def attempt(self, source, target, required, old_inv):
++        # A late acceptance reply must not cause another stop of restored Q.
++        if target == "Q":
++            return self.launch(source, target, required, old_inv)
+         try:
+             return self.launch(source, target, required, old_inv)
+         except StopMismatch as e:
+@@ -311,19 +321,20 @@
+             raise Halt(True) from e
+
+     def return_from_hold(self, observed):
+-        # A separate decision after operator reconciliation, never called by the error handler.
++        # Invoke only after reconciling the observed stopped layout.
+         with self.store.lock("window.lock"):
++            require(observed is None or observed in self.pins, "unknown stopped role")
+             self.held()
+             self.inventory(observed)
+-            return self.attempt(observed, "A", 0, "")
++            return self.attempt(observed, "Q", 0, "")
+
+     def commit(self, target, proof):
++        require(target == "Q", "never promote the observer")
+         with self.store.lock("window.lock"):
+             g = self.store.read()
+             require(g.mode == "spent", "no trial")
+-            self.prove(target, replace(g, mode="once", seq=g.seq-1), proof, self.deadline - RESERVE)
++            self.prove(target, replace(g, mode="once", seq=g.seq-1), proof, self.deadline)
+             with self.store.lock():
+-                require(target == "A" or self.io.now() < self.deadline - RESERVE, "no time to commit")
+                 require(self.store.read() == g, "activation changed during commit")
+                 self.store.ensure_clean()
+                 self.docker.check(g.pin, ROLE, True)
+@@ -335,29 +346,7 @@
+         s = self.io.control("status")
+         quiet(s, trial=True)
+         require(s.get("model_hold") is False and s.get("engine_state") == "ready"
+-                and self.io.power() is True, "A not ready")
+-
+-    def cancel_initial(self):
+-        # Explicit recovery of the original, already approved A if no stop was issued.
+-        with self.store.lock("window.lock"):
+-            g = self.store.read()
+-            f = self.policy("no")
+-            require(g.owner and g == replace(Gate.initial(self.pins["A"], self.boot, g.owner), seq=g.seq)
+-                    and f["unit"] == "active" and f["inv"] == g.owner and f["main_pid"] > 0,
+-                    "not the original A")
+-            self.check_original_health()
+-            self.inventory("A", True)
+-            current = self.policy("no")
+-            require(current["unit"] == "active" and current["inv"] == g.owner
+-                    and current.get("main_pid") == f["main_pid"], "A changed before cancellation")
+-            self.docker.check(g.pin, ROLE, True)
+-            self.check_original_health()  # never make a coordinator RPC under gate.lock
+-            with self.store.lock():
+-                self.store.ensure_clean()
+-                require(self.io.power() is True, "power revoked")
+-                accepted = self.store.write(g, Gate(g.pin, "service", g.owner))
+-            self.restore_policy(accepted)
+-            self.check_original_health()
++                and self.io.power() is True, "Q not ready")
+
+     def restore_policy(self, accepted):
+         try:

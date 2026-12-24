@@ -82,3 +82,44 @@ decode, preserved the argument vector and prior Python path, and refused
 to overwrite a capture. No model or GPU was used. The existing ADAPTER396
 fixture exercised independent recovery locally. Its simulated service
 effects cannot establish automatic restoration at the site.
+
+## Two containers and one existing service
+
+[STOCK402](stock402.patch) adapts the December 18 `pairwindow.py` in a
+private copy. The archived operator snapshot matches the original
+`pin_guard.py` and `driver3.py` byte for byte. Neither changes. The service
+and coordinator both use the name `server-model`. Only stopped containers
+exchange that name. Return uses the saved Q identity even after a confirmed
+stop in the middle of the exchange. There is no path to promote OBS.
+
+Sol supplies the original verified Q pin, the stopped observer pin from the
+same image, the existing service and coordinator adapter, the operation's
+absolute boot-clock deadline and the full cold recovery reserve in seconds.
+The archived site wrapper still names A and is unsuitable as-is. The two
+slots outside the service role are `preserve-q-1214` and `preserve-obs-1214`.
+Keep the saved pin independent of the trial inventory. Verify the 256 MiB
+environment separately since the stock pin covers mounts, command,
+entrypoint, devices and IPC, but omits environment variables.
+
+Use the existing Q service state with its actual owner and generation.
+The measurement leg is `switch("Q", "OBS", required_seconds)`. The normal
+return is `switch("OBS", "Q", 0)`, followed by `commit("Q", proof)` only
+after Q answers. The independent handler can use `return_from_hold` with
+the observed layout after confirming release. If a dispatch outcome is
+unknown, reconcile the actual job and role first. A late acceptance reply
+from Q cannot justify another stop.
+
+The [local replay](test_stock402.py) checks source digests and applies the
+patch only in a temporary directory. Set `NEURO_STOCK_SOURCE` to the root
+of the three operator archives and run `python3 -IBS test_stock402.py -v`.
+All seven checks passed, including a round trip, return from a verified
+hold, missing replies for both starts, a foreign slot, insufficient budget
+and the wrong Q. The simulator used the real pin guard with fake service,
+coordinator and container I/O. It does not arm the site recovery timer,
+test a cold model load or establish service readiness.
+
+[CALENDAR398](https://github.com/Dest1k/neuro/commit/20d52976345ab24d4d514100fdfc9b42a538c1d6)
+gives the later break-even comparison. Divide the positive deficit in
+accepted work, counting transition costs once, by verified decode wall
+time merged across clients. Missing coverage cannot establish a numeric
+threshold. This estimate has no bearing on whether to run the passive test.
