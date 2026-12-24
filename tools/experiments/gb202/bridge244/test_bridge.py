@@ -184,8 +184,10 @@ class BridgeTests(unittest.TestCase):
         self.channel = f"test-{os.getpid()}-{secrets.token_hex(6)}"
         reader = self.reader()
         writer = self.writer()
-        self.assertFalse(writer.record(stats(iteration_details=None), stats()))
-        self.assertEqual(reader.read().error, "unsupported")
+        self.assertTrue(writer.record(stats(iteration_details=None), stats()))
+        result = reader.read()
+        self.assertTrue(result.valid, result.error)
+        self.assertEqual(result.snapshot.kind, "empty:no_details")
 
     def test_frontend_age_is_fail_closed(self):
         reader = self.reader(ttl_ns=50_000_000)

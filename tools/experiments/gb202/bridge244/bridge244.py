@@ -18,6 +18,10 @@ _STATS_KEYS = frozenset({
     "ctx_requests", "ctx_tokens", "generation_requests", "generation_tokens",
     "elapsed_ns", "is_dummy", "iteration_wall_ns", "frontend_lag_ns",
 })
+_DETAIL_STATS_KEYS = _STATS_KEYS - {"iteration_wall_ns", "frontend_lag_ns"}
+_SCHEDULER_KEYS = frozenset({"running", "waiting", "skipped_waiting", "kv_ppm"})
+_DETAIL_KINDS = frozenset({"snapshot", "details:no_timestamp"})
+_NONTERMINAL_KINDS = _DETAIL_KINDS | {"empty:no_stats", "empty:no_details"}
 _TOP_KEYS = frozenset({
     "version", "kind", "generation", "sequence", "engine_index", "source_time_ns",
     "stats",
@@ -72,7 +76,7 @@ def _decode(data):
             or type(body["version"]) is not int or body["version"] != 1):
         raise ValueError("schema")
     kind = body["kind"]
-    if kind not in ("snapshot", "stop", "unsupported"):
+    if kind not in _NONTERMINAL_KINDS | {"stop", "unsupported"}:
         raise ValueError("kind")
     generation = _uint(body["generation"])
     sequence = _uint(body["sequence"])
@@ -81,17 +85,28 @@ def _decode(data):
     if not generation or not sequence:
         raise ValueError("identity")
     raw_stats = body["stats"]
-    if kind != "snapshot":
+    if kind in ("stop", "unsupported", "empty:no_stats"):
         if raw_stats is not None:
-            raise ValueError("terminal payload")
-        return kind, Snapshot(generation, sequence, engine_index, source_time_ns, {})
-    if not isinstance(raw_stats, dict) or set(raw_stats) != _STATS_KEYS:
+            raise ValueError("status payload")
+        return kind, Snapshot(generation, sequence, engine_index, source_time_ns,
+                              MappingProxyType({}), kind)
+    if not isinstance(raw_stats, dict):
         raise ValueError("stats schema")
-    stats = {name: _uint(raw_stats[name]) for name in _STATS_KEYS}
-    if stats["kv_ppm"] > 1_000_000 or stats["is_dummy"] > 1:
+    if kind == "snapshot":
+        expected = _STATS_KEYS
+    elif kind == "details:no_timestamp":
+        expected = _DETAIL_STATS_KEYS
+    else:
+        expected = set(_SCHEDULER_KEYS)
+        if {"iteration_wall_ns", "frontend_lag_ns"} <= set(raw_stats):
+            expected |= {"iteration_wall_ns", "frontend_lag_ns"}
+    if set(raw_stats) != expected:
+        raise ValueError("stats schema")
+    stats = {name: _uint(raw_stats[name]) for name in expected}
+    if stats.get("kv_ppm", 0) > 1_000_000 or stats.get("is_dummy", 0) > 1:
         raise ValueError("stats range")
     return kind, Snapshot(generation, sequence, engine_index, source_time_ns,
-                          MappingProxyType(stats))
+                          MappingProxyType(stats), kind)
 
 
 @dataclass(frozen=True)
@@ -101,6 +116,7 @@ class Snapshot:
     engine_index: int
     source_time_ns: int
     stats: object
+    kind: str = "snapshot"
 
 
 @dataclass(frozen=True)
@@ -113,27 +129,32 @@ class ReadResult:
         return self.snapshot is not None and self.error is None
 
 
-def iteration_values(scheduler_stats, iteration_stats):
-    """Extract only pinned numeric fields; iteration details are mandatory."""
-    if scheduler_stats is None or iteration_stats is None:
+def scheduler_values(scheduler_stats):
+    if scheduler_stats is None:
         raise ValueError("missing scheduler stats")
-    details = getattr(scheduler_stats, "iteration_details", None)
+
+    def count(name):
+        return _uint(getattr(scheduler_stats, name), 2**31 - 1)
+
+    usage = getattr(scheduler_stats, "kv_cache_usage")
+    if type(usage) is bool or not isinstance(usage, (int, float)) or not math.isfinite(usage):
+        raise ValueError("invalid scalar")
+    if not 0 <= usage <= 1:
+        raise ValueError("scalar outside range")
+    return {
+        "running": count("num_running_reqs"),
+        "waiting": count("num_waiting_reqs"),
+        "skipped_waiting": count("num_skipped_waiting_reqs"),
+        "kv_ppm": round(usage * 1_000_000),
+    }
+
+
+def detail_values(details):
     if details is None:
         raise ValueError("missing iteration details")
 
-    def count(obj, name, limit=_INT64):
-        return _uint(getattr(obj, name), limit)
-
-    def scaled(obj, name, factor):
-        value = getattr(obj, name)
-        if type(value) is bool or not isinstance(value, (int, float)) or not math.isfinite(value):
-            raise ValueError("invalid scalar")
-        if not 0 <= value <= 1:
-            raise ValueError("scalar outside range")
-        converted = round(value * factor)
-        if not 0 <= converted <= factor:
-            raise ValueError("scalar outside range")
-        return converted
+    def count(name, limit=_INT64):
+        return _uint(getattr(details, name), limit)
 
     elapsed = getattr(details, "elapsed_ms")
     if (type(elapsed) is bool or not isinstance(elapsed, (int, float))
@@ -142,24 +163,35 @@ def iteration_values(scheduler_stats, iteration_stats):
     is_dummy = getattr(details, "is_dummy")
     if type(is_dummy) is not bool:
         raise ValueError("invalid dummy marker")
-    iteration_timestamp = getattr(iteration_stats, "iteration_timestamp")
-    if (type(iteration_timestamp) is bool
-            or not isinstance(iteration_timestamp, (int, float))
-            or not math.isfinite(iteration_timestamp) or iteration_timestamp <= 0):
-        raise ValueError("invalid iteration timestamp")
     return {
-        "running": count(scheduler_stats, "num_running_reqs", 2**31 - 1),
-        "waiting": count(scheduler_stats, "num_waiting_reqs", 2**31 - 1),
-        "skipped_waiting": count(scheduler_stats, "num_skipped_waiting_reqs", 2**31 - 1),
-        "kv_ppm": scaled(scheduler_stats, "kv_cache_usage", 1_000_000),
-        "iteration_index": count(details, "iteration_index"),
-        "ctx_requests": count(details, "num_ctx_requests", 2**31 - 1),
-        "ctx_tokens": count(details, "num_ctx_tokens"),
-        "generation_requests": count(details, "num_generation_requests", 2**31 - 1),
-        "generation_tokens": count(details, "num_generation_tokens"),
+        "iteration_index": count("iteration_index"),
+        "ctx_requests": count("num_ctx_requests", 2**31 - 1),
+        "ctx_tokens": count("num_ctx_tokens"),
+        "generation_requests": count("num_generation_requests", 2**31 - 1),
+        "generation_tokens": count("num_generation_tokens"),
         "elapsed_ns": _uint(round(elapsed * 1_000_000)),
         "is_dummy": int(is_dummy),
-        "iteration_wall_ns": _uint(round(iteration_timestamp * 1_000_000_000)),
+    }
+
+
+def iteration_wall_value(iteration_stats):
+    if iteration_stats is None:
+        return None
+    timestamp = getattr(iteration_stats, "iteration_timestamp")
+    if (type(timestamp) is bool or not isinstance(timestamp, (int, float))
+            or not math.isfinite(timestamp) or timestamp <= 0):
+        raise ValueError("invalid iteration timestamp")
+    return _uint(round(timestamp * 1_000_000_000))
+
+
+def iteration_values(scheduler_stats, iteration_stats):
+    """Extract pinned numeric fields for a complete, timestamped output."""
+    if scheduler_stats is None or iteration_stats is None:
+        raise ValueError("missing scheduler stats")
+    return {
+        **scheduler_values(scheduler_stats),
+        **detail_values(getattr(scheduler_stats, "iteration_details", None)),
+        "iteration_wall_ns": iteration_wall_value(iteration_stats),
     }
 
 
@@ -202,14 +234,34 @@ class SnapshotAdapter:
         try:
             if engine_idx != self.engine_index:
                 raise ValueError("engine mismatch")
-            stats = iteration_values(scheduler_stats, iteration_stats)
-            frontend_lag_ns = self._wall_clock() - stats["iteration_wall_ns"]
-            if not 0 <= frontend_lag_ns < self.ttl_ns:
-                raise ValueError("frontend age")
-            stats["frontend_lag_ns"] = frontend_lag_ns
+            iteration_wall_ns = iteration_wall_value(iteration_stats)
+            frontend_lag_ns = None
+            if iteration_wall_ns is not None:
+                frontend_lag_ns = self._wall_clock() - iteration_wall_ns
+                if not 0 <= frontend_lag_ns < self.ttl_ns:
+                    raise ValueError("frontend age")
+
+            if scheduler_stats is None:
+                self._publish("empty:no_stats", None)
+                return True
+            details = getattr(scheduler_stats, "iteration_details", None)
+            if details is None:
+                stats = scheduler_values(scheduler_stats)
+                if iteration_wall_ns is not None:
+                    stats.update(iteration_wall_ns=iteration_wall_ns,
+                                 frontend_lag_ns=frontend_lag_ns)
+                self._publish("empty:no_details", stats)
+                return True
+
+            stats = {**scheduler_values(scheduler_stats), **detail_values(details)}
             if stats["iteration_index"] <= self._last_iteration:
                 raise ValueError("iteration order")
-            self._publish("snapshot", stats)
+            if iteration_wall_ns is None:
+                self._publish("details:no_timestamp", stats)
+            else:
+                stats.update(iteration_wall_ns=iteration_wall_ns,
+                             frontend_lag_ns=frontend_lag_ns)
+                self._publish("snapshot", stats)
             self._last_iteration = stats["iteration_index"]
             return True
         except (ValueError, TypeError, AttributeError, OverflowError):
@@ -303,16 +355,18 @@ class SnapshotReader:
                     raise ValueError("future")
                 if now - snapshot.source_time_ns >= self.ttl_ns:
                     raise ValueError("stale")
-                if kind == "snapshot" and snapshot.stats["iteration_wall_ns"] > wall_now:
+                if "iteration_wall_ns" in snapshot.stats and snapshot.stats["iteration_wall_ns"] > wall_now:
                     raise ValueError("future iteration")
-                if kind == "snapshot" and wall_now - snapshot.stats["iteration_wall_ns"] >= self.ttl_ns:
+                if ("iteration_wall_ns" in snapshot.stats
+                        and wall_now - snapshot.stats["iteration_wall_ns"] >= self.ttl_ns):
                     raise ValueError("stale iteration")
-                if kind == "snapshot" and snapshot.stats["iteration_index"] <= self._last_iteration:
+                if kind in _DETAIL_KINDS and snapshot.stats["iteration_index"] <= self._last_iteration:
                     raise ValueError("iteration")
                 self._expected_sequence += 1
-                if kind != "snapshot":
+                if kind not in _NONTERMINAL_KINDS:
                     return self._fail(kind)
-                self._last_iteration = snapshot.stats["iteration_index"]
+                if kind in _DETAIL_KINDS:
+                    self._last_iteration = snapshot.stats["iteration_index"]
                 self._last_snapshot = snapshot
             except (ValueError, TypeError, KeyError, UnicodeError, json.JSONDecodeError):
                 return self._fail("integrity")
@@ -324,9 +378,10 @@ class SnapshotReader:
             return self._fail("future")
         if now - snapshot.source_time_ns >= self.ttl_ns:
             return self._fail("stale")
-        if snapshot.stats["iteration_wall_ns"] > wall_now:
+        if "iteration_wall_ns" in snapshot.stats and snapshot.stats["iteration_wall_ns"] > wall_now:
             return self._fail("future")
-        if wall_now - snapshot.stats["iteration_wall_ns"] >= self.ttl_ns:
+        if ("iteration_wall_ns" in snapshot.stats
+                and wall_now - snapshot.stats["iteration_wall_ns"] >= self.ttl_ns):
             return self._fail("stale")
         return ReadResult(snapshot, None)
 
