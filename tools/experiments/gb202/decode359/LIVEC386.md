@@ -269,3 +269,51 @@ array is used. The production engine uses EngineStats with compute and
 network threads. It has no such four-writer Counter404 array. The
 experiment establishes no change in GPU throughput, pool credit or
 inference performance.
+
+### ENGINEPAIR459 · Compute and network counters in EngineStats
+
+[Source](enginepair459.cpp) and [optimized runs](enginepair459.csv).
+The stand includes the real EngineStats header. Each compute iteration
+updates misses, tiles and attempts with relaxed addition. The network
+loop updates submits, accepted and jobs with sequential consistency.
+Those three events occur separately in the actual engine. The stand uses
+one synthetic batch of three updates per iteration, with no network I/O.
+
+GCC 15.2 on x86-64 reported 8-byte type alignment for EngineStats.
+The stand aligned the instance to 64 bytes. Compute field offsets were
+16, 88 and 8 bytes, with network fields at 80, 32 and 104 bytes. The two
+writers therefore shared both 64-byte lines. The control put compute
+fields at 0, 8 and 16 bytes and network fields at 64, 72 and 80 bytes.
+It also compacted each group. This comparison cannot isolate the effect
+of sharing a line from that of the different field spacing.
+
+From the repository root, build with
+`g++ -std=c++17 -pthread -Inative/include -O3 tools/experiments/gb202/decode359/enginepair459.cpp`.
+For checking use `-O2 -fsanitize=undefined -fno-sanitize-recover=all`
+instead of `-O3`. One checking run and five optimized runs verified
+all 1,296 counter totals in 216 cases. The metadata field
+`misses_per_rare_packet` now specifies the denominator unambiguously.
+Another 36 cases checked this label and identical counts. They are
+excluded from the timing comparison.
+
+Each optimized run alternated layout order across six pairs. The table
+uses the compute loop alone for 1,048,576 synthetic misses. Ratios divide
+EngineStats time by control time within each pair before taking the median.
+
+| Network batches | Engine median | Control median | Median paired ratio | Control faster |
+| ---: | ---: | ---: | ---: | ---: |
+| 0 | 13.542 ms | 13.547 ms | 0.990 | 12/30 |
+| 1,024 | 13.562 ms | 13.432 ms | 1.008 | 20/30 |
+| 1,048,576 | 97.218 ms | 13.290 ms | 7.264 | 30/30 |
+
+The 1,024 batches ran in a burst. Both layouts had overlapping loop
+intervals in only 22 of 30 pairs. The median paired ratio for these
+22 was 1.007. The median common interval across all 30 cases was 89 µs
+for EngineStats and 16.3 µs for the control. Under equal counts the
+loops overlapped in all pairs. Overlap in wall time does not establish
+simultaneous CPU execution.
+
+The stress case justifies testing a sustained competing writer where
+one exists. Sparse writes show little gain on this host. Keep the engine
+layout unchanged pending representative evidence. These timings do not
+measure GPU throughput, pool credit or inference impact.
