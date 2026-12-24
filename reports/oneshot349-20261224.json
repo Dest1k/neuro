@@ -1,0 +1,129 @@
+{
+  "schema": "oneshot349.v1",
+  "event_id": "ASTRA-KIMI-NEURO-ONESHOT349-20261224-R1",
+  "task_id": "NEURO-ONESHOT349-20261224",
+  "base_commit": "067d416f119fda157f147d97133549c997550bd0",
+  "scope": {
+    "cpu_only": true,
+    "fake_clock_only": true,
+    "synthetic_data_only": true,
+    "hardware_or_inference_used": false
+  },
+  "performance_measured": false,
+  "working_path_changed": false,
+  "previous_reports_changed": false,
+  "real_inotify_used": false,
+  "prior_experiments_repeated": false,
+  "external_admission_check_required": true,
+  "single_thread_only": true,
+  "notification_queues_used": false,
+  "ack_consumed": false,
+  "cyclic_polling": false,
+  "positive_checkpoint": {
+    "write_ns": 1000000,
+    "checkpoint_ns": 2000000,
+    "deadline_ns": 5000000,
+    "full_return_ns": 2000000,
+    "full_rank_reads": 8,
+    "full_lateness_after_write_ns": 1000000,
+    "probe_return_ns": 2000000,
+    "probe_rank_reads": 9,
+    "probe_lateness_after_write_ns": 1000000,
+    "wait_return_ns": 5000000,
+    "wait_rank_reads": 8,
+    "wait_lateness_after_write_ns": 4000000,
+    "reentry": "spent without inspect; fresh window ready"
+  },
+  "negative_checkpoint": {
+    "write_ns": 3000000,
+    "checkpoint_ns": 2000000,
+    "all_return_ns": 5000000,
+    "all_lateness_after_write_ns": 2000000,
+    "full_rank_reads": 12,
+    "probe_rank_reads": 9,
+    "wait_rank_reads": 8,
+    "probe_saves_vs_full": 3,
+    "probe_cost_vs_wait": 1
+  },
+  "phase_sweep": [
+    {
+      "checkpoint_ns": 0,
+      "write_ns": 1000000,
+      "full_return_ns": 5000000,
+      "full_rank_reads": 12
+    },
+    {
+      "checkpoint_ns": 1000000,
+      "write_ns": 1000000,
+      "full_return_ns": 1000000,
+      "full_rank_reads": 8
+    },
+    {
+      "checkpoint_ns": 2000000,
+      "write_ns": 1000000,
+      "full_return_ns": 2000000,
+      "full_rank_reads": 8
+    },
+    {
+      "checkpoint_ns": 4000000,
+      "write_ns": 1000000,
+      "full_return_ns": 4000000,
+      "full_rank_reads": 8
+    }
+  ],
+  "partial_lf_after_checkpoint": {
+    "partial_write_ns": 1000000,
+    "lf_write_ns": 3000000,
+    "all_ready_ns": 5000000,
+    "full_rank_reads": 12,
+    "probe_rank_reads": 13,
+    "wait_rank_reads": 8,
+    "second_early_exit": false
+  },
+  "one_rank_moves_other_stalls": {
+    "first_rank_write_ns": 1000000,
+    "second_rank_write_ns": 4000000,
+    "all_ready_ns": 5000000,
+    "full_rank_reads": 12,
+    "probe_rank_reads": 13,
+    "wait_rank_reads": 8,
+    "effect": "probe-triggered full checkpoint is wasted"
+  },
+  "callback_cost_model": {
+    "symbols": "F = full four-rank inspect callback duration, P = one-rank probe duration, C = absolute checkpoint, D = deadline",
+    "positive_full_time": "C + F with 2F total callback work and 8 rank reads",
+    "positive_probe_time": "C + F + P with 2F + P total callback work and 9 rank reads",
+    "negative_unchanged_probe": "2F + P total callback work and 9 reads versus full 3F and 12 reads",
+    "changed_but_not_ready_probe": "3F + P versus full 3F; probe is worse by P and one rank read",
+    "probe_cost_benefit_condition": "unchanged negative checkpoint and P < F relative to a full checkpoint",
+    "positive_early_gain_vs_wait": "D - C for full, D - C - P for probe, assuming the row is already available and no deadline expiry",
+    "long_initial_callback": "4 ms full callback misses the 2 ms checkpoint; final callback ends at 9 ms and returns timeout",
+    "overdue_ready_callback": "6 ms initial callback returns timeout, not ready",
+    "model_times_are_measurements": false
+  },
+  "bounded_operations": {
+    "intermediate_attempts_max": 1,
+    "full_inspections_max_full_mode": 3,
+    "full_inspections_max_probe_mode": 3,
+    "rank_probes_max_probe_mode": 1,
+    "full_mode_rank_reads_max": 12,
+    "probe_mode_rank_reads_max": 13,
+    "wait_mode_rank_reads_max": 8,
+    "negative_checkpoint_action": "sleep only the original remainder, then one final full inspect; no second early exit"
+  },
+  "error_contract": {
+    "fresh_stop_revoke_after_sleep_wins": true,
+    "current_rechecked_after_inspect": true,
+    "current_loss_closes_window": true,
+    "unexpected_exception_reraised": true,
+    "terminal_error_preserves_previous_result": true
+  },
+  "conclusion": "full checkpoint is cheapest when the checkpoint becomes ready; probe helps only for an unchanged negative checkpoint with P < F and still costs one read more than waiting; changed-but-not-ready and partial-LF cases make probe the worst variant",
+  "verification": {
+    "command": "python3 -B -m unittest discover -s tools/experiments/gb202/oneshot349 -p 'test_*.py' -v",
+    "test_count": 9,
+    "status": "passed"
+  },
+  "adoption": "product_timing_choice_required_no_universal_winner",
+  "performance_conclusion": "not_measured"
+}
