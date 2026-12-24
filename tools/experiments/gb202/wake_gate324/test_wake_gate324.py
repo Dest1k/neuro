@@ -144,7 +144,7 @@ class WakeGate324Tests(unittest.TestCase):
         reentry = run_gate(window, observer, lambda: (False, "0", completion()),
                            lambda path: path, **self.controls(), clock=clock,
                            select_fn=selected, read_fn=read, sleep_fn=clock.sleep)
-        self.assertEqual(reentry["status"], "stalled")
+        self.assertEqual(reentry["status"], "spent")
         self.assertEqual(observer.claims, ["0"])
         self.assertEqual(clock.sleeps, [0.004])
         self.assertEqual(clock.now, 5_000_000)

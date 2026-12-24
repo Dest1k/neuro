@@ -1,0 +1,66 @@
+{
+  "schema": "reentry331.v1",
+  "event_id": "ASTRA-KIMI-NEURO-REENTRY331-20261224-R1",
+  "task_id": "NEURO-REENTRY331-20261224",
+  "base_commit": "d81089780981524faa0043acc0e51f55f24273fa",
+  "scope": {
+    "cpu_only": true,
+    "fake_clock_only": true,
+    "synthetic_data_only": true,
+    "hardware_or_inference_used": false,
+    "prior_measurement_series_repeated": false,
+    "actual_inotify_fd_created": false,
+    "observer_observe_context_entered": false
+  },
+  "performance_measured": false,
+  "working_path_changed": false,
+  "previous_reports_changed": false,
+  "real_observer_source": {
+    "path": "tools/drain_observation.py",
+    "sha256": "b4b47c3a2f13e5c1c0cb1db17a3972a15dc09d8ac23d18e52ff714933f9c6fc5",
+    "interface": "_Observer(tails), pending dict, ready set, wait(), no claim()",
+    "watch_mask": "0x02 IN_MODIFY",
+    "test_use": "loaded class and constructed synthetic _Observer with fd 11 only"
+  },
+  "legacy_counterexample": {
+    "inspection_times_ns": [
+      0,
+      1000000,
+      1000000
+    ],
+    "effect": "used window repeated inspect and returned ready with wake unused"
+  },
+  "contracts": {
+    "used_window_skips_inspect": true,
+    "used_window_skips_ready_current_claim_select_and_read": true,
+    "used_window_status": "spent unless fresh stop or revoke",
+    "cached_ready_reused": false,
+    "fresh_stop_revoke_priority": true,
+    "fixed_inspection_times_ns": [
+      0,
+      1000000
+    ],
+    "used_window_remainder_sleep_ms": 4,
+    "stalled_second_pass_remainder_sleep_ms": 4,
+    "fresh_next_window_inspect_time_ns": 5000000,
+    "fresh_next_window_ready": true,
+    "raw_observer_without_claim": "fallback claim-unavailable in empty, pending and ready states; no AttributeError or fd read",
+    "single_consumer_adapter": "SoleConsumerAdapter exposes claim over the real tails mapping",
+    "single_consumer_required": true,
+    "adapter_creates_mutual_exclusion": false,
+    "shared_observer_requires_common_claim_manager": true,
+    "observer_wait_called": false,
+    "second_fd_consumer_allowed": false
+  },
+  "verification": {
+    "new_command": "python3 -B -m unittest discover -s tools/experiments/gb202/reentry331 -p 'test_*.py' -v",
+    "new_test_count": 5,
+    "new_status": "passed",
+    "regression_command": "python3 -B -m unittest discover -s tools/experiments/gb202/wake_gate324 -p 'test_*.py' -v",
+    "regression_test_count": 10,
+    "regression_status": "passed",
+    "regression_change": "used-window expectation changed from stalled to non-ready spent"
+  },
+  "adoption": "not_evaluated",
+  "performance_conclusion": "not_measured"
+}

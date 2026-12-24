@@ -18,6 +18,41 @@ class _GateFailure(Exception):
     pass
 
 
+class _SoleLease:
+    def __init__(self, key, fd):
+        self.key = key
+        self.fd = fd
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        pass
+
+
+class SoleConsumerAdapter:
+    """Adapt a dedicated observer with no second fd consumer."""
+
+    def __init__(self, observer):
+        self._observer = observer
+
+    @property
+    def pending(self):
+        return getattr(self._observer, "pending", False)
+
+    @property
+    def ready(self):
+        return getattr(self._observer, "ready", False)
+
+    def claim(self, key):
+        if self.pending or self.ready:
+            return None
+        for fd, (name, _stream) in self._observer.tails.items():
+            if name == key:
+                return _SoleLease(key, fd)
+        raise KeyError(key)
+
+
 @dataclass
 class GateWindow:
     deadline_ns: int
@@ -81,10 +116,13 @@ def gate_wait(observer, key, window, *, clock=time.perf_counter_ns,
     if window.deadline_ns - clock() <= 0:
         return _finish(window, ("timeout", None))
     try:
-        if getattr(observer, "pending", False) or getattr(observer, "ready", False):
+        claim_method = getattr(observer, "claim", None)
+        if not callable(claim_method):
+            result = _finish(window, ("fallback", "claim-unavailable"))
+        elif getattr(observer, "pending", False) or getattr(observer, "ready", False):
             result = _finish(window, ("fallback", "observer-busy"))
         else:
-            claim = observer.claim(key)
+            claim = claim_method(key)
             if claim is None:
                 result = _finish(window, ("fallback", "observer-busy"))
             else:
@@ -140,6 +178,15 @@ def _check_pass(inspect, key_of, ready, current, stop, revoked):
 def run_gate(window, observer, inspect, key_of, *, ready, current, stop,
              revoked, clock=time.perf_counter_ns, select_fn=select.select,
              read_fn=os.read, sleep_fn=time.sleep):
+    if window._result is not None:
+        if stop():
+            status = "stop"
+        elif revoked():
+            status = "revoked"
+        else:
+            _sleep_remaining(window, clock, sleep_fn)
+            status = "spent"
+        return dict(status=status, wake="unused", error=None, passes=[status])
     status, key = _check_pass(inspect, key_of, ready, current, stop, revoked)
     passes = [status]
     result = dict(status=status, wake="unused", error=None, passes=passes)
