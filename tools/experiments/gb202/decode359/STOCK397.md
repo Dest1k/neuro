@@ -804,3 +804,30 @@ without independent gateway return evidence could not report success.
 The tests supplied local stand-ins for service launch and the host.
 Actual service activation, return on control loss and an OBS versus Q
 hardware comparison remain outstanding.
+
+## Target recovery and gateway handoff, 25 December
+
+On the target host a separate guardian observed the controller exit through
+its pidfd with a live recovery timer. The rehearsal stopped before access
+changed. The first operational attempt stopped before notice publication.
+The original gateway had accumulated nine deliveries of unknown outcome.
+The earlier snapshot recorded seven. Two live observations bracketed the
+owner and transport checks with no active or pending requests. All nine
+outcomes remain unknown.
+
+The next operation activated the temporary gateway but did not complete
+its handoff. The isolated return process recorded issuer exit and restored
+the stock gateway. The recorded interval from trigger to verified return
+was 9.353 seconds. From the start of maintenance to verified reopening it
+was 21.837 seconds. The original model stayed live throughout. No OBS
+request was issued in that operation. The subsequent read-only transport
+check detected transient queues. The original cause of the incomplete
+handoff was not retained.
+
+The next build bound the exact returned gateway generation, preserved the
+previous history and allowed a bounded resample of transient TCP state.
+The final checks still require socket ownership and empty delivery queues.
+Unknown counts, foreign owners and changes in activation remain grounds
+for refusal. This time the temporary gateway opened, the independent model
+guardian armed, and both controller and worker started on the target.
+These observations establish the gateway recovery path only.
