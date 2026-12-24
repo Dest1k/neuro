@@ -1,0 +1,78 @@
+{
+  "schema": "wake_gate324.v1",
+  "event_id": "ASTRA-KIMI-NEURO-WAKEGATE324-20261224-R1",
+  "task_id": "NEURO-WAKEGATE324-20261224",
+  "base_commit": "a7fdffbcce01ccd9d8cae5ac04f7125589b9edcb",
+  "scope": {
+    "cpu_only": true,
+    "fake_clock_only": true,
+    "synthetic_data_only": true,
+    "hardware_or_inference_used": false,
+    "prior_tasks_or_series_repeated": false,
+    "previous_reports_changed": false,
+    "unterminated_line_parser_repeated": false
+  },
+  "performance_measured": false,
+  "working_path_changed": false,
+  "legacy_counterexamples": {
+    "tuple_truthiness": "legacy run_window treated (False, stalled_path, complete) as ready",
+    "mask_acceptance": "legacy event parser accepted IN_ACCESS, IN_IGNORED and IN_UNMOUNT as notified",
+    "ownership": "pending/ready flags alone do not exclude another fd consumer"
+  },
+  "contracts": {
+    "strict_readiness": {
+      "passed": true,
+      "shape": "(exact bool, stalled_path, four exact-bool LF flags)",
+      "inconsistent_or_incomplete_results_rejected": true,
+      "stalled_key_derived_from_same_result": true
+    },
+    "accepted_event_mask": "IN_MODIFY only",
+    "source_loss": {
+      "passed": true,
+      "covers": [
+        "IN_IGNORED",
+        "IN_UNMOUNT",
+        "IN_MODIFY mixed with IN_IGNORED",
+        "IN_UNMOUNT mixed with IN_MODIFY"
+      ],
+      "result": "fallback with original-window remainder"
+    },
+    "foreign_event_masks": {
+      "passed": true,
+      "covers": [
+        "mask 1 instead of IN_MODIFY",
+        "IN_MODIFY mixed with mask 1"
+      ],
+      "result": "fallback with original-window remainder"
+    },
+    "exclusive_fd_lease": {
+      "required": true,
+      "protocol": "caller-provided observer.claim(key) context manager",
+      "all_consumers_must_share_the_claim_manager": true,
+      "pending_ready_flags_are_not_ownership_proof": true,
+      "claim_denied_with_clear_flags_blocks_select_and_read": true,
+      "wrong_lease_rejected": true,
+      "lease_released_before_fallback_sleep": true,
+      "observer_wait_called": false,
+      "foreign_consumer_events_consumed": false
+    },
+    "window_and_controls": {
+      "passed": true,
+      "one_early_exit_per_window": true,
+      "reentry_does_not_claim_or_rearm": true,
+      "busy_at_ms": 4,
+      "original_window_ms": 5,
+      "remaining_fallback_ms": 1,
+      "stop_revoke_override_between_pass_readiness": true,
+      "readiness_does_not_override_revocation": true,
+      "wall_clock_measurement": false
+    }
+  },
+  "verification": {
+    "command": "python3 -B -m unittest discover -s tools/experiments/gb202/wake_gate324 -p 'test_*.py' -v",
+    "test_count": 10,
+    "status": "passed"
+  },
+  "adoption": "not_evaluated",
+  "performance_conclusion": "not_measured"
+}
