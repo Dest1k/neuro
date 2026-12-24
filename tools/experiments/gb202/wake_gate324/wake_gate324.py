@@ -57,11 +57,25 @@ class SoleConsumerAdapter:
 class GateWindow:
     deadline_ns: int
     _result: object = field(default=None, init=False, repr=False)
+    _owner: object = field(default=None, init=False, repr=False)
 
     @property
     def exited(self):
         return (self._result is not None and self._result[0]
                 in ("notified", "ready", "stop", "revoked", "callback-error"))
+
+
+def _enter_window(window):
+    if window._owner is not None:
+        return None
+    owner = object()
+    window._owner = owner
+    return owner
+
+
+def _leave_window(window, owner):
+    if window._owner is owner:
+        window._owner = None
 
 
 def _finish(window, result):
@@ -108,8 +122,10 @@ def _wait_owned(lease, window, clock, select_fn, read_fn):
     return _finish(window, ("notified", None))
 
 
-def gate_wait(observer, key, window, *, clock=time.perf_counter_ns,
-              select_fn=select.select, read_fn=os.read, sleep_fn=time.sleep):
+def _gate_wait_claimed(observer, key, window, owner, *, clock=time.perf_counter_ns,
+                       select_fn=select.select, read_fn=os.read, sleep_fn=time.sleep):
+    if window._owner is not owner:
+        raise RuntimeError("window owner mismatch")
     if window._result is not None:
         if window.exited:
             return "exited", None
@@ -144,6 +160,21 @@ def gate_wait(observer, key, window, *, clock=time.perf_counter_ns,
     if result[0] in ("fallback", "timeout"):
         _sleep_remaining(window, clock, sleep_fn)
     return result
+
+
+def gate_wait(observer, key, window, *, clock=time.perf_counter_ns,
+              select_fn=select.select, read_fn=os.read, sleep_fn=time.sleep):
+    owner = _enter_window(window)
+    if owner is None:
+        return "busy", "window-busy"
+    try:
+        return _gate_wait_claimed(observer, key, window, owner, clock=clock,
+                                  select_fn=select_fn, read_fn=read_fn, sleep_fn=sleep_fn)
+    except BaseException as error:
+        _finish(window, ("callback-error", type(error).__name__))
+        raise
+    finally:
+        _leave_window(window, owner)
 
 
 def _unpack_inspection(inspection):
@@ -183,26 +214,29 @@ def _check_pass(inspect, key_of, ready, current, stop, revoked):
 def run_gate(window, observer, inspect, key_of, *, ready, current, stop,
              revoked, clock=time.perf_counter_ns, select_fn=select.select,
              read_fn=os.read, sleep_fn=time.sleep):
-    if window._result is not None:
-        previous = window._result[0]
-        if stop():
-            status = "stop"
-        elif revoked():
-            status = "revoked"
-        else:
-            status = "spent"
-            if previous not in ("stop", "revoked", "callback-error"):
-                _sleep_remaining(window, clock, sleep_fn)
-        return dict(status=status, wake="unused", error=None, passes=[status])
+    owner = _enter_window(window)
+    if owner is None:
+        return dict(status="busy", wake="unused", error="window-busy", passes=["busy"])
     try:
+        if window._result is not None:
+            previous = window._result[0]
+            if stop():
+                status = "stop"
+            elif revoked():
+                status = "revoked"
+            else:
+                status = "spent"
+                if previous not in ("stop", "revoked", "callback-error"):
+                    _sleep_remaining(window, clock, sleep_fn)
+            return dict(status=status, wake="unused", error=None, passes=[status])
         status, key = _check_pass(inspect, key_of, ready, current, stop, revoked)
         passes = [status]
         result = dict(status=status, wake="unused", error=None, passes=passes)
         if status != "stalled":
             _finish(window, (status, None))
             return result
-        result["wake"], result["error"] = gate_wait(
-            observer, key, window, clock=clock, select_fn=select_fn,
+        result["wake"], result["error"] = _gate_wait_claimed(
+            observer, key, window, owner, clock=clock, select_fn=select_fn,
             read_fn=read_fn, sleep_fn=sleep_fn)
         if result["wake"] == "notified":
             result["status"], _key = _check_pass(
@@ -213,6 +247,8 @@ def run_gate(window, observer, inspect, key_of, *, ready, current, stop,
             else:
                 _finish(window, (result["status"], None))
         return result
-    except Exception as error:
+    except BaseException as error:
         _finish(window, ("callback-error", type(error).__name__))
         raise
+    finally:
+        _leave_window(window, owner)

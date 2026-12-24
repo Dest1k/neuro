@@ -1,0 +1,76 @@
+{
+  "schema": "claim338.v1",
+  "event_id": "ASTRA-KIMI-NEURO-CLAIM338-20261224-R1",
+  "task_id": "NEURO-CLAIM338-20261224",
+  "base_commit": "12cfd769346e1de3caf71e39156225e611ea6154",
+  "scope": {
+    "cpu_only": true,
+    "fake_clock_only": true,
+    "synthetic_callbacks_and_observers_only": true,
+    "hardware_or_inference_used": false,
+    "prior_measurement_series_repeated": false
+  },
+  "performance_measured": false,
+  "working_path_changed": false,
+  "previous_reports_changed": false,
+  "real_inotify_used": false,
+  "single_thread_only": true,
+  "multithread_guarantee": false,
+  "owner_marker_is_mutex": false,
+  "internal_wait_shares_owner": true,
+  "cancelled_error_consumes_window": true,
+  "contracts": {
+    "owner_acquired_before_first_external_callback": true,
+    "owner_held_until_finally": true,
+    "owner_released_on_result_exception_and_cancellation": true,
+    "nested_run_gate": {
+      "status": "busy",
+      "wake": "unused",
+      "ready": false,
+      "second_inspect_claim_select_or_read": false,
+      "outer_owner_or_result_changed_by_nested_call": false
+    },
+    "direct_gate_wait": {
+      "is_independent_public_entry": true,
+      "acquires_window_owner": true,
+      "claim_runtime_error": "callback-error and original RuntimeError reraised",
+      "claim_cancellation": "callback-error and original asyncio.CancelledError reraised",
+      "next_run_gate_after_error": "spent, not busy or ready",
+      "operational_error": "existing consumed fallback and original-window remainder preserved"
+    },
+    "internal_gate_wait": {
+      "private_helper": true,
+      "shares_run_gate_owner_token": true,
+      "public_gate_wait_called_from_run_gate": false,
+      "self_deadlock": false
+    },
+    "stop_revoke_priority_preserved": true,
+    "used_window_cached_ready_reused": false,
+    "fresh_window_behavior_preserved": true,
+    "external_admission_check_required": true
+  },
+  "normal_call_requirements": [
+    "use one public run_gate or standalone gate_wait entry for a window",
+    "do not nest public entries on the same GateWindow",
+    "use a fresh GateWindow for the next cycle",
+    "serialize externally if usage could exceed the proven single-thread model",
+    "recheck stop, revocation and authorization externally before any real action"
+  ],
+  "terminal332_table_correction": {
+    "claimed_in_result_message": 11,
+    "actual_rows": 12,
+    "count_includes_new_window_row": true,
+    "previous_report_modified": false
+  },
+  "verification": {
+    "new_command": "python3 -B -m unittest discover -s tools/experiments/gb202/claim338 -p 'test_*.py' -v",
+    "new_test_count": 6,
+    "new_status": "passed",
+    "terminal332_regression_count": 8,
+    "terminal332_regression_status": "passed",
+    "wake_gate324_regression_count": 10,
+    "wake_gate324_regression_status": "passed"
+  },
+  "adoption": "not_evaluated",
+  "performance_conclusion": "not_measured"
+}
