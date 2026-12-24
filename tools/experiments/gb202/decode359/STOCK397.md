@@ -717,3 +717,25 @@ Five local tests exercised normal completion, owner exit, negative response,
 an invalid deadline and a mismatched process birth. Six integration tests
 with simulated services passed. These tests did not arm a production
 rollback or switch the model. The real service entry remains to be connected.
+
+## GROUPLAG452 and pauses inside a matched response
+
+[GROUPLAG452](grouplag452.py) compares serial417 captures in the order
+OBS then Q. Use Q as the reference. Include decode359, live19, isolate64
+and usage237 on the Python import path. The two comparisons start at each
+client's request and at its first content group respectively. They report
+when each stream first reaches the same cumulative usage threshold, even if
+the group sizes differ. A missing group match or incomparable pair leaves
+the comparison unavailable. Invalid capture bindings are rejected.
+
+In one synthetic pair the first content and final delivery times matched.
+The middle group arrived 4 ns later under OBS across thresholds 65–136.
+At 1 ns tolerance the longest run covered 72 thresholds with a summed
+excess of 216 ns times thresholds. At 4 ns the run disappeared. These
+values exercise the comparison only. Nine focused tests passed, including
+unequal group counts. A separate check against expanded threshold times
+agreed on both clocks for 1,000 generated pairs.
+
+These are client observations of groups. They cannot establish individual
+token latency, detect a record missing from both co-recorded series, or
+attribute an effect to the observer without matched hardware measurements.
