@@ -1,0 +1,22 @@
+diff --git a/vllm/v1/metrics/stats.py b/vllm/v1/metrics/stats.py
+--- a/vllm/v1/metrics/stats.py
++++ b/vllm/v1/metrics/stats.py
+@@ -228,6 +228,7 @@ class SchedulerIterationDetails:
+     num_encoder_inputs: int = 0
+     num_encoder_output_tokens: int = 0
+     is_dummy: bool = False
++    iteration_boottime_ns: int | None = None
+
+
+ KV_FETCH_WAITING_TO_START = "waiting_to_start"
+diff --git a/vllm/v1/engine/core.py b/vllm/v1/engine/core.py
+--- a/vllm/v1/engine/core.py
++++ b/vllm/v1/engine/core.py
+@@ -629,6 +629,7 @@ class EngineCore:
+             eco.scheduler_stats = self._make_iteration_details_stats(iteration_details)
+         else:
+             eco.scheduler_stats.iteration_details = iteration_details
++        iteration_details.iteration_boottime_ns = eco.iteration_boottime_ns
+
+     def _attach_weight_version(self, outputs: dict[int, EngineCoreOutputs]) -> None:
+         # Weight versions change only while generation is paused.

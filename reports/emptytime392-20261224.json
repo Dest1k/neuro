@@ -1,0 +1,97 @@
+{
+  "schema": "neuro.emptytime392.result.v1",
+  "task": "NEURO-EMPTYTIME392-20261224",
+  "source_event": "ASTRA-KIMI-NEURO-EMPTYTIME392-20261224-R1",
+  "date": "2026-12-24",
+  "status": "passed",
+  "scope": "incremental pinned-open-source isolated CPU prototype",
+  "upstream_commit": "df3bd094aeea829f27baa0a5282830464f601d9f",
+  "base_patch_sha256": "211f1747531929509c2b8d504e6af0bf35615da4dc145694274779ca746e1dd8",
+  "incremental_patch": {
+    "path": "tools/experiments/gb202/emptytime392/emptytime392.patch",
+    "sha256": "2a7f41d6b08ffd50260166f11db3f4241c55fde1dee23cbf5e4650fbd2a22e64",
+    "changed_files": [
+      "vllm/v1/metrics/stats.py",
+      "vllm/v1/engine/core.py"
+    ],
+    "reverse_check_passed": true,
+    "additional_clock_calls": 0,
+    "synthetic_iteration_stats": false,
+    "new_workers_locks_or_queues": false
+  },
+  "solution": {
+    "field": "SchedulerIterationDetails.iteration_boottime_ns",
+    "assignment": "existing EngineCore._attach_iteration_details from eco.iteration_boottime_ns before queue",
+    "empty_async_iteration_stats": null,
+    "origin_destination": "scheduler_stats.iteration_details",
+    "absent_or_service_details": "no_data",
+    "dummy_direct_queue": "separate path, no established origin",
+    "stats_ownership": "first existing scheduler output; client zero when the output map is empty; no broadcast"
+  },
+  "verification": {
+    "full_replay": {
+      "environment": "NEURO_EMPTYTIME392_SOURCE pinned tree; isolated msgspec 0.23.0",
+      "tests": 7,
+      "passed": 7,
+      "failed": 0
+    },
+    "default_without_optional_environment": {
+      "passed": 2,
+      "skipped": 5,
+      "failed": 0
+    },
+    "source_check": {
+      "command": "python3 -B tools/neuroctl.py source-check",
+      "passed": true
+    },
+    "dynamic_coverage": [
+      "empty AsyncLLM logger call with iteration_stats=None and stamped details",
+      "no synthetic IterationStats constructor",
+      "two-client stats ownership",
+      "empty output map client zero",
+      "absent and default details",
+      "old/new msgspec decode and stamped round trip"
+    ],
+    "static_only_coverage": [
+      "scheduler-side log_stats=False clock guard",
+      "phase-independent attachment for prefill and mixed records"
+    ],
+    "independent_review": {
+      "reviewer": "agent-36",
+      "blockers": 0,
+      "retained_boundaries": [
+        "dummy/direct-queue timing remains no_data",
+        "prefill, mixed, batch-queue and full Scheduler were not separately executed",
+        "additive representation is not byte or repr identity",
+        "one shared per-update origin is required from ORIGINTIME388"
+      ]
+    }
+  },
+  "cost": {
+    "new_clock_calls": 0,
+    "assignments_per_attached_details": 1,
+    "per_client_broadcast": false,
+    "msgspec_default_fixture": {
+      "original_bytes": 177,
+      "with_none_bytes": 200,
+      "none_added_bytes": 23,
+      "with_stamp_123456_bytes": 204,
+      "stamp_added_bytes": 27
+    },
+    "live_callback_latency_measured": false
+  },
+  "not_established": [
+    "full Scheduler, vLLM or TP4 execution",
+    "separate prefill, mixed and batch-queue replay",
+    "GPU overlap or kernel timing",
+    "client delivery or per-token ITL",
+    "strict unknown-field decoder compatibility",
+    "live-r43 applicability or admission"
+  ],
+  "external_effects": {
+    "kit1_or_livec386_modified": false,
+    "sol_delayed": false,
+    "gooxi_spark_model_service_or_users": false,
+    "github_actions": false
+  }
+}
