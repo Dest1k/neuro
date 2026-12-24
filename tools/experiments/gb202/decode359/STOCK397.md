@@ -1,0 +1,84 @@
+# One passive run with the normal C service
+
+Use the accepted [r43/1214 C with the 256 MiB indexer](../../../../docs/inference-pair-service-20261218.md).
+Its December 18 inventory name is **Q**. Resolve the saved identity from the
+current operator record. Older experiments used C for an earlier variant and
+returned to A. Those recovery targets, old grants and window durations do
+not apply here.
+
+## Minimum change
+
+Keep the normal service, coordinator, device protections, existing launch
+lock, delivery drain and stock miner management. Use a reversible logger
+setting in the existing launcher if it already supports one. The archived
+Q startup uses a fixed container command, environment and mount list.
+Changing a service environment variable alone does not insert the logger
+into that container. Leave the original instance and its artifacts intact.
+When the settings are fixed, stage one **stopped** temporary copy of Q
+with the same image, 256 MiB limit, TP4, cache state, model, access controls
+and device, IPC, network and resource settings. Keep writable trial data
+separate. No additional inference service or concurrent model is required.
+
+[boot400.py](boot400.py) is a small entrypoint for that copy. Supply the
+checked [KIT1 directory](README.md) and this file read-only. Set the
+entrypoint to the existing Python 3 interpreter and pass the following
+argument vector. Preserve the original argument boundaries.
+
+```text
+-IB /opt/boot400.py /opt/kit1 <original Q Config.Cmd elements>
+```
+
+Set a fresh private `NEURO_BRIDGE244_CHANNEL`, a positive
+`NEURO_BRIDGE244_GENERATION`, `NEURO_CAPTURE_SECONDS` to cover load,
+warmup and measurement, and `NEURO_CAPTURE_PATH` to a new file in a
+private results directory. The capture duration does not govern recovery.
+Keep statistics enabled and preserve existing plugins. No installation,
+package replacement or model source change is needed.
+
+An abstract Unix datagram socket belongs to the network namespace. The
+existing IPC setting alone cannot connect a reader outside the container.
+The entrypoint binds the socket before starting the model, forks one CPU
+reader, then replaces itself with the usual `vllm serve` command with
+iteration details enabled. Manager signals still go to the model process.
+There is no second reader or reconnect. Check that the selected frontend
+loads the plugin. A missing writer leaves observation coverage unknown.
+
+## Switch and measure
+
+Sol alone operates the site. Before restricting access, verify independent
+automatic return to the exact saved Q on loss of control, including a full
+cold-load reserve. Use the existing maintenance notice. Drain through
+delivery and verify isolation. Stop miners, check protections on each GPU
+and measure clean C. Transfer the single service role only after the prior
+instance and pending starts are clear. A confirmed model answer is required
+after a switch or return. On failure restore C and normal management. Verify
+service and reopen promptly. Resolve an uncertain effect before another
+dispatch. An observer or model process is never its own recovery authority.
+
+Read complete NDJSON lines from the private report, including the last
+measurement interval, before teardown. The initial bound event supplies a
+common monotonic origin. Nonempty one-second slices use the same reader,
+sequence checks and origin. Each slice's elapsed time is cumulative from
+bind. Do not sum elapsed times. Slice boundaries reset run and gap summaries.
+Do not infer continuity across them. Exclude warmup, ambiguous boundary
+runs, missing timestamps, omitted runs and invalid spans from attribution.
+A slice ending at its deadline is normal. Silence is unknown. Use the
+[matched service comparison](LIVEC386.md#measuring-the-observer) for first
+content, visible stalls, throughput and completion. On success proceed to
+the controlled joint trial. This reader cannot authorize mining.
+
+[ROUTE394](https://github.com/Dest1k/neuro/commit/3a73286b54072e04932a047401201f55e1a1a5de)
+traces scheduler details to the first frontend with output. The archived
+metadata establishes four tensor ranks but no effective API process count.
+Record that count from the actual launch when available. With several
+frontends a single logger can miss steps. Report observed phases without
+claiming complete coverage. A callback is not proof of GPU overlap.
+
+## Evidence
+
+[Two local tests](test_boot400.py) used the actual plugin and socket with
+a stand-in executable. They observed one synthetic prefill and one synthetic
+decode, preserved the argument vector and prior Python path, and refused
+to overwrite a capture. No model or GPU was used. The existing ADAPTER396
+fixture exercised independent recovery locally. Its simulated service
+effects cannot establish automatic restoration at the site.

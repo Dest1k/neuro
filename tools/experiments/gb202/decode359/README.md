@@ -1,5 +1,7 @@
 # R43LIVE359 · first controlled decode attempt
 
+[The current switch](STOCK397.md) uses the normal C service and a passive observer.
+
 24 December 2026. Seven prior TP4 full-yield comparisons are the reference.
 The [next checkpoint](LIVEC386.md) is r43/1214 answering on four GPUs
 with a passive observer, phase data and measured overhead against clean C.
