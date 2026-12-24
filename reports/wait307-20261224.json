@@ -1,8 +1,20 @@
 {
   "schema": "wait307.v1",
   "report_kind": "curated_projection",
-  "performance_conclusion": "not_adopted",
+  "performance_conclusion": "retracted_unsupported_evaluation",
   "lifecycle_scope": "fresh_observer_per_trial",
+  "retraction": {
+    "status": "unsupported_evaluation_retracted",
+    "invalid_example": {
+      "scenario": "staggered",
+      "variant": "poll",
+      "wait_ms": 21.763985,
+      "total_ms": 21.754785
+    },
+    "reason": "total_ns includes wait_ns, setup_ns and cleanup_ns, so total cannot be smaller than wait; independent upper medians cannot create a valid comparison from inconsistent input",
+    "primary_pairs_preserved": false,
+    "action": "retract the entire numeric evaluation and all total-versus-wait comparisons; do not reconstruct pairs or conclusions from medians"
+  },
   "contracts": [
     {"name": "ordered-stalled-ranks", "passed": true},
     {"name": "write-between-read-and-wait", "status": "notified"},
@@ -13,7 +25,7 @@
     {"name": "observer-cleanup", "passed": true},
     {"name": "full-replay-and-prefix", "passed": true, "fast": true}
   ],
-  "series": [
+  "retracted_unsupported_series": [
     {
       "scenario": "immediate",
       "results": [
