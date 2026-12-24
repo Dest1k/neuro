@@ -279,3 +279,63 @@ the decode count. Use this revision for offline counts of retained
 callbacks. Per-slice gap history resets, so even exact counts leave
 continuity across slices unproven. GPU overlap and service impact
 require their own measurements.
+
+## Stopped observer on the target, December 24
+
+Sol prepared one stopped observer container from the verified TP4 Q
+configuration with the 256 MiB indexer, KIT1 and boot400. The two writable
+caches were copied separately. The first verification rejected different
+representations of empty DNS settings and the default OOM protection.
+Sol reconciled the returned container identity and checked the existing
+instance after correcting the comparison. The check did not require a
+second creation. The accepted observation showed the observer in the
+created state with zero starts, and Q still serving under the original
+process and service owner in generation 57.
+
+Astra verified the 50 entries of the private operator manifest and matched
+the observed and reconciled pins against the final record. The operator
+reported 101 local tests. The guest timer interface was available through
+libc. Independent return was still unarmed at this checkpoint. The grant
+ledger, access and service were unchanged. There was no GPU grant, model
+switch, callback capture or observer performance measurement in this result.
+
+## Reading the first two acceptance streams
+
+The serial gateway plan reserves one request for OBS and another for the
+return to Q. Never reuse either request for a separate experiment. The
+exit bookkeeping timestamp includes work after the client exits. Retain
+the original client event with its own exit time and filtered stream
+report privately. Exclude credentials, headers, text and user data.
+Missing telemetry cannot justify retrying a request or delaying recovery.
+
+[serial417.py](serial417.py) reads those two reports after the caller
+has verified service acceptance, activation identity, operation seal,
+request plans and the common boot. Call `captures` with that independent
+evidence. The result includes first useful content, time from HTTP 100 to
+body release, time from completed body send to first content, full client
+time, delivered tokens per second and gaps between visible output groups.
+The full duration includes admission. Neither the post-send interval nor
+the time waiting for body release isolates model computation or observer
+cost. Missing group evidence leaves the corresponding metrics unknown.
+
+OBS runs first. With one request per activation the output is descriptive.
+Subtract Q only for matched recipes, warm states and observed prefix hits.
+There is no pilot pass, individual ITL, causal overhead or tail acceptance.
+The matched clean-first comparison above remains separate.
+
+For the observer window only, `phase_bounds` uses the timestamp origin from
+the same bound record. Supply [ALIGN416](https://github.com/Dest1k/neuro/commit/e481ecd5e93c91f8be4914fc804a68ed847274fe)
+as `align=analyze_client_window` and a verified common clock domain. Without
+evidence of the same boot and time namespace, pass no domain and retain
+only the client comparison. Never assign a common label merely because
+the timestamps are close. Use the inner and outer windows to bound
+callback attribution from client body through EOF. Preserve gaps and
+truncation. These are callback counts, with no claim of GPU overlap.
+
+[Ten local checks](test_serial417.py) passed, including a synthetic
+clock-mapping fixture using ALIGN416 and BOUNDS407, swapped roles,
+elapsed-time boundaries, cache mismatch and gaps in group evidence.
+The two archived B64 controls were checked individually. They did not
+constitute an OBS/Q pair. For the optional fixtures set
+`NEURO_CLOSED_CONTROL` to the private B64 control directory and
+`NEURO_ALIGN_SOURCE` to the directory containing align416 and slicetime403.
