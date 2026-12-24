@@ -6,6 +6,24 @@ workers and stock process. The [boot recovery path](../../../../docs/gb202-local
 requires a boot change. Neither establishes that independent recovery
 can restart the saved C after a switch on the running host.
 
+## SERVICE371 · local service manager, 24 December
+
+In an isolated user service with automatic restart disabled, the controller
+exited and the test handler rejected its own deferred action after revocation.
+One stop job remained active after the leader exited, with three, then two,
+then one child left in its control group. Five process handles eventually
+reported exit. The unit became inactive and both job list and group emptied.
+The first two fixture starts failed before connecting. The second logged
+an invalid alarm call. Each failed instance was checked for cleanup separately.
+
+The 21 stored files and the final observations were verified offline.
+Leader exit alone cannot establish release. The fixture did not exercise
+the live manager, automatic restart, GPU contexts or an actual C restore.
+The saved handler can release its lock while waiting and proceed without
+a generation check. Its saved backend treats a failed container read as
+stopped. Bind the actual versions, recheck revocation after waiting and
+keep unreadable state unknown before deciding whether recovery can proceed.
+
 ## What the warm controls cover
 
 Both [PAIR249 schedules](../window238/pair249.py) leave 214 s from alarm to

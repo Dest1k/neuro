@@ -8,6 +8,8 @@ The existing mandate and independently tested recovery apply to each
 operation. A queue event, this kit and its tests confer no admission.
 See [stopped-C recovery](SAMEBOOT367.md) for the limit of the previous
 control schedules and the offline calculation before a switch.
+See [passive counter timing](PASSIVE372.md) for what a logger can establish
+about a group reaching the client before or after a counter update.
 
 ## Order and controls
 
