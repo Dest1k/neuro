@@ -217,6 +217,19 @@ fixture for this screen. Never reconstruct individual token times from DSpark.
 
 * `timing359` ties readiness to generation and the opening HOLD, measures
   grant to admission/completion, outstanding time and revoke to seen/ACK.
+* [yield446.summarize](yield446.py) compares a single revocation across
+  one, two or four ranks in a common steady clock domain. Supply the
+  earliest revocation time and an independent map of GPU UUIDs and worker
+  generations. A missing drain, reused identity, invalid command timing
+  or inconsistent preparation time invalidates the result.
+  The original multi-rank fixtures reused a worker generation. A replay
+  accepted two different devices with the same generation. The corrected
+  reduction rejects that case before computing either maximum.
+  In a two-rank synthetic replay, rank 0 returned last at 15 ns after
+  revocation and rank 1 stamped the last ACK at 45 ns. These are separate
+  maxima. The ACK stamp precedes writing the record. A cancelled rank can
+  still set this maximum. `ranks_with_work` lists confirmed callback
+  returns separately from tile counts, device overlap or pool acceptance.
 * `overlap359` bounds verified local tiles inside a separately established
   decode interval, and reports whole elapsed TH/s including pauses. Keep
   cancelled, stale or duplicate work out of the verified totals.

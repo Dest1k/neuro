@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Reconcile one pulse against the new entry marker and existing drain log."""
 import re
-from tools.fleet_drain import _record_bytes
+from tools.fleet_drain import _ns, _record_bytes
 
 
 def timing(card, *, revoke_ns):
@@ -12,19 +12,31 @@ def timing(card, *, revoke_ns):
     """
     generation, output = card["generation"], card["output"]
     commands = card["commands"]
-    events, counts = _record_bytes(output, commands, generation=generation,
-                                   shutdown_ns=card.get("shutdown_ns"))
+
     def require(ok):
         if not ok:
             raise ValueError("unbound one-shot evidence")
-    require(type(revoke_ns) is int and revoke_ns > 0)
-    require(len(commands) == max(commands) - min(commands) + 1 and list(commands) == sorted(commands))
+
+    require(_ns(revoke_ns) and revoke_ns > 0 and type(commands) is dict and commands)
+    previous_seq, previous_end = None, 0
+    for seq, frame in commands.items():
+        require(_ns(seq) and seq > 0 and (previous_seq is None or seq == previous_seq + 1))
+        require(type(frame) in (tuple, list) and len(frame) == 3 and all(map(_ns, frame)))
+        start, end, rate = frame
+        require(previous_end <= start <= end and rate in (0, 1))
+        previous_seq, previous_end = seq, end
+
+    events, counts = _record_bytes(output, commands, generation=generation,
+                                   shutdown_ns=card.get("shutdown_ns"))
     positive = [seq for seq in commands if commands[seq][2]]
     require(len(positive) == 1)
     grant = positive[0]
-    start, end, rate = commands[grant]
-    require(rate == 1 and start <= end and start <= revoke_ns)
+    start = commands[grant][0]
+    require(start <= revoke_ns)
     require(grant - 1 in events and grant + 1 in events)
+    # A missing drain within the recorded warm-up or closing sequence
+    # cannot be treated as an observed HOLD.
+    require(all(seq == grant or seq in counts for seq in commands))
     lines = [line for line in output.splitlines(keepends=True) if b"NPREP" in line]
     require(len(lines) == 1)
     m = re.fullmatch(rb"NPREP1 ([1-9][0-9]{0,18}) ([1-9][0-9]{0,18}) ([a-f0-9]{32})\n", lines[0])
@@ -33,6 +45,8 @@ def timing(card, *, revoke_ns):
     require(seq in events and seq < grant and events[seq][-1] <= ready <= start)
     for h in range(seq, grant):
         require(h in counts and counts[h] == 0 and events[h][-1] <= commands[h+1][0])
+        if h > seq:
+            require(ready <= events[h][0])  # Same chronology as Publisher._ready.
     seen, admit, submit, done, ack = events[grant + 1]
     require(revoke_ns <= commands[grant + 1][0] <= seen <= ack)
     if grant in events:

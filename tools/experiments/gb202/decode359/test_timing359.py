@@ -33,6 +33,28 @@ class Timings(unittest.TestCase):
         self.assertIsNone(r["grant_to_completion_ns"])
         self.assertEqual(r["tiles"], 0)
 
+    def test_missing_opening_drain(self):
+        card = sample()
+        card["output"] = card["output"].split(b"\n", 1)[1]
+        with self.assertRaises(ValueError):
+            timing(card, revoke_ns=60)
+
+    def test_command_durations_and_types(self):
+        for seq, frame in ((4, (41, 42, True)), (4, (41, 42, 1.0)), (4, (41, 91, 1)),
+                           (5, (80, 67, 0)), (3, (31, 32, False)), (2, (11, 12.0, 0))):
+            card = sample()
+            card["commands"][seq] = frame
+            with self.subTest(seq=seq, frame=frame), self.assertRaises(ValueError):
+                timing(card, revoke_ns=60)
+
+    def test_prepared_no_later_than_next_hold_seen(self):
+        card = sample()
+        card["output"] = card["output"].replace(b"NPREP1 2 23", b"NPREP1 2 34")
+        self.assertEqual(timing(card, revoke_ns=60)["prepared_to_grant_ns"], 7)
+        card["output"] = card["output"].replace(b"NPREP1 2 34", b"NPREP1 2 39")
+        with self.assertRaises(ValueError):
+            timing(card, revoke_ns=60)
+
     def test_wrong_binding(self):
         card = sample()
         for bad in (b"NPREP1 2 99", b"NPREP1 2 1", b"NPREP1 3 23", b"NPREP1 5 23"):
