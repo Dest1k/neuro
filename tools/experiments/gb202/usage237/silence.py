@@ -20,7 +20,7 @@ def silence(gaps_ns, threshold_ns):
                 longest_ns=max(gaps_ns), after_event=gaps_ns.index(max(gaps_ns)) + 1)
 
 
-def extract(root):
+def extract(root, *, expected_cache=(256, 256)):
     def read(name):
         return json.loads((root / (name + ".json")).read_bytes())
 
@@ -28,6 +28,8 @@ def extract(root):
     require(close["spent"] and close["service_verified"] and measurements["return_ok"])
     require(close["operation"] == measurements["operation"] and measurements["success"])
     require(measurements["delivery"] == 2 and not measurements["delivery_unknown"])
+    require(type(expected_cache) in (tuple, list) and len(expected_cache) == 2
+            and all(type(hits) is int and 0 <= hits <= 371 for hits in expected_cache))
     pair = []
     for pos in (1, 2):
         exit_row = read(f"preserved/client-{pos}-exited")
@@ -35,7 +37,8 @@ def extract(root):
         require(exit_row["code"] == 0 and exit_row["rid"] == r["rid"])
         require(all(r[flag] for flag in ("ok", "error_free", "digest_match",
                                           "assignment_match", "stream_id_consistent")))
-        require(r["prompt_tokens"] == 371 and r["cached_tokens"] == 256
+        require(r["prompt_tokens"] == 371 and type(r["cached_tokens"]) is int
+                and r["cached_tokens"] == expected_cache[pos - 1]
                 and r["completion_tokens"] == 192 and r["reasoning_tokens"] == 0
                 and "reasoning_first_ns" not in r)
         stamps = r["chunk_ns"]

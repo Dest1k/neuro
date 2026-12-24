@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Read the closed A42/B48 pair. Only relative durations and fractions leave compare()."""
+"""Validate closed pairs locally. Only relative durations and fractions leave compare()."""
 import ast
 from hashlib import sha256
 import json
@@ -39,8 +39,7 @@ def _clock(client, launcher):
     require(all(k.arg and k.arg != "clock" for k in call.keywords))
 
 
-def _window(root, leg):
-    individual = extract(root)
+def _window(root, leg, *, match_cache=False):
     closed = _read(root, "closed")
     m = _read(root, "measurements")
     cert = (root / "success-evidence.json").read_bytes()
@@ -51,6 +50,11 @@ def _window(root, leg):
     require(m["mode"] == "parallel" and m["parallel"]["client"]["peak"] == 2
             and m["parallel"]["content_overlap_observed"] and not m["cache"]["conflict"]
             and m["cache"]["complete"] and m["hardware_trial"] == (leg == "B"))
+    if match_cache:
+        cache = m["cache"]["cached_tokens"]
+        individual = extract(root, expected_cache=cache)
+    else:
+        individual = extract(root)
     manifest = (root / "preserved.sha256").read_bytes()
     require(sha256(manifest).hexdigest() == m["inventory"])
     entries = [line.split("  ", 1) for line in manifest.decode().splitlines()]
@@ -66,6 +70,10 @@ def _window(root, leg):
     clock_files = verified("client.py"), verified("one.py")
     _clock(*clock_files)
     reports = [json.loads(verified(f"client-{i}-exited.json"))["report"] for i in (1, 2)]
+    if match_cache:
+        for counts in (m["cache"]["usage"], [c["cached_tokens"] for c in m["clients"]],
+                       [r["cached_tokens"] for r in reports]):
+            require(counts == cache and all(type(v) is int for v in counts))
     plan = json.loads(verified("spent.json"))["clients"]
     first = min(report["start_ns"] for report in reports)
     common = m["parallel"]
@@ -103,16 +111,29 @@ def _summary(reports, individual):
                 second_start_minus_first_longest_end_ns=second[0] - long_end)
 
 
-def compare(root):
-    a, b = Path(root) / "a42", Path(root) / "b48"
-    ma, ra, ia, clocks_a = _window(a, "A")
-    mb, rb, ib, clocks_b = _window(b, "B")
+def paired_reports(root, *, reverse=False):
+    """Return private reports and silence rows in A/B order, each sorted by body time."""
+    require(type(reverse) is bool)
+    root = Path(root)
+    a, b = (root / "a43", root / "b49") if reverse else (root / "a42", root / "b48")
+    ma, ra, ia, clocks_a = _window(a, "A", match_cache=reverse)
+    mb, rb, ib, clocks_b = _window(b, "B", match_cache=reverse)
     require(clocks_a == clocks_b and ma["checks"] == mb["checks"])
-    require(ma["pair_ref"] is None and mb["pair_ref"] == a.name
-            and mb["pair_proof"] == _read(a, "closed")["proof"])
-    require(_read(b, "link") == dict(reference=a.name, proof=mb["pair_proof"]))
-    pair = _read(b, "comparison")
-    require(pair["order"] == "AB" and pair["comparable"] and pair["content_overlap_both"]
+    if reverse:
+        # The session checks plan order. Analysis compares body order, which can differ.
+        require(ma["cache"]["cached_tokens"] == mb["cache"]["cached_tokens"])
+        require([r["cached_tokens"] for r in ra] == [r["cached_tokens"] for r in rb])
+    # The second window owns the link and comparison. Its A and B keys still
+    # identify the respective legs, even when the worker ran first.
+    (first, m1), (second, m2) = ((b, mb), (a, ma)) if reverse else ((a, ma), (b, mb))
+    require(m1["pair_ref"] is m1["pair_proof"] is None and m2["pair_ref"] == first.name
+            and m2["pair_proof"] == _read(first, "closed")["proof"])
+    require(_read(second, "link") == dict(reference=first.name, proof=m2["pair_proof"]))
+    require(m1["finish_ns"] < m2["start_ns"] and ma["authority"] == mb["authority"]
+            and ma["generation"] != mb["generation"] and ma["operation"] != mb["operation"])
+    pair = _read(second, "comparison")
+    require(pair["order"] == m1["leg"] + m2["leg"] and pair["delta"] == "B minus A"
+            and pair["comparable"] is True and pair["content_overlap_both"] is True
             and pair["A"] == ma["operation"] and pair["B"] == mb["operation"])
     for key in ("authority", "cache", "hardware", "operation", "order", "parallel",
                 "signatures", "success", "unique_clients"):
@@ -120,6 +141,11 @@ def compare(root):
     require(len({r["rid"] for r in ra + rb}) == 4)
     for key in ("profile_sha256", "content_sha256"):
         require(len({r[key] for r in ra + rb}) == 1)
+    return (ra, ia), (rb, ib)
+
+
+def compare(root):
+    (ra, ia), (rb, ib) = paired_reports(root)
     return {"A42": _summary(ra, ia), "B48": _summary(rb, ib)}
 
 
