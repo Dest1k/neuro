@@ -1,0 +1,100 @@
+{
+  "live_service_switched": false,
+  "network_isolation_simulated": true,
+  "only_isolated_checkout": true,
+  "rows": [
+    {
+      "after_ready_ns": 259142,
+      "applied": 0,
+      "before": 1,
+      "cause": "loss",
+      "completed": 0,
+      "due_ns": 500000000000,
+      "gap_ns": 27451634,
+      "guest_marker": true,
+      "inactive": true,
+      "mode": "revoked",
+      "phase": "idle",
+      "seen": 2
+    },
+    {
+      "after_ready_ns": 299058,
+      "applied": 0,
+      "before": 1,
+      "cause": "loss",
+      "completed": 0,
+      "due_ns": 500000000000,
+      "gap_ns": 27441912,
+      "guest_marker": true,
+      "inactive": true,
+      "mode": "uncertain",
+      "phase": "idle",
+      "seen": 1
+    },
+    {
+      "after_ready_ns": 261360,
+      "applied": 0,
+      "before": 1,
+      "cause": "loss",
+      "completed": 0,
+      "due_ns": 500000000000,
+      "gap_ns": 27425584,
+      "guest_marker": true,
+      "inactive": true,
+      "mode": "stale",
+      "phase": "idle",
+      "seen": 1
+    },
+    {
+      "after_ready_ns": 289854,
+      "applied": 0,
+      "before": 1,
+      "cause": "loss",
+      "completed": 0,
+      "due_ns": 500000000000,
+      "gap_ns": 27403672,
+      "guest_marker": true,
+      "inactive": true,
+      "mode": "late",
+      "phase": "idle",
+      "seen": 1
+    },
+    {
+      "after_ready_ns": 313800,
+      "applied": 1,
+      "before": 1,
+      "cause": "return",
+      "completed": 1,
+      "due_ns": 1020000000000,
+      "gap_ns": 26994033,
+      "guest_marker": true,
+      "inactive": true,
+      "mode": "active",
+      "phase": "draining",
+      "seen": 2
+    },
+    {
+      "after_ready_ns": 340028,
+      "applied": 1,
+      "before": 1,
+      "cause": "return",
+      "completed": 0,
+      "due_ns": 1020000000000,
+      "gap_ns": 26232455,
+      "guest_marker": true,
+      "inactive": true,
+      "mode": "idle",
+      "phase": "idle",
+      "seen": 2
+    }
+  ],
+  "summary": {
+    "applied_modes": [
+      "active",
+      "idle"
+    ],
+    "joined_cases": 6,
+    "new_gateway_active": false,
+    "production_recovery_verified": false
+  }
+}
