@@ -33,7 +33,8 @@ def _report_runs(report, elapsed):
         first = _uint(raw.get("first_ns"), "run first_ns")
         last = _uint(raw.get("last_ns"), "run last_ns")
         count = _uint(raw.get("count"), "run count")
-        if count < 1 or last < first or last > elapsed:
+        if (count < 1 or last < first or last > elapsed
+                or (count == 1 and last != first)):
             raise ValueError("invalid callback run")
         if previous is not None and (previous[0] > first or previous[1] > first):
             raise ValueError("callback run order")
@@ -70,13 +71,20 @@ def _merge_report(report, runs, state):
     if sum(phase_counts.values()) != packets:
         raise ValueError("packet/phase mismatch")
     retained = sum(run["count"] for run in local_runs)
+    retained_phases = {}
+    for run in local_runs:
+        phase = run["phase"]
+        retained_phases[phase] = retained_phases.get(phase, 0) + run["count"]
+    if any(count > phase_counts.get(phase, 0)
+           for phase, count in retained_phases.items()):
+        raise ValueError("phase/run mismatch")
     omitted = _uint(report.get("omitted_runs"), "omitted_runs")
-    if retained > packets or (not omitted and retained != packets):
+    if retained + omitted > packets or (not omitted and retained != packets):
         raise ValueError("packet/run mismatch")
     runs.extend(local_runs)
 
     outcome = report.get("outcome")
-    if outcome not in ("deadline", "stop"):
+    if outcome != "deadline":
         state["unknown"].add("outcome")
     if omitted:
         state["unknown"].add("history")
@@ -118,6 +126,10 @@ def _phase_slice(runs, start_ns, end_ns):
                 inside += int(start_ns <= last < end_ns)
                 outside += int(last < start_ns or last >= end_ns)
             lower, upper = inside, count - outside
+        if upper < lower or upper < 0:
+            raise ValueError("impossible run bounds")
+        if upper == 0:
+            continue
         row = phases.setdefault(phase, {
             "runs": 0, "packets_lo": 0, "packets_hi": 0,
             "envelope_ns": 0, "envelopes": [],

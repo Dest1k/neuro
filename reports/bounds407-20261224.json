@@ -1,0 +1,64 @@
+{
+  "schema": "neuro.bounds407.result.v1",
+  "task": "NEURO-BOUNDS407-20261224",
+  "source_event": "ASTRA-KIMI-NEURO-BOUNDS407-20261224-R1",
+  "date": "2026-12-24",
+  "status": "completed",
+  "base_commit": "3a78eb308f9b6eacff970be9974ad757c13e6379",
+  "scope": "targeted SLICETIME403 correctness fixes",
+  "fixes": [
+    {
+      "defect": "single-packet run with distinct endpoints could produce negative upper bound",
+      "fix": "reject count=1 when first_ns != last_ns",
+      "counterexample": "decode(300,350,1)"
+    },
+    {
+      "defect": "matching total counts allowed retained packets in an undeclared phase",
+      "fix": "bound retained counts by each declared phase and require retained + omitted_runs <= packets",
+      "counterexamples": [
+        "decode(300,350,2) with phases={prefill:2}, packets=2",
+        "omitted_runs=2 with only one missing packet"
+      ]
+    },
+    {
+      "defect": "upper=0 spanning run produced exact phase and nonzero envelope",
+      "fix": "skip runs with no possible packet before phase/envelope creation",
+      "counterexamples": [
+        "decode(200,350,2) on [225,275) gives no_data",
+        "decode(200,350,3) on [225,275) retains 0..1"
+      ]
+    },
+    {
+      "defect": "stop without normal end could be exact",
+      "fix": "every non-deadline outcome, including stop, is incomplete",
+      "counterexample": "outcome=stop without event=end"
+    }
+  ],
+  "verification": {
+    "failing_first_counterexamples": 5,
+    "unit": {
+      "command": "python3 -B -m unittest discover -s tools/experiments/gb202/slicetime403 -p 'test_*.py' -v",
+      "tests": 16,
+      "passed": 16,
+      "failed": 0
+    },
+    "source_check": {
+      "command": "python3 -B tools/neuroctl.py source-check",
+      "passed": true
+    },
+    "independent_review": {
+      "reviewer": "agent-36",
+      "implementation_blockers": 0,
+      "documentation_corrections_applied": [
+        "positive fixture decode=4",
+        "16 tests",
+        "no_data means no positive upper-bound packet, not merely no intersecting run"
+      ]
+    }
+  },
+  "external_effects": {
+    "kit1_or_astra_sources_modified": false,
+    "live_ndjson_model_service_users_or_hardware": false,
+    "github_actions": false
+  }
+}

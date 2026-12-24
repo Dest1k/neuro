@@ -31,13 +31,13 @@
     "exact": "selected observed counts exact and no unknown condition",
     "bounded": "endpoint ranges remain without capture defects",
     "incomplete": "truncation, history, gap, expiry or terminal failure remains",
-    "no_data": "no retained run intersects the window; not zero activity"
+    "no_data": "no retained run has a positive upper-bound packet count in the window; not zero activity"
   },
   "synthetic_examples": {
     "positive": {
       "warmup_excluded": true,
       "prefill_packets": 2,
-      "decode_packets": 3,
+      "decode_packets": 4,
       "mixed_packets": 2,
       "outcome": "exact"
     },
@@ -56,8 +56,8 @@
   "verification": {
     "unit": {
       "command": "python3 -B -m unittest discover -s tools/experiments/gb202/slicetime403 -p 'test_*.py' -v",
-      "tests": 11,
-      "passed": 11,
+      "tests": 16,
+      "passed": 16,
       "failed": 0
     },
     "source_check": {

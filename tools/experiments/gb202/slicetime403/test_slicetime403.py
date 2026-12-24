@@ -41,25 +41,42 @@ def analyze(reports, start, end, *, terminal=True):
 
 
 class SliceTime403Test(unittest.TestCase):
-    def test_positive_slice_excludes_warmup_and_merges_run_growth(self):
+    def test_positive_slice_excludes_warmup_and_accumulates_independent_runs(self):
         first = report(300, [
             ("decode", 50, 75, 2),
             ("prefill", 100, 150, 2),
             ("decode", 200, 250, 2),
         ], slice_start=0)
         second = report(500, [
-            ("decode", 300, 350, 1),
+            ("decode", 300, 350, 2),
             ("mixed", 400, 450, 2),
         ], slice_start=301)
         result = analyze([first, second], 100, 500)
         self.assertEqual(result["outcome"], "exact")
         self.assertTrue(result["complete"])
-        self.assertEqual(result["phases"]["decode"]["packets_lo"], 3)
-        self.assertEqual(result["phases"]["decode"]["packets_hi"], 3)
+        self.assertEqual(result["phases"]["decode"]["packets_lo"], 4)
+        self.assertEqual(result["phases"]["decode"]["packets_hi"], 4)
         self.assertEqual(result["phases"]["decode"]["envelope_ns"], 100)
         self.assertEqual(result["phases"]["prefill"]["packets_lo"], 2)
         self.assertEqual(result["phases"]["mixed"]["packets_lo"], 2)
         self.assertNotIn(50, result["phases"]["decode"]["envelopes"])
+
+    def test_single_packet_cannot_span_two_timestamps(self):
+        source = report(500, [("decode", 300, 350, 1)], slice_start=0)
+        with self.assertRaises(ValueError):
+            analyze([source], 100, 500)
+
+    def test_retained_counts_must_match_each_declared_phase(self):
+        source = report(500, [("decode", 300, 350, 2)], slice_start=0,
+                        packets=2, phases={"prefill": 2})
+        with self.assertRaises(ValueError):
+            analyze([source], 100, 500)
+
+    def test_every_omitted_run_needs_at_least_one_missing_packet(self):
+        source = report(500, [("decode", 300, 350, 2)], omitted=2,
+                        slice_start=0)
+        with self.assertRaises(ValueError):
+            analyze([source], 100, 500)
 
     def test_left_and_right_boundary_counts_are_bounds(self):
         source = report(500, [
@@ -81,6 +98,20 @@ class SliceTime403Test(unittest.TestCase):
         self.assertEqual(result["phases"]["decode"]["packets_lo"], 0)
         self.assertEqual(result["phases"]["decode"]["packets_hi"], 1)
         self.assertEqual(result["phases"]["decode"]["envelope_ns"], 50)
+
+    def test_two_endpoint_only_spanning_run_has_no_possible_packet(self):
+        source = report(500, [("decode", 200, 350, 2)], slice_start=0)
+        result = analyze([source], 225, 275)
+        self.assertEqual(result["outcome"], "no_data")
+        self.assertEqual(result["phases"], {})
+
+    def test_stop_without_normal_end_is_incomplete(self):
+        source = report(500, [("decode", 200, 350, 3)], outcome="stop",
+                        slice_start=0)
+        result = analyze([source], 100, 400, terminal=False)
+        self.assertEqual(result["outcome"], "incomplete")
+        self.assertFalse(result["complete"])
+        self.assertIn("outcome", result["unknown"])
 
     def test_stale_or_expiry_marks_coverage_incomplete(self):
         for changes in ({"outcome": "stale"}, {"expiries": 1},
