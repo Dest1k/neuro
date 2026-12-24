@@ -31,8 +31,14 @@ Retain its original stop path. Bind the independent handler to the current
 boot, owner, invocation, full container ID and saved specification before
 restriction. If C stopped, require its matching termination record and actual
 release. Bind subsequent jobs to their own exact instance. Reconcile any
-uncertain stop or start before taking action. The operator is implementing
-this distinction in ADOPT389. See the [recovery budget](SAMEBOOT367.md).
+uncertain stop or start before taking action. See the [recovery budget](SAMEBOOT367.md).
+
+ADOPT389 matched the running C instance across two read-only observations
+440 ms apart. The original owner and generation 57 were unchanged. The local
+guardian preserved C before a stop and exercised recovery after a confirmed
+stop in a simulated service environment. The running trial still needs a
+release path of its own. A prior C stop receipt cannot establish that the
+trial has exited. No live switch or recovery was performed in ADOPT389.
 
 ## Historical delivery gap
 
@@ -103,6 +109,9 @@ Callback delivery cannot establish that the represented engine step
 followed visible text. Keep these records separate until the source time
 and clock relationship are established. This does not prevent passive
 phase observation and independent client comparisons.
+
+[ORIGINTIME388](ORIGINTIME388.md) reproduces a missing timestamp on
+empty output. Report those callbacks separately in the passive comparison.
 
 ## Parallel CPU work
 
