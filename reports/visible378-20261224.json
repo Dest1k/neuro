@@ -1,0 +1,70 @@
+{
+  "schema": "visible378.v1",
+  "event_id": "ASTRA-KIMI-NEURO-VISIBLE378-20261224-R1",
+  "task_id": "NEURO-VISIBLE378-20261224",
+  "base_commit": "3e1dbf14a698debbb8a0f12a23900ef6368aceaf",
+  "usage_prefix_confirmation": true,
+  "exact_group_shape_not_proven_by_usage": true,
+  "final_usage_mismatch_rejected": true,
+  "pre_sse_boundary_explicit": true,
+  "text_or_original_ids_not_recorded": true,
+  "hardware_used": false,
+  "production_changed": false,
+  "source_facts": {
+    "tap359": "cumulative completion-token groups are accepted only with strictly increasing progress; loss, order errors and unknown counts close observation without releasing the gateway",
+    "stepstream": "stop and usage are separate from final_usage_info; closing early can leave final usage missing or invalid even when an intermediate usage object exists",
+    "stepvisible": "first useful text follows content or reasoning or reasoning_content before strip; a selected blank field suppresses other fields for that event and never supplies a server-side first-token timestamp; U+200B is nonempty and NBSP is stripped",
+    "stepyield": "collector handoff and customer visibility are separate; close does not itself clear unread STOP or prove cancellation delivery",
+    "continuous_usage": "completion_tokens can certify a cumulative prefix only with complete post-truncation step coverage, matching units, monotonic order, one generation and one clock domain"
+  },
+  "confirmation_contract": {
+    "required": [
+      "complete consecutive step ledger with tokens_after_truncation",
+      "nondecreasing completion_tokens",
+      "same generation and clock_id",
+      "usage count not above actual emitted total",
+      "final usage equal to actual total when done"
+    ],
+    "whole_steps": "only prefix steps whose cumulative token total is fully covered by usage",
+    "partial_next_group": "partial_next_tokens is reported separately and never promoted to a complete group",
+    "final_usage_mismatch": "unknown with confirmed_tokens=0",
+    "exact_intervals_ns": null,
+    "per_token_itl": null
+  },
+  "counterexample": {
+    "description": "different DSpark segmentations can produce the same final completion_tokens",
+    "examples": [
+      [2, 3],
+      [3, 2]
+    ],
+    "final_usage": 5,
+    "conclusion": "usage alone does not prove exact group shapes or interval timestamps; the complete step ledger is mandatory"
+  },
+  "examples": {
+    "continuous_confirmed": {
+      "step_tokens": [2, 3],
+      "usage": [0, 2, 5, 5],
+      "done": true,
+      "final_usage": 5,
+      "confirmed_steps": 2,
+      "confirmed_tokens": 5
+    },
+    "partial": {
+      "step_tokens": [2, 3],
+      "usage": [2, 4],
+      "done": false,
+      "confirmed_steps": 1,
+      "confirmed_tokens": 2,
+      "partial_next_tokens": 2
+    },
+    "zero_token_steps": "empty steps remain explicit in the confirmed range"
+  },
+  "verification": {
+    "command": "python3 -B -m unittest discover -s tools/experiments/gb202/visible378 -p 'test_*.py' -v",
+    "test_count": 13,
+    "status": "passed",
+    "hardware_or_live_service_validation": false
+  },
+  "adoption": "conservative offline prefix evidence only",
+  "performance_conclusion": "not_measured"
+}
