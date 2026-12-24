@@ -58,18 +58,27 @@
       "bound_generation_required": true,
       "bound_only_is_zero_activity": false,
       "incomplete_tail_preserved_with_completion_false": true
+    },
+    "snapshot_mode": {
+      "cli_flag": "--snapshot",
+      "bytes_and_sha256_verified": true,
+      "activation_seal_and_rid_verified": true,
+      "strict_positive_int_generation_and_origin": true,
+      "bool_and_float_header_values_rejected": true,
+      "trailing_bytes_forces_incomplete": true,
+      "new_service": false
     }
   },
   "verification": {
     "full_integration": {
-      "tests": 15,
-      "passed": 15,
+      "tests": 25,
+      "passed": 25,
       "failed": 0,
       "sources": "actual serial417, service414/quality359 and ALIGN416"
     },
     "default_without_optional_sources": {
       "passed": 2,
-      "skipped": 13,
+      "skipped": 23,
       "failed": 0
     },
     "source_check": {

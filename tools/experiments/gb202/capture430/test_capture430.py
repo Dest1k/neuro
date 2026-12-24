@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: MIT
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -7,7 +8,7 @@ import sys
 import tempfile
 import unittest
 
-from capture430 import _phase_result, summarize_capture, summarize_observer
+from capture430 import _phase_result, summarize_capture, summarize_observer, summarize_snapshot
 
 
 SOURCE = os.environ.get("NEURO_SERIAL417_SOURCE")
@@ -56,7 +57,8 @@ def fixture():
     activations = {role: (record["cid"], record["inv"])
                    for role, record in records.items()}
     ndjson = [
-        json.dumps({"event": "bound", "origin_monotonic_ns": 1, "generation": 359}),
+        json.dumps({"event": "bound", "state": "HOLD", "origin_monotonic_ns": 1,
+                    "generation": 359}),
         json.dumps({
             "schema": "reader359.v1", "outcome": "deadline", "elapsed_ns": 5000,
             "slice_start_ns": 0, "packets": 3,
@@ -263,6 +265,132 @@ class Trace438Test(unittest.TestCase):
         result = json.loads(observer.stdout)
         self.assertEqual(result["scope"], "observer_evidence_only")
         self.assertNotIn("measurements", result)
+
+
+
+@unittest.skipUnless(SOURCE and SERVICE, "set NEURO_SERIAL417_SOURCE and NEURO_SERVICE414_SOURCE")
+class TraceJoin442Test(unittest.TestCase):
+    def setUp(self):
+        sys.path.insert(0, SOURCE)
+        sys.path.insert(0, str(Path(SOURCE).parent / "live19"))
+        sys.path.insert(0, SERVICE)
+        sys.path.insert(0, str(ALIGN / "align416"))
+        sys.path.insert(0, str(ALIGN / "slicetime403"))
+        from align416 import analyze_client_window
+        self.align = analyze_client_window
+        self.plans, self.records, _, self.lines = fixture()
+        self.record = self.records["OBS"]
+        self.raw = b"".join(line.encode("ascii") + b"\n" for line in self.lines)
+
+    def metadata(self):
+        first = json.loads(self.lines[0])
+        return {
+            "bytes": len(self.raw),
+            "sha256": hashlib.sha256(self.raw).hexdigest(),
+            "trailing_bytes": 0,
+            "header": first,
+            "cid": self.record["cid"],
+            "inv": self.record["inv"],
+            "rid": self.record["plan"]["rid"],
+            "seal": self.record["seal"],
+            "source": "boot400.ndjson",
+        }
+
+    def summarize(self, *, snapshot=None, raw=None, generation=359):
+        return summarize_snapshot(
+            self.raw if raw is None else raw,
+            self.metadata() if snapshot is None else snapshot,
+            record=self.record, generation=generation,
+            align=self.align, domain="synthetic", verified=True,
+        )
+
+    def test_valid_snapshot_has_observer_and_client_evidence(self):
+        result = self.summarize()
+        self.assertEqual(result["scope"], "observer_evidence_only")
+        self.assertTrue(result["retained_complete"])
+        self.assertFalse(result["tail_unknown"])
+        self.assertEqual(set(result["observer_phases"]["inner_analysis"]["phases"]),
+                         {"prefill", "decode", "mixed"})
+        self.assertNotIn("measurements", result)
+
+    def test_trailing_bytes_forces_unknown_tail_not_failure(self):
+        snapshot = dict(self.metadata(), trailing_bytes=7)
+        result = self.summarize(snapshot=snapshot)
+        self.assertFalse(result["retained_complete"])
+        self.assertTrue(result["tail_unknown"])
+        self.assertEqual(set(result["observer_phases"]["inner_analysis"]["phases"]),
+                         {"prefill", "decode", "mixed"})
+
+    def test_length_and_hash_substitution_are_rejected(self):
+        with self.assertRaises(ValueError):
+            self.summarize(snapshot=dict(self.metadata(), bytes=1))
+        with self.assertRaises(ValueError):
+            self.summarize(snapshot=dict(self.metadata(), sha256="0" * 64))
+
+    def test_activation_mismatch_is_rejected(self):
+        with self.assertRaises(ValueError):
+            self.summarize(snapshot=dict(self.metadata(), cid="other"))
+        with self.assertRaises(ValueError):
+            self.summarize(snapshot=dict(self.metadata(), inv="other"))
+        with self.assertRaises(ValueError):
+            self.summarize(snapshot=dict(self.metadata(), seal="other"))
+        with self.assertRaises(ValueError):
+            self.summarize(snapshot=dict(self.metadata(), rid="other"))
+
+    def test_header_substitution_is_rejected(self):
+        snapshot = self.metadata()
+        snapshot["header"] = dict(snapshot["header"], origin_monotonic_ns=2)
+        with self.assertRaises(ValueError):
+            self.summarize(snapshot=snapshot)
+
+    def test_bool_and_float_generation_are_not_accepted_as_one(self):
+        for generation in (True, 1.0):
+            with self.subTest(generation=generation):
+                snapshot = self.metadata()
+                snapshot["header"] = dict(snapshot["header"], generation=generation)
+                with self.assertRaises(ValueError):
+                    self.summarize(snapshot=snapshot)
+
+    def test_bool_and_float_snapshot_origin_are_rejected(self):
+        for origin in (True, 1.0):
+            with self.subTest(origin=origin):
+                snapshot = self.metadata()
+                snapshot["header"] = dict(snapshot["header"],
+                                          origin_monotonic_ns=origin)
+                with self.assertRaises(ValueError):
+                    self.summarize(snapshot=snapshot)
+
+    def test_missing_end_remains_incomplete(self):
+        raw = b"".join(line.encode("ascii") + b"\n" for line in self.lines[:-1])
+        snapshot = dict(self.metadata(), bytes=len(raw),
+                        sha256=hashlib.sha256(raw).hexdigest())
+        result = self.summarize(raw=raw, snapshot=snapshot)
+        self.assertFalse(result["retained_complete"])
+        self.assertTrue(result["tail_unknown"])
+
+    def test_raw_identifiers_are_not_emitted(self):
+        raw = json.dumps(self.summarize())
+        for field in BANNED:
+            with self.subTest(field=field):
+                self.assertNotIn(field, raw)
+
+    def test_cli_snapshot_mode(self):
+        payload = dict(seal="seal",
+                       activations={"OBS": ("container-OBS", "activation-OBS")},
+                       plans={"OBS": self.plans["OBS"]},
+                       records={"OBS": self.record}, verified=True, same_recipe=True,
+                       ndjson=self.lines, domain="synthetic", generation=359,
+                       snapshot=self.metadata())
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "input.json"
+            path.write_text(json.dumps(payload))
+            tool = ALIGN / "capture430" / "capture430.py"
+            result = subprocess.run(
+                [sys.executable, "-B", str(tool), str(path), "--snapshot",
+                 "--serial-source", SOURCE, "--service-source", SERVICE,
+                 "--align-source", str(ALIGN)], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["scope"], "observer_evidence_only")
 
 
 if __name__ == "__main__":

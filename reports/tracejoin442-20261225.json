@@ -1,0 +1,60 @@
+{
+  "schema": "neuro.tracejoin442.result.v1",
+  "task": "NEURO-TRACEJOIN442-20261225",
+  "source_event": "ASTRA-KIMI-NEURO-TRACEJOIN442-20261225-R1",
+  "date": "2026-12-25",
+  "status": "completed",
+  "scope": "isolated measure435 snapshot to CAPTURE430 observer adapter",
+  "adapter": {
+    "entry_point": "summarize_snapshot(raw, snapshot, record=..., generation=..., align=..., domain=..., verified=...)",
+    "cli_flag": "--snapshot",
+    "new_service": false,
+    "boot400_replacement": false,
+    "required_checks": [
+      "whole-line raw bytes and declared length",
+      "SHA-256 of complete raw bytes",
+      "source boot400.ndjson",
+      "exact bound header and independent strict types",
+      "activation cid/inv",
+      "operation seal and plan RID",
+      "positive integer generation and origin_monotonic_ns"
+    ],
+    "bool_and_float_generation_or_origin": "rejected",
+    "trailing_bytes": "producer-supplied only; nonzero forces retained_complete=false and tail_unknown=true",
+    "missing_normal_end": "incomplete",
+    "raw_identifiers_or_pair_score": false
+  },
+  "verification": {
+    "full_suite": {
+      "tests": 25,
+      "passed": 25,
+      "failed": 0
+    },
+    "default_without_optional_sources": {
+      "passed": 2,
+      "skipped": 23,
+      "failed": 0
+    },
+    "source_check": {
+      "command": "python3 -B tools/neuroctl.py source-check",
+      "passed": true
+    },
+    "independent_review": {
+      "reviewer": "agent-36",
+      "initial_blocker": "Python bool/float equality could pass snapshot-header generation or origin",
+      "resolution": "independent strict positive-int header checks and valid-raw counterexamples",
+      "final_blockers": 0
+    }
+  },
+  "not_established": [
+    "complete stream when trailing_bytes is nonzero",
+    "causal request attribution",
+    "GPU overlap",
+    "live-r43 behavior or admission"
+  ],
+  "external_effects": {
+    "kit1_or_live_capture_modified": false,
+    "model_service_users_or_hardware": false,
+    "github_actions": false
+  }
+}

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Compose serial417 client and observer evidence with a public whitelist."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -113,6 +114,10 @@ def summarize_observer(record, lines, *, generation, align, domain, verified):
     first = json.loads(records[0])
     if first.get("event") != "bound" or first.get("generation") != generation:
         raise ValueError("generation mismatch")
+    if type(first.get("generation")) is not int or first["generation"] <= 0:
+        raise ValueError("invalid bound generation")
+    if type(first.get("origin_monotonic_ns")) is not int or first["origin_monotonic_ns"] <= 0:
+        raise ValueError("invalid capture origin")
     if align is None or type(domain) is not str or not domain.strip():
         phase = {"status": "unknown", "attribution": "unknown"}
     else:
@@ -134,6 +139,51 @@ def summarize_observer(record, lines, *, generation, align, domain, verified):
     }
 
 
+def summarize_snapshot(raw, snapshot, *, record, generation, align, domain, verified):
+    if type(raw) is not bytes or not raw.endswith(b"\n"):
+        raise ValueError("snapshot must contain whole lines")
+    if type(snapshot.get("bytes")) is not int or snapshot["bytes"] != len(raw):
+        raise ValueError("snapshot length")
+    if snapshot.get("sha256") != hashlib.sha256(raw).hexdigest():
+        raise ValueError("snapshot digest")
+    if snapshot.get("source") != "boot400.ndjson":
+        raise ValueError("snapshot source")
+    if snapshot.get("cid") != record["cid"] or snapshot.get("inv") != record["inv"]:
+        raise ValueError("activation mismatch")
+    if snapshot.get("seal") != record["seal"]:
+        raise ValueError("operation mismatch")
+    if snapshot.get("rid") != record["plan"]["rid"]:
+        raise ValueError("request binding")
+    first = json.loads(raw.split(b"\n", 1)[0].decode("ascii"))
+    if set(first) != {"event", "state", "generation", "origin_monotonic_ns"}:
+        raise ValueError("bound schema")
+    if first.get("event") != "bound" or first.get("state") != "HOLD":
+        raise ValueError("bound state")
+    if (type(first.get("generation")) is not int or first["generation"] <= 0
+            or type(first.get("origin_monotonic_ns")) is not int
+            or first["origin_monotonic_ns"] <= 0):
+        raise ValueError("bound identity")
+    metadata_header = snapshot.get("header")
+    if not isinstance(metadata_header, dict) or set(metadata_header) != set(first):
+        raise ValueError("snapshot header schema")
+    if (type(metadata_header.get("generation")) is not int
+            or metadata_header["generation"] <= 0
+            or type(metadata_header.get("origin_monotonic_ns")) is not int
+            or metadata_header["origin_monotonic_ns"] <= 0):
+        raise ValueError("snapshot header identity")
+    if metadata_header != first:
+        raise ValueError("snapshot header")
+    if type(snapshot.get("trailing_bytes")) is not int or snapshot["trailing_bytes"] < 0:
+        raise ValueError("trailing bytes")
+    result = summarize_observer(record, raw.splitlines(), generation=generation,
+                                align=align, domain=domain, verified=verified)
+    result["retained_complete"] = (
+        result["retained_complete"] and snapshot["trailing_bytes"] == 0)
+    result["tail_unknown"] = (
+        snapshot["trailing_bytes"] > 0 or not result["retained_complete"])
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input", type=Path)
@@ -146,6 +196,7 @@ def main():
     parser.add_argument("--align-source", type=Path,
                         default=os.environ.get("NEURO_ALIGN_SOURCE"))
     parser.add_argument("--observer-only", action="store_true")
+    parser.add_argument("--snapshot", action="store_true")
     args = parser.parse_args()
     if args.serial_source:
         sys.path.insert(0, str(args.serial_source))
@@ -166,7 +217,17 @@ def main():
     payload = json.loads(args.input.read_text())
     if payload.get("domain") and analyze_client_window is None:
         raise ValueError("domain supplied without ALIGN416")
-    if args.observer_only:
+    if args.snapshot:
+        ndjson = payload.get("ndjson", [])
+        if isinstance(ndjson, str):
+            raw = ndjson.encode("ascii")
+        else:
+            raw = b"".join(line.encode("ascii") + b"\n" for line in ndjson)
+        result = summarize_snapshot(
+            raw, payload["snapshot"], record=payload["records"]["OBS"],
+            generation=payload["generation"], align=analyze_client_window,
+            domain=payload.get("domain"), verified=payload["verified"])
+    elif args.observer_only:
         result = summarize_observer(
             payload["records"]["OBS"], payload.get("ndjson", []),
             generation=payload["generation"], align=analyze_client_window,
