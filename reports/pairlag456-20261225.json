@@ -1,0 +1,46 @@
+{
+  "schema": "neuro.pairlag456.result.v1",
+  "task": "NEURO-PAIRLAG456-20261225",
+  "source_event": "ASTRA-KIMI-NEURO-PAIRLAG456-20261225-R1",
+  "date": "2026-12-25",
+  "status": "completed",
+  "scope": "optional grouped-threshold lag in pair-view",
+  "lag_analysis": {
+    "existing_comparator": "grouplag452.compare",
+    "parameter": "optional nonnegative integer tolerance_ns; bool rejected",
+    "output_when_absent": "unchanged",
+    "output_when_present": "group_lag with relative_to_start and relative_to_first_group",
+    "missing_groups_or_incomparable_cache": null,
+    "client_measurements_preserved": true,
+    "new_acceptance_threshold": false,
+    "individual_itl_or_causal_claim": false,
+    "cli": "--lag-ns",
+    "usage_source_independent_of_serial_source": true
+  },
+  "verification": {
+    "full_suite": {
+      "tests": 55,
+      "passed": 55,
+      "failed": 0
+    },
+    "default_without_optional_sources": {
+      "passed": 2,
+      "skipped": 53,
+      "failed": 0
+    },
+    "source_check": {
+      "command": "python3 -B tools/neuroctl.py source-check",
+      "passed": true
+    },
+    "independent_review": {
+      "reviewer": "agent-36",
+      "lag_blockers": 0,
+      "usage_source_path_fixed_and_rechecked": true
+    }
+  },
+  "external_effects": {
+    "kit1_or_live_configuration_modified": false,
+    "model_service_users_or_hardware": false,
+    "github_actions": false
+  }
+}

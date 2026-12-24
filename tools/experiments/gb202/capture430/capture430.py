@@ -185,7 +185,8 @@ def summarize_snapshot(raw, snapshot, *, record, generation, align, domain, veri
 
 
 def summarize_pairview(records, raw, snapshot, *, seal, activations, plans,
-                       generation, align, domain, verified, same_recipe):
+                       generation, align, domain, verified, same_recipe,
+                       tolerance_ns=None):
     import serial417
     result = serial417.captures(
         records, seal=seal, activations=activations, plans=plans,
@@ -208,6 +209,13 @@ def summarize_pairview(records, raw, snapshot, *, seal, activations, plans,
     result["observer_phases"] = phase
     result["retained_complete"] = complete
     result["tail_unknown"] = not complete
+    if tolerance_ns is not None:
+        import grouplag452
+        result["group_lag"] = grouplag452.compare(
+            records, seal=seal, activations=activations, plans=plans,
+            verified=verified, same_recipe=same_recipe,
+            tolerance_ns=tolerance_ns,
+        )
     return result
 
 
@@ -240,12 +248,20 @@ def main():
     parser.add_argument("--observer-only", action="store_true")
     parser.add_argument("--snapshot", action="store_true")
     parser.add_argument("--pair-view", action="store_true")
+    parser.add_argument("--lag-ns", type=int, default=None)
+    parser.add_argument("--usage-source", type=Path,
+                        default=os.environ.get("NEURO_USAGE237_SOURCE"))
     args = parser.parse_args()
     if args.serial_source:
         sys.path.insert(0, str(args.serial_source))
         live19 = args.live19_source or args.serial_source.parent / "live19"
         if live19.is_dir():
             sys.path.insert(0, str(live19))
+        usage = args.usage_source or args.serial_source.parent / "usage237"
+        if usage.is_dir():
+                sys.path.insert(0, str(usage))
+    if args.usage_source:
+        sys.path.insert(0, str(args.usage_source))
     if args.service_source:
         sys.path.insert(0, str(args.service_source))
     align_source = args.align_source or Path(__file__).resolve().parents[1]
@@ -278,7 +294,8 @@ def main():
                 seal=payload["seal"], activations=payload["activations"],
                 plans=payload["plans"], generation=generation,
                 align=analyze_client_window, domain=payload.get("domain"),
-                verified=payload["verified"], same_recipe=payload["same_recipe"])
+                verified=payload["verified"], same_recipe=payload["same_recipe"],
+                tolerance_ns=args.lag_ns)
         else:
             result = summarize_snapshot(
                 raw, payload["snapshot"], record=payload["records"]["OBS"],

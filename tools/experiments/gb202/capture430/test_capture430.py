@@ -27,7 +27,7 @@ def fixture():
                     prompt_tokens=371, completion_tokens=192,
                     answer_correct=True, assignment_match=True)
         plans[role] = plan
-        first = offset + 28
+        first = offset + (28 if role == "OBS" else 24)
         report = dict(plan, profile_sha256=PROFILE, content_sha256=CONTENT,
                       error=None, digest_match=True, ok=True, error_free=True,
                       http_status=200, max_tokens=192, finish_reason="length",
@@ -569,6 +569,120 @@ class PairView447Test(unittest.TestCase):
         self.assertEqual(output["scope"], "serial_acceptance_only")
         self.assertEqual(output["observer_phases"]["status"], "bounded")
         self.assertNotIn("measurements", output["observer_phases"])
+
+
+
+class PairLag456Test(PairView447Test):
+    def setUp(self):
+        super().setUp()
+        sys.path.insert(0, str(Path(SOURCE).parent / "usage237"))
+        self.records["Q"]["event"]["report"]["cached_tokens"] = 0
+
+    def summarize(self, *, raw="keep", snapshot="keep", tolerance_ns=None):
+        return summarize_pairview(
+            self.records,
+            self.raw if raw == "keep" else raw,
+            self.snapshot if snapshot == "keep" else snapshot,
+            seal="seal", activations=self.activations, plans=self.plans,
+            generation=359, align=self.align, domain="synthetic",
+            verified=True, same_recipe=True, tolerance_ns=tolerance_ns,
+        )
+
+    def test_optional_lag_matches_existing_grouplag(self):
+        result = self.summarize(tolerance_ns=1)
+        start = result["group_lag"]["relative_to_start"]
+        first = result["group_lag"]["relative_to_first_group"]
+        self.assertEqual(start["compare"], {
+            "total": 192, "max_lag_ns": 4, "max_lead_ns": 0,
+            "late_count": 64, "lag_area_ns": 256,
+        })
+        self.assertEqual(start["run_lag"], (1, 64, 192))
+        self.assertEqual(first["compare"]["max_lead_ns"], 4)
+        self.assertEqual(first["run_lag"], (0, 0, 0))
+
+    def test_no_tolerance_leaves_output_unchanged(self):
+        result = self.summarize()
+        self.assertNotIn("group_lag", result)
+
+    def test_middle_lag_with_same_first_and_end(self):
+        self.record["event"]["report"].update(
+            chunk_ns=[28, 33, 42],
+            usage_samples=[[18, 0], [28, 64], [33, 136], [42, 192]],
+        )
+        result = self.summarize(tolerance_ns=0)
+        self.assertEqual(result["group_lag"]["relative_to_start"], {
+            "compare": {"total": 192, "max_lag_ns": 4, "max_lead_ns": 2,
+                        "late_count": 64, "lag_area_ns": 256},
+            "run_lag": (1, 64, 256),
+        })
+        self.assertEqual(result["group_lag"]["relative_to_first_group"], {
+            "compare": {"total": 192, "max_lag_ns": 0, "max_lead_ns": 6,
+                        "late_count": 0, "lag_area_ns": 0},
+            "run_lag": (0, 0, 0),
+        })
+
+    def test_different_group_sizes_and_counts(self):
+        self.record["event"]["report"].update(
+            content_first_ns=24, chunk_ns=[24, 42],
+            usage_samples=[[18, 0], [24, 80], [42, 192]],
+        )
+        for series in self.summarize(tolerance_ns=0)["group_lag"].values():
+            self.assertEqual(series["compare"], {
+                "total": 192, "max_lag_ns": 7, "max_lead_ns": 11,
+                "late_count": 56, "lag_area_ns": 392,
+            })
+            self.assertEqual(series["run_lag"], (81, 136, 392))
+
+    def test_missing_groups_and_incomparable_cache_return_none(self):
+        self.record["event"]["report"]["usage_samples"] = []
+        self.assertIsNone(self.summarize(tolerance_ns=0)["group_lag"])
+        self.records["Q"]["event"]["report"]["cached_tokens"] = 256
+        result = self.summarize(tolerance_ns=0)
+        self.assertIsNone(result["observer_minus_q"])
+        self.assertIsNone(result["group_lag"])
+        self.assertIn("ttfc_ns", result["measurements"]["OBS"])
+
+    def test_bool_tolerance_is_rejected(self):
+        with self.assertRaises(ValueError):
+            self.summarize(tolerance_ns=True)
+
+    def test_cli_lag_flag_and_default_shape(self):
+        payload = dict(seal="seal", activations=self.activations, plans=self.plans,
+                       records=self.records, verified=True, same_recipe=True,
+                       ndjson=self.lines, domain="synthetic", generation=359,
+                       snapshot=self.snapshot)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "input.json"
+            path.write_text(json.dumps(payload))
+            tool = ALIGN / "capture430" / "capture430.py"
+            result = subprocess.run(
+                [sys.executable, "-B", str(tool), str(path), "--pair-view",
+                 "--lag-ns", "0", "--serial-source", SOURCE,
+                 "--service-source", SERVICE, "--align-source", str(ALIGN)],
+                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        output = json.loads(result.stdout)
+        self.assertIn("relative_to_start", output["group_lag"])
+        self.assertNotIn("tolerance_ns", result.stdout)
+
+    def test_cli_usage_source_does_not_require_serial_source_flag(self):
+        payload = dict(seal="seal", activations=self.activations, plans=self.plans,
+                       records=self.records, verified=True, same_recipe=True,
+                       ndjson=self.lines, domain="synthetic", generation=359,
+                       snapshot=self.snapshot)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "input.json"
+            path.write_text(json.dumps(payload))
+            tool = ALIGN / "capture430" / "capture430.py"
+            environment = dict(os.environ, PYTHONPATH=os.pathsep.join((SOURCE, SERVICE)))
+            environment.pop("NEURO_SERIAL417_SOURCE", None)
+            result = subprocess.run(
+                [sys.executable, "-B", str(tool), str(path), "--pair-view",
+                 "--lag-ns", "0", "--usage-source", str(Path(SOURCE).parent / "usage237"),
+                 "--service-source", SERVICE, "--align-source", str(ALIGN)],
+                capture_output=True, text=True, env=environment)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("relative_to_start", json.loads(result.stdout)["group_lag"])
 
 
 if __name__ == "__main__":
