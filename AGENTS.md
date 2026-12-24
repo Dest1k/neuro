@@ -15,6 +15,23 @@ prototypes in parallel without a review gate. Gigachad develops and measures
 between windows. Prepare independent work before Gigachad becomes unavailable
 during inference restarts and tests. Keep the hardware program moving.
 
+Dest's immediate priority is a live four-GPU r43/1214 comparison with the
+passive observer. Start with the normal C service and a reversible observer
+configuration. Use the smallest change that works. Reuse existing protections
+and remove duplicate checks and intermediate states. No general orchestrator
+is required. Preserve the verified C instance and prevent competing starts.
+Before limiting access, verify independent automatic return on control loss.
+Use the normal maintenance notice and confirm real model responses after
+switching or returning. Keep hardware, identity, data and access protections.
+
+A receipt records delivery only. For verified engineering work under the
+current assignment, continue from the actual effect. If a necessary recovery
+step is missing, Sol implements it with access open where possible. Report
+the concrete effect or blocker through the existing channel. Never repeat an
+uncertain operation. As soon as ready, run the observer, report actual
+prefill and decode plus matched service impact and proceed to controlled
+joint trials. No wait for background studies or another owner decision.
+
 Reversible inference changes needed for controlled NEURO experiments are
 authorized, including vLLM MoET settings and startup, plugins, observers, IPC,
 engine and wrapper patches, containers, configuration switches and managed
