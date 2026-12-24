@@ -1,0 +1,77 @@
+{
+  "sender_clock": "monotonic",
+  "guest_clock": "boottime",
+  "origins": "first call start and first guest mark independently",
+  "unit": "ns",
+  "boot_id_checked": false,
+  "calls": [
+    {
+      "i": 1,
+      "input_bytes": 40108,
+      "output_bytes": 157,
+      "sender": {
+        "call_begin": 0,
+        "spawn_begin": 1483106,
+        "spawn_end": 2895611,
+        "call_end": 3286147150,
+        "stdin_end": 3448013,
+        "stdout_first": 3256285438
+      },
+      "guest": {
+        "begin_ns": 0,
+        "end_ns": 3238
+      }
+    },
+    {
+      "i": 2,
+      "input_bytes": 12132,
+      "output_bytes": 157,
+      "sender": {
+        "call_begin": 3503506367,
+        "spawn_begin": 3504875772,
+        "spawn_end": 3506178677,
+        "call_end": 12316306486,
+        "stdin_end": 3506390177,
+        "stdout_first": 12273566125
+      },
+      "guest": {
+        "begin_ns": 7911058195,
+        "end_ns": 7911061595
+      }
+    },
+    {
+      "i": 3,
+      "input_bytes": 12132,
+      "output_bytes": 157,
+      "sender": {
+        "call_begin": 12529019885,
+        "spawn_begin": 12530490690,
+        "spawn_end": 12532156897,
+        "call_end": 15812006823,
+        "stdin_end": 12532361097,
+        "stdout_first": 15782384211
+      },
+      "guest": {
+        "begin_ns": 12524086725,
+        "end_ns": 12524094709
+      }
+    },
+    {
+      "i": 4,
+      "input_bytes": 40108,
+      "output_bytes": 157,
+      "sender": {
+        "call_begin": 16026322528,
+        "spawn_begin": 16027789933,
+        "spawn_end": 16029155739,
+        "call_end": 18319827747,
+        "stdin_end": 16029815341,
+        "stdout_first": 18292923746
+      },
+      "guest": {
+        "begin_ns": 15035500390,
+        "end_ns": 15035504265
+      }
+    }
+  ]
+}
