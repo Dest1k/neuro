@@ -230,6 +230,14 @@ fixture for this screen. Never reconstruct individual token times from DSpark.
   maxima. The ACK stamp precedes writing the record. A cancelled rank can
   still set this maximum. `ranks_with_work` lists confirmed callback
   returns separately from tile counts, device overlap or pool acceptance.
+* [fanout449.summarize](fanout449.py) checks all eight publisher writes
+  for a complete one-pulse run. For each selected rank it matches grant
+  and HOLD to the recorded commands and splits revoke-to-ACK time into
+  time to begin sending HOLD, time from send start to worker observation
+  and time from observation to the ACK stamp. The worker may see a command
+  before the write returns. In a synthetic four-rank cancellation with
+  the real publisher the last ACK took 15 ns (10 + 3 + 2), with no
+  confirmed work. A partial or uncertain send has no aggregate here.
 * `overlap359` bounds verified local tiles inside a separately established
   decode interval, and reports whole elapsed TH/s including pauses. Keep
   cancelled, stale or duplicate work out of the verified totals.
