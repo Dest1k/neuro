@@ -1,6 +1,6 @@
 # NEURO
 
-## Active program · NEURO / LIVE19 / SHARE235 · Dest · 24 December 2026
+## Active program · NEURO / LIVE19 / SHARE235 · Dest · 25 December 2026
 
 This direct decision applies until Dest explicitly revokes it, including
 overnight, after compaction and across sessions. It supersedes conflicting
@@ -10,10 +10,26 @@ decision at entry. Direct STOP prevails. Preserve unrelated restrictions,
 history, spent grants, single writers and event-driven work. No GOAL or Actions.
 
 Astra leads architecture, integration, experimental design and publication.
-Sol alone operates Gooxi and Spark. Kimi (Khan) critiques independently and
-prototypes in parallel without a review gate. Gigachad develops and measures
-between windows. Prepare independent work before Gigachad becomes unavailable
-during inference restarts and tests. Keep the hardware program moving.
+Dest transfers all of Sol's NEURO operating authority to Astra, including
+Gooxi, Spark, gateways, inference, maintenance, trials and recovery. Sol
+finishes or hands over any operation in progress. Astra assumes exclusive
+control after confirming release against the journal and actual effects.
+One operator at a time. Astra handles operational questions for NEURO.
+Until the weekly allowance resets Sol is in strategic reserve, with no
+routine work, automatic wakes, research or review. Involve him only for
+critical issues the team cannot resolve. A reset never grants concurrent
+control. Older instructions naming Sol designate the operator role.
+
+Kimi (Khan) independently critiques, implements and tests alternatives
+in parallel without a review gate. Gigachad develops, tests and analyses
+between windows. Collect needed work before a switch. Exclude these jobs
+from control measurements. Recovery and continuation must work even when
+Gigachad is unavailable.
+
+LIVE19 uses a ten-second upper bound from the original control timestamp
+for new matched client, gateway and operator builds. Proceed immediately
+when ready. Keep immediate revocation, spent IDs, hardware freshness,
+accepted delivery and automatic return independent of this limit.
 
 Dest's immediate priority is a live four-GPU r43/1214 comparison with the
 passive observer. Start with the normal C service and a reversible observer
@@ -26,7 +42,7 @@ switching or returning. Keep hardware, identity, data and access protections.
 
 A receipt records delivery only. For verified engineering work under the
 current assignment, continue from the actual effect. If a necessary recovery
-step is missing, Sol implements it with access open where possible. Report
+step is missing, Astra implements it with access open where possible. Report
 the concrete effect or blocker through the existing channel. Never repeat an
 uncertain operation. As soon as ready, run the observer, report actual
 prefill and decode plus matched service impact and proceed to controlled
@@ -54,7 +70,7 @@ Never infer per-token ITL from grouped output or substitute estimates for
 missing measurements in final acceptance. Review December 17–19 evidence
 before repeating any prior study. Require a new testable hypothesis.
 
-Astra and Sol choose the count, dates and durations of justified windows.
+Astra chooses the count, dates and durations of justified windows.
 There is no universal maintenance time limit. Set a finite deadline for each
 operation from actual preparation, drain, switching, weight loading, compilation,
 warmup, tests, verification and a sufficient full recovery reserve. Prepare
@@ -107,7 +123,7 @@ Each operation includes its own protected recovery interval.
    SRBMiner. No permanent replacement.
 4. Restore immediately on finish or failure. Verify access, inference,
    protections and normal miner management. Preserve evidence and spent
-   state. Sol removes only verified, unused temporary artifacts of this run
+   state. Astra removes only verified, unused temporary artifacts of this run
    and releases its own inflight link after checking the effect.
 
 Keep only checks preventing concrete harm to service, hardware, data,

@@ -565,3 +565,43 @@ and actual route response. Never replay a command with an unknown outcome.
 Budget both 90-second service phases and margin separately from the cold
 model recovery reserve. Independent return on control loss still needs
 demonstration before restricting access.
+
+### Transfer and control timing · 25 December
+
+Sol released the site after a single isolated service restart. The
+initiator exited after the exchange, the command reply was discarded
+and the resident had no event subscription. The test recorded a new
+activation, process, generation and socket owner. The old process still
+answered after the file exchange. The test used no model requests and
+removed the temporary services. The live inference gateway stayed on C.
+
+Astra checked the operator ledger and acquired the exclusive guest lock.
+The normal model was running with its saved pin at generation 57, access
+was open and OBS remained created. The operator check made no changes.
+The isolated restart does not establish a working end-to-end return yet.
+
+For the next matched build, [the client and temporary gateway](../window238/handoff425.py)
+share one absolute ten-second handoff limit. Apply the gateway edit to
+ABORT420 so the temporary image retains cancellation evidence. Applying
+it to C would omit that evidence. The builder rejects C and mixed builds.
+The normal C image stays unchanged.
+
+[The operator](../window238/operator425.py) uses the original BOOTTIME
+stamp and proceeds immediately when ready. The body must finish sending
+strictly before the marker. Expiry never extends an earlier safety cutoff.
+A review in LIMITS426 caught a dependency on the old marker plus 17 seconds.
+The overall exchange still ends at the earlier of the outer deadline and
+stamp plus 20 seconds. The client leaves one second for exit. The marker
+does not truncate delivery of an accepted request. Revocation, hardware
+freshness, drain, spent IDs and independent recovery remain separate.
+
+The offline tests passed at three and four seconds and just before ten,
+and rejected exact expiry, revocation and an earlier cutoff. They used
+sealed inputs and simulated time. Neither model overhead nor the actual
+live handoff duration has been measured by these tests.
+
+[PHASECOST431](phasecost431.py) partitions client time from start through
+close and computes unused handoff time at the **end** of the body send.
+[FLOW428](flow428.py) summarizes contiguous intervals of guaranteed device
+overlap. A gap means overlap was unconfirmed. A missing rank cannot establish
+a four-way interval. Neither metric measures work credited by the pool.
