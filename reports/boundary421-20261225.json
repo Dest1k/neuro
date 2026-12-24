@@ -1,0 +1,58 @@
+{
+  "schema": "neuro.boundary421.result.v1",
+  "task": "NEURO-BOUNDARY421-20261225",
+  "source_event": "ASTRA-KIMI-NEURO-BOUNDARY421-20261225-R1",
+  "date": "2026-12-25",
+  "status": "completed",
+  "scope": "source-backed authorization counterexample and minimal decomposition",
+  "gap_eliminated_by_relocation": false,
+  "counterexample": {
+    "sequence": "early independent permit, mandatory revoke, body write",
+    "early_permit_safe": false,
+    "required_action": "fresh after-HTTP-100 revalidation; the synchronous dependency remains"
+  },
+  "additional_race": {
+    "sequence": "callback returns true, revoke, B send",
+    "required_action": "final validation and the single B send must be one admission-owned critical section"
+  },
+  "minimal_alternative": {
+    "stock_gateway_replaced": false,
+    "new_orchestrator": false,
+    "move_before_http100": [
+      "exact RID and body digest",
+      "activation identity",
+      "held generation",
+      "immutable profile checks"
+    ],
+    "keep_synchronous_after_http100": [
+      "strict now < stamp + 3s with the original marker",
+      "same activation and held generation",
+      "protect=True",
+      "body(rid, hold)=True",
+      "one-time allowance consumed atomically with one B send"
+    ],
+    "before_B_failure": "nothing released",
+    "revoke_before_B": "release forbidden",
+    "after_B_uncertainty": "reconcile actual job and Q; never infer cancellation/delivery or replay RID",
+    "q_response_check_replaced": false,
+    "abort420_reimplemented": false,
+    "latency_improvement_established": false
+  },
+  "verification": {
+    "source_check": {
+      "command": "python3 -B tools/neuroctl.py source-check",
+      "passed": true
+    },
+    "independent_review": {
+      "reviewer": "agent-36",
+      "counterexample_confirmed": true,
+      "atomic_check_and_B_required": true,
+      "blockers": 0
+    }
+  },
+  "external_effects": {
+    "model_service_install_or_live_configuration": false,
+    "stock_gateway_replaced": false,
+    "github_actions": false
+  }
+}
