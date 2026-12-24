@@ -1,0 +1,74 @@
+{
+  "b39": {
+    "audit_ns": 81075893,
+    "until_fresh_ns": 9827233,
+    "fresh_ns": 170936636,
+    "until_grant_ns": 2504391,
+    "grant_to_first_ns": [
+      17947829,
+      26190085,
+      16748089,
+      25891200
+    ]
+  },
+  "b40": {
+    "audit_ns": 82195561,
+    "until_fresh_ns": 11620651,
+    "fresh_ns": 172367980,
+    "until_grant_ns": 3652975,
+    "grant_to_first_ns": [
+      22931767,
+      18582281,
+      22717341,
+      21892640
+    ]
+  },
+  "b41": {
+    "audit_ns": 85966399,
+    "until_fresh_ns": 11398260,
+    "fresh_ns": 172878867,
+    "until_grant_ns": 2558800,
+    "grant_to_first_ns": [
+      27263538,
+      28621067,
+      28375038,
+      25421133
+    ]
+  },
+  "b44": {
+    "audit_ns": 86016083,
+    "until_fresh_ns": 14529811,
+    "fresh_ns": 172428654,
+    "until_grant_ns": 3694866,
+    "grant_to_first_ns": [
+      28878854,
+      19118982,
+      21383429,
+      20266029
+    ]
+  },
+  "b45": {
+    "audit_ns": 89513818,
+    "until_fresh_ns": 13841302,
+    "fresh_ns": 171137713,
+    "until_grant_ns": 2637765,
+    "grant_to_first_ns": [
+      27429836,
+      26676802,
+      26367211,
+      23072709
+    ]
+  },
+  "b47": {
+    "audit_ns": 88491548,
+    "until_fresh_ns": 10255387,
+    "fresh_ns": 173952881,
+    "until_grant_ns": 3731099,
+    "grant_to_first_ns": [
+      18022287,
+      22806127,
+      28796029,
+      30296307
+    ]
+  }
+}
