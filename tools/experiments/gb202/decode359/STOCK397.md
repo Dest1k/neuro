@@ -191,6 +191,38 @@ a delayed registry completion, a bad answer followed by Q, and rejection
 of a changed service process. The host tests used fake I/O. No live model
 or independent site return was established by this replay.
 
+### One client during the stock switch
+
+[Client415](client415.py) connects the existing HTTP transport to the
+body callback of Service414. Use the already frozen entry, the absolute
+operation cutoff and the separate short HTTP marker deadline. Pass the
+existing client socket, serialized bytes and verified HOLD function.
+
+```python
+request = Client(entry, until_ns, marker_until_ns)
+report = request.run(exchange, handle, headers, payload, hold, body)
+```
+
+The client checks the planned request ID and payload digest before
+writing. The transport must parse a complete HTTP 100. Only then can
+`hold(interim_ns)` and `body(rid, True)` approve sending the body. If
+the client is a child process, use the existing handoff to call the
+witness in the parent. A forked copy cannot advance the parent's state.
+Before exchange takes ownership, the caller closes any rejected handle.
+After transfer, exchange closes it. A failed or ambiguous call spends
+the client. The operator ledger still owns cross-process deduplication.
+
+The return value is the transport report only. The operator independently
+checks the real process exit and the additional service evidence for
+Service414. Do not infer model readiness from a successful HTTP exchange.
+
+[Eleven local tests](test_client415.py) passed with `NEURO_SERVICE_SOURCE`
+pointing to the private service copy. Three used the unchanged client
+parser on an in-memory stream. A partial HTTP 100 and a denied HOLD
+both prevented the body. A fragmented HTTP 100 followed by loss of the
+model response sent the body once and rejected reuse. No site traffic,
+hardware measurement or service restart occurred in these cases.
+
 ## SLICETIME403 integration result
 
 On December 24 Astra checked [the submitted parser](https://github.com/Dest1k/neuro/commit/3a78eb308f9b6eacff970be9974ad757c13e6379)
