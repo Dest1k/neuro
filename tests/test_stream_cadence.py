@@ -50,6 +50,7 @@ class CadenceTests(unittest.TestCase):
         )
         burst = self.measure(
             [Release("a", 0, 4, 4)], end_ns=4, expected_amount=4,
+            source="usage_tokens",
         )
         self.assertEqual(uniform["prefix_deficit_amount_ns"], 10)
         self.assertEqual(burst["prefix_deficit_amount_ns"], 16)
@@ -58,6 +59,25 @@ class CadenceTests(unittest.TestCase):
         self.assertEqual(uniform["max_stall_ns"], 1)
         self.assertEqual(burst["max_stall_ns"], 4)
         self.assertNotIn("server_itl_ms", uniform)
+
+    def test_usage_tokens_are_deltas_not_raw_cumulative_counts(self):
+        raw = [Release("a", 0, 1, 1), Release("a", 1, 2, 3)]
+        with self.assertRaises(ValueError):
+            self.measure(raw, end_ns=2, expected_amount=3, source="usage_tokens")
+        deltas = [Release("a", 0, 1, 1), Release("a", 1, 2, 2)]
+        result = self.measure(deltas, end_ns=2, expected_amount=3, source="usage_tokens")
+        self.assertEqual(result["prefix_deficit_amount_ns"], 5)
+
+    def test_prefix_deficit_matches_discrete_integral_with_nonzero_start(self):
+        result = self.measure(
+            [Release("a", 0, 20, 0), Release("a", 1, 30, 2),
+             Release("a", 2, 50, 0), Release("a", 3, 70, 2)],
+            start_ns=10, end_ns=90, expected_amount=4,
+        )
+        direct = 20 * 4 + 40 * 2 + 20 * 0
+        self.assertEqual(result["prefix_deficit_amount_ns"], direct)
+        self.assertEqual(result["prefix_deficit_fraction"], .5)
+        self.assertEqual(result["max_stall_ns"], 40)
 
     def test_single_event_has_no_p99(self):
         result = self.measure([Release("a", 0, 20, 64)])

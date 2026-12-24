@@ -7,7 +7,7 @@ class Release:
     attempt: str
     sequence: int
     time_ns: int
-    amount: int  # New finalized tokens OR visible characters, never both.
+    amount: int  # New finalized/usage tokens OR visible characters, never both.
 
 
 def describe(releases, *, attempt, source, start_ns, end_ns, expected_events,
@@ -15,13 +15,13 @@ def describe(releases, *, attempt, source, start_ns, end_ns, expected_events,
     """Retain gaps between positive releases. Zero-size events do not end stalls.
 
     Supply a separate closed count and total to detect truncation. Collect
-    engine groups and client text independently under the same opaque key.
-    No clock conversion and no interpolation of group timestamps.
+    engine groups, client usage increments and client text independently under the same
+    opaque key. No clock conversion and no interpolation of group timestamps.
     """
     def uint(v):
         return type(v) is int and 0 <= v < 2**63
 
-    if (source not in ("engine_groups", "visible_text") or not isinstance(attempt, str)
+    if (source not in ("engine_groups", "usage_tokens", "visible_text") or not isinstance(attempt, str)
             or not attempt or not all(uint(v) for v in (
                 start_ns, end_ns, expected_events, expected_amount, stall_ns))
             or end_ns <= start_ns or not expected_events or not expected_amount or not stall_ns):
@@ -55,7 +55,7 @@ def describe(releases, *, attempt, source, start_ns, end_ns, expected_events,
     deficit = expected_amount * horizon - sum(
         amount * (end_ns - stamp) for stamp, amount in zip(times, sizes)
     )
-    return dict(source=source, unit="tokens" if source == "engine_groups" else "characters",
+    return dict(source=source, unit="characters" if source == "visible_text" else "tokens",
                 event_count=count, empty_events=count-len(times), releases=len(times),
                 release_sizes=sizes, time_to_first_ns=times[0]-start_ns,
                 tail_ns=end_ns-times[-1], span_ns=span, gaps_ns=gaps,
