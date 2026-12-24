@@ -65,6 +65,25 @@ arms. The trial phase minima across devices were 6,787 MiB for clean inference
 and 6,193 MiB with Kraken on GPU0 using full yield. These are historical
 measurements under different workloads.
 
+On 24 December [PAIR329, leg B64](../window238/PAIR329.md) used two short
+parallel requests with full yield. Its CPU observer tracked each Kraken
+worker separately. The table covers only samples with that worker present.
+
+| GPU | Observations | Minimum free MiB | Peak context MiB |
+|---|---:|---:|---:|
+| 0 | 2,792 | 6,193 | 588 |
+| 1 | 2,793 | 6,193 | 588 |
+| 2 | 2,793 | 6,193 | 588 |
+| 3 | 2,791 | 6,193 | 588 |
+
+The full B64 window closed at 13:25 MSK. Its 2,940 board samples gave a
+whole-window minimum of 5,642 MiB per card including stock operation. The
+held phase had a 6,787 MiB minimum across devices. The window evidence
+pinned by [PAIR342](../window238/pair342.py) binds worker SHA-256
+`04746392acadca9f3ca5ae57eea0e1b507e7b102771cacee3d738a6f428ecfef`.
+This short-input run did not measure simultaneous decode or repeat the
+million-token workload.
+
 For a current decision use Sol's live readings by rank. Bind each sample to
 the running configuration, GPU, time, load, observer and miner state. Keep
 the open-service snapshot separate from the minima and maximum sampling gaps
