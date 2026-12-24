@@ -19,6 +19,18 @@ def checks(**changes):
     return result
 
 
+TRACES = (
+    dict(name="b52", fresh=107245571, ready=173565968, frame=173653124,
+         synthetic_until=190000000,
+         writes=((185834093, 185903566), (185912775, 185941693),
+                 (185946604, 185968566), (185972080, 185992133))),
+    dict(name="b53", fresh=133637649, ready=199914976, frame=199969347,
+         synthetic_until=214000000,
+         writes=((212853856, 212927473), (212937845, 212970409),
+                 (212976149, 213028356), (213033056, 213058625))),
+)
+
+
 class ResumeModelTests(unittest.TestCase):
     def snapshot(self, **changes):
         values = dict(generation=7, fresh_enter_ns=10_000 * MS,
@@ -31,10 +43,16 @@ class ResumeModelTests(unittest.TestCase):
         return {"0": [355 * MS, 356 * MS], "1": [357 * MS, 358 * MS],
                 "2": [359 * MS, 360 * MS], "3": [361 * MS, 362 * MS]}
 
+    def trace(self, trace):
+        return dict(writes={str(index): list(write)
+                            for index, write in enumerate(trace["writes"])},
+                    fresh_begin_ns=trace["fresh"], ready_ns=trace["ready"],
+                    frame_begin_ns=trace["frame"], hold_begin_ns=0)
+
     def resume(self, snapshot=None, **changes):
         values = dict(
             snapshot=snapshot or self.snapshot(), ranks=("0", "1", "2", "3"),
-            writes=self.writes(), frame_begin_ns=180 * MS,
+            writes=self.writes(), frame_begin_ns=355 * MS,
             fresh_begin_ns=200 * MS, ready_ns=355 * MS, hold_begin_ns=100 * MS,
             until_ns=400 * MS, generation=7, current_fingerprint="full-state-A",
             checks=checks())
@@ -62,16 +80,13 @@ class ResumeModelTests(unittest.TestCase):
                 with self.subTest(rank=rank, lo=lo, hi=hi):
                     writes = self.writes()
                     writes[rank] = [lo, hi]
-                    self.assertFalse(self.resume(writes=writes,
-                        frame_begin_ns=200 * MS, until_ns=500 * MS))
+                    self.assertFalse(self.resume(writes=writes, until_ns=500 * MS))
 
-    def test_new_publication_begin_deadline_is_independent(self):
-        self.assertTrue(self.resume(until_ns=500 * MS))
-        for lo, hi in ((379 * MS, 380 * MS), (380 * MS, 381 * MS)):
-            with self.subTest(lo=lo, hi=hi):
-                writes = self.writes()
-                writes["3"] = [lo, hi]
-                self.assertFalse(self.resume(writes=writes, until_ns=500 * MS))
+    def test_publication_frame_follows_ready_and_precedes_writes(self):
+        self.assertTrue(self.resume())
+        with self.assertRaises(ValueError):
+            self.resume(frame_begin_ns=354 * MS)
+        self.assertFalse(self.resume(frame_begin_ns=356 * MS))
 
     def test_hold_ttl_is_independent_of_freshness_and_publication(self):
         writes = self.writes()
@@ -93,7 +108,7 @@ class ResumeModelTests(unittest.TestCase):
                     writes = {rank: [lo + offset, hi + offset]
                               for rank, (lo, hi) in self.writes().items()}
                     self.assertTrue(self.resume(snapshot=snapshot, writes=writes,
-                        frame_begin_ns=180 * MS + offset,
+                        frame_begin_ns=355 * MS + offset,
                         fresh_begin_ns=200 * MS + offset, ready_ns=355 * MS + offset,
                         hold_begin_ns=100 * MS + offset, until_ns=400 * MS + offset))
 
@@ -119,14 +134,33 @@ class ResumeModelTests(unittest.TestCase):
                       359 * MS, 360 * MS, 361 * MS, 400 * MS)).__next__
         with self.assertRaises(ValueError):
             publish(ranks, writers, SimpleNamespace(permille=1000, reason="test"),
-                    7, 180 * MS, 380 * MS, ticks, close)
+                    7, 355 * MS, 400 * MS, ticks, close)
         close.assert_called_once_with()
         observed = self.writes()
         del observed["3"]
         self.assertFalse(self.resume(writes=observed))
 
-    def test_ready_must_precede_every_positive_write(self):
-        self.assertFalse(self.resume(ready_ns=357 * MS))
+    def test_b52_b53_have_ready_before_publication_begin(self):
+        for trace in TRACES:
+            with self.subTest(trace=trace["name"]):
+                self.assertTrue(self.resume(**self.trace(trace),
+                                            until_ns=trace["synthetic_until"]))
+
+    def test_raw_traces_are_partial_without_until_or_ready(self):
+        for trace in TRACES:
+            with self.subTest(trace=trace["name"]):
+                known_deadline = min(trace["fresh"] + 200 * MS,
+                                     trace["frame"] + 200 * MS, 350 * MS)
+                self.assertTrue(all(hi < known_deadline
+                                    for lo, hi in trace["writes"]))
+                self.assertFalse(self.resume(**self.trace(trace), until_ns=None))
+        self.assertFalse(self.resume(ready_ns=None))
+        incomplete = self.trace(TRACES[0])
+        incomplete.update(ready_ns=None, until_ns=None)
+        self.assertFalse(self.resume(**incomplete))
+        self.assertFalse(self.resume(**self.trace(TRACES[0]),
+            snapshot=self.snapshot(after_fresh_end_ns=None),
+            until_ns=TRACES[0]["synthetic_until"]))
 
     def test_empty_fingerprints_are_rejected(self):
         for empty in ("", " ", None):

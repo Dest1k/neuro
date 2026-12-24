@@ -61,7 +61,7 @@ def resume_ready(snapshot, *, ranks, writes, frame_begin_ns, fresh_begin_ns,
         return False
     if any(type(value) is not int or value < 0 for value in perf_times):
         raise ValueError("invalid perf_counter bounds")
-    if not hold_begin_ns <= frame_begin_ns <= fresh_begin_ns <= ready_ns:
+    if not hold_begin_ns <= fresh_begin_ns <= ready_ns <= frame_begin_ns:
         raise ValueError("invalid publication clock order")
     if any(type(limit) is not int or limit <= 0
             for limit in (publish_limit_ns, ttl_ns)):
