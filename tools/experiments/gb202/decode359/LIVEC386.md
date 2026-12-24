@@ -236,3 +236,36 @@ local loops have no competing reader. Code generation and scheduling can
 affect both timings. Negative deltas do not establish an executor speedup.
 The trial gives no reason to delay a revoke check, change the live batch
 size or attribute the hardware throughput difference to accounting.
+
+### CACHELINE457 · Concurrent counter publication
+
+[Source](cacheline457.cpp) and [optimized loop timings](cacheline457.csv).
+On December 25 the local x86-64 CPU reported a 64-byte L1 data line.
+Four 16-byte Counter404 objects share one aligned span in the dense case.
+Each occupies its own 64-byte slot in the other layout. Each writer owns
+one counter and publishes (1, 2) 1,048,576 times after the common start.
+All 576 counter snapshots, including inactive zeros, matched across 24
+UBSan and 120 optimized cases.
+
+Build with GCC 15.2 and `-std=c++17 -pthread`. One checking run used
+`-O2 -fsanitize=undefined -fno-sanitize-recover=all`. Five `-O3` runs
+each produced six alternating pairs per writer count. The loop span is
+the latest finish minus the earliest start. The median paired ratio
+divides dense by separate within each pair before taking the median.
+
+| Writers | Median dense span | Median separate span | Median paired ratio | Shorter with separate slots |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 0.664 ms | 0.640 ms | 1.01 | 18/30 |
+| 4 | 4.881 ms | 0.872 ms | 5.57 | 30/30 |
+
+The four loops shared a positive wall-time intersection in both layouts
+in 28 of 30 pairs. The median ratio for that subset was 5.59. Including
+wake and join time gave 4.77 across all four-writer pairs. No processor
+affinity or hardware counters were used. Wall-time intersection alone
+cannot prove simultaneous execution on separate cores.
+
+This supports spacing out independently updated counters if a shared
+array is used. The production engine uses EngineStats with compute and
+network threads. It has no such four-writer Counter404 array. The
+experiment establishes no change in GPU throughput, pool credit or
+inference performance.
