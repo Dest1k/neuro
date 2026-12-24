@@ -11,4 +11,4 @@ requires-python = ">=3.11"
 bridge244 = "bridge244_plugin:BridgeStatLogger"
 
 [tool.setuptools]
-py-modules = ["bridge244", "bridge244_plugin", "shadow254", "collect257"]
+py-modules = ["bridge244", "bridge244_plugin", "shadow254", "collect257", "callback260"]
