@@ -1,0 +1,149 @@
+{
+  "fast291": [
+    [
+      1,
+      true
+    ],
+    [
+      2,
+      true
+    ]
+  ],
+  "clock": "perf_counter_ns",
+  "origin": "first frame",
+  "unit": "ns",
+  "until_ns": 89489697172,
+  "fences": [
+    {
+      "marks": {
+        "epoch": 1,
+        "loops": 3,
+        "pause": [
+          72955659625,
+          72964034642,
+          72964070390,
+          72964073550,
+          72964082314,
+          72971104629,
+          73023232716,
+          73078320743,
+          73170492609,
+          73171677502
+        ],
+        "ready_ns": 9467408,
+        "still": [
+          73181402009,
+          73182221518,
+          73182232630,
+          73182235249,
+          73182238850,
+          73195712814,
+          73200721462,
+          73200762118
+        ]
+      },
+      "client": 1,
+      "handoff_ns": 73200762118,
+      "parts_ns": {
+        "lock": 9200305,
+        "witness": 59225,
+        "ready": 21498371,
+        "bridge": 52128087,
+        "progress": 45620619,
+        "pause_audit": 92171866,
+        "fenced": 1184893,
+        "between": 9724507,
+        "still_audit": 13473964,
+        "group": 40656
+      }
+    },
+    {
+      "marks": {
+        "epoch": 2,
+        "loops": 3,
+        "pause": [
+          73206401295,
+          73206404156,
+          73206411244,
+          73206412570,
+          73206439430,
+          73214493645,
+          73268868074,
+          73329510329,
+          73415793722,
+          73415795665
+        ],
+        "ready_ns": 13552454,
+        "still": [
+          73433211930,
+          73433214578,
+          73433220790,
+          73433221958,
+          73433224998,
+          73445858202,
+          73449178550,
+          73449196196
+        ]
+      },
+      "client": 2,
+      "handoff_ns": 73449196196,
+      "parts_ns": {
+        "lock": 8003,
+        "witness": 43200,
+        "ready": 24927017,
+        "bridge": 54374429,
+        "progress": 47089801,
+        "pause_audit": 86283393,
+        "fenced": 1943,
+        "between": 17416265,
+        "still_audit": 12633204,
+        "group": 17646
+      }
+    }
+  ],
+  "service": {
+    "from_cut_boottime_ns": {
+      "armed": -1479945634,
+      "guard-ready": -528578744,
+      "drained": 6387561823,
+      "baseline": 8637000490,
+      "access": 86497029159,
+      "restored": 145657913444,
+      "guard-post": 147408889440
+    },
+    "drain": {
+      "active_at_cut": 1,
+      "active_drained": 0,
+      "active_launch": 1,
+      "admitted_between": 0,
+      "completed_to_drain": 1,
+      "drain_from_cut_ns": 6387561823,
+      "pending_at_cut": 0,
+      "pending_drained": 0,
+      "unknown_growth": 0
+    },
+    "armed_before_cut": true,
+    "notice_http": [
+      503,
+      401
+    ],
+    "verifier_http": [
+      200,
+      200,
+      401
+    ],
+    "access_http": [
+      200,
+      200,
+      401
+    ],
+    "C_ready": "ready",
+    "stock_contexts": 4,
+    "stock_management": "running",
+    "guard_post": "observed",
+    "protections": true,
+    "retired": true,
+    "removed": 61,
+    "return_ok": true
+  }
+}

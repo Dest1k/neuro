@@ -1,0 +1,250 @@
+{
+  "order": "BA",
+  "checks": {
+    "authority": true,
+    "cache": true,
+    "hardware": true,
+    "operation": true,
+    "order": true,
+    "parallel": true,
+    "signatures": true,
+    "success": true,
+    "unique_clients": true
+  },
+  "B57": {
+    "armed_before_cut": true,
+    "guard_post": "observed",
+    "retired": true,
+    "removed": 61,
+    "protections": true,
+    "access_http": [
+      200,
+      200,
+      401
+    ],
+    "verifier_http": [
+      200,
+      200,
+      401
+    ],
+    "stock_management": "running",
+    "stock_contexts": 4,
+    "stock_mode": "idle",
+    "C_ready": "ready",
+    "return_ok": true,
+    "drain": {
+      "active_at_cut": 1,
+      "active_drained": 0,
+      "active_launch": 1,
+      "admitted_between": 0,
+      "completed_to_drain": 1,
+      "drain_from_cut_ns": 6387561823,
+      "pending_at_cut": 0,
+      "pending_drained": 0,
+      "unknown_growth": 0
+    },
+    "interval_ns": {
+      "before_cut_ns": 21486016,
+      "calendar_margin_ns": 762471037293,
+      "cut_margin_ns": 779607575673,
+      "lease_ns": 406000000000,
+      "open_read_to_calendar_ns": null,
+      "recovery_budget_ns": 215518275502,
+      "remaining_ns": 0
+    },
+    "interval_read": false,
+    "compute_ready_at_restore": true,
+    "open_delta": {
+      "admitted": 3,
+      "completed": 2,
+      "active": 1,
+      "unknown": 0
+    },
+    "from_cut_ns": {
+      "armed": -1479945634,
+      "access": 86497029159,
+      "restored": 145657913444,
+      "guard-post": 147408889440
+    },
+    "decode_request_seconds_sum": 1.31048039603,
+    "generation_tokens": 384,
+    "requests": 2,
+    "cleanup": {
+      "checks": [
+        {
+          "phase": "survey",
+          "ok": true,
+          "removed": 0,
+          "active_before": 0,
+          "active_after": 1,
+          "frozen": true,
+          "samples": 1,
+          "after_cut_ns": 204342889403,
+          "present_after": true,
+          "delegated_active": 1
+        },
+        {
+          "phase": "dispose",
+          "ok": false,
+          "removed": 0,
+          "active_before": 1,
+          "active_after": 0,
+          "frozen": true,
+          "samples": 10,
+          "after_cut_ns": 211701234662,
+          "failure": "observe_stock",
+          "present_after": true
+        },
+        {
+          "phase": "dispose",
+          "ok": true,
+          "removed": 61,
+          "active_before": 0,
+          "active_after": 1,
+          "frozen": false,
+          "samples": 1,
+          "after_cut_ns": 278843242797,
+          "present_after": false
+        },
+        {
+          "phase": "verify",
+          "ok": false,
+          "removed": 0,
+          "active_before": 1,
+          "active_after": 0,
+          "frozen": true,
+          "samples": 10,
+          "after_cut_ns": 285208048791,
+          "failure": "observe_stock",
+          "present_after": false
+        },
+        {
+          "phase": "verify",
+          "ok": true,
+          "removed": 0,
+          "active_before": 0,
+          "active_after": 0,
+          "frozen": false,
+          "samples": 1,
+          "after_cut_ns": 324338121074,
+          "present_after": false
+        }
+      ],
+      "remaining": 0,
+      "slot_released": true,
+      "worker_removed": 56,
+      "worker_remaining": 0,
+      "worker_restored": true,
+      "dispose_free_samples_ns": [
+        270026094639,
+        270544998225,
+        271063644203
+      ],
+      "verify_free_samples_ns": [
+        317053651423,
+        317623776241,
+        318143239949
+      ]
+    }
+  },
+  "A46": {
+    "armed_before_cut": true,
+    "guard_post": "observed",
+    "retired": true,
+    "removed": 55,
+    "protections": true,
+    "access_http": [
+      200,
+      200,
+      401
+    ],
+    "verifier_http": [
+      200,
+      200,
+      401
+    ],
+    "stock_management": "running",
+    "stock_contexts": 4,
+    "stock_mode": "delegated",
+    "C_ready": "ready",
+    "return_ok": true,
+    "drain": {
+      "active_at_cut": 1,
+      "active_drained": 0,
+      "active_launch": 0,
+      "admitted_between": 1,
+      "completed_to_drain": 1,
+      "drain_from_cut_ns": 14233174545,
+      "pending_at_cut": 0,
+      "pending_drained": 0,
+      "unknown_growth": 0
+    },
+    "interval_ns": {
+      "before_cut_ns": 22340145,
+      "calendar_margin_ns": 3372033635,
+      "cut_margin_ns": 19884601812,
+      "lease_ns": 334000000000,
+      "open_read_to_calendar_ns": 32607221904,
+      "recovery_budget_ns": 215429129748,
+      "remaining_ns": 29235188269
+    },
+    "interval_read": true,
+    "compute_ready_at_restore": false,
+    "open_delta": {
+      "admitted": 2,
+      "completed": 2,
+      "active": 0,
+      "unknown": 0
+    },
+    "from_cut_ns": {
+      "armed": -1388422576,
+      "access": 19497488048,
+      "restored": 53004032219,
+      "guard-post": 55034406341
+    },
+    "decode_request_seconds_sum": 1.34324671101,
+    "generation_tokens": 384,
+    "requests": 2,
+    "cleanup": {
+      "checks": [
+        {
+          "phase": "survey",
+          "ok": true,
+          "removed": 0,
+          "active_before": 2,
+          "active_after": 2,
+          "frozen": true,
+          "samples": 1,
+          "after_cut_ns": 130201956590,
+          "present_after": true,
+          "delegated_active": 2
+        },
+        {
+          "phase": "dispose",
+          "ok": true,
+          "removed": 55,
+          "active_before": 1,
+          "active_after": 0,
+          "frozen": true,
+          "samples": 1,
+          "after_cut_ns": 137700152115,
+          "present_after": false,
+          "delegated_active": 1
+        },
+        {
+          "phase": "verify",
+          "ok": true,
+          "removed": 0,
+          "active_before": 0,
+          "active_after": 0,
+          "frozen": false,
+          "samples": 1,
+          "after_cut_ns": 143113869159,
+          "present_after": false
+        }
+      ],
+      "remaining": 0,
+      "slot_released": true
+    }
+  }
+}
