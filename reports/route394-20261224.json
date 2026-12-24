@@ -1,0 +1,62 @@
+{
+  "schema": "neuro.route394.result.v1",
+  "task": "NEURO-ROUTE394-20261224",
+  "source_event": "ASTRA-KIMI-NEURO-ROUTE394-20261224-R1",
+  "date": "2026-12-24",
+  "status": "completed",
+  "scope": "pinned-source architecture review and sanitized C evidence",
+  "upstream_commit": "df3bd094aeea829f27baa0a5282830464f601d9f",
+  "client_index_mapping": [
+    "APIServerProcessManager spawns ApiServer_i with client_count=num_servers and client_index=i",
+    "entry.py passes the pair into AsyncLLM",
+    "AsyncMPClient.add_request_async assigns it to EngineCoreRequest.client_index",
+    "Scheduler groups EngineCoreOutputs by request client_index",
+    "SchedulerStats/details attach only to the first existing output or client zero for an empty map"
+  ],
+  "c_frontend_count": null,
+  "c_frontend_count_status": "unknown",
+  "unknown_reason": "Reviewed sanitized materials contain launch SHA but no effective client_count/num_servers or app.state.args snapshot; TP4 and user concurrency cannot determine it",
+  "decisive_observation": {
+    "record": "Started N API server processes",
+    "source": "APIServerProcessManager in the existing C launch journal",
+    "required_binding": "same C launch identity/hash",
+    "absence_proves_single_frontend": false,
+    "fallback_if_not_preserved": "the manager num_servers observation before startup"
+  },
+  "single_stock_logger": {
+    "one_effective_api_process": "sufficient: every request has client_index zero and the sole frontend receives all scheduler stats",
+    "multiple_api_processes": "insufficient for complete iteration coverage: managers are per-frontend and stats ownership can move"
+  },
+  "multi_frontend_alternative": {
+    "design": "one optional nonblocking engine-side emitter after stats/details attachment and before client fan-out",
+    "events_per_scheduler_update": 1,
+    "broadcast": false,
+    "key_when_present": "generation + engine_index + iteration_index",
+    "missing_identity_or_details": "no_data",
+    "implemented": false
+  },
+  "verification": {
+    "source_check": {
+      "command": "python3 -B tools/neuroctl.py source-check",
+      "passed": true
+    },
+    "independent_review": {
+      "reviewer": "agent-36",
+      "mapping_confirmed": true,
+      "unknown_confirmed": true,
+      "additional_boundary": "identity components must be present; emitter must remain optional and nonblocking"
+    },
+    "emptytime392_tests_repeated": false
+  },
+  "not_established": [
+    "actual C frontend count",
+    "live-r43 behavior",
+    "new engine-side emitter implementation",
+    "admission"
+  ],
+  "external_effects": {
+    "kit1_or_live_observer_modified": false,
+    "site_model_service_users_or_hardware": false,
+    "github_actions": false
+  }
+}
