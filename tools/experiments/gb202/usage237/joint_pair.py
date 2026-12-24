@@ -9,10 +9,12 @@ import sys
 if __package__:
     from .joint import joint
     from .silence import extract, require
+    from .split_stall import split
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from joint import joint
     from silence import extract, require
+    from split_stall import split
 
 
 THRESHOLD_NS = 100_000_000  # The same descriptive threshold as silence.extract.
@@ -84,10 +86,16 @@ def _summary(reports, individual):
     require(durations is not None)
     overlap = durations["overlap_ns"]
     long_end = first[individual[0]["after_event"]]
+    # silence.extract verifies second[0] == content_first_ns on the same clock.
+    before, middle, after = split(first, THRESHOLD_NS, reports[1]["body_ns"], second[0])
+    require(before + middle + after == individual[0]["excess_ns"])
     return dict(**durations, both_fraction=durations["both_ns"] / overlap,
                 either_fraction=durations["either_ns"] / overlap,
                 first_span_ns=first[-1] - first[0], second_span_ns=second[-1] - second[0],
                 first_full_excess_ns=individual[0]["excess_ns"],
+                excess_before_second_body_ns=before,
+                excess_second_body_to_first_text_ns=middle,
+                excess_after_second_first_text_ns=after,
                 second_full_excess_ns=individual[1]["excess_ns"],
                 first_full_fraction=individual[0]["fraction"],
                 second_full_fraction=individual[1]["fraction"],
