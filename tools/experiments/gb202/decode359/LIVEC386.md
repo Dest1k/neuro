@@ -40,6 +40,34 @@ stop in a simulated service environment. The running trial still needs a
 release path of its own. A prior C stop receipt cannot establish that the
 trial has exited. No live switch or recovery was performed in ADOPT389.
 
+### Recovery after a trial has acquired the slot
+
+The current release check requires the live slot to equal the stopped C
+revision. It must still hold immediately after stopping C. Once a trial
+takes the slot, the original stop receipt is historical evidence. Requiring
+the slot to return to that revision would reject a legitimate trial stop.
+Resetting its sequence would also invalidate protection against late starts.
+
+Keep the original stop proof and the current slot separate. The independent
+guardian can reuse the EARLY383 transition under the existing exclusive
+dispatch barrier and slot lock. Seal the active generation once against the
+current revision before resolving trial ownership. Reconcile any in-flight
+job and bind its address and invocation to this operation.
+
+| Observed state | Evidence required before restoring roles |
+| --- | --- |
+| Pending, no owner | Resolve the exact queued or started unit. Confirm no launch can still take effect. |
+| Owner assigned, no claim or effect | Retire the matching unused ticket and verify the stopped instance. |
+| Claim consumed | Match the owner and actual job. Require a separate trial stop receipt and verified release. Reconcile an interrupted launch before any dispatch. |
+
+In every case verify the instance, processes, jobs, container and GPU release.
+Move the stopped trial out of the service role before moving C back, accounting
+for a partially completed move. Bind the single return to the saved C identity
+and the current revision. Do not rotate twice, synthesize a stop receipt, or
+reissue an operation of unknown outcome. The existing independent readiness
+check and full recovery reserve still apply. This is a source review and
+integration design. Site recovery from a running trial remains unverified.
+
 ## Historical delivery gap
 
 The previous reference had three unknown outcomes. RECONCILE379 recorded
