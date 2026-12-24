@@ -378,3 +378,63 @@ service job for the current operation. Exclude late or competing starts
 before returning to Q. Never replay an uncertain command. Verify this
 failure case before restricting access, then use the existing OBS
 instance and confirm real model responses after switching and returning.
+
+## SETTLE419 on December 24 and ABORT420 on December 25, 2026
+
+Sol exercised a lost service reply on the target while access stayed
+open. The independent command owner recorded one stop, observed job
+creation and removal, and saved the matching successful outcome after
+both initiators disappeared. The 21.939 ms from loss to recording apply
+only to the temporary sleep service. A later read confirmed removal of
+all four temporary services, their processes, groups and runtime directory.
+The original Q remained ready with its original owner. OBS stayed in the
+created state. Sol reported 96 passing local checks. There was no live
+switch, model request, observer measurement or armed model recovery.
+
+A separate offline test reproduced a recovery failure in the deployed
+handler source. A serial control received HTTP 100, then its first read
+returned EOF. No body reached the model stand-in. The gateway counted
+one more admission and one more unknown outcome, with no new completion.
+It returned HTTP 503 to the second control intended for the Q check.
+
+### A narrowly scoped cancellation
+
+[ABORT420](../window238/abort420.py) takes the exact WINDOW238 result
+as bytes. It builds and compiles the candidate in memory. It performs
+no installation. For the first authenticated serial position only, a
+clean EOF on the first read after HTTP 100 exits before decoding,
+reserving or forwarding a body. The gateway records cancellation after
+clean shutdown and a final check of the token, plan, generation, window
+and absence of pending completions. A partial body, reset, timeout, lost
+binding or failed cleanup still leaves the control unresolved.
+
+The spent ID stays spent. The normal three-second authorization checks
+remain in force. The next request needs its own fresh authorization
+under the same serial plan. The status shape stays unchanged up to the
+first cancellation. For the rest of that gateway process, it also carries
+the cumulative count `cancelled` and the most recent `cancelled_slot`,
+the SHA-256 of the compact JSON encoding of the authenticated ASCII
+slot string. The status carries no request ID or content. Accounting is
+`admitted = active + completed + unknown + cancelled`.
+
+Update strict readers together. A first position alone cannot identify
+OBS. The operator must match the cancellation to the original OBS slot,
+request, activation, denial and retired client, with no body release.
+Require one new admission and one new cancellation in the same drained
+window, unchanged completion and unknown counts and zero active and
+pending work. Give no service credit for cancellation. Any mismatch
+leaves recovery unresolved. Preserve the existing gateway and verify
+independent return before making the change on the target.
+
+[Offline checks](../window238/test_abort420.py) passed 29 cases with
+the private GATEWAY102 fixtures, including 15 existing handler tests.
+The original builder suite passed 10 more. A separate in-memory run
+passed two consecutive windows through Sol's status transition checks.
+Each cancelled control allowed only the other member of the pair.
+A mismatched slot digest, duplicate transition and changed unknown count
+were rejected. The backend was a stand-in throughout. Actual operator
+integration, cold return and inference impact remain to be verified.
+
+To reproduce the handler cases, set `ABORT420_FIXTURES` to the private
+directory with the pinned gateway base, pair encoder and handler fixture.
+Run `python3 -IBS -Werror test_abort420.py` from `window238`.
