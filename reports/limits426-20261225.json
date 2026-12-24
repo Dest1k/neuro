@@ -1,0 +1,74 @@
+{
+  "schema": "neuro.limits426.result.v1",
+  "task": "NEURO-LIMITS426-20261225",
+  "source_event": "ASTRA-KIMI-NEURO-LIMITS426-20261225-R1",
+  "date": "2026-12-25",
+  "status": "completed",
+  "scope": "independent LIVE19 marker and recovery constraint review",
+  "decision_assessment": {
+    "accept_10s": true,
+    "authorization_rule": "strict now < stamp + 10s on both client and LIVE19 gateway",
+    "same_stamp_activation_generation_required": true,
+    "one_use": true,
+    "immediate_revoke": true,
+    "waiting": false,
+    "renewal": false,
+    "accepted_work_delivery_preserved": true
+  },
+  "constraints": [
+    {
+      "path": "probe415.py marker and gateway LIVE19 until",
+      "risk": "mixed 3s/10s interpretation fails closed",
+      "replacement": "marker = stamp + 10*NS and LIVE19 until = stamp + 10_000_000_000, with strict < and one-time body authorization"
+    },
+    {
+      "path": "deadline = min(until, marker + 17*NS)",
+      "risk": "overall cap silently extends 20s to 27s, or shared until reduces it to 10s",
+      "replacement": "pin the approved operation deadline separately; if it was 20s, keep min(until, stamp + 20*NS); any other duration is a separate decision"
+    },
+    {
+      "path": "window424.CHECKS = 9*3 + 3*3 + 5 + 6 + 21 = 68",
+      "risk": "artificial budget and protection-cost inflation by 10/3",
+      "replacement": "keep CHECKS=68, LEASE=300, COMMAND=184, READY=6 and the 4460s cold reserve; no wait or added checks"
+    },
+    {
+      "path": "unknown stop/reply recovery",
+      "risk": "inactive or a recorded attempt is mistaken for a successful return",
+      "replacement": "retain mandatory RESTART424 reverse exchange, readback, PID/invocation/generation checks and confirmed C activation; rc=None is not success and no second command is allowed"
+    },
+    {
+      "path": "125s maintenance, 90s systemd start/stop and cold reserve",
+      "risk": "unrelated legacy scopes are globally widened",
+      "replacement": "keep them scoped; the 90s limits are not expected waiting time and do not justify global replacement"
+    }
+  ],
+  "required_sequence": [
+    "bind same stamp, clock domain, activation and held generation",
+    "after HTTP 100 enforce strict now < stamp + 10s, protect and body(rid, hold)=True with atomic check+B",
+    "preserve the independently approved operation deadline",
+    "revoke immediately on failure/expiry without renewal or RID replay",
+    "continue already authorized work through delivery",
+    "reconcile actual job and Q before recovery"
+  ],
+  "verification": {
+    "source_check": {
+      "command": "python3 -B tools/neuroctl.py source-check",
+      "passed": true
+    },
+    "independent_review": {
+      "reviewer": "agent-36",
+      "checks_arithmetic": 68,
+      "deadline_directions_checked": [
+        "20s to 27s extension",
+        "10s shared-until reduction"
+      ],
+      "rc_none_is_not_success": true,
+      "blockers": 0
+    }
+  },
+  "external_effects": {
+    "model_install_service_users_or_hardware": false,
+    "gateway_or_kit1_modified": false,
+    "github_actions": false
+  }
+}
