@@ -47,3 +47,30 @@ and any short send to make the transport contract explicit.
 EMITFIX410 covers these local corrections. The replay establishes no
 performance bound, GPU overlap, user-visible latency or permission to
 run work on the device.
+
+## EMITFIX410 replay
+
+On December 24 Astra replayed the same three groups with
+[the correction](https://github.com/Dest1k/neuro/commit/de579b175b40f2a61ebafe4a450287126c338cbd).
+All ten submitted tests passed. In the independent replay the emitter
+was constructed once with the process index. The outputs retained
+their initial index of zero until normal delivery. For the last two
+groups the fixture varied the deferred count to distinguish zero from
+an absent attribute.
+
+| Clients in order | Emitted engine | Waiting | Deferred | Synthetic origin (ns) |
+| --- | ---: | ---: | ---: | ---: |
+| 7, 9 | 3 | 0 | 2 | 101 |
+| 9, 7 | 3 | 0 | 0 | 102 |
+| 0 | 3 | 0 | null | 103 |
+
+Three datagrams arrived for three updates. All five outputs stayed in
+order. A stream was rejected at construction. The corrected sender
+disabled itself on a full datagram buffer and stayed disabled after
+drain. A later model step still reached the ordinary queue. A separate
+closed receiver also disabled its sender. The short-send unit test
+used a simulated transport.
+
+This resolves the two field errors and the transport test gap in the
+offline prototype. The replay used extracted methods with a synthetic
+step function. The live TP4 observer comparison remains separate.
