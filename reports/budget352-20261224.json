@@ -1,0 +1,141 @@
+{
+  "schema": "budget352.v1",
+  "event_id": "ASTRA-KIMI-NEURO-BUDGET352-20261224-R1",
+  "task_id": "NEURO-BUDGET352-20261224",
+  "base_commit": "648701212150f8237a4baaa389568514e5b54c02",
+  "scope": {
+    "cpu_only": true,
+    "fake_clock_only": true,
+    "synthetic_data_only": true,
+    "source_reading_only": true,
+    "hardware_or_inference_used": false
+  },
+  "performance_measured": false,
+  "working_path_changed": false,
+  "previous_reports_changed": false,
+  "real_files_or_inotify_used": false,
+  "prior_experiments_repeated": false,
+  "external_admission_unchanged": true,
+  "source_facts": {
+    "b59_root": "/home/jericho/.jericho/session-handoffs/rotation-20261217-1707/live/sol-auto-20261218-r1/authority64/local13/live19/scale26/b59",
+    "worker25_sha256": "26bf528292ec45eac687ef89b1cceefb1cf65ffe6d75ed4e04937a24a51bb4be",
+    "release_and_preserved_worker25_identical": true,
+    "gpu0_bridge_sha256": "f374bef9027ce86805fbea3c646d23e4f836793dac44d7b3f7ae17eebe66264f",
+    "bench_resident_loopback_sha256": "6f50fc9b8031e70de66c74c7fe3fe41d3f00ad76ed3f44eb7c562149db05df53",
+    "progress299_lines": "worker25.py:238-253",
+    "actual_loop_lines": "worker25.py:638-648",
+    "actual_order": [
+      "ready check",
+      "bridge.current check",
+      "progress299 full or first-stalled read",
+      "sleep301(.005) only after unsuccessful parse"
+    ],
+    "sleep_is_post_parse_nominal_delay": true,
+    "five_ms_is_absolute_deadline": false,
+    "progress299_contains_deadline_or_sleep": false,
+    "read_parse_sleep_instrumented_separately": true,
+    "ready_check_lines": "worker25.py:330-354",
+    "global_operation_until": "90 s in worker25.py:573, enforced by _check clock() < self.until",
+    "bridge_current_lines": "worker25.py:643 and gpu0_bridge.py:106-116",
+    "bridge_expiry": "min(lo + (until - stamp) - 50 ms, frame.start_ns + 350 ms)",
+    "bridge_cutoff": "until - 50 ms",
+    "bridge_clock_bracket_ns": 2000000,
+    "true_cutoff": "dynamic bridge expiry/cutoff plus global protection and liveness checks; not the 5 ms post-sleep delay",
+    "revocation_can_interrupt_running_parse_or_sleep_from_this_loop": false,
+    "live_deployment_unverified": true,
+    "oneshot_absolute_deadline_is_actual_worker_contract": false
+  },
+  "positive_pair": {
+    "parse_ns": 2000000,
+    "row_ns": 4000000,
+    "post_starts_ns": [0, 7000000],
+    "start_starts_ns": [0, 5000000],
+    "post_ready_ns": 9000000,
+    "start_ready_ns": 7000000,
+    "snapshots_each": 2,
+    "rank_reads_each": 8,
+    "delta_ns": 2000000
+  },
+  "counterexample": {
+    "parse_ns": 2000000,
+    "row_ns": 6000000,
+    "post_ready_ns": 9000000,
+    "start_ready_ns": 12000000,
+    "post_snapshots": 2,
+    "start_snapshots": 3,
+    "post_rank_reads": 8,
+    "start_rank_reads": 12,
+    "effect": "start-to-start is 3 ms later and costs one extra full snapshot"
+  },
+  "zero_parse_cost": {
+    "schedules_identical": true,
+    "busy_work_identical": true
+  },
+  "slow_parse": {
+    "parse_ns": 6000000,
+    "row_ns": 4000000,
+    "post_ready_ns": 17000000,
+    "start_ready_ns": 12000000,
+    "start_starts_ns": [0, 6000000],
+    "start_sleep_ns": 0,
+    "new_short_cycle": false,
+    "snapshots_equal": true
+  },
+  "sleep_lateness": {
+    "parse_ns": 2000000,
+    "late_ns": 2000000,
+    "row_ns": 4000000,
+    "post_ready_ns": 11000000,
+    "start_ready_ns": 9000000,
+    "pair_delta_ns": 2000000,
+    "absolute_times_shifted": true
+  },
+  "fixed_horizon": {
+    "horizon_ns": 12000000,
+    "parse_ns": 2000000,
+    "post_starts_ns": [0, 7000000],
+    "start_starts_ns": [0, 5000000, 10000000],
+    "post_snapshots": 2,
+    "start_snapshots": 3,
+    "post_rank_reads": 8,
+    "start_rank_reads": 12,
+    "post_assigned_busy_ns": 4000000,
+    "start_assigned_busy_ns": 6000000,
+    "effect": "higher frequency and CPU work over a fixed interval are not equal snapshot counts per pair"
+  },
+  "control_callback_cost": {
+    "ready_and_current_cost_each_ns": 1000000,
+    "parse_ns": 2000000,
+    "post_starts_ns": [2000000, 11000000],
+    "start_starts_ns": [2000000, 9000000],
+    "post_ready_ns": 13000000,
+    "start_ready_ns": 11000000,
+    "delta_ns": 2000000,
+    "assigned_busy_work_equal": true
+  },
+  "stop_revoke_and_current": {
+    "flag_time_ns": 1000000,
+    "post_detect_ns": 7000000,
+    "start_detect_ns": 5000000,
+    "effect": "more frequent passes can check earlier, but a running parse still cannot be interrupted by this loop",
+    "ack_reads": 0
+  },
+  "interval_formulas": {
+    "F_less_than_I_post_start": "S + F + I + L",
+    "F_less_than_I_start_start": "S + I + L",
+    "F_less_than_I_delta": "F",
+    "F_at_least_I_post_start": "S + F + I + L",
+    "F_at_least_I_start_start": "S + F with no additional sleep",
+    "F_at_least_I_delta": "I + L",
+    "caveat": "snapshot capture occurs at callback start; producer phase can add a whole extra snapshot and reverse the result"
+  },
+  "model_conclusion": "start-to-start has only conditional phase-dependent benefit; the explicit row-at-6-ms counterexample rejects universal adoption and fixed-horizon polling increases read/CPU frequency",
+  "source_conclusion": "the available B59 call is established, but current live deployment and actual cost distribution remain unverified; no 5 ms absolute readiness deadline exists in the inspected caller",
+  "verification": {
+    "command": "python3 -B -m unittest discover -s tools/experiments/gb202/budget352 -p 'test_*.py' -v",
+    "test_count": 9,
+    "status": "passed"
+  },
+  "adoption": "not_justified_without_live_cost_and_phase_evidence",
+  "performance_conclusion": "not_measured"
+}
