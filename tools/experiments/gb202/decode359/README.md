@@ -242,6 +242,18 @@ fixture for this screen. Never reconstruct individual token times from DSpark.
   7 ns. Each individual rank exceeded 16 ns in total. In another test
   every rank had positive overlap and the four-way intersection was empty.
   These are CPU fixtures. No hardware overlap or pool credit follows.
+* [sweep445.combine_bound](sweep445.py) checks the same independent map
+  and summarizes each capture once. This requires a single continuous
+  coverage span per rank. Each decode window is then narrowed separately
+  by its clock error. A collapsed window contributes zero. Lost records
+  still invalidate the affected rank and the joint result.
+  Both APIs matched the per-window reference on 1,000 seeded synthetic
+  captures, including incomplete ranks and stale bindings. A local CPU
+  replay used 64 pairs of synthetic kernels per rank and the first 1, 16
+  or 64 disjoint windows. Median elapsed time per call over 12 alternating
+  repetitions of each bound implementation was 0.389 vs 0.383 ms,
+  4.429 vs 0.401 ms and 19.126 vs 0.656 ms respectively (reference vs
+  sweep). This measures offline analysis only.
 * Publish accepted pool work per elapsed time only from authenticated
   submission and acceptance records. The loopback fixture provides no such
   measurement. Keep instantaneous, during-decode and whole-run rates separate.
