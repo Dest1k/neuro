@@ -1,0 +1,72 @@
+{
+  "schema": "passive372.v1",
+  "event_id": "ASTRA-KIMI-NEURO-PASSIVE372-20261224-R1",
+  "task_id": "NEURO-PASSIVE372-20261224",
+  "base_commit": "c48cc6d56a59ecdefe581b2689896956dd5a755b",
+  "single_request_ordinal_link_works": true,
+  "multi_request_attribution_unavailable": true,
+  "exact_engine_time_not_fabricated": true,
+  "hardware_used": false,
+  "production_changed": false,
+  "required_internal_signal": [
+    "request_id",
+    "iteration_index",
+    "group_index",
+    "engine_core_timestamp_ns",
+    "post_truncation_group_tokens",
+    "stop_reason",
+    "full_coverage"
+  ],
+  "source_facts": {
+    "stats_sha256": "5c925d3c9ba8b81c52eac9cff74a2fe468d14cf710b581ab7eb5ca848450e4a6",
+    "loggers_sha256": "a17291f044251f1586457b6bd1542f98660724dd07a426d61ce852186b95b9e1",
+    "per_request_update": "stats.py:518-558 appends generation tokens and non-prefill inter-token latencies per request output",
+    "record_frequency": "loggers.py:217-251 records counters when stats arrive, not on a per-token schedule",
+    "scrape_boundary": "loggers.py:255-278 computes throughput on time.monotonic during log update; Prometheus observations expose only scrape-time bounds for earlier events",
+    "aggregation": "loggers.py:930-947 and stream-cadence.md:18-20 aggregate away request identity, order and group sizes",
+    "scheduler_scope": "StatLoggerManager is per scheduler/DP engine index, not four independent TP4 rank writers",
+    "current_live_enablement_unverified": true,
+    "delivery_and_dspark_not_per_token_itl": true
+  },
+  "working_link": {
+    "preconditions": [
+      "exactly one active request",
+      "complete decode-only sequence",
+      "identical clock_id and contiguous scrape intervals without gaps",
+      "one generation with monotonic counter order",
+      "identical event count after all truncations",
+      "no missing or duplicate events"
+    ],
+    "method": "assign counter deltas to client DSpark groups strictly by ordinal and preserve scrape intervals as engine-time bounds",
+    "example": {
+      "group_lengths": [4, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6],
+      "output_tokens": 64,
+      "counter_events": 11,
+      "cumulative_scrape_counts": [0, 2, 5, 8, 11],
+      "first_engine_interval_ns": [10, 20],
+      "first_lag_lower_ns": 0,
+      "first_lag_upper_ns": 2,
+      "exact_engine_timestamp": null,
+      "per_token_itl": null
+    },
+    "multi_request_or_mixed_phase": "unknown; aggregate counter deltas cannot be assigned to individual requests",
+    "not_tp4_or_hardware_concurrency_proof": true
+  },
+  "minimal_internal_signal_when_unlinked": {
+    "request_id": "stable external/internal request binding",
+    "iteration_index": "actual scheduler/decode step",
+    "group_index": "post-truncation output group ordinal",
+    "engine_core_timestamp_ns": "engine timestamp for the exact output group",
+    "post_truncation_group_tokens": "final group length after all stop truncations",
+    "stop_reason": "finish and truncation cause",
+    "full_coverage": "continuous records including empty and dropped steps"
+  },
+  "verification": {
+    "command": "python3 -B -m unittest discover -s tools/experiments/gb202/passive372 -p 'test_*.py' -v",
+    "test_count": 10,
+    "status": "passed",
+    "hardware_or_live_service_validation": false
+  },
+  "adoption": "limited offline single-request calibration only; no miner admission",
+  "performance_conclusion": "not_measured"
+}
