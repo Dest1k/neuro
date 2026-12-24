@@ -1,0 +1,122 @@
+{
+  "schema": "edge345.v1",
+  "event_id": "ASTRA-KIMI-NEURO-EDGE345-20261224-R1",
+  "task_id": "NEURO-EDGE345-20261224",
+  "base_commit": "1189bc158bc1d901d4833526e4cf60bfe52d0227",
+  "scope": {
+    "cpu_only": true,
+    "fake_clock_only": true,
+    "synthetic_data_only": true,
+    "hardware_or_inference_used": false,
+    "prior_experiment_repeated": false
+  },
+  "performance_measured": false,
+  "working_path_changed": false,
+  "previous_reports_changed": false,
+  "queue333_repeated": false,
+  "real_inotify_used": false,
+  "single_thread_only": true,
+  "external_admission_check_required": true,
+  "max_event_reconciliations": 4,
+  "protocol": {
+    "prepare_before_first_inspect": true,
+    "dedicated_progress_observer_one_reader": true,
+    "wait_on_actual_stalled_rank": true,
+    "notification_is_readiness": false,
+    "stale_notification_action": "re-read only the stalled rank version and continue the same absolute window if unchanged",
+    "changed_version_action": "fresh full inspect with ready/current and post-inspect stop/revoke checks",
+    "partial_line_action": "update the snapshot, remain not ready and reconcile LF within the same deadline",
+    "source_loss_action": "fallback with original-window remainder",
+    "overdue_callback_action": "timeout, except fresh stop/revoke has priority",
+    "used_window_reentry": "spent without another inspect or read; fresh stop/revoke still wins",
+    "ack_queue_drained_or_consumed": false,
+    "observer_wait_called": false,
+    "pending_ready_used_as_empty_proof": false
+  },
+  "scenarios": {
+    "before_snapshot": {
+      "initial_notification": "stale row 10",
+      "new_row_time_ns": 1000000,
+      "result": "ready",
+      "return_time_ns": 1000000,
+      "inspections": 2,
+      "probes": 2,
+      "rank_reads": 10
+    },
+    "during_snapshot": {
+      "result": "ready",
+      "return_time_ns": 0,
+      "inspections": 2,
+      "probes": 1
+    },
+    "after_snapshot": {
+      "result": "ready",
+      "return_time_ns": 1000000,
+      "events": 1
+    },
+    "coalesced_events": {
+      "raw_event_count": 8,
+      "observer_reads": 1,
+      "reconciliations": 1,
+      "result": "ready"
+    },
+    "partial_then_lf": {
+      "events": 3,
+      "inspections": 3,
+      "probes": 3,
+      "return_time_ns": 1000000,
+      "new_window_created": false
+    },
+    "source_loss": [
+      "IN_IGNORED",
+      "IN_UNMOUNT",
+      "IN_MODIFY mixed with IN_IGNORED"
+    ],
+    "overdue_callbacks": [
+      "inspect",
+      "stalled-rank probe"
+    ],
+    "stop_revoke": "initial flags precede prepare; inspect-time revoke wins over ready",
+    "stale_storm": "four reconciliations then fallback/reconcile-budget with remaining sleep; no active loop"
+  },
+  "cost_comparison": {
+    "scenario": "QUEUE333-like boundary, new complete row at 1 ms on model clock",
+    "event_rank_reads": 10,
+    "event_full_inspections": 2,
+    "event_rank_probes": 2,
+    "event_descriptor_reads": 2,
+    "bounded_poll_rank_reads": 9,
+    "bounded_poll_period_ms": 1,
+    "bounded_poll_full_inspections": 2,
+    "bounded_poll_rank_probes": 1,
+    "bounded_poll_descriptor_reads": 0,
+    "conclusion": "bounded polling is simpler and costs one fewer rank read in this boundary; no runtime winner is claimed",
+    "long_stall_tradeoff": "dedicated events can avoid periodic rank probes, but this was not measured and does not erase setup/reconciliation costs"
+  },
+  "bounded_cost": {
+    "fixed_constant": "MAX_EVENTS = 4",
+    "caller_override_allowed": false,
+    "max_full_inspections_per_window": 5,
+    "max_rank_probes_per_window": 4,
+    "max_rank_reads_per_window": 24,
+    "max_valid_event_batches_per_window": 4,
+    "reads_differ_from_claim338_because": "stale notices are reconciled without spending readiness; each valid batch may need one rank probe and, only on version change, one full four-rank inspect"
+  },
+  "applicability": {
+    "versions": "captured atomically with inspect and reliably comparable with a fresh stalled-rank read; bytes used in tests",
+    "coarse_timestamp_is_sufficient": false,
+    "append_only_progress_model": true,
+    "external_lease_exit_must_not_suppress_or_replace_exceptions": true,
+    "owner_marker_is_thread_lock": false,
+    "sustained_storm_keeps_early_return_guarantee": false,
+    "production_observer_compatibility_claimed": false
+  },
+  "cost_conclusion": "correctness demonstrated only inside the bounded synthetic protocol; observer adoption is not justified for the tested boundary because simpler polling uses fewer rank reads and less machinery",
+  "verification": {
+    "command": "python3 -B -m unittest discover -s tools/experiments/gb202/edge345 -p 'test_*.py' -v",
+    "test_count": 10,
+    "status": "passed"
+  },
+  "adoption": "not_recommended_from_synthetic_boundary_cost",
+  "performance_conclusion": "not_measured"
+}
