@@ -1,0 +1,94 @@
+{
+  "schema": "neuro.slicetime403.result.v1",
+  "task": "NEURO-SLICETIME403-20261224",
+  "source_event": "ASTRA-KIMI-NEURO-SLICETIME403-20261224-R1",
+  "date": "2026-12-24",
+  "status": "completed",
+  "scope": "synthetic offline reader359 NDJSON slice analysis",
+  "implementation": {
+    "path": "tools/experiments/gb202/slicetime403/slicetime403.py",
+    "entry_point": "analyze_lines(lines, start_ns, end_ns)",
+    "whole_lines_only": true,
+    "window": "half-open [start_ns, end_ns) on the bound MONOTONIC timeline",
+    "warmup_excluded_by_window_start": true,
+    "run_identity": "slice-local; no cross-slice growth merge",
+    "normal_end_required": true,
+    "missing_normal_end": "incomplete/truncated",
+    "records_after_end": "rejected",
+    "duplicate_json_keys": "rejected",
+    "packet_phase_reconciliation": true,
+    "elapsed_summation": false,
+    "silence_interpolation": false,
+    "gpu_or_itl_claims": false
+  },
+  "boundary_math": {
+    "fully_inside": "exact observed run count",
+    "packets_lo": "known endpoint packets inside the half-open window",
+    "packets_hi": "run count minus known endpoint packets outside",
+    "envelope_ns": "union of clipped callback envelopes, not active or GPU time"
+  },
+  "outcomes": {
+    "exact": "selected observed counts exact and no unknown condition",
+    "bounded": "endpoint ranges remain without capture defects",
+    "incomplete": "truncation, history, gap, expiry or terminal failure remains",
+    "no_data": "no retained run intersects the window; not zero activity"
+  },
+  "synthetic_examples": {
+    "positive": {
+      "warmup_excluded": true,
+      "prefill_packets": 2,
+      "decode_packets": 3,
+      "mixed_packets": 2,
+      "outcome": "exact"
+    },
+    "left_right_boundary": {
+      "prefill_packets_lo": 1,
+      "prefill_packets_hi": 1,
+      "decode_packets_lo": 1,
+      "decode_packets_hi": 2,
+      "outcome": "bounded"
+    },
+    "spanning_three_packet_run": {
+      "packets_lo": 0,
+      "packets_hi": 1
+    }
+  },
+  "verification": {
+    "unit": {
+      "command": "python3 -B -m unittest discover -s tools/experiments/gb202/slicetime403 -p 'test_*.py' -v",
+      "tests": 11,
+      "passed": 11,
+      "failed": 0
+    },
+    "source_check": {
+      "command": "python3 -B tools/neuroctl.py source-check",
+      "passed": true
+    },
+    "independent_review": {
+      "reviewer": "agent-36",
+      "initial_blockers": [
+        "boot400 histories are slice-local, not global run identities",
+        "missing final end could produce false exactness"
+      ],
+      "resolution": "slice-local rewrite, packet/phase checks and terminal/truncation enforcement",
+      "final_blockers": 0
+    }
+  },
+  "minimum_additional_evidence_for_exact_arbitrary_boundaries": {
+    "proposal": "bounded callback timestamp list or equivalent boundary count",
+    "retained_timestamp_cost": "O(packets)",
+    "implemented_here": false
+  },
+  "not_established": [
+    "live NDJSON behavior",
+    "GPU overlap or activity",
+    "individual-token ITL",
+    "client acceptance",
+    "exact arbitrary-boundary packets from first/last/count alone"
+  ],
+  "external_effects": {
+    "kit1_or_astra_sources_modified": false,
+    "site_model_service_users_or_hardware": false,
+    "github_actions": false
+  }
+}
