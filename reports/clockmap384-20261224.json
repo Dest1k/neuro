@@ -1,0 +1,94 @@
+{
+  "schema": "neuro.clockmap384.result.v1",
+  "task": "NEURO-CLOCKMAP384-20261224",
+  "source_event": "ASTRA-KIMI-NEURO-CLOCKMAP384-20261224-R1",
+  "date": "2026-12-24",
+  "status": "passed",
+  "scope": "isolated synthetic CPU review and passive prototype",
+  "current_packet_can_establish_iteration_after_client_boottime": false,
+  "finding": "Publication or arrival can be fresh while the iteration predates client content; wall-pair conversion cannot exclude an intervening realtime step.",
+  "recommended_minimal_change": {
+    "iteration_origin": "Add parallel iteration_boottime_ns where IterationStats.iteration_timestamp is created",
+    "bridge_and_reader": "Use CLOCK_BOOTTIME for existing source/read/origin/receive/end observations",
+    "wall_clock_role": "diagnostics only, not freshness or stop coverage",
+    "missing_origin_field": "no_data for passive freshness control",
+    "additional_synchronization": false,
+    "new_background_worker": false,
+    "evaluation_cost_per_snapshot": "O(1)"
+  },
+  "required_bounds": [
+    "iteration <= source <= arrival <= now",
+    "latest first-content T across streams < each confirming iteration",
+    "now - min(iteration, source) < TTL",
+    "now < stop < min(iteration, source) + TTL and every external expiry"
+  ],
+  "pinned_sources": {
+    "bridge244": {
+      "commit": "d2f7639773139075587fd3abd2b791c09eee68e5",
+      "sha256": "e4cc37be5f7661ee300757bc6919e1947f694611f141aa4b5d3f3886920aed05"
+    },
+    "reader359": {
+      "commit": "91f57ec32bd272cd2c868d967b9540cc81782419",
+      "sha256": "3c381753c7728db5b5f5b02aad08112fba4801e45ee75c2438e802da4f6d718c"
+    },
+    "tap359": {
+      "commit": "91f57ec32bd272cd2c868d967b9540cc81782419",
+      "sha256": "3d46667f396e834cb28b78b2c77ec11ddb56710fe61666e5040538423cd6daf3"
+    }
+  },
+  "verification": {
+    "unit": {
+      "command": "python3 -B -m unittest discover -s tools/experiments/gb202/clockmap384 -p 'test_*.py' -v",
+      "tests": 13,
+      "passed": 13,
+      "failed": 0,
+      "generated_bound_combinations": 648
+    },
+    "source_check": {
+      "command": "python3 -B tools/neuroctl.py source-check",
+      "passed": true
+    },
+    "independent_review": {
+      "reviewer": "agent-36",
+      "architecture_findings": "Origin BOOTTIME is necessary; one clock pair or arrival is insufficient without additional bounded brackets",
+      "final_blockers": 0,
+      "optional_notes": 0
+    }
+  },
+  "clock_benchmark": {
+    "basis": "local Python batch cost minus median empty-loop cost; not vLLM callback cost",
+    "series": [
+      {
+        "samples": 15,
+        "calls_per_sample": 10000,
+        "monotonic_median_ns_per_call": 5657.643,
+        "boottime_median_ns_per_call": 5586.443,
+        "boottime_minus_monotonic_ns": -71.2
+      },
+      {
+        "samples": 31,
+        "calls_per_sample": 20000,
+        "monotonic_median_ns_per_call": 6009.46,
+        "boottime_median_ns_per_call": 6231.391,
+        "boottime_minus_monotonic_ns": 221.931
+      }
+    ],
+    "reliable_delta_established": false
+  },
+  "not_established": [
+    "admission or execution",
+    "GPU overlap",
+    "individual-token ITL",
+    "client visibility",
+    "independently enforced stop",
+    "live vLLM callback cost",
+    "cross-host or cross-clock-namespace conversion"
+  ],
+  "external_effects": {
+    "gooxi_or_spark": false,
+    "model_pool_or_service": false,
+    "real_user_data": false,
+    "experimental_observers_added": false,
+    "team_watcher": "existing one-shot mechanism restored after its JOIN382 completion notification"
+  }
+}
