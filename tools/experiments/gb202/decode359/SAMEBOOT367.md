@@ -24,6 +24,23 @@ a generation check. Its saved backend treats a failed container read as
 stopped. Bind the actual versions, recheck revocation after waiting and
 keep unreadable state unknown before deciding whether recovery can proceed.
 
+## BIND373 · saved handler and rollback
+
+The isolated comparison of the saved handler and its proposed change
+reproduced all 33 scenarios, with 29 changed outcomes. A start waiting on
+the miner ran once after revocation in the original code and zero times in
+the modified copy. A failed container inspection now left the request held
+and state unknown. The reverse patch restored all eight input hashes.
+The dispatcher and locks were real. The external service, power, container
+and miner responses were fixtures.
+
+The delayed-request tests covered start and preparation. The ordinary stop
+call still lacks the same instance check. An old operation targeting a prior
+candidate could reach the restored C after activation changes. This risk
+requires a separate check at the command consumer. Preserve unconditional
+emergency stop. No deployment, current site binding or recovery of the live
+model was established by this test.
+
 ## What the warm controls cover
 
 Both [PAIR249 schedules](../window238/pair249.py) leave 214 s from alarm to

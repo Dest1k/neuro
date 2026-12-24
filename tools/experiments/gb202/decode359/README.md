@@ -10,6 +10,8 @@ See [stopped-C recovery](SAMEBOOT367.md) for the limit of the previous
 control schedules and the offline calculation before a switch.
 See [passive counter timing](PASSIVE372.md) for what a logger can establish
 about a group reaching the client before or after a counter update.
+The [r43 output replay](ORIGIN374.md) separates retained step tokens from
+the DELTA formed for handoff. Neither count establishes client delivery.
 
 ## Order and controls
 
