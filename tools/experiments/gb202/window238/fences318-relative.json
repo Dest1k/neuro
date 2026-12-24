@@ -1,0 +1,236 @@
+{
+  "fast291": [
+    [
+      1,
+      true
+    ],
+    [
+      2,
+      true
+    ]
+  ],
+  "clock": "perf_counter_ns",
+  "origin": "first frame",
+  "unit": "ns",
+  "until_ns": 89486548492,
+  "fences": [
+    {
+      "marks": {
+        "epoch": 1,
+        "loops": 6,
+        "pause": [
+          72861974521,
+          72878620181,
+          72878643725,
+          72878646730,
+          72878655577,
+          72881393021,
+          72934584149,
+          73003737865,
+          73093696209,
+          73095133057
+        ],
+        "ready_ns": 18742099,
+        "still": [
+          73106138865,
+          73106425129,
+          73106433873,
+          73106436525,
+          73106439926,
+          73119834569,
+          73124664521,
+          73124690053
+        ]
+      },
+      "client": 2,
+      "body_order": 1,
+      "done_ns_by_rank": [
+        72883678169,
+        72882053549,
+        72882514859,
+        72881370981
+      ],
+      "tiles_by_rank": [
+        29422448640,
+        28553625600,
+        28643819520,
+        29609164800
+      ],
+      "bridge_confirmed_ns": 72934524441,
+      "handoff_ns": 73124690053,
+      "delivered_ns": 74904647233,
+      "parts_ns": {
+        "lock": 16937581,
+        "witness": 44536,
+        "ready": 26309495,
+        "bridge": 53191128,
+        "progress": 50411617,
+        "pause_audit": 89958344,
+        "fenced": 1436848,
+        "between": 11005808,
+        "still_audit": 13394643,
+        "group": 25532
+      }
+    },
+    {
+      "marks": {
+        "epoch": 2,
+        "loops": 4,
+        "pause": [
+          73131530881,
+          73131533689,
+          73131539925,
+          73131541151,
+          73131547686,
+          73139087517,
+          73187453949,
+          73250886191,
+          73341181665,
+          73341184161
+        ],
+        "ready_ns": 23289619,
+        "still": [
+          73352005930,
+          73352290381,
+          73352317797,
+          73352320189,
+          73352323853,
+          73365980541,
+          73370878751,
+          73370896813
+        ]
+      },
+      "client": 1,
+      "body_order": 2,
+      "done_ns_by_rank": [
+        72883678169,
+        72882053549,
+        72882514859,
+        72881370981
+      ],
+      "tiles_by_rank": [
+        29422448640,
+        28553625600,
+        28643819520,
+        29609164800
+      ],
+      "bridge_confirmed_ns": 73187406057,
+      "handoff_ns": 73370896813,
+      "delivered_ns": 74929037731,
+      "parts_ns": {
+        "lock": 290877,
+        "witness": 43851,
+        "ready": 35727660,
+        "bridge": 48366432,
+        "progress": 40142623,
+        "pause_audit": 90295474,
+        "fenced": 2496,
+        "between": 10821769,
+        "still_audit": 13656688,
+        "group": 18062
+      }
+    }
+  ],
+  "service": {
+    "from_cut_boottime_ns": {
+      "armed": -1556021763,
+      "guard-ready": -539796235,
+      "notice": 54478660,
+      "drained": 1513289089,
+      "baseline": 3799079521,
+      "wstart": 4326578290,
+      "wactive": 6544373300,
+      "whold": 77663627544,
+      "before-body-1": 77673497780,
+      "before-body-2": 77918911800,
+      "client-2-exited": 79464179184,
+      "client-1-exited": 79491014972,
+      "settled": 79682455700,
+      "wresume": 80240191684,
+      "wstop": 81236584626,
+      "released": 81542969775,
+      "access": 81595340635,
+      "restored": 101903403995,
+      "guard-post": 103815076324
+    },
+    "first_client_from_cut_ns": 77420760400,
+    "drain": {
+      "active_at_cut": 0,
+      "active_drained": 0,
+      "active_launch": 0,
+      "admitted_between": 0,
+      "completed_to_drain": 0,
+      "drain_from_cut_ns": 1513289089,
+      "pending_at_cut": 0,
+      "pending_drained": 0,
+      "unknown_growth": 0
+    },
+    "armed_before_cut": true,
+    "guard_due_from_cut_ns": 190414629768,
+    "notice_http": [
+      503,
+      401
+    ],
+    "verifier_http": [
+      200,
+      200,
+      401
+    ],
+    "access_http": [
+      200,
+      200,
+      401
+    ],
+    "C_ready": "ready",
+    "stock_contexts": 4,
+    "stock_management": "running",
+    "guard_post": "observed",
+    "protections": true,
+    "delivery": 2,
+    "confirmed_exits": 2,
+    "delivery_unknown": false,
+    "retired": true,
+    "removed": 61,
+    "return_ok": true,
+    "remaining": 0,
+    "slot_released": true
+  },
+  "poll301": [
+    {
+      "epoch": 1,
+      "parse": [
+        9,
+        20722716,
+        236384
+      ],
+      "read": [
+        9,
+        1835654,
+        531749
+      ],
+      "sleep": [
+        5,
+        26043964,
+        0
+      ]
+    },
+    {
+      "epoch": 2,
+      "parse": [
+        7,
+        22156349,
+        237676
+      ],
+      "read": [
+        7,
+        1111100,
+        415864
+      ],
+      "sleep": [
+        3,
+        15244173,
+        0
+      ]
+    }
+  ]
+}

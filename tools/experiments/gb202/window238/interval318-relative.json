@@ -1,0 +1,233 @@
+{
+  "order": "AB",
+  "checks": {
+    "authority": true,
+    "cache": true,
+    "hardware": true,
+    "operation": true,
+    "order": true,
+    "parallel": true,
+    "signatures": true,
+    "success": true,
+    "unique_clients": true
+  },
+  "unit": "ns",
+  "A52": {
+    "armed_before_cut": true,
+    "guard_due_from_cut_ns": 118457145688,
+    "drain": {
+      "active_at_cut": 0,
+      "active_drained": 0,
+      "active_launch": 0,
+      "admitted_between": 0,
+      "completed_to_drain": 0,
+      "drain_from_cut_ns": 1481078983,
+      "pending_at_cut": 0,
+      "pending_drained": 0,
+      "unknown_growth": 0
+    },
+    "notice_http": [
+      503,
+      401
+    ],
+    "access_http": [
+      200,
+      200,
+      401
+    ],
+    "verifier_http": [
+      200,
+      200,
+      401
+    ],
+    "C_ready": "ready",
+    "stock_contexts": 4,
+    "stock_management": "running",
+    "protections": true,
+    "removed": 55,
+    "retired": true,
+    "delivery": 2,
+    "confirmed_exits": 2,
+    "delivery_unknown": false,
+    "interval": {
+      "before_cut_ns": 21720802,
+      "calendar_margin_ns": 3559263197777,
+      "cut_margin_ns": 3576253020542,
+      "interval_read": false,
+      "interval_source": "a50",
+      "lease_ns": 334000000000,
+      "open_read_to_calendar_ns": null,
+      "prior": "a51",
+      "recovery_budget_ns": 215542854312,
+      "remaining_ns": 0
+    },
+    "guest_from_ready": {
+      "samples": [
+        [
+          3185372842,
+          0,
+          3185382476
+        ],
+        [
+          3239287876,
+          53914448,
+          3239295782
+        ],
+        [
+          3447192091,
+          261817283,
+          3447198329
+        ],
+        [
+          3762871198,
+          543153295,
+          3762878136
+        ],
+        [
+          3780707434,
+          544794313,
+          3780712785
+        ],
+        [
+          3801698234,
+          564873292,
+          3801704749
+        ],
+        [
+          3896749690,
+          569901654,
+          3896755809
+        ]
+      ],
+      "record": 3896935125,
+      "reply": 3941138701
+    },
+    "sender": {
+      "ready": 5497924125,
+      "gap": 21993079,
+      "launch": 3276597315
+    },
+    "from_cut_ns": {
+      "armed": -1502980132,
+      "guard-ready": -527069692,
+      "guard-checked": 460751,
+      "notice": 55453836,
+      "drained": 1481078983,
+      "held": 2394220638,
+      "settled": 6834810726,
+      "released": 6889025855,
+      "access": 6942467136,
+      "restored": 37462450304,
+      "guard-post": 39437338904
+    }
+  },
+  "B63": {
+    "armed_before_cut": true,
+    "guard_due_from_cut_ns": 190414629768,
+    "drain": {
+      "active_at_cut": 0,
+      "active_drained": 0,
+      "active_launch": 0,
+      "admitted_between": 0,
+      "completed_to_drain": 0,
+      "drain_from_cut_ns": 1513289089,
+      "pending_at_cut": 0,
+      "pending_drained": 0,
+      "unknown_growth": 0
+    },
+    "notice_http": [
+      503,
+      401
+    ],
+    "access_http": [
+      200,
+      200,
+      401
+    ],
+    "verifier_http": [
+      200,
+      200,
+      401
+    ],
+    "C_ready": "ready",
+    "stock_contexts": 4,
+    "stock_management": "running",
+    "protections": true,
+    "removed": 61,
+    "retired": true,
+    "delivery": 2,
+    "confirmed_exits": 2,
+    "delivery_unknown": false,
+    "interval": {
+      "before_cut_ns": 22138800,
+      "calendar_margin_ns": 4326550433,
+      "cut_margin_ns": 21473718846,
+      "interval_read": true,
+      "interval_source": "a52",
+      "lease_ns": 406000000000,
+      "open_read_to_calendar_ns": 86068557311,
+      "prior": "a52",
+      "recovery_budget_ns": 215585370232,
+      "remaining_ns": 81742006878
+    },
+    "guest_from_ready": {
+      "samples": [
+        [
+          3012005555,
+          0,
+          3012015544
+        ],
+        [
+          3066627355,
+          54620824,
+          3066635520
+        ],
+        [
+          3275876535,
+          263868531,
+          3275883068
+        ],
+        [
+          3598216815,
+          550196467,
+          3598222979
+        ],
+        [
+          3615237405,
+          551571001,
+          3615241617
+        ],
+        [
+          3634644104,
+          570138477,
+          3634650155
+        ],
+        [
+          3727713400,
+          574396992,
+          3727718515
+        ]
+      ],
+      "record": 3727925447,
+      "reply": 3774467140
+    },
+    "sender": {
+      "ready": 5392230244,
+      "gap": 21197276,
+      "launch": 3184131982
+    },
+    "from_cut_ns": {
+      "armed": -1556021763,
+      "guard-ready": -539796235,
+      "guard-checked": 445611,
+      "notice": 54478660,
+      "drained": 1513289089,
+      "held": 2428456214,
+      "settled": 79682455700,
+      "released": 81542969775,
+      "access": 81595340635,
+      "restored": 101903403995,
+      "guard-post": 103815076324
+    }
+  }
+}
