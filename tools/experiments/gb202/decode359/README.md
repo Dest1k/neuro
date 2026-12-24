@@ -238,6 +238,17 @@ fixture for this screen. Never reconstruct individual token times from DSpark.
   before the write returns. In a synthetic four-rank cancellation with
   the real publisher the last ACK took 15 ns (10 + 3 + 2), with no
   confirmed work. A partial or uncertain send has no aggregate here.
+* [startspan454.summarize](startspan454.py) uses the same validated
+  writes and measures each grant start, worker admission and callback
+  return relative to the first grant start. A cancelled rank retains its
+  grant offset. Without a confirmed callback on every selected rank,
+  admission spread and the last return remain unknown. A callback can
+  return with zero tiles. In a synthetic four-rank run, grants spanned
+  6 ns, rank 1 entered last with a 10 ns spread across all admissions,
+  and rank 0 returned last at 38 ns. Seven tests covered all 16 four-rank
+  cancellation patterns and differing event orders. A separate check
+  against 1,200 seeded fixtures matched the original host timestamps.
+  These offsets cannot establish GPU concurrency or pool credit.
 * `overlap359` bounds verified local tiles inside a separately established
   decode interval, and reports whole elapsed TH/s including pauses. Keep
   cancelled, stale or duplicate work out of the verified totals.
