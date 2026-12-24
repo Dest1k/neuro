@@ -1,0 +1,67 @@
+{
+  "schema": "origin374.v1",
+  "event_id": "ASTRA-KIMI-NEURO-ORIGIN374-20261224-R1",
+  "task_id": "NEURO-ORIGIN374-20261224",
+  "base_commit": "6fa09c3199f5665138e759020d9dd71d0b06ad29",
+  "post_truncation_hook": true,
+  "nonblocking_put_nowait": true,
+  "text_or_token_ids_recorded": false,
+  "original_request_ids_recorded": false,
+  "queue_overflow_loses_bounded_property": true,
+  "hardware_used": false,
+  "production_changed": false,
+  "source_facts": {
+    "engine_init_sha256": "733a21948cc1b6ff4e00907120febd0e4eac993eab19474b3ac8a801497c4115",
+    "output_processor_sha256": "2ebe108d90d38c6a0c65d1b34d1d6c3f9aba33224e340acd590cf922be1ef201",
+    "async_llm_sha256": "1ae2a81f39dc56f7136ec9aa19aedc4dd2d3f39601228f00a43d2d18687009a9",
+    "engine_outputs_timestamp": "engine/__init__.py:266-297 assigns time.monotonic at EngineCoreOutputs assembly and async_llm.py:895-900 passes it to process_outputs; it is not kernel completion or client visibility",
+    "existing_tracing": "output_processor.py:884-889 invokes do_tracing only on finish",
+    "existing_logger": "async_llm.py:926-935 calls aggregated logger_manager.record after processing and does not expose per-request post-truncation groups",
+    "minimal_reversible_hook": "immediately after successful make_request_output at output_processor.py:848-857 and before queue.put at 861-863 or request_outputs.append at 864-866",
+    "structural_interface": "SimpleNamespace in tests supplies the actual request_id/new_token_ids/finish_reason/prefill_stats fields; request_id is never copied into emitted metadata"
+  },
+  "emission_contract": {
+    "metadata_only": [
+      "opaque flow and local event_id",
+      "iteration_index",
+      "engine_outputs_timestamp_ns",
+      "published_ns",
+      "tokens_after_truncation count",
+      "kind/group/empty/final",
+      "step_index and group_index",
+      "first_group and last_step",
+      "counter_unit"
+    ],
+    "excluded": [
+      "text",
+      "token IDs",
+      "original request IDs",
+      "prompt or response content"
+    ],
+    "publish_transport_visibility_are_distinct": true,
+    "empty_step_does_not_end_cadence": true,
+    "final_empty_step_is_explicit": true,
+    "two_flows_have_independent_indices": true
+  },
+  "bounded_decode": {
+    "required": [
+      "iteration_index",
+      "ordered engine publish, transmit and visible timestamps in one clock domain",
+      "no queue loss",
+      "no stale generation or reset mixing",
+      "no clock mismatch"
+    ],
+    "queue_full": "put_nowait drops the event and returns None; engine is not blocked, but bounded_result becomes unknown with observation-lost",
+    "missing_iteration": "unknown with incomplete-coverage",
+    "reset": "increments generation and clears state; stale generation is rejected instead of joining a new trace",
+    "counter_link": "allowed only for engine_core_output units after prefill, with current generation and the identical event already present in the visible bounded trace; stale, unvisible, first_token and generic token units are rejected"
+  },
+  "verification": {
+    "command": "python3 -B -m unittest discover -s tools/experiments/gb202/origin374 -p 'test_*.py' -v",
+    "test_count": 13,
+    "status": "passed",
+    "hardware_or_live_engine_validation": false
+  },
+  "adoption": "isolated interface and nonblocking metadata prototype only",
+  "performance_conclusion": "not_measured"
+}
