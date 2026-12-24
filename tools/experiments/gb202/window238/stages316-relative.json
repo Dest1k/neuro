@@ -1,0 +1,113 @@
+{
+  "sender_clock": "monotonic ns",
+  "control_clock": "monotonic ns",
+  "guest_clock": "CLOCK_BOOTTIME ns",
+  "boot_id_read": false,
+  "origins": "independent first marker per clock",
+  "calls": [
+    {
+      "i": 1,
+      "pair": 1,
+      "input_bytes": 12132,
+      "connection_group": 1,
+      "sender": {
+        "call_begin": 0,
+        "enter": 334871810,
+        "prepared": 376828662,
+        "back": 2141172837,
+        "complete": 2143961448,
+        "call_end": 2160523807
+      },
+      "control": {
+        "enter": 0,
+        "prepared": 44248952,
+        "call": 44277856,
+        "back": 1808305546,
+        "decoded": 1808489737,
+        "emit": 1808496951
+      },
+      "guest": {
+        "begin_ns": 0,
+        "end_ns": 2940
+      }
+    },
+    {
+      "i": 2,
+      "pair": 1,
+      "input_bytes": 12132,
+      "connection_group": 2,
+      "sender": {
+        "call_begin": 2468930022,
+        "enter": 2817286381,
+        "prepared": 2861485340,
+        "back": 4541359611,
+        "complete": 4541359611,
+        "call_end": 4557699670
+      },
+      "control": {
+        "enter": 2483441517,
+        "prepared": 2527953211,
+        "call": 2527983099,
+        "back": 4207577385,
+        "decoded": 4207716866,
+        "emit": 4207722530
+      },
+      "guest": {
+        "begin_ns": 2408603134,
+        "end_ns": 2408606837
+      }
+    },
+    {
+      "i": 3,
+      "pair": 2,
+      "input_bytes": 12132,
+      "connection_group": 3,
+      "sender": {
+        "call_begin": 4858934558,
+        "enter": 5196276677,
+        "prepared": 5240476536,
+        "back": 6946197600,
+        "complete": 6946197600,
+        "call_end": 6961027654
+      },
+      "control": {
+        "enter": 4863732313,
+        "prepared": 4907960431,
+        "call": 4907989850,
+        "back": 6612448383,
+        "decoded": 6612586293,
+        "emit": 6612592395
+      },
+      "guest": {
+        "begin_ns": 4816471167,
+        "end_ns": 4816474519
+      }
+    },
+    {
+      "i": 4,
+      "pair": 2,
+      "input_bytes": 12132,
+      "connection_group": 4,
+      "sender": {
+        "call_begin": 7267064860,
+        "enter": 7586195813,
+        "prepared": 7630446573,
+        "back": 9354466902,
+        "complete": 9354466902,
+        "call_end": 9369854458
+      },
+      "control": {
+        "enter": 7252682263,
+        "prepared": 7297046465,
+        "call": 7297073797,
+        "back": 9021089605,
+        "decoded": 9021225465,
+        "emit": 9021231226
+      },
+      "guest": {
+        "begin_ns": 7225038424,
+        "end_ns": 7225042357
+      }
+    }
+  ]
+}
