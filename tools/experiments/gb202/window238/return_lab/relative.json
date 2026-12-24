@@ -1,0 +1,112 @@
+[
+  {
+    "mode": "crash",
+    "cause": "post",
+    "revision": -1,
+    "prepared": false,
+    "prior_ns": 500000000000,
+    "recovery_ns": 245080504,
+    "ready_ns": 307943920,
+    "opened_ns": 308181753,
+    "due_ns": null
+  },
+  {
+    "mode": "disconnect",
+    "cause": "loss",
+    "revision": 0,
+    "prepared": false,
+    "prior_ns": 500000000000,
+    "recovery_ns": 1949257,
+    "ready_ns": 65938544,
+    "opened_ns": 66210504,
+    "due_ns": 500000000000
+  },
+  {
+    "mode": "expire",
+    "cause": "alarm",
+    "revision": 0,
+    "prepared": false,
+    "prior_ns": 200000000,
+    "recovery_ns": 200069188,
+    "ready_ns": 264672150,
+    "opened_ns": 264941312,
+    "due_ns": 200000000
+  },
+  {
+    "mode": "extend",
+    "cause": "return",
+    "revision": 1,
+    "prepared": true,
+    "prior_ns": 500000000000,
+    "recovery_ns": 12770336,
+    "ready_ns": 76678324,
+    "opened_ns": 76942481,
+    "due_ns": 1020000000000
+  },
+  {
+    "mode": "finish",
+    "cause": "return",
+    "revision": 0,
+    "prepared": false,
+    "prior_ns": 500000000000,
+    "recovery_ns": 3959188,
+    "ready_ns": 67849341,
+    "opened_ns": 68119885,
+    "due_ns": 500000000000
+  },
+  {
+    "mode": "lossnew",
+    "cause": "loss",
+    "revision": 0,
+    "prepared": true,
+    "prior_ns": 500000000000,
+    "recovery_ns": 3476735,
+    "ready_ns": 66728411,
+    "opened_ns": 66989687,
+    "due_ns": 500000000000
+  },
+  {
+    "mode": "lostack",
+    "cause": "loss",
+    "revision": 0,
+    "prepared": true,
+    "prior_ns": 500000000000,
+    "recovery_ns": 6233936,
+    "ready_ns": 71493664,
+    "opened_ns": 71774092,
+    "due_ns": 500000000000
+  },
+  {
+    "mode": "mismatch",
+    "cause": "invalid",
+    "revision": 0,
+    "prepared": true,
+    "prior_ns": 500000000000,
+    "recovery_ns": 5666222,
+    "ready_ns": 70371958,
+    "opened_ns": 70636198,
+    "due_ns": 500000000000
+  },
+  {
+    "mode": "silence",
+    "cause": "silence",
+    "revision": 0,
+    "prepared": false,
+    "prior_ns": 500000000000,
+    "recovery_ns": 412008681,
+    "ready_ns": 476587981,
+    "opened_ns": 476849739,
+    "due_ns": 500000000000
+  },
+  {
+    "mode": "unknown",
+    "cause": "loss",
+    "revision": 0,
+    "prepared": true,
+    "prior_ns": 500000000000,
+    "recovery_ns": 4757954,
+    "ready_ns": 67596740,
+    "opened_ns": 67862772,
+    "due_ns": 500000000000
+  }
+]
