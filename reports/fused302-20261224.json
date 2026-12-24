@@ -1,0 +1,114 @@
+{
+  "schema": "fused302.v1",
+  "report_kind": "curated_projection",
+  "performance_conclusion": "not_adopted",
+  "differential": [
+    {"name": "valid", "same": true, "error": null},
+    {"name": "crlf", "same": true, "error": null},
+    {"name": "empty", "same": true, "error": null},
+    {"name": "blank-lines", "same": true, "error": null},
+    {"name": "other-incomplete", "same": true, "error": null},
+    {"name": "incomplete-drain", "same": true, "error": "ValueError: inconsistent compute evidence"},
+    {"name": "incomplete-pipe", "same": true, "error": "ValueError: inconsistent compute evidence"},
+    {"name": "tag-inside", "same": true, "error": "ValueError: inconsistent compute evidence"},
+    {"name": "bad-generation", "same": true, "error": "ValueError: inconsistent compute evidence"},
+    {"name": "cr-only", "same": true, "error": "ValueError: inconsistent compute evidence"},
+    {"name": "nonmonotonic", "same": true, "error": "RuntimeError: non-monotonic progress"},
+    {"name": "closed-resume", "same": true, "error": "ValueError: inconsistent compute evidence"},
+    {"name": "bad-resume-fields", "same": true, "error": "ValueError: inconsistent compute evidence"},
+    {"name": "incomplete-progress", "same": true, "error": null},
+    {"name": "progress-error-freezes-resumes", "same": true, "error": "RuntimeError: non-monotonic progress", "resumes": {"3": [1050, 1100]}},
+    {"name": "missing-writes-precedes-progress", "same": true, "error": "RuntimeError: missing HOLD write bounds"}
+  ],
+  "integrated": [
+    {"name": "integrated-missing-writes", "same": true, "same_state": true, "error": "RuntimeError: missing HOLD write bounds"},
+    {"name": "integrated-record-precedes-progress", "same": true, "same_state": true, "error": "ValueError: inconsistent compute evidence"},
+    {"name": "empty-devices", "same": true, "same_state": true, "error": null}
+  ],
+  "series": [
+    {
+      "rows_per_rank": 100,
+      "extra_frames": 0,
+      "tail": null,
+      "original_ms": 1.0082535,
+      "fused_ms": 1.0052035,
+      "original_pause_ms": 0.701353,
+      "fused_pause_ms": 0.7027525,
+      "original_still_ms": 0.3145015,
+      "fused_still_ms": 0.314801,
+      "ratio": 1.0030342114805608
+    },
+    {
+      "rows_per_rank": 1000,
+      "extra_frames": 0,
+      "tail": null,
+      "original_ms": 4.117866,
+      "fused_ms": 3.5480135,
+      "original_pause_ms": 3.640414,
+      "fused_pause_ms": 3.223812,
+      "original_still_ms": 0.3959515,
+      "fused_still_ms": 0.326601,
+      "ratio": 1.1606117056769936
+    },
+    {
+      "rows_per_rank": 5000,
+      "extra_frames": 0,
+      "tail": null,
+      "original_ms": 14.166454,
+      "fused_ms": 15.359558,
+      "original_pause_ms": 13.5046515,
+      "fused_pause_ms": 14.864806,
+      "original_still_ms": 0.527302,
+      "fused_still_ms": 0.489602,
+      "ratio": 0.9223217230599995
+    },
+    {
+      "rows_per_rank": 100,
+      "extra_frames": 1000,
+      "tail": null,
+      "original_ms": 3.7411145,
+      "fused_ms": 3.9206155,
+      "original_pause_ms": 2.6756605,
+      "fused_pause_ms": 2.792461,
+      "original_still_ms": 1.081054,
+      "fused_still_ms": 1.126104,
+      "ratio": 0.9542161173417796
+    },
+    {
+      "rows_per_rank": 100,
+      "extra_frames": 5000,
+      "tail": null,
+      "original_ms": 18.9177715,
+      "fused_ms": 21.4716315,
+      "original_pause_ms": 11.2627425,
+      "fused_pause_ms": 12.455247,
+      "original_still_ms": 7.7885295,
+      "fused_still_ms": 8.9146335,
+      "ratio": 0.8810588752885407
+    },
+    {
+      "rows_per_rank": 1460,
+      "extra_frames": 1266,
+      "tail": "fast",
+      "original_ms": 9.200735,
+      "fused_ms": 10.34034,
+      "original_pause_ms": 8.0679805,
+      "fused_pause_ms": 8.7774835,
+      "original_still_ms": 1.1810545,
+      "fused_still_ms": 1.6379065,
+      "ratio": 0.8897903743977471
+    },
+    {
+      "rows_per_rank": 1460,
+      "extra_frames": 1266,
+      "tail": "fallback",
+      "original_ms": 15.8794105,
+      "fused_ms": 19.535524,
+      "original_pause_ms": 7.507179,
+      "fused_pause_ms": 8.423832,
+      "original_still_ms": 8.245131,
+      "fused_still_ms": 9.1123345,
+      "ratio": 0.8128479430600377
+    }
+  ]
+}
