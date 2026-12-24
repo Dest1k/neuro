@@ -1,19 +1,16 @@
 # SPDX-License-Identifier: MIT
 """Exercise the pinned packer and return reconciliation without running a session."""
 import ast
-import base64
-import bz2
 from copy import deepcopy
 from hashlib import sha256
-import hashlib
 import json
 from pathlib import Path
-import re
 import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
-from tools.experiments.gb202.window238 import assemble252, origin249, pair249, session, site252
+from tools.experiments.gb202.window238 import assemble252, builder259, origin249, pair249, session, site252
+from tools.experiments.gb202.window238.builder259 import packer
 from test_site252 import ROOTS, SCALE, configs
 
 
@@ -29,7 +26,7 @@ def recovery():
     return ns["recovered81"]
 
 
-def templates():
+def templates(check_builder=False):
     def read(k):
         return Path(ROOTS[k]).read_text()
 
@@ -77,22 +74,26 @@ def templates():
             assert b == ref_b and a == ref_a and origin["services"] == ref_b["services"]
         cfg, previous = (b, None) if leg == "B" else (a, b)
         files, local = assemble252.release(raw, src, cfg, origin=origin, previous=previous)
+        if check_builder:
+            text = builder259.render(raw, src, leg, origin)
+            ns = {}
+            exec(compile(text, "<local builder>", "exec", dont_inherit=True), ns)
+            args = [leg, cfg["generation252"], ids, previous,
+                    verified if leg == "A" else None, restored if leg == "A" else None,
+                    None, recovery()]
+            prepared, actual, ctl = ns["prepare259"](*args)
+            assert actual == files and prepared == cfg and ns["ORIGIN259"] == origin
+            assert ctl["bound"](prepared) == cfg["floor"]
+            for idx, bad in ((0, "A" if leg == "B" else "B"), (1, "0"*32), (2, ids[::-1])):
+                changed = args.copy()
+                changed[idx] = bad
+                try:
+                    ns["prepare259"](*changed)
+                except ValueError:
+                    pass
+                else:
+                    raise AssertionError("bad leg, generation or placement")
         yield leg, cfg, files, local
-
-
-def packer(text):
-    # The controller hash has already been checked by window238.bundle.
-    # No session, guest code, systemd or transport commands are executed.
-    selected = {"bound", "digest", "_literal", "_require_assertion", "verify_package_links",
-                "_unique_pairs", "checked_stage", "expectation", "_ready_members",
-                "_ready_archive", "Bundle"}
-    tree = ast.parse(text)
-    nodes = [n for n in tree.body if isinstance(n, (ast.ClassDef, ast.FunctionDef))
-             and n.name in selected]
-    ns = dict(ast=ast, hashlib=hashlib, json=json, bz2=bz2, base64=base64, P=Path, re=re,
-              STAGED=site252._literal(text, "STAGED"), GUEST=site252._literal(text, "GUEST"))
-    exec(compile(ast.Module(nodes, []), "<offline packer>", "exec"), ns)
-    return ns
 
 
 def sizes(cfg, files):
@@ -134,6 +135,9 @@ class Joined(unittest.TestCase):
             assemble252.after_b(cfg, cfg["generation252"], **args)
         with self.assertRaises(ValueError):
             assemble252.after_b(cfg, generation, **dict(args, verified=dict(row, released=False)))
+
+    def test_detached_preparation_matches_both_releases(self):
+        self.assertEqual([leg for leg, *_ in templates(check_builder=True)], ["B", "A"])
 
     def test_roundtrip(self):
         paired = []

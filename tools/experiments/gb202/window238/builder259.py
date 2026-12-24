@@ -1,0 +1,100 @@
+# SPDX-License-Identifier: MIT
+"""Freeze already verified A/B inputs for the operator's local prepare call.
+
+The output includes private service bindings. Keep the rendered source out
+of Git. It has no import dependency on the development checkout.
+"""
+import ast
+import base64
+import bz2
+import hashlib
+from inspect import getsource
+import json
+from pathlib import Path
+import re
+
+from tools.experiments.gb202.window238 import (
+    assemble252, bindings, gateway, origin249, site252,
+)
+
+
+def packer(text):
+    """Select the pinned controller's pure packaging functions, no operator entry."""
+    selected = {"bound", "digest", "_literal", "_require_assertion", "verify_package_links",
+                "_unique_pairs", "checked_stage", "expectation", "_ready_members",
+                "_ready_archive", "Bundle"}
+    tree = ast.parse(text)
+    nodes = [n for n in tree.body if isinstance(n, (ast.ClassDef, ast.FunctionDef))
+             and n.name in selected]
+    if len(nodes) != len(selected) or {n.name for n in nodes} != selected:
+        raise ValueError("unexpected controller packer")
+    ns = dict(ast=ast, hashlib=hashlib, json=json, bz2=bz2, base64=base64, P=Path, re=re,
+              STAGED=site252._literal(text, "STAGED"), GUEST=site252._literal(text, "GUEST"))
+    exec(compile(ast.Module(nodes, []), "<offline packer>", "exec", dont_inherit=True), ns)
+    return ns
+
+
+_PREPARE = '''def prepare259(leg, generation, ids, previous, verified, restored, folder, recovered81):
+    """One local construction. Inputs include neither a spend nor an authorization."""
+    if leg != LEG259:
+        raise ValueError("wrong template")
+    if leg == "B":
+        if any(v is not None for v in (previous, verified, restored)):
+            raise ValueError("unexpected predecessor data")
+        cfg = initial_b(ORIGIN259, ids, generation)
+    else:
+        if previous is None or ids != previous["physical_uuids"]:
+            raise ValueError("worker placement changed")
+        cfg = after_b(previous, generation, folder=folder, verified=verified,
+                      restored=restored, recovered81=recovered81)
+    bound = site252.rebind(FILES259, cfg, origin=ORIGIN259, previous=previous)
+    if site252._literal(bound["release/job.py"], "CHECKS26") != checks(
+            bound["release/job.py"], bound["release/one.py"]):
+        raise ValueError("different request checks")
+    ctl = packer(bound["controller.py"])
+    files = {k: v.encode() for k, v in bound.items()}
+    ctl["verify_package_links"](files)
+    if ctl["expectation"](files) != cfg or ctl["bound"](cfg) != cfg["floor"]:
+        raise ValueError("broken controller binding")
+    return cfg, files, ctl
+'''
+
+def render(originals, sources, leg, origin):
+    """Render a leg *before* generating a fresh operation or worker identity."""
+    if leg not in ("A", "B"):
+        raise ValueError("expected A or B")
+    ctl = sources["controller.py"]
+    expected = {"controller.py"} | {"release/" + n for n in
+        (*site252._literal(ctl, "GUEST"), "common.inc", "stage.inc", "steps.inc")}
+    if set(originals) != expected or set(sources) - expected != {"session81.py", "local_retire81.py"}:
+        raise ValueError("incomplete or unexpected input")
+    files = {name: sources[name] if name in sources else originals[name].decode()
+             for name in sorted(expected)}
+    prior = site252._literal(files[assemble252.JOB], "expected")
+    if ("worker_generation" in prior) != (leg == "B"):
+        raise ValueError("wrong job for leg")
+    # Keep one implementation of the rebind and assembly routines. The helpers
+    # run only on the local operator, never in the guest.
+    site = getsource(site252)
+    fields = site[site.index("_JOB, _STAGE, _POST ="):]
+    parts = [
+        "# Private paired build. No issuance, transport or model access.",
+        "import ast,base64,bz2,hashlib,json,re",
+        "from copy import deepcopy",
+        "from hashlib import sha256",
+        "from pathlib import Path",
+        "from types import SimpleNamespace",
+        f"LEG259={leg!r}", f"ORIGIN259={origin!r}", f"FILES259={files!r}",
+        f"gateway=SimpleNamespace(BASE_SHA256={gateway.BASE_SHA256!r},"
+        f"RESULT_SHA256={gateway.RESULT_SHA256!r})",
+        getsource(bindings._digest), getsource(bindings._link),
+        "bindings=SimpleNamespace(_link=_link)",
+        getsource(origin249._positive), getsource(origin249._wire),
+        f"origin249=SimpleNamespace(_wire=_wire,_STAGE=set({sorted(origin249._STAGE)!r}))",
+        fields, "site252=SimpleNamespace(rebind=rebind,_literal=_literal)",
+        getsource(assemble252.initial_b), getsource(assemble252.after_b),
+        getsource(assemble252.checks), getsource(packer), _PREPARE,
+    ]
+    text = "\n".join(parts) + "\n"
+    compile(text, "<private paired builder>", "exec", dont_inherit=True)
+    return text
