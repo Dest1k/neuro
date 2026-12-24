@@ -1,18 +1,32 @@
 # SPDX-License-Identifier: MIT
-"""Compile the two releases offline. Only the pinned pure packer is evaluated."""
+"""Exercise the pinned packer and return reconciliation without running a session."""
 import ast
 import base64
 import bz2
+from copy import deepcopy
 from hashlib import sha256
 import hashlib
 import json
 from pathlib import Path
+import re
 import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
-from tools.experiments.gb202.window238 import assemble252, origin249, pair249, site252
+from tools.experiments.gb202.window238 import assemble252, origin249, pair249, session, site252
 from test_site252 import ROOTS, SCALE, configs
+
+
+def recovery():
+    ns = {}
+    for key, pin, name in (("OPERATOR", session.OPERATOR_SHA256, "fresh_cfg"),
+                           ("SESSION", session.SESSION_SHA256, "recovered81")):
+        raw = Path(ROOTS[key]).read_bytes()
+        if sha256(raw).hexdigest() != pin:
+            raise ValueError("unrecognized return helper")
+        node, = (n for n in ast.parse(raw).body if isinstance(n, ast.FunctionDef) and n.name == name)
+        exec(compile(ast.Module([node], []), "<offline recovery>", "exec", optimize=0), ns)
+    return ns["recovered81"]
 
 
 def templates():
@@ -44,7 +58,23 @@ def templates():
             origin = origin249.build(data("clear247/state.json"), data("clear247/bindings.json"),
                                      data("g03/closed.json"), data("g03/issue/clean.json"), prior,
                                      **data("return249/canonical.json")["data"])
-            b, a = configs(origin, prior["physical_uuids"])
+            ids = prior["physical_uuids"]
+            ref_b, ref_a = configs(origin, ids)
+            b = assemble252.initial_b(origin, ids, "5"*32)
+            # Simulate one increment of stock generation after the verifier
+            # returned, then a public request after the quiet observation.
+            gate = dict(ref_a["floor"])
+            del gate["open"]
+            restored = dict(stock=ref_a["stock"], birth=ref_a["birth"], miner=b["miner"],
+                            group=ref_a["group_end"], gate=gate)
+            verified = dict(http=[200, 200, 401], ok=True, released=True, protections=True,
+                            missing=True, final=ref_a["last_seen"], last83=ref_a["miner"],
+                            state=dict(miner_generation=b["miner"], runtime_generation=b["runtime"]),
+                            binding=dict(group=ref_a["group_end"],
+                                         service=ref_a["services"]["srbminer-workload"]))
+            a = assemble252.after_b(b, "6"*32, folder=None, verified=verified,
+                                    restored=restored, recovered81=recovery())
+            assert b == ref_b and a == ref_a and origin["services"] == ref_b["services"]
         cfg, previous = (b, None) if leg == "B" else (a, b)
         files, local = assemble252.release(raw, src, cfg, origin=origin, previous=previous)
         yield leg, cfg, files, local
@@ -53,13 +83,13 @@ def templates():
 def packer(text):
     # The controller hash has already been checked by window238.bundle.
     # No session, guest code, systemd or transport commands are executed.
-    selected = {"digest", "_literal", "_require_assertion", "verify_package_links",
+    selected = {"bound", "digest", "_literal", "_require_assertion", "verify_package_links",
                 "_unique_pairs", "checked_stage", "expectation", "_ready_members",
                 "_ready_archive", "Bundle"}
     tree = ast.parse(text)
     nodes = [n for n in tree.body if isinstance(n, (ast.ClassDef, ast.FunctionDef))
              and n.name in selected]
-    ns = dict(ast=ast, hashlib=hashlib, json=json, bz2=bz2, base64=base64, P=Path,
+    ns = dict(ast=ast, hashlib=hashlib, json=json, bz2=bz2, base64=base64, P=Path, re=re,
               STAGED=site252._literal(text, "STAGED"), GUEST=site252._literal(text, "GUEST"))
     exec(compile(ast.Module(nodes, []), "<offline packer>", "exec"), ns)
     return ns
@@ -68,6 +98,7 @@ def packer(text):
 def sizes(cfg, files):
     ctl = packer(files["controller.py"].decode())
     ctl["verify_package_links"](files)
+    assert ctl["bound"](cfg) == cfg["floor"]
     v = cfg["generation252"]
     package = ctl["Bundle"](files, "S26-T00-"+v[:12], "0"*64, "1"*64)
     assert package.cfg == cfg
@@ -81,6 +112,29 @@ def sizes(cfg, files):
 
 @unittest.skipUnless(SCALE and all(ROOTS.values()), "provide sealed G03 and pair templates")
 class Joined(unittest.TestCase):
+    def test_return_does_not_change_prior_evidence(self):
+        source = Path(ROOTS["ARCHIVE"]) / "b48"
+        def data(name):
+            return json.loads((source / name).read_bytes())
+        cfg = site252._literal((source / "release/job.py").read_text(), "expected")
+        cfg["generation252"] = cfg["worker_generation"]
+        row = data("retire/verify.json")["data"]
+        restored = data("preserved/restored.json")
+        original = deepcopy((cfg, row, restored))
+        generation = "1" * 32 if cfg["generation252"] != "1"*32 else "2"*32
+        args = dict(folder=None, verified=row, restored=restored, recovered81=recovery())
+        control = assemble252.after_b(cfg, generation, **args)
+        self.assertEqual(control["miner"], row["last83"])
+        self.assertNotIn("worker_generation", control)
+        self.assertNotIn("uuid", control)
+        self.assertEqual(control["physical_uuids"], cfg["physical_uuids"])
+        control["services"]["srbminer-workload"].clear()
+        self.assertEqual((cfg, row, restored), original)
+        with self.assertRaises(ValueError):
+            assemble252.after_b(cfg, cfg["generation252"], **args)
+        with self.assertRaises(ValueError):
+            assemble252.after_b(cfg, generation, **dict(args, verified=dict(row, released=False)))
+
     def test_roundtrip(self):
         paired = []
         for leg, cfg, files, local in templates():

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 """Join authenticated template bytes offline. No issuance, transport or service calls."""
+from copy import deepcopy
 from hashlib import sha256
 from tools.experiments.gb202.window238 import (
     bindings, bundle, guard252, observe252, pair249, site252,
@@ -45,6 +46,32 @@ def sources(originals, leg, *, operator, timer):
     for name in (JOB, POST):
         compile(files[name], name, "exec", dont_inherit=True)
     return files
+
+
+def initial_b(origin, ids, generation):
+    """Keep the reconciled G03 state and continuous-usage request as supplied."""
+    if type(ids) is not list or len(ids) != 4 or len(set(ids)) != 4:
+        raise ValueError("four distinct physical bindings required")
+    return deepcopy(dict(origin, physical_uuids=ids, uuid=ids[0],
+                         worker_generation=generation, generation252=generation))
+
+
+def after_b(previous, generation, *, folder, verified, restored, recovered81):
+    """Build A from the operator's verified return of B.
+
+    The caller authenticates the closure, worker retirement and proof files.
+    recovered81 is the pinned session's existing reconciliation function.
+    Its fresh_cfg assigns into a nested services dictionary.
+    """
+    if (generation == previous["generation252"]
+            or previous["generation252"] != previous["worker_generation"]
+            or verified["http"] != [200, 200, 401]
+            or not all(verified[k] is True for k in ("ok", "released", "protections", "missing"))):
+        raise ValueError("expected a fresh control after a verified worker return")
+    result = recovered81(folder, verified, verified["final"], restored, deepcopy(previous))
+    result["physical_uuids"] = list(previous["physical_uuids"])
+    result["generation252"] = generation
+    return deepcopy(result)
 
 
 def release(originals, files, cfg, *, origin, previous=None):
