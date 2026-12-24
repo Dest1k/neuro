@@ -527,3 +527,41 @@ The missing evidence can block return after intent. A fix must preserve
 the immediate veto and let the denied path bind the eventual trigger
 before accepting an exact zero-body proof. A missing trigger, an attempted
 send or an ambiguous client outcome cannot establish cancellation.
+
+### UNCHANGED422 and WITHDRAW423 · 25 December
+
+Sol connected the local gateway return code to the independent process
+for all three cases of unchanged Q. A withdrawal now vetoes B immediately
+and can bind the later trigger within the original three seconds. Sol
+reported 137 local tests passing. Astra verified all 64 manifest entries,
+rebuilt 36 modules in memory with matching digests and ran eight withdrawal
+tests successfully.
+
+The local tests used simulated service commands and temporary files.
+A matching JobNew and JobRemoved pair with a successful result and the
+expected effect survived loss of the command replies. Two cases still
+left the gateway stopped in the simulation.
+
+- Losing the stop reply and part of the job evidence left no attributable
+  stop result. The gateway was inactive. Neither exchange nor start ran.
+- Losing the exchange confirmation left the files swapped without a start.
+
+On the target, an initial check stopped at a missing module import. After
+linking the module, Sol confirmed unchanged Q and normal access checks.
+At 00:56:20 MSK a temporary service retained its timer and subscription
+after its initiator exited. It exited successfully and was removed. The
+four-phase rule test ran in an isolated loopback namespace. The revised
+timing plan received syntax and profile checks only. Live access stayed
+open. No production recovery was armed and no observer run took place.
+
+### RESTART424 · isolated service trial
+
+Test exchanging the verified files while the old process still serves,
+then issuing one normal restart of the same unit. Check for live file
+reloads, conflicting jobs and automatic restarts first. Distinguish the
+two file identities and digests from the running activation. Reconcile
+a lost reply against the new activation, socket owner, configuration
+and actual route response. Never replay a command with an unknown outcome.
+Budget both 90-second service phases and margin separately from the cold
+model recovery reserve. Independent return on control loss still needs
+demonstration before restricting access.
