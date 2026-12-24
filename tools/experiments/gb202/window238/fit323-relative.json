@@ -1,0 +1,129 @@
+{
+  "limits_bytes": {
+    "source_json_lt": 262144,
+    "command_lt": 60000,
+    "source_file_le": 131072,
+    "result_le": 8388608,
+    "block_le": 510000,
+    "archive_command_lt": 800000,
+    "compact_reply_lt": 800000
+  },
+  "actual": {
+    "A52": {
+      "stage": {
+        "members": 3,
+        "raw": 115488,
+        "bz2": 30997,
+        "b85": 38747,
+        "other": 10748,
+        "bytes": 49495,
+        "spare": 10504
+      },
+      "ready": {
+        "members": 12,
+        "raw": 99718,
+        "bz2": 22682,
+        "b85": 28353,
+        "other": 11757,
+        "bytes": 40110,
+        "spare": 19889,
+        "max_bz2_fixed_header": 38593,
+        "ready_sample": 40128
+      },
+      "launch": {
+        "bytes": 12134,
+        "spare": 47865
+      }
+    },
+    "B63": {
+      "stage": {
+        "members": 3,
+        "raw": 116770,
+        "bz2": 31270,
+        "b85": 39088,
+        "other": 10835,
+        "bytes": 49923,
+        "spare": 10076
+      },
+      "ready": {
+        "members": 13,
+        "raw": 150713,
+        "bz2": 33630,
+        "b85": 42038,
+        "other": 11840,
+        "bytes": 53878,
+        "spare": 6121,
+        "max_bz2_fixed_header": 38527,
+        "ready_sample": 53898
+      },
+      "launch": {
+        "bytes": 12217,
+        "spare": 47782
+      },
+      "worker_bytes": 49719,
+      "worker_spare": 81353,
+      "result": {
+        "bytes": 434950,
+        "frames_value_bytes": 421013,
+        "spare": 7953658
+      },
+      "archive": {
+        "log_files": 26,
+        "result_offset": 276197,
+        "total": 723994,
+        "chunks": [
+          510000,
+          213994
+        ],
+        "base64": [
+          680000,
+          285328
+        ],
+        "spare_to_third": 296006,
+        "commands": [
+          38924,
+          38986,
+          38991,
+          39053
+        ],
+        "compact": [
+          10734,
+          680387,
+          285720,
+          413
+        ]
+      }
+    }
+  },
+  "model": {
+    "source": {
+      "added": 8192,
+      "worker_bytes": 57911,
+      "raw": 159033,
+      "bz2": 41624,
+      "b85": 52030,
+      "ready": 63870,
+      "ready_ok": false,
+      "ready_spare": -3871
+    },
+    "result": {
+      "added": 32768,
+      "bytes": 467718,
+      "spare_8MiB": 7920890,
+      "archive_bytes": 756762,
+      "chunks": [
+        510000,
+        246762
+      ],
+      "b64": [
+        680000,
+        329016
+      ],
+      "compact_fixed_width": [
+        680387,
+        329408
+      ],
+      "to_next_block": 263238
+    }
+  }
+}
