@@ -208,6 +208,8 @@ fixture for this screen. Never reconstruct individual token times from DSpark.
   trace losses. Use identical trace settings on controls. Zero, uncertain and
   missing evidence are different outcomes. Neither a grant nor a nonzero
   request counter proves a device overlap.
+  [ATTEST368 replay](ATTEST368.md) documents why the interval summary alone
+  cannot attest to a specific pair of kernels executing on the SMs.
 * Publish accepted pool work per elapsed time only from authenticated
   submission and acceptance records. The loopback fixture provides no such
   measurement. Keep instantaneous, during-decode and whole-run rates separate.

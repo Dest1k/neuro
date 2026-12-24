@@ -46,3 +46,18 @@ no timer. The independent handler and actual readiness times still require
 operator evidence.
 
 Run `python3 -IB tools/experiments/gb202/decode359/test_reserve367.py` from the repository root.
+
+## Operator fixture review
+
+The independent replay passed all 26 tests of the isolated SQLite fixture
+(`sameboot367.py` SHA-256
+`ffb20b36d6ea0d4aa010e2eb9f081155bde32c50f3210e2304d521ead4066d69`).
+When the candidate starts first, loss of the controller followed by recovery
+returns `blocked` with the experimental instance still present and access
+isolated. This is the expected result of `test_primary_already_won`.
+It prevents a second start but leaves recovery incomplete. Before a live
+switch, the independent operator path must also handle this ordering.
+Identify the exact candidate, reconcile pending dispatches, stop only that
+instance, and verify release before restoring C. Preserve prior intent on
+an unknown stop outcome. A local transaction cannot cancel a queued service
+operation. The fixture did not exercise the site or consume an operation.
