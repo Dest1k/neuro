@@ -605,3 +605,36 @@ close and computes unused handoff time at the **end** of the body send.
 [FLOW428](flow428.py) summarizes contiguous intervals of guaranteed device
 overlap. A gap means overlap was unconfirmed. A missing rank cannot establish
 a four-way interval. Neither metric measures work credited by the pool.
+
+## LOAD433 · 25 December 2026, 01:28 MSK
+
+Astra verified the handover after Sol released the site. No live operation
+was pending. Sol's earlier single restart on a separate service established
+that a new process started after the initiator exited and its response was
+lost. This does not demonstrate recovery of the production gateway.
+
+With the operator lock held on the host, a temporary isolated process loaded
+the bootstrap and all 79 modules, checked the commissioned OBS and Q pair,
+the active gateway, the stock owner and the four devices in commissioned
+order. It verified the maintenance route syntax without submitting rules.
+C stayed open at revision 46 and Q sequence 57. OBS remained stopped.
+There were zero model requests, zero switches and no armed recovery.
+
+| GPU index | Free memory (MiB) | GPU temperature (°C) |
+| --- | ---: | ---: |
+| 0 | 5643 | 89 |
+| 1 | 5643 | 88 |
+| 2 | 5643 | 85 |
+| 3 | 5643 | 83 |
+
+These are single readings with stock service open. They cannot establish
+the minimum under load or authorize a later switch. Reacquire fresh board
+and protection data at the actual transition. No prefill, decode or observer
+overhead measurement is available from this check.
+
+[LEASE432](lease432.py) computes conservative BOOTTIME bounds for a specific
+trial. It accounts for publication, draining, forward and early reverse
+transitions, model preparation and the cold return reserve. The 300 seconds
+in the recovery plan cover a single return phase. They do not cap maintenance
+duration. Proceed on readiness and reopen promptly after verified recovery.
+Four local tests cover rounding, separation, type checks and overflow.
