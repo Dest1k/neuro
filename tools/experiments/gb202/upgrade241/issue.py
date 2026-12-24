@@ -8,6 +8,8 @@ SESSION_SHA256 = "7b777a1d98a69041242b0ca2b2b1a62444a4d4344efb1a1b32b34ea6dac2ac
 REVIEW_SHA256 = "f0f1c38f00d885d091eac27356132e2794eafa44cf7c741d6d2e3f5ce6303c6e"
 CHARTER_SHA256 = "5b98e44a087bedc1982099f0fecbce1e40f20f36f6fde65015ced99b5f7dddfc"
 SCOPE_SHA256 = "cd5f123d224d7e99245434b94949baf539a44514be7c860628422975706d9d69"
+ORIGINAL_SHA256 = "e047d8d929bfbb1be9ebe7db8b9b6e3376f3b0ab0f165197a55f2b1cb3f7eac5"
+ISOLATED_SHA256 = "5207a009c7edc7343f964c2fb2aa6eceea04d819f7ca8c0ba54db9a600a437e3"
 
 
 # The private review supplies the pinned ledger, entry and operator API
@@ -53,6 +55,7 @@ def predecessor241(s):
     # The pinned ledger includes the B48 closure and the worker return.
     ledger=read(s.ledger,s.closed241)
     assert not os.path.lexists(s.pending)
+    assert not any(LOCAL.glob('spent-S26-G02-*.json'))
     last=s.p/'b48'
     def recorded(name):
         data=read(last/name)
@@ -95,6 +98,18 @@ def result241(s,tag):
     assert s.sha(payload)==m['ref']['sha256']
     assert 'received' in s.receipts(eid,'astra',m)
 
+def mandate(s,version):
+    current241(s)
+    result241(s,'SCOPE238-RESULT1')
+    original,_=control241(s,s.event+'-UPGRADE241','SCOPE238-RESULT1')
+    assert original==ORIGINAL241
+    result241(s,'UPGRADE241-CHECK1')
+    fixed,ref=control241(s,s.event+'-UPGRADE241-FIX1','UPGRADE241-CHECK1')
+    assert version!=ISOLATED241 and re.fullmatch('[a-f0-9]{64}',version)
+    assert re.search(r'(?<![a-fA-F0-9])'+version+r'(?![a-fA-F0-9])',ref.read_text())
+    assert not os.path.lexists(TEAM/'messages'/(s.reply+'-UPGRADE241-RESULT1.json'))
+    return fixed
+
 '''
 
 
@@ -120,6 +135,7 @@ def adapt(source: str, revision: int, prepare_s: int, total_s: int) -> str:
     issue_s = prepare_s + total_s
     constants = (
         f"REVIEW241={REVIEW_SHA256!r}\nCHARTER241={CHARTER_SHA256!r}\nSCOPE241={SCOPE_SHA256!r}\n"
+        f"ORIGINAL241={ORIGINAL_SHA256!r}\nISOLATED241={ISOLATED_SHA256!r}\n"
         f"REVISION241={revision}\nPREPARE241={prepare_s}\nTOTAL241={total_s}\n"
         f"ISSUE241={issue_s}\n\n"
     )
@@ -131,15 +147,17 @@ def adapt(source: str, revision: int, prepare_s: int, total_s: int) -> str:
         "    assert s.scope==TREE/'docs/gb202-clockaccess42-20261219.md'\n"
         "    return s\n"
     ))
-    text = _section(text, "def mandate(s,version):", "    eid=s.event+",
-                    _CURRENT + "def mandate(s,version):\n    current241(s)\n"
-                    "    tag='SCOPE238-RESULT1'\n    result241(s,tag)\n")
+    text = _section(text, "def mandate(s,version):", "    q,m,path=s.api['stored_message']",
+                    _CURRENT + "def control241(s,eid,tag):\n")
+    text = _section(text, "    assert version in ref.read_text()", "def issue(version,operator):",
+                    "    assert 'received' in s.receipts(eid,'sol',m)\n"
+                    "    return q['message']['sha256'],ref\n\n")
     text = _section(text, "    before='", "    verified=mandate(",
                     "    before=s.closed241\n    assert s.sha(s.op)==operator\n    predecessor241(s)\n")
     text = _section(text, "    assert s.new_open()", "    save(root/'intent.json'",
                     "    predecessor241(s)\n    assert not os.path.lexists(spend)\n")
     text = constants + text
-    for old, new in (("astra-scale26-upgrade103", "astra-scale26-upgrade241"),
+    for old, new in (("astra-scale26-upgrade103", "astra-scale26-upgrade241-fix1"),
                      ("astra-scale26-exit96", "astra-scale26-cadence225-w32"),
                      ("UPGRADE103", "UPGRADE241"), ("G01", "G02"), ("g01", "g02")):
         text = text.replace(old, new)

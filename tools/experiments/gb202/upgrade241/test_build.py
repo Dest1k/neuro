@@ -85,11 +85,39 @@ class TestAssembly(unittest.TestCase):
         self.assertIn(b"ready241(True)",job)
         self.assertIn(b"restored241()",job)
         self.assertIn(b"watchpost241()",job)
-        self.assertIn(b"ISSUE241=515",self.data["controller.py"])
+        self.assertIn(f"ISSUE241={builder['PREPARE']+builder['FINISH']}".encode(),self.data["controller.py"])
         self.assertTrue(all((b"="+repr(hashlib.sha256(self.data["release/"+k]).hexdigest()).encode()) in job
                             for k in ("old.py", "new.py")))
         self.assertIn(b"TOTAL241+16",self.data["controller.py"])
         self.assertNotIn(b"=300",self.data["controller.py"])
+
+    def test_aborted_before_verifier_needs_fresh_service_evidence(self):
+        controller=ast.parse(self.data["controller.py"])
+        predicates=[n for n in controller.body if isinstance(n,ast.FunctionDef)
+                    and n.name in ("check_result","aborted_before_verifier")]
+        ns={"NS":10**9}
+        exec(compile(ast.Module(body=predicates,type_ignores=[]),"<predicates>","exec"),ns)
+        rows={k:dict(t=[0,1]) for k in ("origin","start","startup","budget","opened",
+                                        "released","failure","ended")}
+        files={"new.py":"candidate","old.py":"baseline"}
+        out=dict(rows=rows,mode="audit",identity=[3,5],clean=False,gone=True,health=[200,200,401],
+                 protection=True,hashes=files,resources=dict(mode="idle",proof=True),
+                 restricted=False,cut=False,committed=False,now=[0,2],
+                 returned=dict(restarted=False,digest="baseline"))
+        def review(**replace):
+            ns["check_result"](dict(out,**replace),files,[3,5],"audit")
+        review()
+        for bad in (dict(restricted=True),dict(gone=False),dict(protection=False),
+                    dict(health=[503,503,401]),dict(rows=dict(rows,entry={})),
+                    dict(rows=dict(rows,**{"verifier-ready":{}})),
+                    dict(returned=dict(restarted=True,digest="baseline"))):
+            with self.assertRaises(AssertionError):
+                review(**bad)
+        # A late but valid normal report still has time to reach audit.
+        normal=dict(rows, result={}, **{"verifier-ready":{},"rescue-end":{}})
+        review(rows=normal, now=[0,270*10**9])
+        with self.assertRaises(AssertionError):
+            review(rows=normal, now=[0,500*10**9])
 
     def test_watch_is_bound_before_restriction(self):
         tree = ast.parse(self.data["release/job.py"])

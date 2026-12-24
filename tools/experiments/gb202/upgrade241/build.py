@@ -12,7 +12,7 @@ TEMPLATE = "d161c46739ae2826127ef65758f000aa51b84684c596b427b7a213965d54dd9d"
 EVIDENCE = "639602c15db9b03361b8830417e0df68ad4acfaae6b5c6bad747c7a52efc36d6"
 # Open preparation, launch margin, guest observation and final evidence.
 PREPARE = 20 + 22 + 32 + 25 + 16 + 20
-FINISH = 259 + 38 + 52 + 31
+
 
 
 def digest(data):
@@ -41,6 +41,9 @@ def part(name):
     return mod
 
 
+FINISH = part("settle").FINISH
+
+
 def build(template, scope):
     files = inputs(template, "release.sha256", TEMPLATE)
     read(scope / "SHA256SUMS", EVIDENCE)
@@ -63,10 +66,14 @@ def build(template, scope):
     text = rollback.adapt(files[job])
     text = once(text, "ORIG=" + repr(prior), "ORIG=" + repr(gateway.BASE_SHA256))
     text = once(text, "NEW=" + repr(gateway.BASE_SHA256), "NEW=" + repr(gateway.RESULT_SHA256))
+    # Recreate the exact isolated build before specializing its successor.
     for label in ("now", "time.time()"):
-        text = once(text, "(" + label + "+310)", f"({label}+{PREPARE + FINISH + 10})")
+        text = once(text, "(" + label + "+310)", f"({label}+525)")
+    text = part("generation").adapt(text)
+    text = part("revoke").adapt(text)
+    for label in ("now", "time.time()"):
+        text = once(text, "(" + label + "+525)", f"({label}+{PREPARE+FINISH+10})")
     files[job] = text
-    files[post] = once(files[post], prior_job, digest(text.encode()))
     finish = "finish/finish.py"
     files[finish] = once(files[finish], "startup budget armed", "startup budget watch-ready armed")
     fragment = part("issue")
@@ -80,6 +87,8 @@ def build(template, scope):
     prefix = once(prefix, "max_length=262144", "max_length=327680")
     files["controller.py"] = prefix + fragment.adapt(
         raw, status["data"]["generation"], PREPARE, FINISH)
+    files = part("settle").adapt(files, once)
+    files[post] = once(files[post], prior_job, digest(files[job].encode()))
     for name in files:
         if name.endswith(".py"):
             compile(files[name], name, "exec", dont_inherit=True)

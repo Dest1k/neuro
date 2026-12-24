@@ -24,12 +24,16 @@ class VirtualPath(PurePosixPath):
     def stat(self):
         return SimpleNamespace(st_nlink=1)
 
+    def glob(self, pattern):
+        return iter(())
+
 
 class Synthetic(unittest.TestCase):
     def setUp(self):
         # Only the new read-only predicates, with a fully synthetic state.
         self.fake = dict(TEAM=VirtualPath("team"), LOCAL=VirtualPath("local"),
-                         REVISION241=19, json=json, re=re,
+                         REVISION241=19, json=json, re=re, ORIGINAL241=issue.ORIGINAL_SHA256,
+                         ISOLATED241=issue.ISOLATED_SHA256,
                          os=SimpleNamespace(path=SimpleNamespace(lexists=lambda _: False)))
         exec(issue._CURRENT, self.fake)
 
@@ -100,9 +104,49 @@ class Synthetic(unittest.TestCase):
             with self.assertRaises(AssertionError):
                 check(s)
             row[key] = good
+        class Spent(VirtualPath):
+            def glob(self, pattern):
+                return iter(["spent-S26-G02-example.json"])
+
+        self.fake["LOCAL"] = Spent("local")
+        with self.assertRaises(AssertionError):
+            check(s)
+        self.fake["LOCAL"] = VirtualPath("local")
         self.fake["os"].path.lexists = lambda _: True
         with self.assertRaises(AssertionError):
             check(s)
+
+    def test_only_fix1_can_bind_the_new_digest(self):
+        tag = "series-UPGRADE241"
+        version = "1" * 64
+        refs = {tag: issue.ISOLATED_SHA256, tag + "-FIX1": version}
+        pins = {tag: issue.ORIGINAL_SHA256, tag + "-FIX1": "fixed"}
+        calls = []
+
+        def control(state, eid, parent):
+            calls.append((eid, parent))
+            return pins[eid], SimpleNamespace(read_text=lambda: refs[eid])
+
+        self.fake.update(control241=control, current241=lambda s: calls.append("current"),
+                         result241=lambda s, t: calls.append(t))
+        check = self.fake["mandate"]
+        s = SimpleNamespace(event="series", reply="reply")
+        self.assertEqual(check(s, version), "fixed")
+        self.assertEqual(calls, ["current", "SCOPE238-RESULT1", (tag, "SCOPE238-RESULT1"),
+                                 "UPGRADE241-CHECK1", (tag + "-FIX1", "UPGRADE241-CHECK1")])
+        for requested, text in ((issue.ISOLATED_SHA256, issue.ISOLATED_SHA256),
+                                (version, "a" + version), (version, issue.ISOLATED_SHA256)):
+            refs[tag + "-FIX1"] = text
+            with self.assertRaises(AssertionError):
+                check(s, requested)
+        refs[tag + "-FIX1"] = version
+        pins[tag] = "changed"
+        with self.assertRaises(AssertionError):
+            check(s, version)
+        pins[tag] = issue.ORIGINAL_SHA256
+        self.fake["os"].path.lexists = lambda p: p.name == "reply-UPGRADE241-RESULT1.json"
+        with self.assertRaises(AssertionError):
+            check(s, version)
 
 
 @unittest.skipUnless(ISSUE, "provide UPGRADE241_ISSUE")
@@ -124,6 +168,8 @@ class Fragment(unittest.TestCase):
         text = self.generated
         for token in ("REVISION241=19", "ISSUE241=680", "TOTAL241=540", "budget_s=ISSUE241",
                       "previous_revision=REVISION241", "limit=TOTAL241", "S26-G02-",
+                      "astra-scale26-upgrade241-fix1'", "UPGRADE241-FIX1", "UPGRADE241-CHECK1",
+                      issue.ORIGINAL_SHA256, issue.ISOLATED_SHA256, "spent-S26-G02-*.json",
                       "UPGRADE241-RESULT1.json", "SCOPE238-RESULT1", "s.reply+'-'+tag",
                       "origin<=clock()<deadline", "operation.encode() not in read(s.ledger)",
                       "pending.samefile(spend)", "outcome['restored'] and outcome['clean']",
