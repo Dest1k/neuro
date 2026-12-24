@@ -1,0 +1,115 @@
+{
+  "comparable": false,
+  "boundary": {
+    "A_lease_ns": 334000000000,
+    "B_lease_ns": 406000000000,
+    "admitted_increment": 0,
+    "body_authorizations": 0,
+    "client_status": null,
+    "completed_increment": 0,
+    "cut_spacing_ns": 352686947903,
+    "overlap_ns": 53313052097,
+    "refused_increment": 2,
+    "same_process_and_boot": true
+  },
+  "synthetic_accepts": {
+    "actual_spacing": 0,
+    "at_end": 2,
+    "one_ns_after": 2,
+    "one_ns_before": 0
+  },
+  "clients": [
+    {
+      "http_status": null,
+      "error": "line_too_large",
+      "marks_ns": {
+        "finish_ns": 1085622,
+        "headers_sent_ns": 129082,
+        "start_ns": 0
+      }
+    },
+    {
+      "http_status": null,
+      "error": "line_too_large",
+      "marks_ns": {
+        "finish_ns": 1038940,
+        "headers_sent_ns": 122767,
+        "start_ns": 0
+      }
+    }
+  ],
+  "recovery": {
+    "B52": {
+      "armed_before_cut": true,
+      "guard_post": "observed",
+      "protections": true,
+      "access_http": [
+        200,
+        200,
+        401
+      ],
+      "verifier_http": [
+        200,
+        200,
+        401
+      ],
+      "return_ok": true,
+      "stock_contexts": 4,
+      "stock_management": "running",
+      "C_ready": "ready",
+      "retired": true,
+      "from_cut_ns": {
+        "armed": -1581594625,
+        "access": 81600417852,
+        "restored": 105205638408,
+        "guard-post": 107051286892
+      },
+      "counter_delta": {
+        "admitted": 2,
+        "completed": 2,
+        "refused": 1,
+        "unknown": 0
+      }
+    },
+    "A43": {
+      "armed_before_cut": true,
+      "guard_post": "observed",
+      "protections": true,
+      "access_http": [
+        200,
+        200,
+        401
+      ],
+      "verifier_http": [
+        200,
+        200,
+        401
+      ],
+      "return_ok": true,
+      "stock_contexts": 4,
+      "stock_management": "running",
+      "C_ready": "ready",
+      "retired": true,
+      "from_cut_ns": {
+        "armed": -1562803972,
+        "access": 4606360223,
+        "restored": 23327005390,
+        "guard-post": 25244141432
+      },
+      "counter_delta": {
+        "admitted": 0,
+        "completed": 0,
+        "refused": 2,
+        "unknown": 0
+      }
+    }
+  },
+  "outcome": {
+    "success": false,
+    "confirmed_exits": 0,
+    "model_requests": null,
+    "comparison_eligible": false,
+    "delivery": null,
+    "delivery_unknown": true
+  }
+}

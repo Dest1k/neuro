@@ -1,0 +1,411 @@
+{
+  "boottime_from_first_client": {
+    "clients": [
+      {
+        "index": 1,
+        "prompt_tokens": 371,
+        "cached_tokens": 256,
+        "completion_tokens": 192,
+        "marks_ns": {
+          "start": 0,
+          "headers_sent": 122016,
+          "interim": 1396428,
+          "body": 289471822,
+          "sent": 289529952,
+          "headers": 339287255,
+          "content_first": 1142240432,
+          "content_last": 2101262400,
+          "done": 2102012696,
+          "eof": 2106115611,
+          "finish": 2106206176
+        },
+        "chunk_ns": [
+          1142240432,
+          1154244704,
+          1705519235,
+          1722955291,
+          1738242791,
+          1753216504,
+          1768210182,
+          1783626584,
+          1798716409,
+          1813611260,
+          1827470248,
+          1846774172,
+          1854944151,
+          1868253128,
+          1881413622,
+          1894436524,
+          1907187716,
+          1920290024,
+          1932816600,
+          1944998964,
+          1957418971,
+          1969342529,
+          1981464051,
+          1993552782,
+          2005452588,
+          2017185056,
+          2029216284,
+          2041256991,
+          2052956051,
+          2065021208,
+          2076724444,
+          2088861722,
+          2101262400
+        ],
+        "usage_initial_ns": 1141301564,
+        "usage_cumulative": [
+          0,
+          1,
+          7,
+          13,
+          19,
+          25,
+          31,
+          37,
+          43,
+          49,
+          55,
+          61,
+          67,
+          73,
+          79,
+          85,
+          91,
+          97,
+          103,
+          109,
+          115,
+          121,
+          127,
+          133,
+          139,
+          145,
+          151,
+          157,
+          163,
+          169,
+          175,
+          181,
+          187,
+          192
+        ]
+      },
+      {
+        "index": 2,
+        "prompt_tokens": 371,
+        "cached_tokens": 256,
+        "completion_tokens": 192,
+        "marks_ns": {
+          "start": 1166628,
+          "headers_sent": 1278262,
+          "interim": 2457362,
+          "body": 585561876,
+          "sent": 585650608,
+          "headers": 631170722,
+          "content_first": 1707163951,
+          "content_last": 2121787502,
+          "done": 2122116828,
+          "eof": 2125352536,
+          "finish": 2125467609
+        },
+        "chunk_ns": [
+          1707163951,
+          1723454944,
+          1738641120,
+          1753629411,
+          1768681348,
+          1784077856,
+          1799189062,
+          1814144155,
+          1827805591,
+          1847307964,
+          1855519362,
+          1868867602,
+          1882287922,
+          1894883055,
+          1907662984,
+          1920981991,
+          1933268242,
+          1945527415,
+          1957888375,
+          1969859875,
+          1981958075,
+          1993868248,
+          2005949308,
+          2017696249,
+          2029697828,
+          2041825051,
+          2053527544,
+          2065659162,
+          2077460889,
+          2089334656,
+          2102624004,
+          2112686160,
+          2121787502
+        ],
+        "usage_initial_ns": 1705987042,
+        "usage_cumulative": [
+          0,
+          1,
+          7,
+          13,
+          19,
+          25,
+          31,
+          37,
+          43,
+          49,
+          55,
+          61,
+          67,
+          73,
+          79,
+          85,
+          91,
+          97,
+          103,
+          109,
+          115,
+          121,
+          127,
+          133,
+          139,
+          145,
+          151,
+          157,
+          163,
+          169,
+          175,
+          181,
+          187,
+          192
+        ]
+      }
+    ],
+    "settled_row_ns": 2331297671,
+    "delivery_spans_ns": {
+      "first_delivery": [
+        2122635089,
+        2124043040
+      ],
+      "delivered": [
+        2142526868,
+        2143492504
+      ],
+      "wait": [
+        2148796815,
+        2150543782
+      ],
+      "status_before": [
+        2153563464,
+        2171337511
+      ],
+      "metrics": [
+        2171343315,
+        2194486496
+      ],
+      "timer": [
+        2152270455,
+        2196321591
+      ],
+      "verifier": [
+        2152994448,
+        2196527088
+      ],
+      "status_after": [
+        2194490651,
+        2211945182
+      ],
+      "firewall": [
+        2151101540,
+        2327862575
+      ],
+      "parallel": [
+        2150565471,
+        2328648976
+      ],
+      "final_read": [
+        2329921402,
+        2332458504
+      ]
+    },
+    "delivery_isolation_ns": {
+      "isolation_start": 2151942128,
+      "isolation_listed": 2324195911,
+      "isolation_end": 2325218227
+    },
+    "fresh88_ns": {
+      "begin": 2445033256,
+      "protected": 2445625287,
+      "settled": 2446400776,
+      "marker": 2446580724,
+      "isolation_start": 2446990751,
+      "engine_start": 2448108769,
+      "isolation_listed": 2460955842,
+      "isolation_end": 2461891060,
+      "status_before": 2465807131,
+      "metrics": 2488589575,
+      "status_after": 2505676284,
+      "joined": 2505893476,
+      "settled_after": 2506655871,
+      "marker_after": 2506873864,
+      "end": 2507635007
+    }
+  },
+  "perf_from_first_frame": {
+    "first_frame_ns": 0,
+    "request_in_ns": [
+      72879572881,
+      73174326789
+    ],
+    "last_hold_frame_ns": 75199811225,
+    "request_end_ns": 75293122576,
+    "resume265_ns": {
+      "begin": 75301725640,
+      "check1": 75373464349,
+      "check2": 75385599473,
+      "end": 75385821845,
+      "engine_end": 75367716464,
+      "engine_start": 75310150005,
+      "extend": 75381982260,
+      "fresh_begin": 75307056796,
+      "fresh_end": 75369705065,
+      "isolation_end": 75323929944,
+      "isolation_start": 75309031591,
+      "ready": 75373377193,
+      "send": 75385623660
+    },
+    "resume_frame_end_ns": 75385803358,
+    "writer_closed_ns": 76544811076,
+    "ranks": [
+      {
+        "rank": 0,
+        "first_admitted_ns": 1715607933,
+        "hold_done_ns": 72879906251,
+        "ack_ns": [
+          72879913969,
+          73176329919
+        ],
+        "read_ns": [
+          72880751981,
+          73176425171
+        ],
+        "resume_admitted_ns": 75390610784,
+        "resume_done_ns": 75394293753,
+        "final_done_ns": 75772707825,
+        "active_ns": 71546395359,
+        "hold_tiles": 28484751360,
+        "classified_completions": 466115,
+        "classified_cancelled": 157,
+        "classified_tiles": 28638105600,
+        "local_receipts_verified": 2
+      },
+      {
+        "rank": 1,
+        "first_admitted_ns": 1715587685,
+        "hold_done_ns": 72880195821,
+        "ack_ns": [
+          72880204191,
+          73176387373
+        ],
+        "read_ns": [
+          72880817431,
+          73176517969
+        ],
+        "resume_admitted_ns": 75389752796,
+        "resume_done_ns": 75393494684,
+        "final_done_ns": 75775098809,
+        "active_ns": 71549954149,
+        "hold_tiles": 28469514240,
+        "classified_completions": 465855,
+        "classified_cancelled": 129,
+        "classified_tiles": 28622131200,
+        "local_receipts_verified": 4
+      },
+      {
+        "rank": 2,
+        "first_admitted_ns": 1685375133,
+        "hold_done_ns": 72880607486,
+        "ack_ns": [
+          72880621149,
+          73176534001
+        ],
+        "read_ns": [
+          72881073091,
+          73176603781
+        ],
+        "resume_admitted_ns": 75387613689,
+        "resume_done_ns": 75391402040,
+        "final_done_ns": 75774861556,
+        "active_ns": 71582480220,
+        "hold_tiles": 28647751680,
+        "classified_completions": 468778,
+        "classified_cancelled": 86,
+        "classified_tiles": 28801720320,
+        "local_receipts_verified": 1
+      },
+      {
+        "rank": 3,
+        "first_admitted_ns": 1713612119,
+        "hold_done_ns": 72881084148,
+        "ack_ns": [
+          72881093307,
+          73177111255
+        ],
+        "read_ns": [
+          72881313545,
+          73177650421
+        ],
+        "resume_admitted_ns": 75388453584,
+        "resume_done_ns": 75392061036,
+        "final_done_ns": 75772997329,
+        "active_ns": 71552015774,
+        "hold_tiles": 30604062720,
+        "classified_completions": 500641,
+        "classified_cancelled": 127,
+        "classified_tiles": 30759383040,
+        "local_receipts_verified": 0
+      }
+    ]
+  },
+  "margins_input": {
+    "hold": 0,
+    "fresh": 107245571,
+    "frame": 173653124,
+    "until": null,
+    "writes": [
+      [
+        185834093,
+        185903566
+      ],
+      [
+        185912775,
+        185941693
+      ],
+      [
+        185946604,
+        185968566
+      ],
+      [
+        185972080,
+        185992133
+      ]
+    ]
+  },
+  "counts": {
+    "model_requests": 2,
+    "confirmed_exits": 2,
+    "delivery": 2,
+    "classified_completions": 1901389,
+    "classified_cancelled": 499,
+    "classified_tiles": 116821340160,
+    "local_receipts_verified": 7,
+    "rows": 1536,
+    "cols": 5120,
+    "K": 4096,
+    "tile_cols": 16,
+    "tile_rows": 8
+  }
+}

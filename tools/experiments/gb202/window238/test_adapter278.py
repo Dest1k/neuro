@@ -60,7 +60,7 @@ class Report(unittest.TestCase):
         self.assertEqual(report["rows"][3], (-ms,)*4)
         self.assertEqual(margins(0,200*ms,200*ms,999*ms,writes[:1])["missing"], 3)
         self.assertEqual(margins(0,0,0,ms,())["rows"], ())
-        self.assertEqual(margins(0,0,ms,999*ms,())["limiting"], (1,))
+        self.assertEqual(margins(0,ms,0,999*ms,())["limiting"], (2,))
         for bad in (((1,True),), ((1,4),(3,5)), ((0,0),)*5):
             with self.assertRaises(ValueError):
                 margins(0,0,0,ms,bad)
