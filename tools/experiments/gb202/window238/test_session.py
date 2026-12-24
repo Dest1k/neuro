@@ -103,9 +103,24 @@ class PinnedSession(unittest.TestCase):
                 self.assertEqual(launch.count(term), 1)
             self.assertEqual(launch.count("require_launch_budget238()\n ledger_hash=append_record"), 1)
             self.assertEqual(launch.count("if name=='launch':require_launch_budget238()\n  response=transport"), 1)
-            self.assertEqual(generated.count(f"events['restored']<{total}*10**9"), 1)
+            self.assertEqual(generated.count(f"events['restored']<events['budget']+{total}*10**9"), 1)
             self.assertEqual(generated.count(f"0<=x<2*{total} and delta("), 1)
             self.assertEqual(generated.count(session.OPERATOR_SHA256), 1)
+
+    def test_recovery_budget_starts_before_cut(self):
+        for total, lead in ((334, 1_105_000_000), (406, 1_168_000_000)):
+            timing = plan(total_s=total, issue_s=total + 150, timeout_s=total + 25)
+            source = session.adapt(self.source, self.operator, timing)
+            line, = (s.strip() for s in source.splitlines()
+                     if s.strip().startswith("assert events['budget']"))
+            check = compile(line, "<guest-budget>", "exec", optimize=0)
+            deadline = total * NS - lead
+            events = dict(budget=-lead, armed=-lead + 1, released=10 * NS, restored=deadline - 1)
+            exec(check, {"events": events})
+            for change in (dict(restored=deadline), dict(restored=total * NS - 1),
+                           dict(budget=-lead + 2), dict(released=-1)):
+                with self.assertRaises(AssertionError):
+                    exec(check, {"events": events | change})
 
     def test_distinct_historical_and_active_checks(self):
         generated = session.adapt(self.source, self.operator, plan())

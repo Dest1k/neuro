@@ -91,7 +91,11 @@ def _edits(timing):
          " and sha(scope)==ent['scope']",
          f" assert ent['scope']=='{ENTRY_SCOPE_SHA256}'\n"
          f" assert sha(ch)=='{CHARTER_SHA256}' and sha(scope)=='{SCOPE_SHA256}'"),
-        ("events['restored']<300*10**9", f"events['restored']<{total}*10**9"),
+        # Preserve cut-relative times in the report. The guest starts its
+        # recovery budget earlier, before arming the timer and closing access.
+        ("assert events['armed']<0<=events['released']<=events['restored']<300*10**9",
+         "assert events['budget']<=events['armed']<0<=events['released']<=events['restored']"
+         f"<events['budget']+{total}*10**9"),
         # Two concurrent requests can accumulate two durations in one window.
         ("0<=x<300 and delta(k+'_seconds_count')==2",
          f"0<=x<2*{total} and delta(k+'_seconds_count')==2"),
