@@ -1,0 +1,99 @@
+{
+  "schema": "tpdecode360.v1",
+  "event_id": "ASTRA-KIMI-NEURO-TPDECODE360-20261224-R1",
+  "task_id": "NEURO-TPDECODE360-20261224",
+  "base_commit": "01d1c0476ff680d2bca6fbf96463c3101f235c98",
+  "hardware_used": false,
+  "production_changed": false,
+  "single_scheduler_not_four_engines": true,
+  "per_rank_overlap_required": true,
+  "mps_or_green_first_candidate": false,
+  "individual_itl_not_fabricated": true,
+  "external_admission_required": true,
+  "find1": {
+    "event_id": "KIMI-ASTRA-NEURO-TPDECODE360-20261224-FIND1",
+    "message_sha256": "2480041915ca9d39bda6b69f4d5e32b7a9e24ff118d4ab3c7634da975db2bcaa",
+    "handoff_sha256": "2d6b63febaa779298cb97d58ea5035c3a99371af2073400aeba0fc0bfac403b8",
+    "status": "ENQUEUED and inbox-verified"
+  },
+  "evidence": {
+    "tp4_scheduler": "r43 StatLoggerManager uses DP engine_idx=0; it does not provide four independent TP-rank engines",
+    "memory": "full 1M/10-sequence B/C profile leaves 144 MiB per GPU and cannot host a resident miner",
+    "concurrency": "B47 full GPU yield before bodies does not prove concurrent execution or benefit",
+    "dspark": "990 observations for 90x64-token responses cannot recover per-token ITL; grouped cadence is required",
+    "observer_lifecycle": "manager close is not called by the inspected r43 lifecycle; TTL stale/lost remains mandatory and explicit plugin close belongs to the owner",
+    "isolation": "generation reuse alone is not evidence; current full-state fingerprints and independent recovery remain required"
+  },
+  "recommended_architecture": {
+    "first_candidate": "existing host/controller with resident contexts and small bounded mining batches, immediate DeepSeek demand revocation, protected accepted tail and explicit fresh resume",
+    "memory_first": "choose context/KV/sequence and miner memory envelope per worst rank before compute; SM partitioning cannot create VRAM",
+    "per_rank_ledgers": "independent batch identity, accepted pool work, engine/mining intervals and actual overlap on every GPU",
+    "no_automatic_resume": "loss of demand or observation does not reopen mining without fresh external state and admission",
+    "full_hold": "retained as control and safe fallback, not mandatory for every controlled decode experiment",
+    "engine_change": "only after measured host-path overhead justifies finer scheduler integration",
+    "mps": "later fixed-partition experiment only; static SM reservation is not dynamic revocation",
+    "green_contexts": "later graph/context-specific experiment; capture-context binding and no inherent concurrency guarantee make it a poor first dynamic throttle"
+  },
+  "prototype": {
+    "duty_controller": {
+      "demand_blocks_new_batches": true,
+      "inflight_delivery_completes": true,
+      "fresh_clear_required": true,
+      "automatic_resume": false,
+      "memory_and_single_writer_fail_closed": true,
+      "accepted_work_double_count_prevented": true,
+      "pool_acceptance_itself_verified_by_prototype": false
+    },
+    "overlap_proof": {
+      "unit": "actual engine/mining interval intersection per GPU in one declared monotonic domain",
+      "request_correlation_rejected": true,
+      "every_expected_rank_required": true,
+      "tp8_missing_rank_rejected": true,
+      "merged_intervals_prevent_double_count": true,
+      "hardware_execution_itself_proven_by_prototype": false
+    },
+    "group_acceptance": {
+      "first_content_and_completion_p95_p99_limit": 1.05,
+      "per_stream_group_gap_p95_p99_max_and_stall_fraction_limit": 1.05,
+      "paired_with_corresponding_baseline_by_trace_index": true,
+      "worst_with_worst_only_comparison": false,
+      "nonfinite_limits_rejected": true,
+      "trace_length_mismatch_rejected": true,
+      "delivered_output_min": 0.97,
+      "new_errors_allowed": false,
+      "dspark_group_length_usage_reconciliation": true,
+      "small_block_acceptance": false,
+      "individual_itl_used": false,
+      "full_model_quality_suite_replaced_by_prototype": false
+    }
+  },
+  "minimal_experiment": {
+    "phases": [
+      "C without miner",
+      "C plus resident miner without compute to isolate configuration and memory cost",
+      "C plus bounded mining batches",
+      "full-HOLD safe control"
+    ],
+    "order": "GPU0 first, four GPUs only after demonstrated stability; TP8 is not an extrapolation target",
+    "trace": "same independent requests and cache states at 1/2/4/8/10 sequences with irregular arrival phases and predeclared sufficient repetitions",
+    "primary_metric": "actually pool-accepted work per calendar time",
+    "deepseek_metrics": [
+      "first useful content",
+      "per-request completion and total delivery",
+      "per-stream grouped p95/p99/max gaps and stall fraction above a predeclared tau",
+      "DSpark group lengths versus usage",
+      "new errors and independent model-quality checks",
+      "worst-rank overlap, VRAM and thermal coverage"
+    ],
+    "guardrails": "baseline-relative p95/p99 latency and cadence <=105%, output >=97%, no new errors, p99 yield 5 ms where applicable, and a predeclared block size sufficient for the claimed percentiles",
+    "stop_conditions": "quality degradation, new errors, missing/stale evidence, memory pressure, loss of current, incomplete rank coverage or failed independent recovery"
+  },
+  "verification": {
+    "command": "python3 -B -m unittest discover -s tools/experiments/gb202/tpdecode360 -p 'test_*.py' -v",
+    "test_count": 12,
+    "status": "passed",
+    "hardware_or_live_pool_validation": false
+  },
+  "adoption": "isolated candidate and experiment protocol only",
+  "performance_conclusion": "not_measured"
+}
