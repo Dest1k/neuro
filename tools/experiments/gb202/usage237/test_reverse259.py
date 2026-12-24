@@ -35,7 +35,7 @@ def _window(files, name, start, hits, *, ref=None, swap=False, usage=None):
                  start_ns=t, body_ns=t + 2, content_first_ns=stamps[0], content_last_ns=stamps[-1],
                  usage_ns=t + 12, done_ns=t + 13, eof_ns=t + 14, finish_ns=t + 15,
                  chunk_ns=stamps, chunks=3)
-        if name in ("b49", "a43"):
+        if name in ("b50", "a43"):
             r["usage_samples"] = [[t + 2, 0]] + [[s, n] for s, n in zip(stamps, (6, 12, 192))]
         blobs[f"client-{pos}-exited.json"] = _encoded(dict(rid=rid, code=0, report=r))
         clients.append(dict(rid=rid, cached_tokens=r["cached_tokens"]))
@@ -67,7 +67,7 @@ def _window(files, name, start, hits, *, ref=None, swap=False, usage=None):
 
 
 def _pair(*, reverse=True, hits=(128, 64), **second):
-    first, last = ("b49", "a43") if reverse else ("a42", "b48")
+    first, last = ("b50", "a43") if reverse else ("a42", "b48")
     files = {}
     _window(files, first, 100, hits)
     _window(files, last, 200, second.pop("other_hits", hits), ref=first, **second)
@@ -75,7 +75,7 @@ def _pair(*, reverse=True, hits=(128, 64), **second):
                             "signatures success unique_clients").split(), True)
     files[Path(last) / "comparison.json"] = _encoded(dict(
         order="BA" if reverse else "AB", delta="B minus A", comparable=True, checks=checks,
-        content_overlap_both=True, A="a43" if reverse else "a42", B="b49" if reverse else "b48"))
+        content_overlap_both=True, A="a43" if reverse else "a42", B="b50" if reverse else "b48"))
     return files
 
 
@@ -87,12 +87,12 @@ class Reverse259(unittest.TestCase):
     def test_reverse_returns_a_then_b_and_aligns_silence_with_body_order(self):
         with _archive(_pair()):
             a, b = paired_reports(".", reverse=True)
-            for name, (reports, rows) in (("a43", a), ("b49", b)):
+            for name, (reports, rows) in (("a43", a), ("b50", b)):
                 self.assertEqual([r["rid"] for r in reports], [name + "2", name + "1"])
                 self.assertEqual([r["longest_ns"] for r in rows], [5, 6])
                 self.assertEqual([r["usage_samples"][-1][1] for r in reports], [192, 192])
             with self.assertRaises(ValueError):
-                extract(Path("b49"))  # The legacy extractor still requires 256.
+                extract(Path("b50"))  # The legacy extractor still requires 256.
 
     def test_old_pair_is_unchanged(self):
         with _archive(_pair(reverse=False, hits=(256, 256))):
@@ -109,9 +109,9 @@ class Reverse259(unittest.TestCase):
 
     def test_rejects_substituted_link_and_comparison(self):
         for path, change in (
-                ("a43/link.json", dict(reference="b48")), ("a43/link.json", dict(proof="wrong")),
+                ("a43/link.json", dict(reference="b49")), ("a43/link.json", dict(proof="wrong")),
                 ("a43/comparison.json", dict(order="AB")), ("a43/comparison.json", dict(delta="A minus B")),
-                ("a43/comparison.json", dict(A="b49", B="a43"))):
+                ("a43/comparison.json", dict(A="b50", B="a43"))):
             files = _pair()
             files[Path(path)] = _encoded(dict(json.loads(files[Path(path)]), **change))
             with self.subTest(path=path, change=change), _archive(files), self.assertRaises(ValueError):
@@ -119,14 +119,14 @@ class Reverse259(unittest.TestCase):
 
     def test_rejects_changed_usage_with_original_manifest(self):
         files = _pair()
-        path = Path("b49/preserved/client-2-exited.json")
+        path = Path("b50/preserved/client-2-exited.json")
         row = json.loads(files[path])
         row["report"]["usage_samples"][1][1] += 1
         files[path] = _encoded(row)
         with _archive(files), self.assertRaises(ValueError):
             paired_reports(".", reverse=True)
 
-    @unittest.skipUnless(os.getenv("REVERSE259_ROOT"), "requires closed B49/A43 archives")
+    @unittest.skipUnless(os.getenv("REVERSE259_ROOT"), "requires closed B50/A43 archives")
     def test_closed_pair(self):
         for reports, rows in paired_reports(os.environ["REVERSE259_ROOT"], reverse=True):
             self.assertLess(reports[0]["body_ns"], reports[1]["body_ns"])
