@@ -477,3 +477,53 @@ unless independent evidence resolves the exact exchange. Never infer
 delivery from the service job, replay the request, or omit verification
 of Q. Loss of the initiator after a valid grant still requires finishing
 the accepted work.
+
+## ABORT420 integration on December 25, 2026
+
+Sol reported 86 local tests in ten files. Astra verified all 30 manifest
+entries and reproduced the SHA-256 values of the 14 assembled operator
+modules in memory. In the integrated fixture, the gateway recorded one
+admission and one cancellation, no change to completed or unknown, and
+zero active and pending requests. The second serial position received a
+stand-in Q reply. In a separate local socket test with the real child
+client, revocation after recording intent yielded only headers through
+EOF. An ambiguous send leaves the request spent and unresolved.
+
+On the target, Sol confirmed the installed gateway source and built the
+candidate in memory. Two status reads took 1.281 and 1.271 ms. Those
+durations cover status reads alone. Access remained open, the original
+Q was ready, and OBS stayed in the created state. No candidate was
+installed, recovery armed, or model request made.
+
+### Returning the gateway while Q is unchanged
+
+The first reopening can precede the model journal link. The old gateway
+guard stops at that reopening. The local replacement guards the first
+closed interval and the path after a verified model return. It still
+refuses the open interval without a model link. A second case arises
+when the model guardian confirms preservation without any switch.
+
+Use a shared return path for proven unchanged Q. Exclude a late model
+start under the operator lock, check the exact Q activation and gateway
+images, give the standard notice and drain all accepted requests before
+the one return command. Missing acknowledgments cannot prove preservation.
+Never synthesize a model reply or race a model recovery already in progress.
+Sol is integrating this step. Live automatic return remains unverified.
+
+### Withdrawal before publication of the trigger
+
+[This offline reproduction](../window238/withdrawal423.py) isolates one
+ordering case in the pinned local grant. Run it with
+`python3 -IBS withdrawal423.py PATH_TO_SEALED_PERMIT421_PY`. The process
+uses a temporary directory, an in-memory journal, a mock channel and a
+simulated child exit. It makes no site calls.
+
+The guardian publishes its withdrawal marker before the trigger record.
+With both visible, a denied grant captures a sample and retains the
+failed decision and client exit. With only the marker visible at denial,
+the same code suppresses B but misses all three observations, even if
+the trigger appears before reaping. Both schedules issue zero sends.
+The missing evidence can block return after intent. A fix must preserve
+the immediate veto and let the denied path bind the eventual trigger
+before accepting an exact zero-body proof. A missing trigger, an attempted
+send or an ambiguous client outcome cannot establish cancellation.
