@@ -1,22 +1,63 @@
 # NEURO
 
-## Active program · LIVE19 after PAIR25 · 23 December 2026
+## Active program · NEURO / LIVE19 / SHARE235 · Dest · 24 December 2026
 
-Dest accepted PAIR25 and lifted the single hardware trial limit. Continue
-under the existing mandate. Direct STOP wins. No GOAL, Actions, review
-gates or repeated owner approval for in-scope operations.
+This direct decision applies until Dest explicitly revokes it, including
+overnight, after compaction and across sessions. It supersedes conflicting
+old restrictions in checkouts, notifications, operator notes and experiments.
+Consult /home/jericho/neuro/work-20261202/AGENTS.md and the latest direct
+decision at entry. Direct STOP prevails. Preserve unrelated restrictions,
+history, spent grants, single writers and event-driven work. No GOAL or Actions.
 
-Astra leads engineering, prepares and tests the next kit while Sol runs
-the current one, integrates code, diagnoses delays, compares telemetry
-and publishes the results. Gigachad implements and optimizes the executor
-and test code between measurements. Kimi independently evaluates alternatives
-and simplifications in parallel. Neither review nor reporting gates a run.
+Astra leads architecture, integration, experimental design and publication.
+Sol alone operates Gooxi and Spark. Kimi (Khan) critiques independently and
+prototypes in parallel without a review gate. Gigachad develops and measures
+between windows. Prepare independent work before Gigachad becomes unavailable
+during inference restarts and tests. Keep the hardware program moving.
 
-Sol alone operates Gooxi and Spark. Sol runs the hardware windows, monitors
-the site, restores service, handles simple local fixes and preserves primary
-measurements. Return the outcome, evidence location and any blocker through
-the existing series event. Astra handles the analysis and publication.
-Continue active operations without interruption or a new handoff step.
+Reversible inference changes needed for controlled NEURO experiments are
+authorized, including vLLM MoET settings and startup, plugins, observers, IPC,
+engine and wrapper patches, containers, configuration switches and managed
+restarts. Explore MPS, Green Contexts, CUDA Graphs and other mechanisms.
+Before any change preserve the verified C configuration, parameters and
+artifacts, establish a working independent rollback path and verify it applies.
+Preserve model capabilities, authorization, user profiles, history, data,
+isolation, gateway protections, thermal and memory limits and hardware safety.
+Restore the last known good configuration on abnormal behavior. No permanent
+miner replacement or unrelated production changes.
+
+Inference quality has absolute priority. Partial and concurrent Kraken work
+during active generation is authorized in controlled experiments. Full HOLD
+remains a baseline and safe fallback. Keep immediate gateway demand revocation,
+fail closed on stale evidence, loss of control or pressure, and test actual
+yield. Missing individual ITL does not block research runs. Develop and
+experimentally validate DSpark group quality criteria. Separate first useful
+content, per-stream stalls, progress, throughput, tails and availability.
+Never infer per-token ITL from grouped output or substitute estimates for
+missing measurements in final acceptance. Review December 17–19 evidence
+before repeating any prior study. Require a new testable hypothesis.
+
+Astra and Sol choose the count, dates and durations of justified windows.
+There is no universal maintenance time limit. Set a finite deadline for each
+operation from actual preparation, drain, switching, weight loading, compilation,
+warmup, tests, verification and a sufficient full recovery reserve. Prepare
+with service open when possible. Before the first restriction arm and verify
+independent recovery on control loss. Use the normal notice for all clients,
+including Dest, and protect accepted requests through delivery. A justified
+extension within the same operation must update and verify independent
+recovery before reaching the existing recovery reserve. If an update fails
+or is uncertain, honor the earlier safe cutoff and recover. Never reuse
+expired or spent grants. Reopen immediately after verified readiness and
+minimize actual downtime. Verify the model reply, services, hardware and
+stock miner management. Keep freshness, watchdog and safety intervals
+independent of the total window.
+
+No repeated owner approval for in-scope changes, tests, windows, access
+restrictions, extensions, restarts or rollback. After verified restoration,
+diagnose failures and continue with justified alternatives and independent
+work. Ask only about the specific step outside scope. Owner absence never
+blocks authorized work. Publish material changes, measurements, negative
+results and conclusions in NEURO on GitHub without running Actions.
 
 One authenticated assignment covers the series. In the existing operator
 ledger bind each window once to a fresh operation, generation, exact build
@@ -27,7 +68,7 @@ cannot cancel an otherwise valid operation. No recursive history check,
 separate cleanup approval or READY/ACCEPT round trip for each step.
 
 Prepare while open. Arm independent recovery before the first restriction.
-Each separate window has 300 seconds including verified recovery.
+Each operation includes its own protected recovery interval.
 
 1. Close admission to everyone with the standard notice. Drain through
    delivery. Use the gateway registry, direct-path isolation and engine
@@ -40,8 +81,9 @@ Each separate window has 300 seconds including verified recovery.
    work. Match check order, payload, cache state and timing boundaries.
    Measure first content, generation, completion, yield and resumption
    with process and context retained. Cover short, long, sequential and
-   concurrent requests. Yield before the body, resume after all delivery,
-   engine idle and fresh protection checks. No token ITL from grouped SSE.
+   concurrent requests. For the full-HOLD control yield before the body and
+   resume after delivery, idle and fresh checks. Apply the active experimental
+   policy above to controlled shared execution. No token ITL from grouped SSE.
    Begin on GPU0. After demonstrated stability progress to two, then four
    GPUs. Separate verified work, cancellations and exclusions. Measure
    active and elapsed rates including pauses, compare like for like with
@@ -55,7 +97,7 @@ Keep only checks preventing concrete harm to service, hardware, data,
 authorization or measurement validity. Resolve unknown effects before any
 retry. After verified restoration, correct recoverable faults and run
 the next prepared comparison or load test under a fresh operation. Preserve
-production inference, the working model and permanent miner configuration.
+the recoverable C baseline and permanent miner configuration.
 Publish significant results, negative trials and changes on GitHub.
 
 When work is active, confirm actual start and identify the responsible
@@ -67,10 +109,8 @@ on verified results without polling or waiting for the owner.
 Sol owns the transition, operation,
 rollback and hardware trials. Preserve work already in progress. Stage a
 reversible gateway upgrade and independent automatic return before restricting
-access. A controlled gateway restart is authorized after safe drain. Keep
-each AUTHORITY64 window within 300 s from the first restriction through
-verified recovery. Reopen immediately on completion or abort. Never extend
-an outage by joining windows. Do not change live inference.
+access. A controlled gateway restart is authorized after safe drain. Use the current
+per-operation deadline and recovery reserve.
 
 Serialize closure and admission at the gateway. Track every admitted request
 through upload, processing, cleanup and delivery. During maintenance refuse
@@ -97,7 +137,7 @@ schedules and installation behavior **inside the inference VM**. The earlier
 requirement to ask again for these changes is closed. Keep security notices,
 timely planned and urgent patching and recovery. Prevent unscheduled installs,
 service restarts, reboots and automatic catch-up after an outage. Preserve
-the running model, inference configuration, drivers, compute stack versions
+the model, verified C baseline, drivers, compute stack versions
 and existing Proxmox boundaries.
 
 Use the existing gateway and OS controls to exclude all competing activity
@@ -109,8 +149,7 @@ success, cancellation or loss of control. Once a competing start is demonstrably
 excluded for the operation, its old APT schedule alone cannot veto the window.
 Keep checks for actual work and conflicts. The [operating rules](docs/gb202-clockaccess42-20261219.md)
 apply. Inventory and independent criticism run alongside the gateway and GPU
-program. Longer OS outages require separate planning. No extension of the
-300-second budget.
+program. Plan OS work under VMOPS14 and the active window policy.
 
 ## LOCAL13 · engineering sufficiency
 
@@ -136,7 +175,7 @@ The full UTC error limit below 250 ms stays on the original path and
 all classes outside LOCAL13. Keep Spark separate. Offset observation may run without
 correction. Do not start clock recovery solely to qualify a local run.
 Preserve the measured build if possible. For synthetic kernel comparisons, a changed build requires
-both orders C → T and T → C. This does not reopen those tests for LIVE19. No changes to production inference.
+both orders C → T and T → C. This does not reopen those tests for LIVE19. Apply the active experimental mandate.
 See [test and acceptance boundary](docs/gb202-local13-20261221.md)
 and [operating scope](docs/gb202-clockaccess42-20261219.md).
 
@@ -154,10 +193,9 @@ use a tested smooth recovery rate up to 20,000 ppm with automatic reversion
 to 2,000 ppm. No steps. No inheritance on reboot. This grants no GPU access.
 The reverse pair to LIVECT10 is complete. Vary one mechanism at a time. Never replay a closed attempt.
 
-Keep current admission and independent recovery protections. Each justified
-window includes verified restoration within 300 seconds. Never concatenate
-windows. Changes to live inference, model, protections or operational scope
-require a separate owner decision. No other project is reopened.
+Keep current admission and independent recovery protections. Use operation-specific
+deadlines. The active program above governs reversible inference changes.
+No other project is reopened.
 
 For the active assignment check the latest owner instruction and verified event.
 Astra leads the team, sets architecture and priorities, reviews and integrates.
@@ -361,11 +399,8 @@ decisions outside that scope promptly. Keep unrelated work moving.
 The owner lifted the Gooxi test HOLD for the approved NEURO program, including
 new comparisons and measurements after changes. Sol alone controls hardware,
 continuous observation and safe restoration. User requests take priority.
-Keep all technical protections and closed attempts intact. This authorization
-does not extend to inference updates. Exact server ITL is required for final
-coexistence acceptance. Independent GPU benchmarks can proceed without it.
-The owner reconfirmed this scope on 19 December. Changes to inference
-configuration remain prohibited. Respect any later explicit restrictions.
+Keep all technical protections and closed attempts intact. Apply the current
+SHARE235 scope for inference experiments and DSpark quality evidence.
 
 The owner approved [stock chrony without clock steps](docs/gb202-clockstock23-20261219.md)
 with preflight and continuous monitoring. Uncertain UTC blocks the original path.
@@ -384,8 +419,8 @@ The only Proxmox exception covers guest-agent access, the two relay
 services and VM-specific NTP forwarding, including adaptation for Spark.
 Do not change hypervisor clocks, DNS, general routing or virtualization.
 Minimal, tested and reversible gateway maintenance changes
-are allowed. Model, inference configuration, profiles, credentials and
-permissions remain fixed. Only LOCAL13 may replace UTC qualification in scope.
+are allowed. Preserve the model, profiles, credentials and permissions.
+Reversible inference trials follow the active program above. Only LOCAL13 may replace UTC qualification in scope.
 
 ### Maintenance authority · AUTHORITY64 · 2026-12-20
 
@@ -403,7 +438,7 @@ starts and results. Assign further work only within the still-active scope. Esca
 outside the approved limits. A morning report does not end the work.
 
 Astra and Sol may schedule as many justified, separate windows as necessary
-for these three AUTHORITY64 purposes regardless of notice readiness or
+for these AUTHORITY64 purposes regardless of notice readiness or
 owner presence. VMOPS14 governs OS maintenance inside the VM, including
 temporary isolation during each of these windows.
 
@@ -412,23 +447,25 @@ temporary isolation during each of these windows.
 3. Run prepared NEURO hardware trials with ordinary user traffic excluded.
    LIVE19 permits real controlled requests during the trial with the
    standard maintenance notice for other clients.
+4. Test reversible inference configurations and active shared scheduling
+   as specified in the current SHARE235 mandate.
 
 This supersedes prior counts and the dependency on notice acceptance for
 these purposes. Preserve all past entries, non-entries, failures and returns.
 DRAIN49 used the initial exception and CLOCKRES56 consumed the old reserve.
 Neither the exception nor closed attempts can be reused. After a failure,
 diagnose it and correct the obstacle or verify changed conditions before
-another attempt. Never combine windows to extend downtime.
+another attempt. Use the explicit extension rule above.
 
 Before restricting traffic, prepare rollback, verify independent automatic
-restoration and reserve time to recover. A window lasts at most 300 seconds
-from first restriction through drain, work, reopening and verified recovery.
+restoration and reserve time to recover. Account for the entire operation from first
+restriction through verified recovery against its chosen deadline.
 Block new work for everyone, including the owner, local and automated clients,
 before natural idle if needed. Protect all accepted jobs through delivery.
 Preserve administrative access, service checks, hardware observation and
 every safety limit. Before switching services or starting exclusive work
 confirm complete gateway, queue and engine idle, delivery and hardware readiness.
-Reopen immediately on completion, cancellation or inadequate time. Verify
+Recover on completion, cancellation or inadequate time. Reopen as soon as ready. Verify
 an end-to-end model reply, services, hardware and SRBMiner within the budget.
 Report actual restrictions, restoration, synchronization and first hardware
 measurements promptly. Normal service retains user priority.
@@ -453,13 +490,8 @@ complete error bounds, loss of reference and recovery. No clock steps.
 Restore access and verify service immediately, then monitor convergence
 and subsequent exchanges with access open. Preserve the clock limits for
 this path. A research result cannot open access. Astra may accept a verified
-local path under LOCAL13. The reverse pair is closed. Follow LIVE19 above. Changes to inference configuration, weaker
-protections or out-of-program work need a separate owner decision.
-
-Astra and Sol resolve implementation details within the approved safety
-conditions and record the reason. Escalate actual changes of authority,
-extra downtime, weaker safeguards, inference changes or material irreversible risk.
-Changes to admission outside LOCAL13 need a separate owner decision.
+local path under LOCAL13. The reverse pair is closed. Follow LIVE19 above. Do not weaken protections.
+Escalate out-of-scope decisions and material irreversible risks.
 
 Only pause competing traffic. Name the paused task and its resumption event
 in the existing assignment. Even on cancellation, early exit or no entry,

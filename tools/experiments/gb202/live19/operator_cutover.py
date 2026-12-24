@@ -3,6 +3,7 @@
 Input is private numeric telemetry. The return value separates historical
 uncertainty, work accepted before closure and new public outcomes.
 """
+from window_budget import ARCHIVE, ArmedWindow
 
 
 def open_progress(left, right):
@@ -54,8 +55,25 @@ def service_accounting(previous, data, *, prior_gateway, gateway):
                 last_seen=dict(rows[-1], pid=gateway[0], generation=gateway[1], interval=None))
 
 
-def audit_cutover(rows, cfg):
+def audit_cutover(rows, cfg, *, window=ARCHIVE):
     """Raise on the first invalid transition. Never infer delivery from age."""
+    if not __debug__:
+        raise RuntimeError("cutover replay requires assertions")
+    changes = rows.get("extensions", [])
+    chain = []
+    current = window
+    if window is ARCHIVE:
+        assert not changes and "operation" not in cfg and "generation" not in cfg
+    else:
+        assert type(window) is ArmedWindow
+        assert window.operation == cfg["operation"]
+        assert type(cfg["generation"]) is type(window.generation)
+        assert window.generation == cfg["generation"]
+        while current.previous is not None:
+            chain.append(current)
+            current = current.previous
+        assert type(changes) is list and len(changes) == len(chain)
+    remaining = list(zip(changes, reversed(chain)))
     keys = ("admitted", "completed", "unknown", "refused")
     fields = (*keys, "at", "active", "pending", "revision", "pid")
     last = cfg["last_seen"]
@@ -74,6 +92,8 @@ def audit_cutover(rows, cfg):
         if offset == 1:
             assert row["interval"] == lease and lease[0] <= row["at"] < lease[1]
             assert row["unknown"] == last["unknown"]
+            if current is not ARCHIVE:
+                assert row["at"] < current.timer_due_ns
         else:
             assert row["interval"] is None
         last = row
@@ -91,7 +111,12 @@ def audit_cutover(rows, cfg):
     closed = rows["closed-bound"]["first"]
     lease = closed["interval"]
     assert type(lease) is list and len(lease) == 2 and all(type(t) is int for t in lease)
-    assert edge["at"] < lease[0] and 0 < lease[1] - lease[0] <= 125_000_000_000
+    assert edge["at"] < lease[0] < lease[1]
+    if current is ARCHIVE:
+        assert lease[1] - lease[0] <= ARCHIVE.max_lease_ns
+    else:
+        assert tuple(lease) == current.plan.lease
+        assert closed["at"] < current.plan.start_ns + current.plan.drain_ns
     assert closed["at"] - edge["at"] < 50_000_000
     advance(closed, 1)
     admitted = closed["admitted"]
@@ -101,11 +126,41 @@ def audit_cutover(rows, cfg):
                                    ("before-body", 1, 0), ("settled", 1, 1),
                                    ("sealed", 1, 1)):
         row = rows["success"]["sealed"] if name == "sealed" else rows[name]["row"]
-        advance(row, 1)
+        while remaining and remaining[0][0]["row"]["at"] <= row["at"]:
+            proof, updated = remaining.pop(0)
+            assert name in ("drained", "baseline", "before-body")
+            before, after = proof["previous"], proof["row"]
+            if before != last:
+                advance(before, 1)
+            assert before["admitted"] == after["admitted"] == admitted
+            assert proof["phase"] in ("draining", "idle")
+            cutoff = current.timer_due_ns
+            if proof["phase"] == "draining":
+                assert name == "drained" and (before["active"] or before["pending"])
+                cutoff = current.plan.start_ns + current.plan.drain_ns
+            else:
+                assert before["active"] == before["pending"] == 0
+                assert after["active"] == after["pending"] == 0
+            begin, end, verified = proof["begin_ns"], proof["end_ns"], proof["verified_ns"]
+            assert all(type(v) is int for v in (begin, end, verified))
+            assert last["at"] <= updated.confirmed_ns <= begin <= after["at"] <= end <= verified < cutoff
+            assert end - begin < 50_000_000 and after["at"] - last["at"] < 50_000_000
+            assert verified - after["at"] < 50_000_000
+            current = updated
+            lease = list(current.plan.lease)
+            revision += 1
+            advance(after, 1)
+        if row != last or name != "drained":
+            advance(row, 1)
+        if name == "drained" and current is not ARCHIVE:
+            assert row["at"] < current.plan.start_ns + current.plan.drain_ns
         assert row["pending"] == 0 and row["active"] == sent - delivered
         assert row["admitted"] == admitted + sent
         assert row["completed"] == admitted - edge["unknown"] + delivered
+    assert not remaining
     opened = rows["success"]["opened"]
+    if current is not ARCHIVE:
+        assert opened["at"] < current.timer_due_ns
     assert opened["at"] - last["at"] < 50_000_000
     advance(opened, 2)
     restored = rows["restored"]
@@ -114,6 +169,9 @@ def audit_cutover(rows, cfg):
         advance(restored["demand_gate"], 2)
         assert last["active"]
     advance(restored["gate"], 2)
+    if current is not ARCHIVE:
+        completed = restored["t"][1]
+        assert type(completed) is int and last["at"] <= completed <= current.plan.deadline_ns
     assert last["admitted"] >= restored["before"]["admitted"] + 2
     assert last["completed"] >= restored["before"]["completed"] + 2
     return dict(historical=edge["unknown"], since_prepare=edge["unknown"] - unknown,

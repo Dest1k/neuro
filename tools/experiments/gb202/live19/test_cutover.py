@@ -7,6 +7,7 @@ here = Path(__file__).resolve().parent
 sys.path[:0] = [str(here), str(here.parent / "isolate64")]
 from control_slot import ControlSlot
 from operator_cutover import audit_cutover
+from window_budget import ARCHIVE
 from phases import Phases, LIMIT_NS
 from stage_reasons import stage_reasons
 from test_account68 import Feed, PID, GEN
@@ -24,7 +25,7 @@ class Cutover(unittest.TestCase):
         self.prepared = self.feed()
 
     def edge(self):
-        return Phases(PID, GEN, self.feed, prepared=self.prepared)
+        return Phases(PID, GEN, self.feed, window=ARCHIVE, prepared=self.prepared)
 
     def stage(self):
         sample = self.feed()
@@ -150,7 +151,7 @@ class Cutover(unittest.TestCase):
             histories.append(history)
             self.assertEqual((last["admitted"], last["completed"], last["active"],
                               last["unknown"]), (2858, 2835, 1, 22))
-            trace = Phases(PID, GEN, feed, prepared=prepared)
+            trace = Phases(PID, GEN, feed, window=ARCHIVE, prepared=prepared)
             self.assertEqual(feed.close(trace), "draining")
             app.finish(live, False)
             with self.assertRaises(ValueError):

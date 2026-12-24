@@ -10,6 +10,7 @@ here = Path(__file__).resolve().parent
 sys.path[:0] = [str(here), str(here.parent / "isolate64"), str(here.parents[2])]
 from test_phases import Feed, PID, GEN, LEASE, OK
 import client_hold
+from window_budget import ARCHIVE
 from phases import Phases
 from fleet_drain import _commands, _record_bytes
 from fleet_geometry import FleetGeometry
@@ -29,7 +30,7 @@ class DelayedResume(unittest.TestCase):
             with self.subTest(baseline=baseline, proof=proof), self.assertRaises(ValueError):
                 feed = Feed()
                 feed.row.update(revision=8, admitted=946, completed=942, refused=4, unknown=4)
-                Phases.from_floor(PID, GEN, feed, floor=baseline, reconciled=proof)
+                Phases.from_floor(PID, GEN, feed, window=ARCHIVE, floor=baseline, reconciled=proof)
 
     def test_gateway_lags_client_and_next_drain_proves_work(self):
         self.replay()
@@ -40,7 +41,7 @@ class DelayedResume(unittest.TestCase):
     def replay(self, previous=None, held=1, total=2):
         feed = Feed()
         feed.row.update(revision=8, admitted=946, completed=942, refused=4, unknown=4)
-        phases = Phases.from_floor(PID, GEN, feed, floor=self.floor,
+        phases = Phases.from_floor(PID, GEN, feed, window=ARCHIVE, floor=self.floor,
                                    reconciled=(PID, GEN, self.floor["at"], 4))
         feed.row.update(interval=list(LEASE), revision=9)
         self.assertEqual(phases.step(lease=LEASE), "idle")

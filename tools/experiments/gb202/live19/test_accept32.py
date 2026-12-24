@@ -7,6 +7,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from first_fault import Fault, FirstFault
 from retirement import Cycle, _Poll
+from window_budget import ARCHIVE
 from test_account68 import Feed, PID, GEN, Phases
 
 LIMIT = 250_000_000
@@ -76,7 +77,7 @@ class Retirement(unittest.TestCase):
         gateway.revision = 10
         gateway.admitted, gateway.completed, gateway.unknown = 1500, 1486, 14
         tokens = [feed.request(), feed.request()]
-        phases = Phases(PID, GEN, feed, prepared=feed())
+        phases = Phases(PID, GEN, feed, window=ARCHIVE, prepared=feed())
         self.assertEqual(feed.close(phases), "draining")
         self.assertEqual(gateway.decide(lambda: (feed.interval, b"503")), (None, b"503"))
         for token, state in zip(tokens, ("draining", "idle")):

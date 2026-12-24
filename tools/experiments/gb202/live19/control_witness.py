@@ -29,7 +29,7 @@ def delivered(result, expected=None):
 
 
 class ControlWitness:
-    def __init__(self, pid, generation, lease, base, begin, end):
+    def __init__(self, pid, generation, lease, base, begin, end, *, max_lease_ns):
         check(base, pid, generation, begin, end)
         require(type(pid) is int and pid > 1 and type(generation) is str)
         require(len(generation) == 32 and all(c in "0123456789abcdef" for c in generation))
@@ -37,7 +37,7 @@ class ControlWitness:
         require(type(lease) is tuple and len(lease) == 2 and base["interval"] == list(lease))
         require(all(type(x) is int and x > 0 for x in lease))
         require(base["active"] == base["pending"] == 0)
-        require(0 < lease[1] - lease[0] <= 125_000_000_000)
+        require(type(max_lease_ns) is int and 0 < lease[1] - lease[0] <= max_lease_ns)
         self.pid, self.generation, self.lease = pid, generation, tuple(lease)
         self.revision = base["revision"]
         self.admitted, self.completed = base["admitted"], base["completed"]
@@ -136,8 +136,8 @@ class CohortWitness(ControlWitness):
     RID-bound client after its complete HTTP 100 and verified HOLD.
     """
 
-    def __init__(self, pid, generation, lease, base, begin, end, *, plan):
-        super().__init__(pid, generation, lease, base, begin, end)
+    def __init__(self, pid, generation, lease, base, begin, end, *, plan, max_lease_ns):
+        super().__init__(pid, generation, lease, base, begin, end, max_lease_ns=max_lease_ns)
         self._plan = (plan if type(plan) is CohortPlan else CohortPlan(plan)).entries
         self._bodies = {}
         self._clients = set()

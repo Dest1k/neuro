@@ -4,6 +4,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from window_budget import ARCHIVE
 from timer_horizon import Conflict, conflicts
 
 
@@ -19,7 +20,7 @@ class TimerHorizon(unittest.TestCase):
                          for name in ("apt-daily", "fwupd-refresh")]
 
     def review(self, *rows, delay=0):
-        return conflicts(self.required + list(rows), sampled_us=self.now,
+        return conflicts(self.required + list(rows), plan=ARCHIVE, sampled_us=self.now,
                          preparation_us=delay)
 
     def test_strict_boundary_and_overdue(self):
@@ -39,20 +40,20 @@ class TimerHorizon(unittest.TestCase):
         delay = 4_000_000
         due = self.limit + delay + 1
         rows = self.required + [row("summary", due)]
-        self.assertEqual(conflicts(rows, sampled_us=self.now, preparation_us=delay), [])
+        self.assertEqual(conflicts(rows, plan=ARCHIVE, sampled_us=self.now, preparation_us=delay), [])
         later = self.now + delay
-        self.assertEqual(conflicts(rows, sampled_us=later, preparation_us=0), [])
+        self.assertEqual(conflicts(rows, plan=ARCHIVE, sampled_us=later, preparation_us=0), [])
         rows[-1]["next"] -= 1
-        self.assertEqual(conflicts(rows, sampled_us=later, preparation_us=0),
+        self.assertEqual(conflicts(rows, plan=ARCHIVE, sampled_us=later, preparation_us=0),
                          [Conflict("summary.timer", due - 1, 0)])
 
     def test_same_schedule_but_elapsed_time_exceeds_reserve(self):
         delay = 4_000_000
         due = self.limit + delay + 1
         rows = self.required + [row("summary", due)]
-        self.assertEqual(conflicts(rows, sampled_us=self.now, preparation_us=delay), [])
+        self.assertEqual(conflicts(rows, plan=ARCHIVE, sampled_us=self.now, preparation_us=delay), [])
         late = self.now + delay + 2
-        self.assertEqual(conflicts(rows, sampled_us=late, preparation_us=0),
+        self.assertEqual(conflicts(rows, plan=ARCHIVE, sampled_us=late, preparation_us=0),
                          [Conflict("summary.timer", due, -1)])
 
     def test_all_conflicts_and_exact_exemption(self):

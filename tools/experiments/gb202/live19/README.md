@@ -6,6 +6,71 @@
 Ниже приведены сведения о первоначальной сборке и её стыковке с супервизором.
 [Описание измерителя](../../../../docs/gb202-live19-20261221.md).
 
+## Срок одной операции и подтверждение возврата
+
+[План](window_budget.py) задаётся для конкретной операции и поколения.
+Все отметки и длительности в нём выражены в наносекундах по CLOCK_BOOTTIME
+гостя. Отсчёт начинается с первой отсечки. В общий срок входит проверка
+штатного возврата. Сол независимо проверяет привязку к операции, срок
+полномочий и действующий аварийный таймер. Модуль проверяет переданные
+свидетельства, сам не ставит таймер и не разрешает запуск.
+
+```python
+from window_budget import WindowPlan
+from phases import Phases
+from timer_horizon import diagnosis
+
+plan = WindowPlan(operation=operation, generation=generation, start_ns=cutoff,
+                  deadline_ns=verified_return_by, reserve_ns=return_reserve,
+                  drain_ns=drain_duration, lease_end_ns=marker_end)
+collisions = diagnosis(calendar_rows, sampled_us, plan=plan, preparation_us=preparation_us)
+if collisions:
+    raise ValueError("calendar conflict")
+armed = plan.arm(operation=timer.operation, generation=timer.generation,
+                 requested_due_ns=planned_alarm, timer_due_ns=timer.due_ns,
+                 confirmed_ns=timer.read_ns, independent=timer.independent)
+trace = Phases(pid, app_generation, read3, window=armed, prepared=prepared,
+               cohort_plan=clients)
+```
+
+Для календаря отдельные часы гостя дают время в микросекундах. Горизонт
+включает подготовку, всю длительность плана с округлением вверх и запас
+10 с. Поля таймера получают при независимом чтении до первой отсечки.
+Граница дренирования должна предшествовать срабатыванию таймера. После
+срабатывания должно оставаться не менее `reserve_ns` до `deadline_ns`.
+Отдельные сроки подтверждения HOLD, чтения шлюза, защиты GPU и выхода
+исполнителя сохраняются. Для первого закрытого чтения нужен
+`trace.step(lease=plan.lease)`.
+
+Для продления Сол до прежней отсечки проверяет новый план, календарь и
+полномочия. Пока старый возврат гарантирован, он подтверждает новый таймер
+и изменённый интервал шлюза в рамках той же операции. Под общей блокировкой
+наблюдателя передаёт свидетельство и источник времени.
+
+```python
+updated = trace.extend(new_plan, operation=timer.operation,
+                       generation=timer.generation, requested_due_ns=new_alarm,
+                       timer_due_ns=timer.due_ns, confirmed_ns=timer.read_ns,
+                       independent=timer.independent, clock=boottime_ns)
+```
+
+Операция, поколение и начало сохраняются. Новый срок, срабатывание таймера
+и конец интервала должны быть позже прежних, резерв нельзя уменьшить.
+Свидетель проверяет новую ревизию шлюза (+1) и непрерывность счётчиков.
+Во время дренирования подтверждение должно завершиться до его прежней
+границы. После дренирования продление допустимо до отправки заголовков
+при двух подтверждениях простоя. Действующие привязки запросов на другую
+ревизию не переносятся. Только после успеха можно снять прежний аварийный
+возврат. При неопределённом исходе действуют прежняя отсечка и возврат.
+
+Для [сверки одного контрольного запроса](operator_cutover.py) сохранить
+`trace.extensions` в `rows["extensions"]` и цепочку подтверждений таймера
+отдельно. Передать `audit_cutover(rows, cfg, window=trace.window)` с
+`operation` и `generation` из проверенной записи операции в `cfg`.
+Для воспроизведения старых записей без плана предусмотрен явный
+`ARCHIVE` в аргументе `window` или `plan`. Прежние ограничения архивов
+не задают длительность новых операций.
+
 ## Состав и сборка
 
 Linux x86_64, CUDA 13.0, четыре встроенных образа SM120 в одном ELF,

@@ -17,6 +17,7 @@ import unittest
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "isolate64"),
                 str(HERE.parent / "bcexit7"), str(HERE.parents[2])]
+from window_budget import ARCHIVE
 from control_witness import ControlWitness
 from inference_control import Decision, InferencePipe
 from observer import ExitBarrier
@@ -52,7 +53,7 @@ def pending():
         return dict(pid=42, generation="a"*32, interval=[1, 1000], revision=1,
                     refused=0, admitted=active, completed=0, active=active,
                     pending=0, unknown=0, at=t), t-1, t+1
-    trace = ControlWitness(42, "a"*32, (1, 1000), *sample(10, 0))
+    trace = ControlWitness(42, "a"*32, (1, 1000), *sample(10, 0), max_lease_ns=ARCHIVE.max_lease_ns)
     trace.observe(*sample(20, 0), event="headers")
     trace.observe(*sample(30, 1), event="body", proof=True)
     return trace, sample

@@ -34,10 +34,25 @@ def check(row, pid, generation, begin, end):
 
 
 class Barrier:
-    """One generation. Any bad observation permanently ends this barrier."""
+    """Track one continuous closure in one generation.
 
-    def __init__(self, pid, generation, before, begin, end, *, reconciled=None,
+    The operation controller verifies the independent return timer and reserve
+    before passing the allowed duration. Only extend can adopt a new revision.
+    Any bad ordinary observation permanently ends the barrier.
+    """
+
+    @classmethod
+    def archived(cls, pid, generation, before, begin, end, *, reconciled=None,
                  prepared=None):
+        """Replay a saved observation under the original five-minute contract."""
+        saved = cls(pid, generation, before, begin, end, max_lease_ns=300 * 10**9,
+                    reconciled=reconciled, prepared=prepared)
+        saved._archived = True
+        return saved
+
+    def __init__(self, pid, generation, before, begin, end, *, max_lease_ns,
+                 reconciled=None, prepared=None):
+        require(type(max_lease_ns) is int and max_lease_ns > 0)
         require(type(pid) is int and pid > 1)
         require(type(generation) is str and re.fullmatch("[a-f0-9]{32}", generation))
         check(before, pid, generation, begin, end)
@@ -63,25 +78,53 @@ class Barrier:
         self.base = dict(before)
         self.last = self.base
         self.end = end
+        self._max_lease_ns = max_lease_ns
+        self._archived = False
         self.lease = None
         self.failed = False
+
+    def _closed(self, row, begin, end, lease):
+        check(row, self.pid, self.generation, begin, end)
+        require(self.end < begin)
+        require(row["unknown"] == self.base["unknown"])
+        require(type(lease) is tuple and all(type(x) is int for x in lease))
+        require(row["interval"] is not None and tuple(row["interval"]) == lease)
+        for key in ("admitted", "completed", "refused"):
+            require(row[key] >= self.last[key])
+        if self.lease is not None:
+            require(row["admitted"] == self.last["admitted"])
 
     def observe(self, row, begin, end, lease):
         require(not self.failed)
         self.failed = True
-        check(row, self.pid, self.generation, begin, end)
-        require(self.end < begin)
-        require(row["unknown"] == self.base["unknown"])
-        require(row["interval"] is not None and tuple(row["interval"]) == lease)
-        require(row["revision"] == self.base["revision"] + 1)
-        for key in ("admitted", "completed", "refused"):
-            require(row[key] >= self.last[key])
+        self._closed(row, begin, end, lease)
         if self.lease is None:
-            require(self.end < lease[0] and 0 < lease[1] - lease[0] <= 300 * 10**9)
+            require(row["revision"] == self.base["revision"] + 1)
+            require(self.end < lease[0] and 0 < lease[1] - lease[0] <= self._max_lease_ns)
             self.lease = lease
         else:
-            require(lease == self.lease and row["admitted"] == self.last["admitted"])
+            require(lease == self.lease and row["revision"] == self.last["revision"])
         self.end = end
         self.last = dict(row)
         self.failed = False
+        return row["active"] == row["pending"] == 0
+
+    def extend(self, row, begin, end, *, lease, max_lease_ns, idle=False):
+        """Adopt one verified extension before the old cutoff and first header.
+
+        The controller binds the phase. An idle extension needs two quiet reads.
+        A rejected proposal leaves the previous interval and witness intact.
+        The caller must handle an uncertain gateway change as a failure.
+        """
+        require(not self.failed and not self._archived and self.lease is not None)
+        require(type(idle) is bool)
+        require(idle == (self.last["active"] == self.last["pending"] == 0))
+        require(type(max_lease_ns) is int and max_lease_ns > 0)
+        self._closed(row, begin, end, lease)
+        if idle:
+            require(row["active"] == row["pending"] == 0)
+        require(row["revision"] == self.last["revision"] + 1)
+        require(lease[0] == self.lease[0] and end < self.lease[1] < lease[1])
+        require(lease[1] - lease[0] <= max_lease_ns)
+        self.last, self.end, self.lease, self._max_lease_ns = dict(row), end, lease, max_lease_ns
         return row["active"] == row["pending"] == 0

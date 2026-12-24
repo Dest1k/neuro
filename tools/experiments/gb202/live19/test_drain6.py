@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from window_budget import ARCHIVE
 from test_account68 import Feed, PID, GEN, Phases
 
 S = 10**9
@@ -32,7 +33,7 @@ class Drain6(unittest.TestCase):
         self.assertEqual(self.a.decide(lambda: (self.feed.interval, b"503")), (None, b"503"))
 
     def bind(self, prepared):
-        return Phases(PID, GEN, self.feed, prepared=prepared)
+        return Phases(PID, GEN, self.feed, window=ARCHIVE, prepared=prepared)
 
     def advance(self, instant):
         while self.feed.at + 10_000_000 < instant:

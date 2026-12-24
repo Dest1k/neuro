@@ -8,6 +8,7 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "isolate64")]
 from cohort_overlap import cohort_overlap
 from control_slot import ControlSlot
+from window_budget import ARCHIVE
 from control_witness import CohortPlan, CohortWitness
 from gateway_admission3 import Admission
 from phases import Phases
@@ -48,7 +49,7 @@ class Fixture:
         self.ns = 11
         plan = make_plan(size) if plan is None else plan
         self.plan = list(plan.entries.values()) if type(plan) is CohortPlan else plan
-        self.trace = CohortWitness(PID, GEN, self.lease, *self.read(), plan=plan)
+        self.trace = CohortWitness(PID, GEN, self.lease, *self.read(), max_lease_ns=ARCHIVE.max_lease_ns, plan=plan)
         self.tokens = {}
         self.sent = {}
         self.observe("headers")
@@ -246,12 +247,12 @@ class Cohort80(unittest.TestCase):
         for plan in ([], make_plan(9), [dict(make_plan(1)[0], completion_tokens=0)]):
             feed = Feed()
             with self.subTest(plan=plan), self.assertRaises(ValueError):
-                Phases.from_floor(PID, GEN, feed, **feed.baseline(), cohort_plan=plan)
+                Phases.from_floor(PID, GEN, feed, window=ARCHIVE, **feed.baseline(), cohort_plan=plan)
             self.assertIsNone(feed.interval)
 
     def test_no_admission_before_headers(self):
         feed = Feed()
-        phases = Phases.from_floor(PID, GEN, feed, **feed.baseline(), cohort_plan=make_plan(2))
+        phases = Phases.from_floor(PID, GEN, feed, window=ARCHIVE, **feed.baseline(), cohort_plan=make_plan(2))
         self.assertEqual(feed.close(phases), "idle")
         registry_request(feed.admission)
         with self.assertRaises(ValueError):
@@ -292,7 +293,7 @@ class Cohort80(unittest.TestCase):
         feed, slot = Feed(), ControlSlot()
         prepared = feed()
         original = [dict(entry) for entry in plan]
-        phases = Phases(PID, GEN, feed, prepared=prepared, cohort_plan=original)
+        phases = Phases(PID, GEN, feed, window=ARCHIVE, prepared=prepared, cohort_plan=original)
         original[0]["rid"] = "f" * 32
         self.assertEqual(feed.close(phases), "idle")
         idle = phases.isolated

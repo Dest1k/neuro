@@ -8,6 +8,7 @@ import unittest
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "isolate64")]
 from control_slot import ControlSlot
+from window_budget import ARCHIVE
 from control_witness import CohortPlan, ControlWitness
 from gateway_admission3 import Admission
 
@@ -24,7 +25,7 @@ class Trial(unittest.TestCase):
         self.lease = 10, 1000000000
         self.ns = 11
         self.adm.admitted, self.adm.completed, self.adm.unknown = 7, 5, 2
-        self.trace = ControlWitness(42, "a"*32, self.lease, *self.read())
+        self.trace = ControlWitness(42, "a"*32, self.lease, *self.read(), max_lease_ns=ARCHIVE.max_lease_ns)
 
     def read(self):
         self.ns += 5

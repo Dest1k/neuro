@@ -7,6 +7,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from first_fault import Fault, FirstFault
 from retirement import Cycle
+from window_budget import ARCHIVE
 from test_account68 import Feed, PID, GEN, Phases
 
 API = "nvmlDeviceGetMemoryInfo_v2"
@@ -82,7 +83,7 @@ class Acceptance33(unittest.TestCase):
         gateway = feed.admission
         gateway.revision = 12
         gateway.admitted, gateway.completed, gateway.unknown = 1515, 1501, 14
-        phases = Phases(PID, GEN, feed, prepared=feed())
+        phases = Phases(PID, GEN, feed, window=ARCHIVE, prepared=feed())
         self.assertEqual(feed.close(phases), "idle")
         self.assertEqual(gateway.decide(lambda: (feed.interval, b"503")), (None, b"503"))
         self.assertEqual(phases.step(), "idle")

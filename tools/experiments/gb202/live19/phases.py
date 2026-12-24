@@ -17,12 +17,13 @@ Hold lock across removal of your own marker and step("opened"), then stop
 sampling. A failed trace grants no retry. Recovery is always independent.
 """
 
-from copy import deepcopy
+from copy import copy, deepcopy
 from re import fullmatch
 from threading import RLock
 
 from control_witness import CohortPlan, CohortWitness, ControlWitness
 from gateway_witness3 import Barrier, check, require
+from window_budget import ARCHIVE, ArmedWindow
 
 LIMIT_NS = 50_000_000
 
@@ -83,7 +84,8 @@ def recovery_observation(read, clock, sleep, until):
 
 class Phases:
     @classmethod
-    def from_floor(cls, pid, generation, read3, *, floor, reconciled=None, cohort_plan=None):
+    def from_floor(cls, pid, generation, read3, *, window, floor, reconciled=None,
+                   cohort_plan=None):
         """Start from one live read; cohort_plan selects CohortWitness, default stays single-client.
 
         For nonzero unknown, reconciled must be an independently verified
@@ -94,17 +96,20 @@ class Phases:
                             floor=floor, reconciled=reconciled)
         # Bind the unchanged cumulative count to this exact sample for Barrier.
         proof = (pid, generation, row["at"], row["unknown"]) if reconciled is not None else None
-        return cls(pid, generation, read3, before=(row, begin, end), reconciled=proof,
+        return cls(pid, generation, read3, window=window, before=(row, begin, end), reconciled=proof,
                    cohort_plan=cohort_plan)
 
-    def __init__(self, pid, generation, read3, *, prepared=None, reconciled=None, before=None,
-                 cohort_plan=None):
+    def __init__(self, pid, generation, read3, *, window, prepared=None, reconciled=None,
+                 before=None, cohort_plan=None):
         """CUTOVER5 takes a fresh edge even when the last open read was busy.
 
         For pre-bound observations use before and reconciled as in from_floor.
         Those callers cannot import changes to their pinned count.
         """
         self.lock = RLock()
+        require(window is ARCHIVE or (type(window) is ArmedWindow and window.previous is None))
+        self._window = window
+        self._extensions = []
         self._read = read3
         self._pid, self._generation = pid, generation
         self._cohort_plan = None if cohort_plan is None else CohortPlan(cohort_plan)
@@ -112,8 +117,12 @@ class Phases:
             require(before is None and reconciled is None)
             prepared = deepcopy(prepared)
         row, begin, end = read3(pid, generation) if before is None else before
-        self._drain = Barrier(pid, generation, row, begin, end, reconciled=reconciled,
-                              prepared=prepared)
+        if window is ARCHIVE:
+            self._drain = Barrier.archived(pid, generation, row, begin, end,
+                                           reconciled=reconciled, prepared=prepared)
+        else:
+            self._drain = Barrier(pid, generation, row, begin, end, reconciled=reconciled,
+                                  prepared=prepared, max_lease_ns=window.plan.max_lease_ns)
         self._cutover = prepared is not None
         if prepared is not None:
             require(prepared[2] - prepared[1] < LIMIT_NS)
@@ -123,6 +132,67 @@ class Phases:
         self.samples, self.max_gap_ns = 1, 0
         self.max_drain_gap_ns = self.max_strict_gap_ns = self.drain_timeouts = 0
         self.max_read_ns = end - begin
+
+    @property
+    def window(self):
+        with self.lock:
+            return self._window
+
+    @property
+    def extensions(self):
+        """Observation evidence only. Keep the separately verified timer chain."""
+        with self.lock:
+            return deepcopy(self._extensions)
+
+    def _control_for(self, plan, lease, row, begin, end):
+        args = self._pid, self._generation, lease, row, begin, end
+        if self._cohort_plan is None:
+            return ControlWitness(*args, max_lease_ns=plan.max_lease_ns)
+        return CohortWitness(*args, max_lease_ns=plan.max_lease_ns, plan=self._cohort_plan)
+
+    def extend(self, new_plan, *, operation, generation, requested_due_ns,
+               timer_due_ns, confirmed_ns, independent, clock):
+        """Check a changed independent timer and gateway before retiring the old plan.
+
+        The operator keeps the old recovery armed until successful confirmation.
+        No issued client binding can migrate to a new gateway revision.
+        """
+        with self.lock:
+            phase, old = self.phase, self._window
+            self.phase = "failed"
+            require(old is not ARCHIVE and phase in ("draining", "idle"))
+            updated = old.extend(new_plan, operation=operation, generation=generation,
+                                 requested_due_ns=requested_due_ns, timer_due_ns=timer_due_ns,
+                                 confirmed_ns=confirmed_ns, independent=independent)
+            cutoff = (old.plan.start_ns + old.plan.drain_ns if phase == "draining"
+                      else old.timer_due_ns)
+            now = clock()
+            require(type(now) is int and self.end <= confirmed_ns <= now < cutoff)
+            row, begin, end = self._read(self._pid, self._generation)
+            require(now <= begin and end - begin < LIMIT_NS)
+            gap = row["at"] - self._last["at"]
+            require(0 < gap < LIMIT_NS and row["refused"] >= self._last["refused"])
+            candidate = copy(self._drain)
+            idle = candidate.extend(row, begin, end, lease=new_plan.lease,
+                                    max_lease_ns=new_plan.max_lease_ns, idle=phase == "idle")
+            if idle:
+                control = self._control_for(new_plan, new_plan.lease, row, begin, end)
+            confirmed = clock()
+            require(type(confirmed) is int and end <= confirmed < cutoff
+                    and confirmed - row["at"] < LIMIT_NS)
+            self._extensions.append(dict(phase=phase, previous=deepcopy(self._last),
+                                         row=deepcopy(row), begin_ns=begin, end_ns=end,
+                                         verified_ns=confirmed))
+            self._last, self.end = deepcopy(row), end
+            self._drain, self._lease, self._window = candidate, new_plan.lease, updated
+            self.max_gap_ns = max(self.max_gap_ns, gap)
+            self.max_strict_gap_ns = max(self.max_strict_gap_ns, gap)
+            self.max_read_ns = max(self.max_read_ns, end - begin)
+            self.samples += 1
+            if idle:
+                self._control = control
+            self.phase = "idle" if idle else "draining"
+            return updated
 
     @property
     def last(self):
@@ -148,9 +218,11 @@ class Phases:
             require(phase not in ("failed", "opened"))
             self.phase = "failed"
             draining = drain_clock is not None
+            window = self._window
+            plan = ARCHIVE if window is ARCHIVE else window.plan
             if draining:
                 require(phase == "draining" and event is proof is lease is None)
-                limit = min(self._lease[0] + 55_000_000_000, self._lease[1])
+                limit = min(self._lease[0] + plan.drain_ns, self._lease[1])
                 require(drain_clock() < limit)
             try:
                 row, begin, end = self._read(self._pid, self._generation)
@@ -163,6 +235,10 @@ class Phases:
                 return self.phase
             if draining:
                 require(end < limit and drain_clock() < limit)
+            if window is not ARCHIVE:
+                require(end < window.timer_due_ns)
+                if phase in ("open", "draining"):
+                    require(end < plan.start_ns + plan.drain_ns)
             if self._cutover and event == "headers":
                 # Bind independent evidence only after drain. This step's
                 # fresh read must still agree with the sealed control totals.
@@ -178,19 +254,14 @@ class Phases:
                 if phase == "open":
                     require(type(lease) is tuple and len(lease) == 2)
                     require(all(type(v) is int and v > 0 for v in lease))
-                    require(0 < lease[1] - lease[0] <= 125_000_000_000)
+                    require(0 < lease[1] - lease[0] <= plan.max_lease_ns)
+                    require(window is ARCHIVE or lease == plan.lease)
                     self._lease = lease
                 new = "draining"
                 # After a long gap, require another fresh sample before going idle.
                 idle = self._drain.observe(row, begin, end, self._lease)
                 if idle and row["at"] - self._last["at"] < LIMIT_NS:
-                    if self._cohort_plan is None:
-                        self._control = ControlWitness(self._pid, self._generation,
-                                                       self._lease, row, begin, end)
-                    else:
-                        self._control = CohortWitness(self._pid, self._generation,
-                                                      self._lease, row, begin, end,
-                                                      plan=self._cohort_plan)
+                    self._control = self._control_for(plan, self._lease, row, begin, end)
                     new = "idle"
             elif event == "opened":
                 # Only this sample is outside Barrier and ControlWitness.

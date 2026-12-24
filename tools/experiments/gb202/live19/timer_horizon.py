@@ -1,6 +1,10 @@
 """Offline calendar diagnostics before a spend. Never grants admission."""
 
 from typing import NamedTuple
+from window_budget import ARCHIVE, WindowPlan
+
+
+GUARD_US = 10_000_000
 
 
 class Conflict(NamedTuple):
@@ -9,7 +13,7 @@ class Conflict(NamedTuple):
     margin_us: int
 
 
-def conflicts(rows, *, sampled_us, preparation_us):
+def conflicts(rows, *, sampled_us, preparation_us, plan):
     """Report every collision, including equality, in guest realtime.
 
     sampled_us is the end of the read. preparation_us covers the maximum
@@ -20,7 +24,10 @@ def conflicts(rows, *, sampled_us, preparation_us):
         raise ValueError("invalid guest time")
     if type(preparation_us) is not int or preparation_us < 0:
         raise ValueError("invalid preparation bound")
-    limit = sampled_us + preparation_us + 310_000_000
+    if plan is not ARCHIVE and type(plan) is not WindowPlan:
+        raise ValueError("missing operation plan")
+    # Round up because the activation clock has microsecond resolution.
+    limit = sampled_us + preparation_us + (plan.duration_ns + 999) // 1000 + GUARD_US
     required = {"apt-daily.timer", "fwupd-refresh.timer"}
     seen = set()
     result = []
@@ -57,8 +64,12 @@ def check_age(start_ns, now_ns, step):
         raise RuntimeError("calendar budget exhausted at " + step)
 
 
-def diagnosis(rows, sampled_us):
-    hits = conflicts(rows, sampled_us=sampled_us, preparation_us=PREPARATION_US)
+def diagnosis(rows, sampled_us, *, plan, preparation_us=None):
+    if preparation_us is None and plan is ARCHIVE:
+        preparation_us = PREPARATION_US
+    rows = list(rows)
+    hits = conflicts(rows, sampled_us=sampled_us, preparation_us=preparation_us,
+                     plan=plan)
     by_unit = {row["unit"]: row for row in rows}
     return [{"row": dict(by_unit[hit.unit]), "sampled_us": sampled_us,
              "due_us": hit.due_us, "remaining_us": hit.due_us - sampled_us,

@@ -4,6 +4,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from window_budget import ARCHIVE
 from timer_horizon import PREPARATION_US, check_age, diagnosis
 
 
@@ -16,17 +17,17 @@ class Horizon(unittest.TestCase):
 
     def test_exact_limit_is_ineligible(self):
         self.assertEqual(PREPARATION_US, 105_000_000)
-        self.assertEqual(diagnosis(self.data, self.sampled), [])
+        self.assertEqual(diagnosis(self.data, self.sampled, plan=ARCHIVE), [])
         self.data[-1]["next"] -= 1
-        hit, = diagnosis(self.data, self.sampled)
+        hit, = diagnosis(self.data, self.sampled, plan=ARCHIVE)
         self.assertEqual(hit["remaining_us"], 415_000_000)
         self.assertEqual(hit["margin_us"], 0)
 
     def test_first_row_survives_a_schedule_change(self):
         self.data[-1].update(next=self.limit - 42, last=123)
-        hit, = diagnosis(self.data, self.sampled)
+        hit, = diagnosis(self.data, self.sampled, plan=ARCHIVE)
         self.data[-1].update(next=self.limit + 1, last=456)
-        self.assertEqual(diagnosis(self.data, self.sampled), [])
+        self.assertEqual(diagnosis(self.data, self.sampled, plan=ARCHIVE), [])
         self.assertEqual(hit["row"]["last"], 123)
         self.assertEqual(hit["row"]["next"], hit["due_us"])
         self.assertEqual(hit["margin_us"], -42)

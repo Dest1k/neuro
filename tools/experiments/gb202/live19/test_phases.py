@@ -7,6 +7,7 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "isolate64")]
 from concurrent.futures import ThreadPoolExecutor
 
+from window_budget import ARCHIVE
 from phases import Phases, LIMIT_NS, validate_open, recovery_observation
 
 PID, GEN = 42, "a" * 32
@@ -39,7 +40,7 @@ class TestPhases(unittest.TestCase):
     def setUp(self):
         self.f = Feed()
         self.r = self.f.row
-        self.p = Phases(PID, GEN, self.f)
+        self.p = Phases(PID, GEN, self.f, window=ARCHIVE)
 
     def close(self):
         self.r.update(interval=list(LEASE), revision=3)
@@ -193,9 +194,9 @@ class TestPhases(unittest.TestCase):
         self.r.update(admitted=6, unknown=2)
         before = self.f(PID, GEN)
         with self.assertRaises(ValueError):
-            Phases(PID, GEN, self.f, before=before)
+            Phases(PID, GEN, self.f, window=ARCHIVE, before=before)
         rec = (PID, GEN, before[0]["at"], 2)
-        self.p = Phases(PID, GEN, self.f, before=before, reconciled=rec)
+        self.p = Phases(PID, GEN, self.f, window=ARCHIVE, before=before, reconciled=rec)
         self.assertEqual(self.close(), "idle")
         self.r.update(admitted=7, unknown=3)
         self.reject()
@@ -301,7 +302,7 @@ class TestFloor(unittest.TestCase):
                       revision=17, unknown=2)
 
     def bind(self):
-        return Phases.from_floor(PID, GEN, self.f, floor=self.floor, reconciled=self.rec)
+        return Phases.from_floor(PID, GEN, self.f, window=ARCHIVE, floor=self.floor, reconciled=self.rec)
 
     def through_body(self):
         p = self.bind()
@@ -342,7 +343,7 @@ class TestFloor(unittest.TestCase):
                       (PID, "b"*32, 100_000, 2), (PID, GEN, 1_000_000, 2),
                       (PID, GEN, 100_000, 1), (PID, GEN, 100_000, 2.0)):
             with self.subTest(proof=proof), self.assertRaises(ValueError):
-                Phases.from_floor(PID, GEN, self.f, floor=self.floor, reconciled=proof)
+                Phases.from_floor(PID, GEN, self.f, window=ARCHIVE, floor=self.floor, reconciled=proof)
 
     def test_pinned_floor_integrity(self):
         for change in (dict(open=False), dict(open=1), dict(interval=list(LEASE)),
@@ -351,7 +352,7 @@ class TestFloor(unittest.TestCase):
                        dict(admitted=9, completed=6), dict(admitted=7, completed=5),
                        dict(unknown=0, admitted=4), dict(revision=17.0)):
             with self.subTest(change=change), self.assertRaises(ValueError):
-                Phases.from_floor(PID, GEN, self.f, floor=self.floor | change, reconciled=self.rec)
+                Phases.from_floor(PID, GEN, self.f, window=ARCHIVE, floor=self.floor | change, reconciled=self.rec)
 
     def test_fresh_open_required(self):
         row, begin, end = self.f(PID, GEN)
@@ -375,9 +376,9 @@ class TestFloor(unittest.TestCase):
     def test_zero_floor_cannot_absorb_new_unknown(self):
         floor = dict(self.floor, unknown=0, admitted=4)
         with self.assertRaises(ValueError):
-            Phases.from_floor(PID, GEN, self.f, floor=floor)
+            Phases.from_floor(PID, GEN, self.f, window=ARCHIVE, floor=floor)
         self.r.update(unknown=0, admitted=6)
-        self.assertEqual(Phases.from_floor(PID, GEN, self.f, floor=floor).phase, "open")
+        self.assertEqual(Phases.from_floor(PID, GEN, self.f, window=ARCHIVE, floor=floor).phase, "open")
 
     def test_reconciled_count_stays_fixed_in_all_phases(self):
         for stage in ("closure", "draining", "body", "opened"):

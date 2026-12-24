@@ -6,6 +6,7 @@ import unittest
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "isolate64")]
 from gateway_admission3 import Admission
+from window_budget import ARCHIVE
 from phases import Phases
 
 PID, GEN = 42, "a" * 32
@@ -51,7 +52,7 @@ class Account68(unittest.TestCase):
         self.base = self.feed.baseline()
 
     def bind(self):
-        return Phases.from_floor(PID, GEN, self.feed, **self.base)
+        return Phases.from_floor(PID, GEN, self.feed, window=ARCHIVE, **self.base)
 
     def test_existing_request_drains_with_history_intact(self):
         token = self.feed.request()

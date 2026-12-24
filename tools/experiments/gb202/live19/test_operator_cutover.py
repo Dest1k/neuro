@@ -7,6 +7,7 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from operator_cutover import audit_cutover, open_progress, service_accounting
 from stage_reasons import stage_reasons
+from window_budget import WindowPlan
 
 
 class Replay(unittest.TestCase):
@@ -69,6 +70,54 @@ class Replay(unittest.TestCase):
         self.assertEqual(audit_cutover(self.rows, self.cfg),
                          dict(historical=4, since_prepare=2, before_close=1, drained=2,
                               control_delivered=1, after_open=2))
+
+    def test_planned_recovery_deadline_and_binding(self):
+        self.cfg.update(operation="test", generation=3)
+        plan = WindowPlan(operation="test", generation=3, start_ns=60, deadline_ns=230,
+                          reserve_ns=50, drain_ns=30, lease_end_ns=200)
+        proof = dict(operation="test", generation=3, requested_due_ns=180, timer_due_ns=180,
+                     confirmed_ns=59, independent=True)
+        armed = plan.arm(**proof)
+        self.rows["restored"]["t"] = [0, 230]
+        self.assertEqual(audit_cutover(self.rows, self.cfg, window=armed)["drained"], 2)
+        for bad in (dict(operation="other"), dict(generation=4)):
+            with self.assertRaises(AssertionError):
+                audit_cutover(self.rows, self.cfg | bad, window=armed)
+        with self.assertRaises(AssertionError):
+            audit_cutover(self.rows, self.cfg)
+        self.rows["restored"]["t"][1] = 231
+        with self.assertRaises(AssertionError):
+            audit_cutover(self.rows, self.cfg, window=armed)
+
+    def test_replay_changed_timer_requires_new_gateway_revision(self):
+        self.cfg.update(operation="test", generation=3)
+        plan = WindowPlan(operation="test", generation=3, start_ns=60, deadline_ns=230,
+                          reserve_ns=50, drain_ns=30, lease_end_ns=200)
+        armed = plan.arm(operation="test", generation=3, requested_due_ns=180,
+                         timer_due_ns=180, confirmed_ns=59, independent=True)
+        changed = WindowPlan(operation="test", generation=3, start_ns=60, deadline_ns=330,
+                             reserve_ns=50, drain_ns=50, lease_end_ns=300)
+        extended = armed.extend(changed, operation="test", generation=3, requested_due_ns=280,
+                                timer_due_ns=280, confirmed_ns=71, independent=True)
+        old = self.rows["closed-bound"]["first"]
+        row = dict(old, at=75, revision=10, interval=[60, 300])
+        proof = dict(phase="draining", previous=old, row=row, begin_ns=73,
+                     end_ns=77, verified_ns=78)
+        for name in ("drained", "baseline", "before-body", "settled"):
+            self.rows[name]["row"].update(revision=10, interval=[60, 300])
+        self.rows["success"]["sealed"].update(revision=10, interval=[60, 300])
+        self.rows["success"]["opened"].update(revision=11)
+        for item in ("before", "demand_gate", "gate"):
+            self.rows["restored"][item].update(revision=11)
+        self.rows["restored"]["t"] = [0, 250]
+        with self.assertRaises(AssertionError):
+            audit_cutover(self.rows, self.cfg, window=extended)
+        self.rows["extensions"] = [proof]
+        self.assertEqual(audit_cutover(self.rows, self.cfg, window=extended)["drained"], 2)
+        for bad in (dict(row=dict(row, revision=11)), dict(verified_ns=90),
+                    dict(row=dict(row, interval=[60, 200]))):
+            with self.assertRaises(AssertionError):
+                audit_cutover(self.rows | {"extensions": [proof | bad]}, self.cfg, window=extended)
 
     def test_only_live_edge_needed_for_history(self):
         expected = audit_cutover(self.rows, self.cfg)

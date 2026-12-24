@@ -21,6 +21,7 @@ from hold_suffix import check_suffix
 from inference_control import Decision, InferencePipe, Policy, RequestGate
 from test_client_hold import signal
 import test_cohort80 as clients
+from window_budget import ARCHIVE
 from control_witness import CohortPlan
 
 worker = None
@@ -176,7 +177,7 @@ class Cohort(unittest.TestCase):
         gate, _, frames, _, _ = args
         feed, slot = clients.Feed(), clients.ControlSlot()
         adm = feed.admission
-        phases = clients.Phases(clients.PID, clients.GEN, feed, prepared=feed(), cohort_plan=plan)
+        phases = clients.Phases(clients.PID, clients.GEN, feed, window=ARCHIVE, prepared=feed(), cohort_plan=plan)
         self.assertEqual(feed.close(phases), "idle")
         idle = phases.isolated
         phases.step("headers", (clients.PID, clients.GEN, idle["at"], idle["unknown"]))

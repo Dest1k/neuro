@@ -19,6 +19,7 @@ if __name__ == "__main__":
     sys.addaudithook(offline)
 import client_hold
 import gpu0_bridge as bridge
+from window_budget import ARCHIVE
 from control_witness import ControlWitness
 from fleet_drain import _commands, _record_bytes
 from inference_control import RequestGate, Policy
@@ -85,7 +86,7 @@ def replay(fault=None):
                unknown=2,active=0,pending=0,refused=2,interval=list(LEASE))
     def sample(t):
         return dict(row,at=OFFSET+t),OFFSET+t-1,OFFSET+t+1
-    ctl = ControlWitness(42, GEN, LEASE, *sample(10))
+    ctl = ControlWitness(42, GEN, LEASE, *sample(10), max_lease_ns=ARCHIVE.max_lease_ns)
     ctl.observe(*sample(20), event="headers")
     row.update(admitted=542,active=1)
     # Time spent inside the last operator check must count towards both limits.

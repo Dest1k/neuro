@@ -4,6 +4,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from window_budget import ARCHIVE
 from test_account68 import Feed, PID, GEN, Phases
 
 SECOND = 10**9
@@ -24,7 +25,7 @@ class DrainTimeout(unittest.TestCase):
             self.a.finish(self.feed.request(), True)
         self.token = self.feed.request()
         self.feed.at = LEASE_START - 497435 - 1_000_000
-        self.path = Phases(PID, GEN, self.feed, prepared=prepared)
+        self.path = Phases(PID, GEN, self.feed, window=ARCHIVE, prepared=prepared)
         self.feed.interval = [LEASE_START, 120 * SECOND]
         self.feed.at = LEASE_START + 2400499 - 1_000_000
         self.assertEqual(self.path.step(lease=tuple(self.feed.interval)), "draining")
