@@ -104,6 +104,29 @@ inside the interval invalidated the check. Never copy a reconciliation
 key from these archives into another operation. The caller transition
 remains to be integrated and tested before any live use.
 
+## RESTORE381 · recovery after the trial has started
+
+The operator verified a single restoration of a saved stand-in on the
+same boot using four local user service units. After controller exit, the
+end record appeared with three workers still alive. Recovery waited for
+worker exit, stop completion and group release. The restored instance
+acquired a fresh owner. Seven stale commands were rejected. Cleanup found
+no remaining units, jobs, groups or runtime directory. The 18-file manifest
+and offline verification matched, including 32 negative checks.
+
+The manager and CPU processes were real. The inventory, miner and model
+readiness were simulated. The handler ran in process with automatic restart
+disabled. The 1.302 seconds observed on the fixture cannot size a DeepSeek
+recovery reserve. No production service was switched.
+
+The fixture began with C already stopped. It saved the armed record after
+the candidate had acquired its role. This leaves an earlier interval to
+cover. Persist the operation and arm independent recovery while C is still
+active, before any restriction or switch. Test loss during stop, between
+role changes and before candidate readiness. Include controller stalls,
+queued commands and automatic restart under the same ownership checks.
+Do not infer site rollback readiness from the successful late-loss case.
+
 ## What the warm controls cover
 
 Both [PAIR249 schedules](../window238/pair249.py) leave 214 s from alarm to

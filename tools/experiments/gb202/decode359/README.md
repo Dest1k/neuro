@@ -18,6 +18,8 @@ The [usage replay](VISIBLE378.md) bounds how many whole outputs match a
 counter and distinguishes useful content from a live progress signal.
 The [two-stream replay](OPPORTUNITY380.md) measures client timing in the
 seven prior pairs and identifies a difference in request spacing.
+The [passive join](JOIN382.md) ties the decision to both received callbacks
+and quantifies its final callback and total cost separately.
 
 ## Order and controls
 
