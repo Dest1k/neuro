@@ -1,0 +1,78 @@
+{
+  "schema": "neuro.draincpu466.result.v1",
+  "task": "NEURO-DRAINCPU466-20261225",
+  "source_event": "ASTRA-KIMI-NEURO-DRAINCPU466-20261225-R1",
+  "date": "2026-12-25",
+  "status": "completed",
+  "scope": "isolated CPU correctness and paired formatting benchmark",
+  "sources": {
+    "candidate": "DRAINFORMAT461",
+    "review": "DRAINCHECK464",
+    "local_copies_modified": false,
+    "stock_executor_modified": false
+  },
+  "correctness": {
+    "compiler": "g++ 15.2.0",
+    "standard": "C++17",
+    "flags": "-O2 -Wall -Wextra -Wpedantic -Werror",
+    "passed": true,
+    "drain1_equivalence_cases": 2508,
+    "drain2_equivalence_cases": 20064,
+    "byte_or_stream_state_mismatches": 0
+  },
+  "benchmark": {
+    "command": "test_drainformat461.bin --bench",
+    "clock": "CLOCK_THREAD_CPUTIME_ID",
+    "sink": "memory",
+    "loops_per_block": 50000,
+    "warmup_rounds": 1,
+    "reported_rounds": 8,
+    "orders": {"AB": 4, "BA": 4},
+    "drain1": {
+      "reference_median_ns": 120.48,
+      "fast_median_ns": 65.395,
+      "paired_saving_median_ns": 57.51,
+      "paired_saving_mean_ns": 86.6425,
+      "paired_saving_min_ns": 48.94,
+      "paired_saving_max_ns": 175.9,
+      "paired_reduction_median_pct": 47.73,
+      "paired_saving_by_order_median_ns": {"AB": 83.645, "BA": 57.51},
+      "all_rounds_faster": true
+    },
+    "drain2": {
+      "reference_median_ns": 202.91,
+      "fast_median_ns": 77.025,
+      "paired_saving_median_ns": 125.945,
+      "paired_saving_mean_ns": 142.00875,
+      "paired_saving_min_ns": 83.86,
+      "paired_saving_max_ns": 274.03,
+      "paired_reduction_median_pct": 53.31,
+      "paired_saving_by_order_median_ns": {"AB": 86.41, "BA": 176.78},
+      "all_rounds_faster": true
+    },
+    "large_outliers_and_order_dependence": true,
+    "raw_results": "reports/draincpu466-20261225-bench.csv"
+  },
+  "applicability": {
+    "isolated_prototype_viable": true,
+    "stock_integration_performed": false,
+    "real_flush_lock_or_wall_time_established": false,
+    "full_caller_preconditions_established": false,
+    "integration_requires_real_receiver_measurement": true
+  },
+  "next_obs_analysis": [
+    "validate actual NDRAIN records and timing boundaries after arrival",
+    "measure event rate and available real lock and flush costs",
+    "compare formatting saving with the actual path cost and report uncertainty"
+  ],
+  "external_effects": {
+    "hardware_or_live_configuration_modified": false,
+    "live_requests_or_services": false,
+    "github_actions": false
+  },
+  "not_established": [
+    "real service improvement",
+    "GPU timing or individual ITL",
+    "causal service impact"
+  ]
+}
