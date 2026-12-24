@@ -1,0 +1,91 @@
+diff --git a/vllm/v1/engine/__init__.py b/vllm/v1/engine/__init__.py
+--- a/vllm/v1/engine/__init__.py
++++ b/vllm/v1/engine/__init__.py
+@@ -275,6 +275,9 @@ class EngineCoreOutputs(
+     # Weight version used for this step.
+     weight_version: str | None = None
+
++    # Appended last to preserve array_like positional compatibility.
++    iteration_boottime_ns: int | None = None
++
+     def __post_init__(self):
+         if self.timestamp == 0.0:
+             self.timestamp = time.monotonic()
+diff --git a/vllm/v1/metrics/stats.py b/vllm/v1/metrics/stats.py
+--- a/vllm/v1/metrics/stats.py
++++ b/vllm/v1/metrics/stats.py
+@@ -435,7 +435,8 @@ class IterationStats:
+     """Stats associated with a single set of EngineCoreOutputs."""
+
+-    def __init__(self):
++    def __init__(self, iteration_boottime_ns: int | None = None):
+         self.iteration_timestamp = time.time()
++        self.iteration_boottime_ns = iteration_boottime_ns
+         # Read once per iteration: update_from_output runs per request per
+         # step, and each envs attribute access re-reads the environment
+         # in processes that never enable the envs cache (the API server).
+diff --git a/vllm/v1/engine/async_llm.py b/vllm/v1/engine/async_llm.py
+--- a/vllm/v1/engine/async_llm.py
++++ b/vllm/v1/engine/async_llm.py
+@@ -884,6 +884,7 @@ class AsyncLLM(EngineClient):
+
+                     iteration_stats = (
+-                        IterationStats() if (log_stats and num_outputs) else None
++                        IterationStats(outputs.iteration_boottime_ns)
++                        if (log_stats and num_outputs) else None
+                     )
+
+                     # Split outputs into chunks of at most
+diff --git a/vllm/v1/engine/llm_engine.py b/vllm/v1/engine/llm_engine.py
+--- a/vllm/v1/engine/llm_engine.py
++++ b/vllm/v1/engine/llm_engine.py
+@@ -339,7 +339,8 @@ class LLMEngine:
+         # 2) Process EngineCoreOutputs.
+         with record_function_or_nullcontext("llm_engine step: process_outputs"):
+             iteration_stats = (
+-                IterationStats() if self.log_stats and outputs.outputs else None
++                IterationStats(outputs.iteration_boottime_ns)
++                if self.log_stats and outputs.outputs else None
+             )
+             processed_outputs = self.output_processor.process_outputs(
+                 outputs.outputs,
+diff --git a/vllm/v1/core/sched/scheduler.py b/vllm/v1/core/sched/scheduler.py
+--- a/vllm/v1/core/sched/scheduler.py
++++ b/vllm/v1/core/sched/scheduler.py
+@@ -2478,9 +2478,15 @@ class Scheduler(SchedulerInterface):
+             self.kv_event_publisher.publish(batch)
+
+         # Create EngineCoreOutputs for all clients that have requests with
+         # outputs in this step.
++        iteration_boottime_ns = (
++            time.clock_gettime_ns(time.CLOCK_BOOTTIME)
++            if self.log_stats else None
++        )
+         engine_core_outputs = {
+-            client_index: EngineCoreOutputs(outputs=outs)
++            client_index: EngineCoreOutputs(
++                outputs=outs, iteration_boottime_ns=iteration_boottime_ns
++            )
+             for client_index, outs in outputs.items()
+         }
+
+@@ -2494,7 +2500,8 @@ class Scheduler(SchedulerInterface):
+                     eco.finished_requests = finished_set
+                 else:
+                     engine_core_outputs[client_index] = EngineCoreOutputs(
+-                        finished_requests=finished_set
++                        finished_requests=finished_set,
++                        iteration_boottime_ns=iteration_boottime_ns,
+                     )
+             finished_req_ids.clear()
+
+@@ -2511,7 +2518,8 @@ class Scheduler(SchedulerInterface):
+             if (eco := next(iter(engine_core_outputs.values()), None)) is None:
+                 # We must return the stats even if there are no request
+                 # outputs this step.
+-                engine_core_outputs[0] = eco = EngineCoreOutputs()
++                engine_core_outputs[0] = eco = EngineCoreOutputs(
++                    iteration_boottime_ns=iteration_boottime_ns)
+             eco.scheduler_stats = stats
+
+         return engine_core_outputs

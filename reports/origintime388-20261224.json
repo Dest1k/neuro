@@ -1,0 +1,97 @@
+{
+  "schema": "neuro.origintime388.result.v1",
+  "task": "NEURO-ORIGINTIME388-20261224",
+  "source_event": "ASTRA-KIMI-NEURO-ORIGINTIME388-20261224-R1",
+  "date": "2026-12-24",
+  "status": "passed",
+  "scope": "pinned-open-source isolated CPU patch and replay",
+  "upstream_commit": "df3bd094aeea829f27baa0a5282830464f601d9f",
+  "iteration_timestamp_semantics": "frontend wall-clock processing time after get_output, not engine iteration origin or GPU time",
+  "selected_origin": "scheduler-output assembly in Scheduler.update_from_output after completed model future and scheduler update, before output queue",
+  "patch": {
+    "path": "tools/experiments/gb202/origintime388/origintime388.patch",
+    "sha256": "211f1747531929509c2b8d504e6af0bf35615da4dc145694274779ca746e1dd8",
+    "changed_files": 5,
+    "reverse_check_passed": true,
+    "new_clock_calls_when_log_stats_disabled": 0,
+    "new_clock_calls_per_enabled_scheduler_update": 1,
+    "new_per_request_clock_calls": 0,
+    "kit1_or_reader_modified": false
+  },
+  "source_hashes": {
+    "vllm/v1/engine/__init__.py": "733a21948cc1b6ff4e00907120febd0e4eac993eab19474b3ac8a801497c4115",
+    "vllm/v1/metrics/stats.py": "5c925d3c9ba8b81c52eac9cff74a2fe468d14cf710b581ab7eb5ca848450e4a6",
+    "vllm/v1/engine/async_llm.py": "1ae2a81f39dc56f7136ec9aa19aedc4dd2d3f39601228f00a43d2d18687009a9",
+    "vllm/v1/engine/llm_engine.py": "b3a9df98e2f0f1cd29fcbb7b079c292f680902a9b578d0d1002015a9a7d6cf15",
+    "vllm/v1/core/sched/scheduler.py": "ac2bd3f58cfb8f7b2e8ccb1c60b4d186a0445c10d11d8236962fb87c3ca1e323",
+    "vllm/v1/metrics/loggers.py": "a17291f044251f1586457b6bd1542f98660724dd07a426d61ce852186b95b9e1"
+  },
+  "r43_comparison": {
+    "byte_matched_files": 5,
+    "upstream_only_file": "vllm/v1/engine/llm_engine.py",
+    "reason": "reviewed saved manifest has no installed-r43 counterpart for llm_engine.py"
+  },
+  "verification": {
+    "full_replay": {
+      "environment": "NEURO_ORIGINTIME388_SOURCE pinned tree; isolated msgspec 0.23.0",
+      "tests": 9,
+      "passed": 9,
+      "failed": 0
+    },
+    "default_without_optional_environment": {
+      "passed": 2,
+      "skipped": 7,
+      "failed": 0
+    },
+    "source_check": {
+      "command": "python3 -B tools/neuroctl.py source-check",
+      "passed": true
+    },
+    "dynamic_coverage": [
+      "old/new msgspec decode directions and stamped round trip",
+      "default IterationStats constructor",
+      "sync LLMEngine.step to StatLoggerManager.record",
+      "async AsyncLLM output handler to StatLoggerManager.record",
+      "multi-chunk async IterationStats reuse",
+      "disabled frontend iteration_stats=None"
+    ],
+    "static_only_coverage": [
+      "three Scheduler output-construction branches",
+      "scheduler-side log_stats clock guard"
+    ],
+    "independent_review": {
+      "reviewer": "agent-36",
+      "blockers": 0,
+      "required_boundaries": [
+        "timestamp is scheduler-output assembly time, not GPU or iteration start",
+        "decoder compatibility is not byte or repr identity",
+        "full Scheduler execution was not performed"
+      ],
+      "multi_chunk_test_added": true
+    }
+  },
+  "compatibility": {
+    "msgspec_version": "0.23.0",
+    "old_decoder_accepts_new_array": true,
+    "new_decoder_accepts_old_array": true,
+    "default_none_wire_size_increase_bytes_in_fixture": 1,
+    "byte_identical_wire": false,
+    "identical_iteration_stats_repr": false,
+    "stat_logger_record_signature_changed": false
+  },
+  "not_established": [
+    "full Scheduler execution",
+    "complete vLLM or TP4 execution",
+    "GPU kernel timing or overlap",
+    "client visibility or per-token ITL",
+    "live-r43 applicability and callback latency",
+    "admission"
+  ],
+  "external_effects": {
+    "livec386_or_first_launch": false,
+    "gooxi_or_spark": false,
+    "model_pool_service_or_users": false,
+    "live_source_modified": false,
+    "github_actions": false
+  }
+}
