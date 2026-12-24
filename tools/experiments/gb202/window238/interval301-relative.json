@@ -1,0 +1,194 @@
+{
+  "order": "BA",
+  "checks": {
+    "authority": true,
+    "cache": true,
+    "hardware": true,
+    "operation": true,
+    "order": true,
+    "parallel": true,
+    "signatures": true,
+    "success": true,
+    "unique_clients": true
+  },
+  "B59": {
+    "armed_before_cut": true,
+    "guard_post": "observed",
+    "retired": true,
+    "return_ok": true,
+    "C_ready": "ready",
+    "stock_contexts": 4,
+    "stock_management": "running",
+    "notice_http": [
+      503,
+      401
+    ],
+    "verifier_http": [
+      200,
+      200,
+      401
+    ],
+    "access_http": [
+      200,
+      200,
+      401
+    ],
+    "protections": true,
+    "delivery": 2,
+    "confirmed_exits": 2,
+    "delivery_unknown": false,
+    "drain": {
+      "active_at_cut": 1,
+      "active_drained": 0,
+      "active_launch": 1,
+      "admitted_between": 1,
+      "completed_to_drain": 2,
+      "drain_from_cut_ns": 6260523015,
+      "pending_at_cut": 0,
+      "pending_drained": 0,
+      "unknown_growth": 0
+    },
+    "removed": 61,
+    "guard_due_from_cut_ns": 190391822760,
+    "stock_mode": "idle",
+    "interval": {
+      "before_cut_ns": 21649791,
+      "calendar_margin_ns": 401176796331,
+      "cut_margin_ns": 419568048117,
+      "interval_read": true,
+      "lease_ns": 406000000000,
+      "open_read_to_calendar_ns": 4383527197,
+      "prior": "b58",
+      "recovery_budget_ns": 215608177240,
+      "remaining_ns": 0
+    },
+    "from_cut_ns": {
+      "armed": -1569036811,
+      "guard-ready": -551103841,
+      "drained": 6260523015,
+      "baseline": 8625203449,
+      "sealed": 86475457652,
+      "opened": 86476932163,
+      "released": 86533214047,
+      "success": 86577861043,
+      "access": 86581589743,
+      "restored": 106581087319,
+      "guard-result": 108036816614,
+      "guard-post": 108409323279
+    },
+    "cleanup": {
+      "remaining": 0,
+      "slot_released": true,
+      "steps": [
+        {
+          "ok": true,
+          "disposed": false,
+          "removed": 0,
+          "missing": false
+        },
+        {
+          "ok": true,
+          "disposed": true,
+          "removed": 61,
+          "missing": false
+        },
+        {
+          "ok": true,
+          "disposed": false,
+          "removed": 0,
+          "missing": true
+        }
+      ]
+    }
+  },
+  "A48": {
+    "armed_before_cut": true,
+    "guard_post": "observed",
+    "retired": true,
+    "return_ok": true,
+    "C_ready": "ready",
+    "stock_contexts": 4,
+    "stock_management": "running",
+    "notice_http": [
+      503,
+      401
+    ],
+    "verifier_http": [
+      200,
+      200,
+      401
+    ],
+    "access_http": [
+      200,
+      200,
+      401
+    ],
+    "protections": true,
+    "delivery": 2,
+    "confirmed_exits": 2,
+    "delivery_unknown": false,
+    "drain": {
+      "active_at_cut": 1,
+      "active_drained": 0,
+      "active_launch": 1,
+      "admitted_between": 1,
+      "completed_to_drain": 2,
+      "drain_from_cut_ns": 6247274463,
+      "pending_at_cut": 0,
+      "pending_drained": 0,
+      "unknown_growth": 0
+    },
+    "removed": 55,
+    "guard_due_from_cut_ns": 118463670020,
+    "stock_mode": "idle",
+    "interval": {
+      "before_cut_ns": 21657512,
+      "calendar_margin_ns": 3251236875,
+      "cut_margin_ns": 20004485992,
+      "interval_read": true,
+      "lease_ns": 334000000000,
+      "open_read_to_calendar_ns": 32507932289,
+      "prior": "b59",
+      "recovery_budget_ns": 215536329980,
+      "remaining_ns": 29256695414
+    },
+    "from_cut_ns": {
+      "armed": -1498254271,
+      "guard-ready": -539959514,
+      "drained": 6247274463,
+      "baseline": 8587655286,
+      "sealed": 11471059932,
+      "opened": 11472291762,
+      "released": 11524891354,
+      "success": 11558237141,
+      "access": 11572519551,
+      "restored": 31365493582,
+      "guard-result": 32818869995,
+      "guard-post": 33195069851
+    },
+    "cleanup": {
+      "remaining": 0,
+      "slot_released": true,
+      "steps": [
+        {
+          "ok": true,
+          "disposed": false,
+          "removed": 0,
+          "missing": false
+        },
+        {
+          "ok": true,
+          "disposed": true,
+          "removed": 55,
+          "missing": false
+        },
+        {
+          "ok": true,
+          "disposed": false,
+          "removed": 0,
+          "missing": true
+        }
+      ]
+    }
+  }
+}

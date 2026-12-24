@@ -1,0 +1,211 @@
+{
+  "boottime_from_fresh_begin_ns": {
+    "begin": 0,
+    "protected": 607294,
+    "settled": 1385307,
+    "marker": 1570012,
+    "isolation_start": 1941276,
+    "engine_start": 3037303,
+    "isolation_listed": 16786861,
+    "isolation_end": 17756563,
+    "status_before": 20105420,
+    "metrics": 43083468,
+    "status_after": 60658196,
+    "joined": 60875720,
+    "settled_after": 61722952,
+    "marker_after": 61929734,
+    "end": 62492800
+  },
+  "perf_from_first_frame": {
+    "first_frame_ns": 0,
+    "request_in_ns": [
+      72897065233,
+      73132789911
+    ],
+    "last_hold_frame_ns": 75196128177,
+    "request_end_ns": 75322416489,
+    "resume265_ns": {
+      "begin": 75330664309,
+      "check1": 75404305637,
+      "check2": 75415783144,
+      "end": 75416020511,
+      "engine_end": 75398469737,
+      "engine_start": 75340848940,
+      "extend": 75412762325,
+      "fresh_begin": 75337793220,
+      "fresh_end": 75400335117,
+      "isolation_end": 75355567577,
+      "isolation_start": 75339753344,
+      "ready": 75404239764,
+      "send": 75415808997
+    },
+    "resume_frame_end_ns": 75416000644,
+    "writer_closed_ns": 76622731260,
+    "ranks": [
+      {
+        "rank": 0,
+        "first_admitted_ns": 1778230603,
+        "hold_done_ns": 72898333030,
+        "ack_ns": [
+          72898338775,
+          73135690805
+        ],
+        "read_ns": [
+          72898569266,
+          73135800365
+        ],
+        "resume_admitted_ns": 75419649411,
+        "resume_done_ns": 75423392871,
+        "final_done_ns": 75764066091,
+        "active_ns": 71464519107,
+        "hold_tiles": 29079552000,
+        "classified_completions": 475540,
+        "classified_cancelled": 108,
+        "classified_tiles": 29217177600,
+        "local_receipts_verified": 2,
+        "ledger": {
+          "folded_misses": 475538,
+          "folded_locally_accepted": 2,
+          "folded_cancelled": 108,
+          "tail_misses": 0,
+          "tail_cancelled_excluded": 0,
+          "reservations": 475648
+        }
+      },
+      {
+        "rank": 1,
+        "first_admitted_ns": 1778214899,
+        "hold_done_ns": 72897951985,
+        "ack_ns": [
+          72897959769,
+          73135628977
+        ],
+        "read_ns": [
+          72898106526,
+          73135715639
+        ],
+        "resume_admitted_ns": 75420509669,
+        "resume_done_ns": 75424256829,
+        "final_done_ns": 75763169956,
+        "active_ns": 71462397373,
+        "hold_tiles": 28391424000,
+        "classified_completions": 464276,
+        "classified_cancelled": 140,
+        "classified_tiles": 28525117440,
+        "local_receipts_verified": 1,
+        "ledger": {
+          "folded_misses": 464275,
+          "folded_locally_accepted": 1,
+          "folded_cancelled": 108,
+          "tail_misses": 0,
+          "tail_cancelled_excluded": 32,
+          "reservations": 464416
+        }
+      },
+      {
+        "rank": 2,
+        "first_admitted_ns": 1745172893,
+        "hold_done_ns": 72898050301,
+        "ack_ns": [
+          72898056383,
+          73135714281
+        ],
+        "read_ns": [
+          72898189126,
+          73135783121
+        ],
+        "resume_admitted_ns": 75421125271,
+        "resume_done_ns": 75424896244,
+        "final_done_ns": 75765454471,
+        "active_ns": 71497206608,
+        "hold_tiles": 28831395840,
+        "classified_completions": 471476,
+        "classified_cancelled": 140,
+        "classified_tiles": 28967485440,
+        "local_receipts_verified": 1,
+        "ledger": {
+          "folded_misses": 471475,
+          "folded_locally_accepted": 1,
+          "folded_cancelled": 140,
+          "tail_misses": 0,
+          "tail_cancelled_excluded": 0,
+          "reservations": 471616
+        }
+      },
+      {
+        "rank": 3,
+        "first_admitted_ns": 1769795260,
+        "hold_done_ns": 72896176607,
+        "ack_ns": [
+          72897541863,
+          73134846233
+        ],
+        "read_ns": [
+          72897644309,
+          73134926229
+        ],
+        "resume_admitted_ns": 75419112958,
+        "resume_done_ns": 75422806304,
+        "final_done_ns": 75765428244,
+        "active_ns": 71472696633,
+        "hold_tiles": 29514792960,
+        "classified_completions": 482631,
+        "classified_cancelled": 89,
+        "classified_tiles": 29652848640,
+        "local_receipts_verified": 2,
+        "ledger": {
+          "folded_misses": 482622,
+          "folded_locally_accepted": 2,
+          "folded_cancelled": 64,
+          "tail_misses": 7,
+          "tail_cancelled_excluded": 25,
+          "reservations": 482720
+        }
+      }
+    ]
+  },
+  "margins_input": {
+    "hold": 0,
+    "fresh": 141665043,
+    "frame": 208177460,
+    "until": 14298284783,
+    "writes": [
+      [
+        219701912,
+        219770963
+      ],
+      [
+        219780300,
+        219813283
+      ],
+      [
+        219818232,
+        219843456
+      ],
+      [
+        219846488,
+        219872467
+      ]
+    ]
+  },
+  "counts": {
+    "classified_completions": 1893923,
+    "classified_cancelled": 477,
+    "classified_tiles": 116362629120,
+    "local_receipts_verified": 6,
+    "rows": 1536,
+    "cols": 5120,
+    "K": 4096,
+    "tile_cols": 16,
+    "tile_rows": 8,
+    "zero_frames": 39
+  },
+  "verification": {
+    "worker_replayed": true,
+    "every_miss_recomputed": false,
+    "full_unique_credit": false,
+    "independent_credit": false,
+    "pool_acceptance_checked": false,
+    "cancelled_count_checked": false
+  }
+}
