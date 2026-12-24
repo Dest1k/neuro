@@ -1,0 +1,69 @@
+{
+  "schema": "neuro.emit409.result.v1",
+  "task": "NEURO-EMIT409-20261224",
+  "source_event": "ASTRA-KIMI-NEURO-EMIT409-20261224-R1",
+  "date": "2026-12-24",
+  "status": "completed",
+  "scope": "isolated synthetic engine-side aggregate emitter",
+  "candidate": {
+    "path": "tools/experiments/gb202/emit409/emit409.py",
+    "calls_per_scheduler_update": 1,
+    "call_site": "entire outputs dictionary after all stats/details attachment and before client fan-out",
+    "stats_owner": "first existing output, matching existing attachment ownership",
+    "per_client_broadcast": false,
+    "empty_request_output_with_details": "published",
+    "missing_stats_or_details": "no event",
+    "origin": "SchedulerIterationDetails.iteration_boottime_ns only; no fallback",
+    "null_origin": "explicit JSON null; downstream no_data",
+    "emit_true_semantics": "optional sink acceptance only, not origin or service validation",
+    "phase_logic": "reader359 dummy/mixed/prefill/decode/unknown predicates",
+    "request_or_user_identifiers": false
+  },
+  "delivery": {
+    "transport": "single nonblocking datagram send",
+    "maximum_payload_bytes": 2048,
+    "user_space_queue": false,
+    "retry_or_reconnect": false,
+    "receiver_failure": "terminal for the emitter; stock output dictionary remains unchanged",
+    "disabled_behavior": "no output inspection or sink call",
+    "new_clock_calls": 0,
+    "per_user_loop": false
+  },
+  "verification": {
+    "unit": {
+      "command": "python3 -B -m unittest discover -s tools/experiments/gb202/emit409 -p 'test_*.py' -v",
+      "tests": 7,
+      "passed": 7,
+      "failed": 0
+    },
+    "source_check": {
+      "command": "python3 -B tools/neuroctl.py source-check",
+      "passed": true
+    },
+    "real_socket_coverage": [
+      "nonblocking aggregate datagram",
+      "closed receiver without exception or retry"
+    ],
+    "independent_review": {
+      "reviewer": "agent-36",
+      "blockers": 0,
+      "boundaries": [
+        "null origin requires an explicit downstream no_data rule",
+        "actual EngineCore hook placement was not executed"
+      ]
+    }
+  },
+  "not_established": [
+    "actual EngineCore integration",
+    "live callback latency",
+    "GPU overlap or kernel timing",
+    "client visibility",
+    "actual C frontend count",
+    "admission"
+  ],
+  "external_effects": {
+    "kit1_or_live_inference_modified": false,
+    "model_service_users_or_hardware": false,
+    "github_actions": false
+  }
+}
