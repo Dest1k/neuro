@@ -68,6 +68,33 @@ reissue an operation of unknown outcome. The existing independent readiness
 check and full recovery reserve still apply. This is a source review and
 integration design. Site recovery from a running trial remains unverified.
 
+### RETURN395 · fully activated candidate
+
+[return395.py](return395.py) adapts a copy of the archived guardian source.
+It verifies the historical C stop command while its original generation
+still applies. For an activated candidate the next three revisions must
+correspond to the issued ticket, assigned owner and consumed claim. The
+guardian seals that generation once, observes the stop of the exact trial,
+and requires the coordinator, service manager, supervisor and release
+observations to agree. Only after both roles are restored can the original
+C start path consume the new revision. Loss of the stop reply after a real
+state transition in the fixture leaves an unresolved outcome. The code
+does not send another command.
+
+[Seven CPU cases](test_return395.py) passed with an isolated copy of
+ADOPT389 and simulated external I/O. Both the legacy and activated return
+paths completed. The wrong candidate, missing termination record, retained
+GPU context, failed role move and lost reply all prevented a C start.
+
+Operator integration must supply the candidate pin independently from the
+verified build, observe the exact released unit and four GPU contexts,
+and restore the two stopped roles under the caller's slot lock. The adapter
+must not take that lock again. Current isolation, delivery, reserve, final
+readiness and reopening remain operator responsibilities. This branch
+requires a settled activation. It does not resolve a pending or interrupted
+start, a partial role exchange, or an in-flight command. Those states must
+be handled before any site switch. No live operation was issued.
+
 ## Historical delivery gap
 
 The previous reference had three unknown outcomes. RECONCILE379 recorded
