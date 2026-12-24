@@ -128,7 +128,17 @@ class Slices335(unittest.TestCase):
         ns = dict(dataclass=dataclass, fields=fields, __package__="tools", __name__=__name__)
         for name, (digest, symbols) in SOURCES.items():
             src = pinned(saved / "worker25" / (name + ".py"), digest).decode()
-            extract(src, symbols, ns)
+            if name == "verify_fleet_window":
+                # Keep the verifier's ValueError distinct from the benchmark's
+                # RuntimeError, even though both helpers are named require.
+                verify_ns = {}
+                helper = pinned(saved / "worker25/test_miner_loopback.py",
+                                "09bbdcce66f45d3f6a73af15d6af1dce8638a9ebeae035422ecfe4aa53b10ed9")
+                extract(helper, "require", verify_ns)
+                extract(src, symbols, verify_ns)
+                ns["_progress"] = verify_ns["_progress"]
+            else:
+                extract(src, symbols, ns)
             if name == "fleet_drain":
                 reader = src
         cls.audit = SimpleNamespace(**ns)
@@ -275,6 +285,14 @@ class Slices335(unittest.TestCase):
                     self.assertEqual(len(pending), int(key in "23"))
                     self.assertEqual(len(s[key])-len(prefix), 74 if key in "01" else 37)
                     self.assertEqual(counts[int(key)][-1], 2)
+
+    def test_progress_exception_owner(self):
+        for i in range(2):
+            p, s = self.snapshots(i)
+            source, end, _ = self.sample(i, 0)
+            p["0"] += b"NPROG1 0 0 0\n"
+            self.assertEqual(self.both(source, p, s, end)["error"],
+                             ("ValueError", "non-monotonic progress"))
 
     def test_malformed_and_rewritten(self):
         for i in range(2):
