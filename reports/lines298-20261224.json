@@ -1,0 +1,94 @@
+{
+  "schema": "lines298.v1",
+  "report_kind": "curated_projection",
+  "historical_variants_regenerated": false,
+  "differential": [
+    {"name": "valid", "same": true, "record_error": null, "progress_error": null},
+    {"name": "crlf", "same": true, "record_error": null, "progress_error": null},
+    {"name": "empty", "same": true, "record_error": null, "progress_error": null},
+    {"name": "blank-lines", "same": true, "record_error": null, "progress_error": null},
+    {"name": "other-incomplete", "same": true, "record_error": null, "progress_error": null},
+    {"name": "incomplete-drain", "same": true, "record_error": "ValueError: inconsistent compute evidence", "progress_error": null},
+    {"name": "incomplete-pipe", "same": true, "record_error": "ValueError: inconsistent compute evidence", "progress_error": null},
+    {"name": "tag-inside", "same": true, "record_error": "ValueError: inconsistent compute evidence", "progress_error": null},
+    {"name": "bad-generation", "same": true, "record_error": "ValueError: inconsistent compute evidence", "progress_error": null},
+    {"name": "cr-only", "same": true, "record_error": "ValueError: inconsistent compute evidence", "progress_error": null},
+    {"name": "nonmonotonic", "same": true, "record_error": null, "progress_error": "RuntimeError: non-monotonic progress"},
+    {"name": "closed-resume", "same": true, "record_error": "ValueError: inconsistent compute evidence", "progress_error": null},
+    {"name": "bad-resume-fields", "same": true, "record_error": "ValueError: inconsistent compute evidence", "progress_error": null},
+    {"name": "incomplete-progress", "same": true, "record_error": null, "progress_error": null}
+  ],
+  "series": [
+    {
+      "rows_per_rank": 100,
+      "extra_frames": 0,
+      "bytes_per_rank": 2087,
+      "original_ms": 1.1111045,
+      "shared_ms": 1.017254,
+      "original_pause_ms": 0.745803,
+      "shared_pause_ms": 0.662953,
+      "original_still_ms": 0.366451,
+      "shared_still_ms": 0.3160515,
+      "ratio": 1.092258668926345
+    },
+    {
+      "rows_per_rank": 1000,
+      "extra_frames": 0,
+      "bytes_per_rank": 20087,
+      "original_ms": 4.449218,
+      "shared_ms": 4.472717,
+      "original_pause_ms": 3.975615,
+      "shared_pause_ms": 3.971515,
+      "original_still_ms": 0.464102,
+      "shared_still_ms": 0.419352,
+      "ratio": 0.994746146469808
+    },
+    {
+      "rows_per_rank": 5000,
+      "extra_frames": 0,
+      "bytes_per_rank": 100087,
+      "original_ms": 18.890772,
+      "shared_ms": 17.3225665,
+      "original_pause_ms": 18.2114695,
+      "shared_pause_ms": 16.759564,
+      "original_still_ms": 0.6067025,
+      "shared_still_ms": 0.550252,
+      "ratio": 1.0905296279278247
+    },
+    {
+      "rows_per_rank": 100,
+      "extra_frames": 1000,
+      "bytes_per_rank": 2090,
+      "original_ms": 4.0685655,
+      "shared_ms": 4.1401155,
+      "original_pause_ms": 2.956511,
+      "shared_pause_ms": 3.089712,
+      "original_still_ms": 1.087204,
+      "shared_still_ms": 1.063254,
+      "ratio": 0.982717873450632
+    },
+    {
+      "rows_per_rank": 100,
+      "extra_frames": 5000,
+      "bytes_per_rank": 2090,
+      "original_ms": 23.56224,
+      "shared_ms": 23.54699,
+      "original_pause_ms": 12.9813995,
+      "shared_pause_ms": 13.0913005,
+      "original_still_ms": 9.8320875,
+      "shared_still_ms": 10.238689,
+      "ratio": 1.0006476411634777
+    }
+  ],
+  "prior_direct_keepends_ratios": [
+    {"rows_per_rank": 100, "extra_frames": 0, "ratio": 1.0225399610431762},
+    {"rows_per_rank": 1000, "extra_frames": 0, "ratio": 1.0106027126123134},
+    {"rows_per_rank": 5000, "extra_frames": 0, "ratio": 1.000685340714971},
+    {"rows_per_rank": 100, "extra_frames": 1000, "ratio": 1.0119920498696708},
+    {"rows_per_rank": 100, "extra_frames": 5000, "ratio": 0.9903313888879066}
+  ],
+  "rejected_plain_python_conversion": [
+    {"rows_per_rank": 1000, "original_ms": 3.679364, "shared_ms": 4.317067, "ratio": 0.8522832747325905},
+    {"rows_per_rank": 5000, "original_ms": 16.3238125, "shared_ms": 22.150084, "ratio": 0.7369639094822394}
+  ]
+}
