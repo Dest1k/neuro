@@ -18,37 +18,67 @@ def _total(stream):
     return total
 
 
+def _ranges(a, b):
+    """Yield (previous, end, delay) for thresholds in (previous, end]."""
+    total = _total(a)
+    if _total(b) != total:
+        raise ValueError("different final counts")
+
+    i = j = covered = 0
+    while covered < total:
+        time_a, count_a = a[i]
+        time_b, count_b = b[j]
+        end = min(count_a, count_b)
+        # Both current rows first reach every threshold in (covered, end].
+        yield covered, end, time_b - time_a
+        if count_a == end:
+            i += 1
+        if count_b == end:
+            j += 1
+        covered = end
+
+
 def compare(a, b):
     """Measure how late or early b first reaches each observed count relative to a.
 
     Each row is (elapsed_ns, cumulative_tokens). A common range of counts has
     one arrival time per stream, regardless of how many counts it covers.
     """
-    total = _total(a)
-    if _total(b) != total:
-        raise ValueError("different final counts")
-
-    i = j = covered = 0
     max_lag = max_lead = late_count = area = 0
-    while covered < total:
-        time_a, count_a = a[i]
-        time_b, count_b = b[j]
-        end = min(count_a, count_b)
-        # Both current rows first reach every threshold in (covered, end].
-        delay = time_b - time_a
+    for covered, end, delay in _ranges(a, b):
         if delay > 0:
             max_lag = max(max_lag, delay)
             late_count += end - covered
             area += delay * (end - covered)
         else:
             max_lead = max(max_lead, -delay)
-        if count_a == end:
-            i += 1
-        if count_b == end:
-            j += 1
-        covered = end
-    return dict(total=total, max_lag_ns=max_lag, max_lead_ns=max_lead,
+    return dict(total=a[-1][1], max_lag_ns=max_lag, max_lead_ns=max_lead,
                 late_count=late_count, lag_area_ns=area)
+
+
+def run_lag(a, b, tolerance_ns):
+    """Earliest longest run of cumulative thresholds exceeding a delay tolerance.
+
+    Return its inclusive first and last thresholds and summed excess (ns
+    times thresholds). The neutral result is (0, 0, 0). Use complete counter
+    streams only. This describes grouped deliveries, never individual ITL.
+    """
+    if type(tolerance_ns) is not int or tolerance_ns < 0:
+        raise ValueError("expected a nonnegative integer tolerance")
+    start = area = longest = 0
+    best = (0, 0, 0)
+    for covered, end, delay in _ranges(a, b):
+        if delay <= tolerance_ns:
+            start = area = 0
+            continue
+        if not start:
+            start = covered + 1
+        area += (end - covered) * (delay - tolerance_ns)
+        length = end - start + 1
+        if length > longest:
+            longest = length
+            best = (start, end, area)
+    return best
 
 
 def milestones(summary):
