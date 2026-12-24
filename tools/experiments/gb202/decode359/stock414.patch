@@ -1,0 +1,64 @@
+--- a/pairh.py
++++ b/pairh.py
+@@ -4,3 +4,3 @@
+ sys.path.insert(0,str(P(__file__).parent))
+-import bench as b,access as ac,candidates2 as ca,proofs2 as proofs,start_job,driver3 as launch,stop_job_v3 as job
++import bench as b,access as ac,candidates2 as ca,start_job,driver3 as launch,stop_job_v3 as job
+ from access import need,root,g,ip,model,run
+@@ -55,5 +55,2 @@
+  need(run('systemctl','is-active','qemu-guest-agent','ssh','server-coordinator')=='active\nactive\nactive','control path')
+- if ac.clients():
+-  time.sleep(.4)
+-  need(not ac.clients(),'live connection')
+  need(launch.Host.boot()==json.loads((root/'boot.json').read_bytes())['id'].replace('-',''),'boot changed')
+@@ -104,3 +101,4 @@
+ class Real(launch.Host):
+- def __init__(self,store,target,baseline):
++ def __init__(self,store,target,baseline,service):
++  self.service=service
+   need(target in ('OBS','Q') and baseline==pins()['Q'],'unbound Q')
+@@ -125,3 +123,3 @@
+   require(int(s['runtime_generation'])>=1 and not s['unknown'],'controller')
+-  z=dict(control=True,independent_access=True,same_coordinator=True,gate_unit_loaded=True,clients_drained=True,admission_closed=True,no_other_operator=True,gpu_clear_of_miners=True,governor_ok=True,assets_checked=True,no_unit_job=True,no_pending_effect=not os.path.lexists(home/'inflight'),restart_policy=m['Restart'],policy_loaded=True,restart_force_empty=True,restart_pending=m['SubState']=='auto-restart',restart_limits=(4,1800,30,(78,)),slot_evidence=True,slots=slots(),unit=m['ActiveState'],inv=m['InvocationID'],main_pid=int(m['MainPID']),cgroup_empty=no_tasks())
++  z=dict(control=True,independent_access=True,same_coordinator=True,gate_unit_loaded=True,**self.service.facts(),no_other_operator=True,gpu_clear_of_miners=True,governor_ok=True,assets_checked=True,no_unit_job=True,no_pending_effect=not os.path.lexists(home/'inflight'),restart_policy=m['Restart'],policy_loaded=True,restart_force_empty=True,restart_pending=m['SubState']=='auto-restart',restart_limits=(4,1800,30,(78,)),slot_evidence=True,slots=slots(),unit=m['ActiveState'],inv=m['InvocationID'],main_pid=int(m['MainPID']),cgroup_empty=no_tasks())
+   if z['unit']=='inactive' and (self.store.read().hold_proof or (self.store.read().stopping and getattr(self,'confirmed',False))):
+@@ -147,2 +145,3 @@
+    need(ca.inspect(pin.cid)['Name']=='/server-model','role')
++   self.service.facts()
+    reply,proof=job.observed_stop(lambda:ac.cli.call('POST','/stop-model',b'{}',120),m['InvocationID'],initial_state=m['ActiveState'])
+@@ -167,2 +166,3 @@
+   def send():
++   self.service.facts()
+    logevent('charge',target=self.target,slots=charge,charge=stamp)
+@@ -211,8 +211,15 @@
+   else:raise RuntimeError('readiness limit')
+-  proof=proofs.smoke(self.target,self.target+'-accept-'+x['InvocationID'])
++  bound=self.store.read()
++  inv=x['InvocationID']
++  need(bound.mode=='spent' and bound.pin==target and bound.owner==inv and bound.boot==self.base_boot,'wrong activation')
++  proof=self.service.accept(self.target,target.cid,inv,limit)
++  y=machine()
++  live=ca.inspect(target.cid)
++  need(self.store.read()==bound and y['ActiveState']=='active' and y['InvocationID']==inv and y['MainPID']==x['MainPID'] and y['Restart']=='no','activation changed')
++  need(live['Name']=='/server-model' and live['State']['Running'] and not live['State']['OOMKilled'] and live['State']['Pid']==oldpid,'changed container')
+   logevent('accepted-'+self.target,proof=proof)
+   return proof
+-def controller(target,*,baseline,deadline,reserve):
++def controller(target,*,baseline,deadline,reserve,service):
+  st=Store(home)
+- host=Real(st,target,baseline)
++ host=Real(st,target,baseline,service)
+  return Controlled(st,host,pins(),deadline,baseline=baseline,reserve=reserve)
+@@ -243,6 +250,6 @@
+   return super().attempt(source,target,required,old_inv)
+-def finish_service(*,baseline,deadline,reserve):
++def finish_service(*,baseline,deadline,reserve,service):
+  target='Q'
+  with ac.lock():
+-  ctl=controller(target,baseline=baseline,deadline=deadline,reserve=reserve)
++  ctl=controller(target,baseline=baseline,deadline=deadline,reserve=reserve,service=service)
+   with ctl.store.lock('window.lock'):
+@@ -253,2 +260,3 @@
+    assets()
++   service.facts()
+    ctl.inventory(target,True)

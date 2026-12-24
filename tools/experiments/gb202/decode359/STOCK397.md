@@ -151,6 +151,46 @@ running Q used its original owner and an inconsistent target failed
 before stop. Run with the same archive setting as STOCK402. No live
 service, access, timer or GPU operation was exercised by these tests.
 
+## Current delivery and model response
+
+Apply [stock414.patch](stock414.patch) after STOCK405 in the private copy.
+Pass one [Service](service414.py) to both controllers and to
+`finish_service`. It replaces the historical TCP check and fixed drain
+flags. Each decision reads the authenticated registry, checks the same
+closure interval, generation, revision and historical unknown count, and
+requires zero active and pending work. The separate coordinator and
+uncovered-path checks remain mandatory.
+
+Use the current LIVE19 `Barrier` after the operator has verified its own
+closure and drained the accepted requests. Use the actual authenticated
+`read3`, a callable checking direct paths and outstanding work, and two
+different client plans frozen before dispatch. The existing operator
+ledger must bind the operation and requests across process loss. An
+in-memory plan cannot authorize a retry or replace independent recovery.
+
+The operator callback `probe(target, cid, inv, until, entry, body)` receives
+an absolute boot-clock limit in nanoseconds. It owns one planned LIVE19
+client. Call `body(rid, hold)` after HTTP 100 and verified HOLD, before
+writing the body. Return the actual client exit event and the independent
+service checks bound to this container and invocation. The service
+requires the planned 371/192 synthetic stream, both digests, delivery
+through EOF and gateway completion. A rejected answer can drain without
+receiving service credit. An unknown exit must be reconciled separately.
+The host checks the same spent activation, process and container on return.
+
+Keep the separate measurement cohorts on their existing witness.
+Pass each settled cohort to `after_measurement` before the next switch.
+Unexplained extra admissions invalidate the handoff. Preserve the verified
+operation state for the independent handler. Never synthesize a fresh
+open snapshot on recovery.
+
+With `NEURO_STOCK_SOURCE` and `NEURO_CLOSED_CONTROL` pointing to the private
+archives, `python3 -IBS test_service414.py` passed 24 cases. These include
+two archived B64 client reports checked against their precommitted plans,
+a delayed registry completion, a bad answer followed by Q, and rejection
+of a changed service process. The host tests used fake I/O. No live model
+or independent site return was established by this replay.
+
 ## SLICETIME403 integration result
 
 On December 24 Astra checked [the submitted parser](https://github.com/Dest1k/neuro/commit/3a78eb308f9b6eacff970be9974ad757c13e6379)
