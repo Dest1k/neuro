@@ -700,3 +700,20 @@ timings varied even with the same direct counter scan.
 
 Five differential and input-validation tests passed. No live request,
 GPU speed measurement or change to recovery policy was involved.
+
+## SENDCOST441 and independent launch timing
+
+[SENDCOST441](sendcost441.py) compares two previously validated client
+deliveries. It separates time before the client starts, time to finish
+sending, time from send completion to first content and the remaining time
+to client exit. A slower setup can conceal a faster response and vice
+versa. Six local tests verified signed differences, both time origins,
+the marker boundary, input preservation and output filtering. Timing
+differences alone do not identify their cause.
+
+The local independent launcher now passes the existing completion descriptor
+to a separate process and checks the owner identity and the LEASE432 bounds.
+Five local tests exercised normal completion, owner exit, negative response,
+an invalid deadline and a mismatched process birth. Six integration tests
+with simulated services passed. These tests did not arm a production
+rollback or switch the model. The real service entry remains to be connected.
