@@ -1,13 +1,14 @@
 # SPDX-License-Identifier: MIT
 """Independent collapsed-phase observations without inference or user data."""
 import os
+from itertools import product
 from pathlib import Path
 import secrets
 import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from bridge244 import SnapshotAdapter, SnapshotReader
+from bridge244 import ReadResult, Snapshot, SnapshotAdapter, SnapshotReader
 from shadow254 import shadow_report
 from test_phase250 import iteration, scheduler
 
@@ -99,6 +100,93 @@ class Shadow254Tests(unittest.TestCase):
         report = shadow_report([valid, failed])
         self.assertEqual(report["total_statuses"], 1)
         self.assertEqual(report["errors"], {"integrity": 1})
+
+
+class CategoryChangeTests(unittest.TestCase):
+    def batch(self, start, labels, generation=1, engine=0):
+        data = {"p": (1, 0), "m": (1, 1), "d": (0, 1), "u": (0, 0)}
+        items = tuple(Snapshot(generation, seq, engine, seq * 100,
+                               {"ctx_requests": data[label][0],
+                                "generation_requests": data[label][1]})
+                      for seq, label in enumerate(labels, start))
+        return ReadResult(items[-1], None, items)
+
+    def counts(self, *results):
+        report = shadow_report(results)
+        return tuple(report[key] for key in ("category_transitions", "latest_transitions",
+                                              "hidden_transitions", "shortcut_transitions"))
+
+    def test_latest_can_show_a_change_inside_a_batch(self):
+        first = self.batch(1, "p")
+        cached = ReadResult(first.snapshot, None)
+        self.assertEqual(self.counts(first, cached, self.batch(2, "pd")), (1, 1, 0, 0))
+        self.assertEqual(self.counts(first, self.batch(2, "dp")), (2, 0, 2, 0))
+        self.assertEqual(self.counts(first, self.batch(2, "dpd")), (3, 1, 2, 0))
+
+    def test_shortcut_does_not_match_an_unrelated_change(self):
+        for middle in ("m", "u"):
+            self.assertEqual(self.counts(self.batch(1, "p"), self.batch(2, middle+"d")),
+                             (2, 1, 2, 1))
+        self.assertEqual(self.counts(self.batch(1, "pmd")), (2, 0, 2, 0))
+
+    def test_no_comparison_across_breaks_or_different_sources(self):
+        first = self.batch(1, "p")
+        for result in (self.batch(3, "d"), self.batch(2, "d", engine=1),
+                       self.batch(2, "d", generation=2)):
+            self.assertEqual(self.counts(first, result), (0, 0, 0, 0))
+        for error in ("integrity", "no_data"):
+            self.assertEqual(self.counts(first, ReadResult(None, error), self.batch(2, "d")),
+                             (0, 0, 0, 0))
+
+    def test_reject_inconsistent_batch(self):
+        first = self.batch(1, "p")
+        last = self.batch(3, "d")
+        with self.assertRaises(ValueError):
+            self.counts(ReadResult(first.snapshot, None, last.observations))
+        with self.assertRaises(ValueError):
+            self.counts(ReadResult(last.snapshot, None, first.observations + last.observations))
+
+    def test_short_traces_against_edge_lists(self):
+        # EDGES258 reference: explicitly remove at most one represented pair
+        # from each list. A stream break discards the previous endpoint.
+        def reference(batches):
+            full = latest = hidden = shortcuts = 0
+            previous = ()
+            for batch in batches:
+                if batch is None:
+                    previous = ()
+                    continue
+                path = previous + batch
+                edges = [(a, b) for a, b in zip(path, path[1:]) if a != b]
+                full += len(edges)
+                if previous and previous[0] != batch[-1]:
+                    latest += 1
+                    pair = (previous[0], batch[-1])
+                    if pair in edges:
+                        edges.remove(pair)
+                    else:
+                        shortcuts += 1
+                hidden += len(edges)
+                previous = batch[-1:]
+            return full, latest, hidden, shortcuts
+
+        # Each boundary can stay inside the read, start a new one, or
+        # separate two reads with a gap. Three labels suffice for shortcuts.
+        for n in range(1, 6):
+            for labels in product("pmd", repeat=n):
+                for cuts in product(range(3), repeat=n-1):
+                    batches, reads, start = [], [], 0
+                    for end, mode in enumerate((*cuts, 1), 1):
+                        if not mode:
+                            continue
+                        group = labels[start:end]
+                        batches.append(group)
+                        reads.append(self.batch(start+1, group))
+                        if mode == 2:
+                            batches.append(None)
+                            reads.append(ReadResult(None, "no_data"))
+                        start = end
+                    self.assertEqual(self.counts(*reads), reference(batches), batches)
 
 
 if __name__ == "__main__":
