@@ -12,4 +12,4 @@ bridge244 = "bridge244_plugin:BridgeStatLogger"
 startup263 = "startup263_plugin:Startup263StatLogger"
 
 [tool.setuptools]
-py-modules = ["bridge244", "bridge244_plugin", "shadow254", "collect257", "callback260", "startup263", "startup263_plugin"]
+py-modules = ["bridge244", "bridge244_plugin", "shadow254", "collect257", "callback260", "startup263", "startup263_plugin", "lifecycle279"]

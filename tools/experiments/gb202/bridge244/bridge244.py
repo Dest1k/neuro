@@ -3,7 +3,6 @@
 from dataclasses import dataclass
 import json
 import math
-import secrets
 import select
 import socket
 import struct
@@ -43,6 +42,14 @@ def _channel_address(channel, suffix=""):
                    for c in channel)):
         raise ValueError("invalid channel")
     address = f"\0neuro-bridge244.{channel}{suffix}"
+    if len(address.encode("ascii")) > 107:
+        raise ValueError("channel is too long")
+    return address
+
+
+def _writer_address(channel, generation, engine_index):
+    _channel_address(channel)
+    address = f"\0neuro-w.{channel}.{generation:x}.{engine_index}"
     if len(address.encode("ascii")) > 107:
         raise ValueError("channel is too long")
     return address
@@ -215,7 +222,7 @@ class SnapshotAdapter:
         self._socket = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
         self._socket.setblocking(False)
         try:
-            self._socket.bind(_channel_address(channel, f".writer.{secrets.token_hex(8)}"))
+            self._socket.bind(_writer_address(channel, self.generation, self.engine_index))
             self._socket.connect(self._channel)
         except BaseException:
             self._socket.close()

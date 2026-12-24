@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 """Lazy startup, actual data and observer loss without inference exceptions."""
+import errno
 import importlib.util
 import multiprocessing
 import os
@@ -11,7 +12,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from bridge244 import SnapshotReader
+from bridge244 import SnapshotAdapter, SnapshotReader, _writer_address
 from callback260 import stats
 from startup263 import LazyShadowLogger
 
@@ -76,6 +77,45 @@ class Startup263Tests(unittest.TestCase):
         self.assertEqual(observer.status, "closed")
         self.assertFalse(observer.record(stats(2), stats(2)))
         parent.close()
+
+    def test_second_writer_cannot_overlap_or_stop_the_first(self):
+        reader = SnapshotReader(self.channel, GENERATION)
+        self.addCleanup(reader.close)
+        first = LazyShadowLogger(self.channel, GENERATION)
+        second = LazyShadowLogger(self.channel, GENERATION)
+        self.addCleanup(first.close)
+        self.addCleanup(second.close)
+        self.assertTrue(first.record(stats(), stats()))
+        self.assertFalse(second.record(stats(10), stats(10)))
+        self.assertEqual(second.status, "unavailable")
+        self.assertEqual(second.published, 0)
+        second.close()
+        self.assertTrue(first.record(stats(1), stats(1)))
+        result = reader.read()
+        self.assertTrue(result.valid, result.error)
+        self.assertEqual(result.snapshot.sequence, 2)
+        self.assertEqual(result.snapshot.stats["iteration_index"], 1)
+        self.assertEqual(result.snapshot.kind, "snapshot")
+        self.assertEqual(result.snapshot.generation, GENERATION)
+        self.assertEqual(result.snapshot.engine_index, 0)
+        self.assertTrue(first.record(stats(2), stats(2)))
+        self.assertTrue(reader.read().valid)
+        first.close()
+        self.assertEqual(reader.read().error, "stop")
+
+    def test_writer_identity_includes_engine_and_generation(self):
+        reader = SnapshotReader(self.channel, GENERATION)
+        self.addCleanup(reader.close)
+        writers = [SnapshotAdapter(self.channel, GENERATION, engine_index=0),
+                   SnapshotAdapter(self.channel, GENERATION, engine_index=1),
+                   SnapshotAdapter(self.channel, GENERATION + 1, engine_index=1)]
+        for writer in writers:
+            self.addCleanup(writer.close)
+        with self.assertRaises(OSError) as duplicate:
+            SnapshotAdapter(self.channel, GENERATION, engine_index=1)
+        self.assertEqual(duplicate.exception.errno, errno.EADDRINUSE)
+        address = _writer_address("a" * 64, 2**63 - 1, 2**31 - 1)
+        self.assertEqual(len(address.encode("ascii")), 101)
 
     def test_separate_plugin_and_entry_point(self):
         import tomllib

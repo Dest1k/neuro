@@ -1,0 +1,46 @@
+{
+  "schema": "lifecycle279.v1",
+  "r43_base_commit": "df3bd094aeea829f27baa0a5282830464f601d9f",
+  "loggers_sha256": "a17291f044251f1586457b6bd1542f98660724dd07a426d61ce852186b95b9e1",
+  "async_llm_sha256": "1ae2a81f39dc56f7136ec9aa19aedc4dd2d3f39601228f00a43d2d18687009a9",
+  "execution": "pinned manager AST, actual discovery wrapper, plugin and transport",
+  "discovery": "load_stat_logger_plugin_factories with stub registry",
+  "engine_indexes": [
+    0
+  ],
+  "manager_close_available": false,
+  "async_shutdown_references_logger_manager": false,
+  "cold_start": {
+    "status": "unavailable",
+    "attempts": 1,
+    "published": 0
+  },
+  "full_snapshot": {
+    "generation": 633,
+    "engine_index": 0,
+    "kind": "snapshot",
+    "sequence": 2
+  },
+  "duplicate": {
+    "status": "unavailable",
+    "published": 0
+  },
+  "duplicate_close_preserved_first": true,
+  "source_loss": {
+    "cached_valid_before_ttl": true,
+    "after_ttl": "stale",
+    "observer_status": "lost"
+  },
+  "frontend_callback_returns": 6,
+  "stubs": [
+    "VllmConfig",
+    "default/Prometheus loggers",
+    "plugin registry",
+    "synthetic stats"
+  ],
+  "unverified": [
+    "model inference",
+    "live TP4 scheduler",
+    "async cadence"
+  ]
+}

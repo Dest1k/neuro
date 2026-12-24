@@ -12,8 +12,8 @@ from callback260 import run_scenario
 
 
 class Callback260Tests(unittest.TestCase):
-    def test_active_reader_and_empty_callback_are_separate(self):
-        result = run_scenario("active", 100)
+    def test_paced_reader_and_empty_callback_are_separate(self):
+        result = run_scenario("paced", 100)
         self.assertEqual(result["baseline"]["callback"]["count"], 100)
         self.assertEqual(result["measured"]["callback"]["count"], 100)
         self.assertEqual(result["measured"]["socket_accepted"], 100)
@@ -21,6 +21,22 @@ class Callback260Tests(unittest.TestCase):
         self.assertIsNone(result["measured"]["first_failure_index"])
         self.assertIsNone(result["measured"]["after_failure"])
         self.assertEqual(result["exceptions"], [])
+
+    def test_unpaced_active_remains_bounded_and_fail_closed(self):
+        result = run_scenario("active", 100)
+        measured = result["measured"]
+        self.assertEqual(result["baseline"]["callback"]["count"], 100)
+        self.assertEqual(measured["callback"]["count"], 100)
+        self.assertLessEqual(measured["socket_accepted"], 100)
+        self.assertLessEqual(result["reader_processed"], measured["socket_accepted"])
+        self.assertEqual(result["exceptions"], [])
+        failure = measured["first_failure_index"]
+        if failure is not None:
+            remaining = 100 - failure - 1
+            if remaining:
+                self.assertEqual(measured["after_failure"]["count"], remaining)
+            else:
+                self.assertIsNone(measured["after_failure"])
 
     def test_overflow_has_first_failure_and_cheap_closed_path(self):
         result = run_scenario("slow", 200)

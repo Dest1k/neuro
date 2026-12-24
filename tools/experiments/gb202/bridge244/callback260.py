@@ -61,7 +61,7 @@ class EmptyLogger:
         pass
 
 
-def measure(logger, iterations):
+def measure(logger, iterations, after_record=None):
     accepted = [0]
     send_errors = []
     adapter = getattr(logger, "_adapter", None)
@@ -94,6 +94,8 @@ def measure(logger, iterations):
             failure_index, failure_ns = index, elapsed
         elif failure_index is not None:
             after_failure.append(elapsed)
+        if after_record is not None:
+            after_record(index + 1)
     return {
         "callback": summary(timings),
         "socket_accepted": accepted[0],
@@ -109,11 +111,13 @@ def reader_worker(channel, generation, mode, ready, release):
     reader = SnapshotReader(channel, generation)
     ready.send("ready")
     processed = 0
-    if mode == "active":
+    if mode in ("active", "paced"):
         while not release.is_set():
             result = reader.read()
             if result.valid:
                 processed += len(result.observations)
+                if mode == "paced" and result.observations:
+                    ready.send(("progress", processed))
             elif result.error == "stop":
                 break
             elif result.error == "no_data":
@@ -127,7 +131,7 @@ def reader_worker(channel, generation, mode, ready, release):
 
 
 def run_scenario(mode, iterations=5000):
-    if mode not in ("active", "slow", "lost", "startup_missing"):
+    if mode not in ("active", "paced", "slow", "lost", "startup_missing"):
         raise ValueError("unknown scenario")
     if type(iterations) is not int or not 100 <= iterations <= 100_000:
         raise ValueError("iterations must be 100..100000")
@@ -166,9 +170,19 @@ def run_scenario(mode, iterations=5000):
         if mode == "lost":
             release.set()
             reader_result = parent.recv()
+
+        def progress(expected):
+            if not parent.poll(5):
+                raise RuntimeError("reader progress timeout")
+            message = parent.recv()
+            if (not isinstance(message, tuple) or len(message) != 2
+                    or message[0] != "progress" or message[1] < expected):
+                raise RuntimeError(f"reader stopped before record {expected}")
+
         result = dict(schema="callback260.v1", scenario=mode, iterations=iterations,
-                      baseline=baseline, measured=measure(plugin, iterations))
-        if mode == "active":
+                      baseline=baseline, measured=measure(plugin, iterations,
+                          after_record=progress if mode == "paced" else None))
+        if mode in ("active", "paced"):
             plugin.close()
         elif mode == "slow":
             release.set()
@@ -192,7 +206,7 @@ def run_scenario(mode, iterations=5000):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("scenario", choices=("active", "slow", "lost", "startup_missing"))
+    parser.add_argument("scenario", choices=("active", "paced", "slow", "lost", "startup_missing"))
     parser.add_argument("--iterations", type=int, default=5000)
     args = parser.parse_args()
     print(json.dumps(run_scenario(args.scenario, args.iterations)))
