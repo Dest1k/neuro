@@ -1,0 +1,91 @@
+{
+  "schema": "neuro.capture430.result.v1",
+  "task": "NEURO-CAPTURE430-20261225",
+  "source_event": "ASTRA-KIMI-NEURO-CAPTURE430-20261225-R1",
+  "date": "2026-12-25",
+  "status": "completed",
+  "scope": "synthetic public anonymized OBS/Q composition",
+  "implementation": {
+    "path": "tools/experiments/gb202/capture430/capture430.py",
+    "existing_components": [
+      "serial417.captures",
+      "serial417.phase_bounds",
+      "ALIGN416 analyze_client_window"
+    ],
+    "new_clock_logic": false,
+    "cli_input_fields": [
+      "seal",
+      "activations",
+      "plans",
+      "records",
+      "verified",
+      "same_recipe",
+      "ndjson",
+      "domain"
+    ],
+    "optional_source_flags": [
+      "--serial-source",
+      "--live19-source",
+      "--service-source",
+      "--align-source"
+    ]
+  },
+  "public_output": {
+    "client_metrics": [
+      "ttfc_ns",
+      "continue_to_body_ns",
+      "sent_to_first_ns",
+      "full_ns",
+      "delivered_tps",
+      "groups and valid gap aggregates"
+    ],
+    "observer_phases": [
+      "prefill",
+      "decode",
+      "mixed and other source phases",
+      "outer possible attribution",
+      "inner guaranteed attribution"
+    ],
+    "different_cached_tokens_delta": null,
+    "missing_observer_trace": "observer unknown while client result remains valid",
+    "mixed_operations": "rejected",
+    "individual_itl_or_causal_overhead": false,
+    "gpu_overlap": false,
+    "raw_identifiers_and_extra_fields": false
+  },
+  "verification": {
+    "full_integration": {
+      "tests": 7,
+      "passed": 7,
+      "failed": 0,
+      "sources": "actual serial417, service414/quality359 and ALIGN416"
+    },
+    "default_without_optional_sources": {
+      "passed": 2,
+      "skipped": 5,
+      "failed": 0
+    },
+    "source_check": {
+      "command": "python3 -B tools/neuroctl.py source-check",
+      "passed": true
+    },
+    "independent_review": {
+      "reviewer": "agent-36",
+      "blockers": 0,
+      "attribution_whitelist_added": true,
+      "missing_align_dependency_remains_unknown": true
+    }
+  },
+  "not_established": [
+    "causal observer overhead",
+    "GPU overlap or actual iteration duration",
+    "individual-token ITL",
+    "healthy ALIGN416 installation when dependency import fails",
+    "live-r43 behavior or admission"
+  ],
+  "external_effects": {
+    "kit1_or_live_artifacts_modified": false,
+    "model_service_users_or_hardware": false,
+    "github_actions": false
+  }
+}
