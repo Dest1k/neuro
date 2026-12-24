@@ -74,6 +74,38 @@ class GateTiming(unittest.TestCase):
                         [0] * (len(polls) - 1) + [1000],
                     )
 
+    def test_two_payloads_need_decode_opt_in_and_observed_headroom(self):
+        # Omit the decode flag in the first two cases to exercise the
+        # constructor default even when both uploads are complete.
+        for options, limit, observed, probe in (
+            ({}, None, 5, False),
+            ({}, 10, 5, False),
+            ({"decode": True}, None, 5, False),
+            ({"decode": True}, 10, None, False),
+            ({"decode": True}, 10, 10, False),
+            ({"decode": True}, 10, 5, True),
+        ):
+            with self.subTest(options=options, limit=limit, observed=observed):
+                sent = []
+                now = 0
+                gate = RequestGate(
+                    lambda action, *_: sent.append(action.permille),
+                    Policy(itl_ms=limit), clock=lambda: now, **options,
+                )
+                for ticket in gate.arrive(2):
+                    gate.payload(ticket)
+                for now in (0, 150 * MS):
+                    gate.observe(lambda: sample(2, itl_ms=observed), raise_on_error=True)
+                self.assertEqual(sent[:2], [0, 0])
+                self.assertEqual(len(sent), 3)
+                if probe:
+                    self.assertTrue(0 < sent[-1] < 1000)
+                else:
+                    self.assertEqual(sent[-1], 0)
+                now += MS
+                gate.observe(lambda: sample(2, itl_ms=None), raise_on_error=True)
+                self.assertEqual(sent[3:], [0])
+
     def test_decode_continuity_cooldown_and_probe_step(self):
         for base in ORIGINS:
             with self.subTest(base=base):
