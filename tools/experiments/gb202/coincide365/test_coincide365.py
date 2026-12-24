@@ -18,6 +18,7 @@ KERNELS_SHA256 = "acddf2b3757bc1c1d852917e831ac5e67cb824d84a9abef2cc73519fa93bcf
 CLOCK = "boot:monotonic"
 DECODE = "decode-epoch-1"
 TRACE = "trace-1"
+TRACE_SHA256 = "a" * 64
 
 
 def decode(a, b):
@@ -54,10 +55,17 @@ class Coincide365Tests(unittest.TestCase):
         kwargs.update(overrides)
         return classify_summary(summary, **kwargs)
 
-    def sm_evidence(self, overlap=5):
-        return {str(i): dict(sm_overlap_ns=overlap,
+    def identity_kwargs(self):
+        return dict(trace_sha256=TRACE_SHA256,
+                    gpu_ids={str(i): f"GPU-{i+1:032x}" for i in range(4)})
+
+    def sm_evidence(self, intervals_by_rank=None, error_ns=0):
+        intervals_by_rank = intervals_by_rank or {}
+        return {str(i): dict(intervals_ns=list(intervals_by_rank.get(str(i), [(10, 15)])),
+                             error_ns=error_ns,
                              kernel_ids=("engine-kernel", "mining-kernel"),
-                             decode_id=DECODE, trace_id=TRACE, clock_id=CLOCK)
+                             decode_id=DECODE, trace_id=TRACE, clock_id=CLOCK,
+                             trace_sha256=TRACE_SHA256, gpu_uuid=f"GPU-{i+1:032x}")
                 for i in range(4)}
 
     def test_per_rank_positive_does_not_imply_joint_overlap(self):
@@ -78,7 +86,8 @@ class Coincide365Tests(unittest.TestCase):
         result = self.classify(summary)
         self.assertEqual(result["joint"]["status"], "overlap")
         self.assertEqual(result["hardware"], "unknown")
-        result = self.classify(summary, hardware_evidence=self.sm_evidence())
+        result = self.classify(summary, hardware_evidence=self.sm_evidence(),
+                               **self.identity_kwargs())
         self.assertEqual(result["hardware"], "confirmed")
         self.assertEqual({row["hardware"] for row in result["per_gpu"].values()},
                          {"confirmed"})
@@ -131,11 +140,68 @@ class Coincide365Tests(unittest.TestCase):
         summary = self.summarize(trace(decode(0, 100), kraken(10, 15)))
         evidence = self.sm_evidence()
         del evidence["2"]
-        result = self.classify(summary, hardware_evidence=evidence)
+        result = self.classify(summary, hardware_evidence=evidence,
+                               **self.identity_kwargs())
         self.assertEqual(result["hardware"], "unknown")
+        for field, value in (("intervals_ns", []), ("trace_sha256", "0" * 64),
+                             ("gpu_uuid", "GPU-ffffffffffffffffffffffffffffffff")):
+            with self.subTest(field=field):
+                evidence = self.sm_evidence()
+                evidence["1"][field] = value
+                result = self.classify(summary, hardware_evidence=evidence,
+                                       **self.identity_kwargs())
+                self.assertEqual(result["hardware"], "unknown")
+
+    def test_duration_only_sm_evidence_is_rejected(self):
+        summary = self.summarize(trace(decode(0, 100), kraken(10, 15)))
         evidence = self.sm_evidence()
-        evidence["1"]["sm_overlap_ns"] = 0
-        result = self.classify(summary, hardware_evidence=evidence)
+        for row in evidence.values():
+            del row["intervals_ns"]
+            row["sm_overlap_ns"] = 5000
+        result = self.classify(summary, hardware_evidence=evidence,
+                               **self.identity_kwargs())
+        self.assertEqual(result["hardware"], "unknown")
+
+    def test_per_rank_sm_intervals_do_not_establish_joint_confirmation(self):
+        cards = trace(decode(0, 100))
+        intervals = {}
+        for rank, card in cards.items():
+            start = int(rank) * 10
+            intervals[rank] = [(start, start + 5)]
+            card["events"].append(kraken(start, start + 5))
+        result = self.classify(self.summarize(cards),
+                               hardware_evidence=self.sm_evidence(intervals),
+                               **self.identity_kwargs())
+        self.assertEqual({row["hardware"] for row in result["per_gpu"].values()},
+                         {"confirmed"})
+        self.assertEqual(result["joint"]["status"], "no-overlap")
+        self.assertEqual(result["hardware"], "unknown")
+
+    def test_sm_interval_error_is_eroded_before_containment(self):
+        summary = self.summarize(trace(decode(0, 100), kraken(10, 15)))
+        for error_ns, expected in ((1, "confirmed"), (0, "unknown"), (5, "unknown")):
+            with self.subTest(error_ns=error_ns):
+                result = self.classify(
+                    summary,
+                    hardware_evidence=self.sm_evidence(
+                        {str(i): [(9, 16)] for i in range(4)}, error_ns=error_ns),
+                    **self.identity_kwargs())
+                self.assertEqual(result["hardware"], expected)
+
+    def test_missing_expected_identity_cannot_confirm_hardware(self):
+        summary = self.summarize(trace(decode(0, 100), kraken(10, 15)))
+        for key, value in (("decode_id", None), ("trace_id", None),
+                           ("clock_id", None), ("decode_id", ""),
+                           ("trace_id", ""), ("clock_id", "")):
+            with self.subTest(key=key, value=value):
+                kwargs = self.identity_kwargs()
+                kwargs[key] = value
+                result = self.classify(summary,
+                                       hardware_evidence=self.sm_evidence(), **kwargs)
+                self.assertEqual(result["hardware"], "unknown")
+        kwargs = self.identity_kwargs()
+        kwargs["gpu_ids"]["1"] = None
+        result = self.classify(summary, hardware_evidence=self.sm_evidence(), **kwargs)
         self.assertEqual(result["hardware"], "unknown")
 
     def test_report_reuses_kernels359_and_separates_outcomes(self):
@@ -148,6 +214,9 @@ class Coincide365Tests(unittest.TestCase):
         self.assertFalse(report["duplicate_calculator"])
         self.assertTrue(report["per_gpu_and_joint_are_distinct"])
         self.assertTrue(report["hardware_unknown_without_sm_witness"])
+        self.assertTrue(report["duration_only_sm_evidence_rejected"])
+        self.assertTrue(report["temporal_interval_and_identity_binding_required"])
+        self.assertTrue(report["joint_sm_interval_required"])
         self.assertFalse(report["hardware_used"])
         self.assertEqual(report["accepted_c_min_free_mib"], 4547)
 

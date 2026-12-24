@@ -9,6 +9,13 @@
   "duplicate_calculator": false,
   "per_gpu_and_joint_are_distinct": true,
   "hardware_unknown_without_sm_witness": true,
+  "duration_only_sm_evidence_rejected": true,
+  "temporal_interval_and_identity_binding_required": true,
+  "joint_sm_interval_required": true,
+  "attest368_counterexample": {
+    "reported_sm_overlap_ns": 5000,
+    "result": "unknown because duration-only evidence has no temporal containment"
+  },
   "hardware_used": false,
   "production_changed": false,
   "accepted_c_min_free_mib": 4547,
@@ -35,12 +42,28 @@
     "upper_positive_lower_zero": "unknown, neither overlap nor its absence",
     "touching_boundaries": "no-overlap when exact, unknown if uncertainty leaves a positive outer only",
     "identity_or_clock_mismatch": "all outcomes forced unknown",
-    "missing_rank": "joint and hardware outcomes unknown"
+    "missing_rank": "joint and hardware outcomes unknown",
+    "expected_identity_fields": "decode_id, trace_id and clock_id must be nonempty strings; gpu_ids must be nonempty and unique; None or empty values never match",
+    "sm_attestation": {
+      "required_fields": [
+        "intervals_ns",
+        "error_ns",
+        "decode_id",
+        "trace_id",
+        "clock_id",
+        "trace_sha256",
+        "gpu_uuid",
+        "two distinct kernel_ids"
+      ],
+      "per_rank_rule": "every eroded interval must be contained in the corresponding kernels359 by_rank interval",
+      "joint_rule": "the common intersection of all rank intervals must be nonempty and contained in all_four intervals",
+      "duration_only_fields_rejected": true
+    }
   },
   "outcomes": {
     "per_gpu": "overlap, no-overlap or unknown independently for each GPU",
     "joint": "intersection across all ranks only when evidence is complete; individual positives need not coincide",
-    "hardware": "confirmed only with valid per-rank SM-resident evidence and positive joint overlap; otherwise unknown, including when interval-level joint is no-overlap",
+    "hardware": "confirmed only when every rank supplies eroded SM intervals contained in its kernels359 intervals and their common interval is contained in all_four; duration-only, missing or contradictory evidence is unknown",
     "pool_accepted_work": null,
     "pool_boundary": "overlap and local rates never create authenticated pool acceptance"
   },
@@ -77,7 +100,7 @@
   },
   "verification": {
     "command": "python3 -B -m unittest discover -s tools/experiments/gb202/coincide365 -p 'test_*.py' -v",
-    "test_count": 9,
+    "test_count": 13,
     "status": "passed",
     "real_kernels359_loaded_from_git_object": "09cef76 with SHA-256 match",
     "hardware_or_live_pool_validation": false
