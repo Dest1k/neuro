@@ -1,0 +1,50 @@
+{
+  "schema": "wait307.v1",
+  "report_kind": "curated_projection",
+  "performance_conclusion": "not_adopted",
+  "lifecycle_scope": "fresh_observer_per_trial",
+  "contracts": [
+    {"name": "ordered-stalled-ranks", "passed": true},
+    {"name": "write-between-read-and-wait", "status": "notified"},
+    {"name": "observer-failure-fallback", "status": "fallback", "sleeps": 1},
+    {"name": "notification-is-not-readiness", "status": "notified", "ready": false},
+    {"name": "stale-descriptor-fallback", "status": "fallback", "error": "OSError"},
+    {"name": "partial-line-uses-full-parser", "status": "notified", "ready": false},
+    {"name": "observer-cleanup", "passed": true},
+    {"name": "full-replay-and-prefix", "passed": true, "fast": true}
+  ],
+  "series": [
+    {
+      "scenario": "immediate",
+      "results": [
+        {"variant": "original", "wait_ms": 2.41691, "max_wait_ms": 7.154328, "total_ms": 2.42661, "loops": 1, "reads": 4, "selects": 0, "notifications": 0, "fallbacks": 0, "setup_ms": 0.005, "cleanup_ms": 0.005},
+        {"variant": "notify", "wait_ms": 2.292909, "max_wait_ms": 2.779111, "total_ms": 16.860467, "loops": 1, "reads": 4, "selects": 0, "notifications": 0, "fallbacks": 0, "setup_ms": 0.221501, "cleanup_ms": 14.549157},
+        {"variant": "poll", "wait_ms": 2.138309, "max_wait_ms": 2.252909, "total_ms": 2.147209, "loops": 1, "reads": 4, "selects": 0, "notifications": 0, "fallbacks": 0, "setup_ms": 0.0047, "cleanup_ms": 0.0046}
+      ]
+    },
+    {
+      "scenario": "before-first-sleep",
+      "results": [
+        {"variant": "original", "wait_ms": 6.648226, "max_wait_ms": 6.760326, "total_ms": 6.657727, "loops": 2, "reads": 5, "selects": 0, "notifications": 0, "fallbacks": 0, "setup_ms": 0.0052, "cleanup_ms": 0.0048},
+        {"variant": "notify", "wait_ms": 5.04782, "max_wait_ms": 5.498922, "total_ms": 21.966787, "loops": 3, "reads": 7, "selects": 2, "notifications": 2, "fallbacks": 0, "setup_ms": 0.2192, "cleanup_ms": 16.972567},
+        {"variant": "poll", "wait_ms": 5.20622, "max_wait_ms": 6.061824, "total_ms": 5.21612, "loops": 4, "reads": 8, "selects": 0, "notifications": 0, "fallbacks": 0, "setup_ms": 0.0047, "cleanup_ms": 0.0046}
+      ]
+    },
+    {
+      "scenario": "beyond-two-sleeps",
+      "results": [
+        {"variant": "original", "wait_ms": 17.071768, "max_wait_ms": 17.081867, "total_ms": 17.082568, "loops": 4, "reads": 7, "selects": 0, "notifications": 0, "fallbacks": 0, "setup_ms": 0.0047, "cleanup_ms": 0.0045},
+        {"variant": "notify", "wait_ms": 14.023055, "max_wait_ms": 15.030559, "total_ms": 30.817822, "loops": 5, "reads": 9, "selects": 4, "notifications": 2, "fallbacks": 0, "setup_ms": 0.223001, "cleanup_ms": 15.673562},
+        {"variant": "poll", "wait_ms": 13.761054, "max_wait_ms": 13.911055, "total_ms": 13.770354, "loops": 11, "reads": 14, "selects": 0, "notifications": 0, "fallbacks": 0, "setup_ms": 0.0047, "cleanup_ms": 0.0046}
+      ]
+    },
+    {
+      "scenario": "staggered",
+      "results": [
+        {"variant": "original", "wait_ms": 22.404289, "max_wait_ms": 22.756389, "total_ms": 22.430789, "loops": 5, "reads": 8, "selects": 0, "notifications": 0, "fallbacks": 0, "setup_ms": 0.0047, "cleanup_ms": 0.0046},
+        {"variant": "notify", "wait_ms": 20.991883, "max_wait_ms": 21.191584, "total_ms": 35.32904, "loops": 5, "reads": 8, "selects": 4, "notifications": 1, "fallbacks": 0, "setup_ms": 0.270501, "cleanup_ms": 14.226757},
+        {"variant": "poll", "wait_ms": 21.763985, "max_wait_ms": 22.135687, "total_ms": 21.754785, "loops": 18, "reads": 21, "selects": 0, "notifications": 0, "fallbacks": 0, "setup_ms": 0.004801, "cleanup_ms": 0.0046}
+      ]
+    }
+  ]
+}
