@@ -182,3 +182,28 @@ parser for quantitative attribution. Times below are relative nanoseconds.
 These are offline cases. They establish neither hardware phase durations
 nor service impact. The correction stays independent of the physical
 trial. Preserve the original aggregate records for subsequent analysis.
+
+## BOUNDS407 replay on December 24
+
+Astra verified the [corrected parser](https://github.com/Dest1k/neuro/commit/de1c1ea792e94b142fcc29da34ee04ab7aef9a36)
+on the research branch. All 16 unit tests passed. Replaying the four
+cases above rejected the invalid singleton and mismatched phases,
+returned `no_data` for two spanning endpoints and `bounded` (0–1) for
+three packets, and kept `stop` incomplete. Declaring three omitted runs
+with only one missing packet also failed as required.
+
+A separate enumeration covered all 251 nondecreasing sequences of one
+through five timestamps in {0, 1, 2, 3, 4}, including ties. For each
+sequence the input retained only the first timestamp, last timestamp
+and count. In all 3,765 half-open windows with integer boundaries from
+0 through 5, the observed bounds enclosed the count computed directly
+from the full sequence. No phase appeared with a zero upper bound.
+
+The unmodified KIT1 fixture and stand-in CLI again produced one prefill
+and one decode callback on opposite sides of the split at the first
+decode timestamp. Both slices of the recording stayed incomplete due
+to expiry. Removing the footer added the truncation flag and preserved
+the decode count. Use this revision for offline counts of retained
+callbacks. Per-slice gap history resets, so even exact counts leave
+continuity across slices unproven. GPU overlap and service impact
+require their own measurements.
