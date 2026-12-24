@@ -739,3 +739,20 @@ agreed on both clocks for 1,000 generated pairs.
 These are client observations of groups. They cannot establish individual
 token latency, detect a record missing from both co-recorded series, or
 attribute an effect to the observer without matched hardware measurements.
+
+## Preparing the temporary gateway image
+
+The private launcher can stage the temporary image while C stays in place.
+It uses one name derived from the gateway journal directory. Exclusive file
+creation protects existing files. The launcher checks the original image
+before and after the write, syncs both file and directory, and passes the
+observed file identity and digest to the independent process. Only the
+existing first transition moves the extra image into the return slot.
+
+Six local tests covered the move into an empty slot, the exact identity
+in the serialized launch input, incorrect bytes, a changed baseline, a
+pre-existing symbolic link and a missing acknowledgement after the write.
+The last case left a single identifiable file and rejected a second write.
+The 26 related launcher and process tests passed. These tests used local
+directories, fixture ownership and simulated services. Independent return
+on the target and the performance impact of OBS remain unmeasured.
