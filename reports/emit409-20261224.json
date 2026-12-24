@@ -10,6 +10,8 @@
     "calls_per_scheduler_update": 1,
     "call_site": "entire outputs dictionary after all stats/details attachment and before client fan-out",
     "stats_owner": "first existing output, matching existing attachment ownership",
+    "engine_index": "caller-supplied actual EngineCoreProc identity; never the late/default output field",
+    "skipped_waiting": "separate num_skipped_waiting_reqs; missing attribute becomes null, never zero",
     "per_client_broadcast": false,
     "empty_request_output_with_details": "published",
     "missing_stats_or_details": "no event",
@@ -20,7 +22,8 @@
     "request_or_user_identifiers": false
   },
   "delivery": {
-    "transport": "single nonblocking datagram send",
+    "transport": "single complete nonblocking send on an explicitly checked SOCK_DGRAM socket",
+    "short_send": "terminal failure",
     "maximum_payload_bytes": 2048,
     "user_space_queue": false,
     "retry_or_reconnect": false,
@@ -32,8 +35,8 @@
   "verification": {
     "unit": {
       "command": "python3 -B -m unittest discover -s tools/experiments/gb202/emit409 -p 'test_*.py' -v",
-      "tests": 7,
-      "passed": 7,
+      "tests": 10,
+      "passed": 10,
       "failed": 0
     },
     "source_check": {
@@ -42,7 +45,8 @@
     },
     "real_socket_coverage": [
       "nonblocking aggregate datagram",
-      "closed receiver without exception or retry"
+      "closed receiver without exception or retry",
+      "actual AF_UNIX datagram overflow and drain without rearming"
     ],
     "independent_review": {
       "reviewer": "agent-36",

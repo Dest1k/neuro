@@ -1,0 +1,57 @@
+{
+  "schema": "neuro.emitfix410.result.v1",
+  "task": "NEURO-EMITFIX410-20261224",
+  "source_event": "ASTRA-KIMI-NEURO-EMITFIX410-20261224-R1",
+  "date": "2026-12-24",
+  "status": "completed",
+  "base_commit": "12b8611d8f229fe5ec0e1be0d2ef7887cc623095",
+  "scope": "targeted emitter identity and real datagram corrections",
+  "fixes": {
+    "engine_index": {
+      "source": "caller-supplied actual EngineCoreProc identity",
+      "output_field_used": false,
+      "nonzero_regression": "caller 3, output 0; emitted 3 without mutating output"
+    },
+    "skipped_waiting": {
+      "source": "num_skipped_waiting_reqs",
+      "independent_of_waiting": true,
+      "zero_preserved": true,
+      "missing_attribute": "null, never zero"
+    },
+    "datagram_transport": {
+      "required_socket_type": "SOCK_DGRAM",
+      "stream_rejected": true,
+      "full_payload_required": true,
+      "short_send_latches_failure": true,
+      "actual_af_unix_datagram_tests": true
+    },
+    "overflow": {
+      "emitter_disabled_on_backpressure": true,
+      "drain_rearms": false,
+      "new_datagram_after_drain": false,
+      "stock_outputs_unchanged": true
+    }
+  },
+  "verification": {
+    "unit": {
+      "command": "python3 -B -m unittest discover -s tools/experiments/gb202/emit409 -p 'test_*.py' -v",
+      "tests": 10,
+      "passed": 10,
+      "failed": 0
+    },
+    "source_check": {
+      "command": "python3 -B tools/neuroctl.py source-check",
+      "passed": true
+    },
+    "independent_review": {
+      "reviewer": "agent-36",
+      "implementation_blockers": 0,
+      "actual_enginecore_hook_executed": false
+    }
+  },
+  "external_effects": {
+    "kit1_or_live_configuration_modified": false,
+    "site_model_service_users_or_hardware": false,
+    "github_actions": false
+  }
+}
