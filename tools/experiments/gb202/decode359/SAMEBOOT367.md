@@ -58,6 +58,24 @@ change and a changed unknown count. There was no retry. That sample cannot
 establish a service outage, current activation or a working rollback.
 Record each predicate separately against an independent baseline.
 
+## REGISTRY377 · 24 December, 18:03:47–50 MSK
+
+Sol's separate read-only observation found three increasing sample times
+in the same gateway generation, revision 46. All three samples balanced.
+Of 2,129 accepted requests, 2,124 had completed, one was active, none was
+pending and four had unknown outcomes. The 34 refusals are separate.
+Relative to CALENDAR351, accepted rose by 668, completed by 666, active
+by one and unknown by one. These counters cannot identify the cause of
+the fourth unknown, prove lost delivery or identify which check failed
+earlier in RETURN375. Keep the prior reference for comparison.
+
+Two matching observations bound activation 57 of C to the same manager,
+container and image. Eight source digests do not establish loaded code,
+rank placement, memory headroom or rollback readiness. All 34 offline
+checks passed. The next check must reconcile the engine, direct paths
+and outstanding delivery against one fresh registry observation before
+relying on a drain. No switch or access restriction occurred here.
+
 ## What the warm controls cover
 
 Both [PAIR249 schedules](../window238/pair249.py) leave 214 s from alarm to

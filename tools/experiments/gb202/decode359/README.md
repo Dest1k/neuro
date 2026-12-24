@@ -14,6 +14,8 @@ The [r43 output replay](ORIGIN374.md) separates retained step tokens from
 the DELTA formed for handoff. Neither count establishes client delivery.
 The [collector replay](COALESCE376.md) checks both generator read paths
 and keeps native output flowing if the observer loses a span.
+The [usage replay](VISIBLE378.md) bounds how many whole outputs match a
+counter and distinguishes useful content from a live progress signal.
 
 ## Order and controls
 
