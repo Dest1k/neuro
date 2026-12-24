@@ -1,0 +1,137 @@
+{
+  "sender_clock": "monotonic ns",
+  "guest_clock": "CLOCK_BOOTTIME ns",
+  "boot_id_read": false,
+  "origins": "independent per pair: sender ready_start, guest original ready",
+  "limit_exclusive_ns": 6000000000,
+  "input_bytes": [
+    40108,
+    12132
+  ],
+  "pairs": [
+    {
+      "i": 1,
+      "mode": "A",
+      "sender": {
+        "ready_start": 0,
+        "ready_intent_start": 1768307,
+        "ready_intent_end": 3201612,
+        "ready_response_start": 1946504934,
+        "ready_response_end": 1948185940,
+        "ready_end": 1948196140,
+        "verified": 1948442541,
+        "prep_start": 1948447841,
+        "prep_end": 1948486541,
+        "guard_start": 1948491241,
+        "guard_end": 1971763225,
+        "formed": 1973356631,
+        "check_start": 1974424235,
+        "check_intent_start": 1975683839,
+        "check_intent_end": 1977183144,
+        "check_response_start": 3947201264,
+        "check_response_end": 3948706369,
+        "check_end": 3948717069,
+        "verified_both": 3949057270
+      },
+      "guest": {
+        "ready": 0,
+        "entry": 2007329352,
+        "check": 2007333748,
+        "ready_span": 4822
+      }
+    },
+    {
+      "i": 2,
+      "mode": "B",
+      "sender": {
+        "prep_start": -1188904,
+        "prep_end": -1159404,
+        "ready_start": 0,
+        "ready_intent_start": 1831707,
+        "ready_intent_end": 3521513,
+        "ready_response_start": 2008950760,
+        "ready_response_end": 2010719366,
+        "ready_end": 2010730266,
+        "verified": 2011008667,
+        "guard_start": 2011014167,
+        "guard_end": 2035694656,
+        "formed": 2037335062,
+        "check_start": 2038522966,
+        "check_intent_start": 2039899971,
+        "check_intent_end": 2041907778,
+        "check_response_start": 4014932608,
+        "check_response_end": 4016681414,
+        "check_end": 4016691314,
+        "verified_both": 4016992016
+      },
+      "guest": {
+        "ready": 0,
+        "entry": 2005830225,
+        "check": 2005834517,
+        "ready_span": 5273
+      }
+    },
+    {
+      "i": 3,
+      "mode": "B",
+      "sender": {
+        "prep_start": -1132404,
+        "prep_end": -1106304,
+        "ready_start": 0,
+        "ready_intent_start": 1548005,
+        "ready_intent_end": 3158111,
+        "ready_response_start": 2007865454,
+        "ready_response_end": 2009567361,
+        "ready_end": 2009575861,
+        "verified": 2009819761,
+        "guard_start": 2009824862,
+        "guard_end": 2033005546,
+        "formed": 2035536555,
+        "check_start": 2036604359,
+        "check_intent_start": 2037876663,
+        "check_intent_end": 2039105468,
+        "check_response_start": 4022493835,
+        "check_response_end": 4023674039,
+        "check_end": 4023682839,
+        "verified_both": 4024013640
+      },
+      "guest": {
+        "ready": 0,
+        "entry": 2007753849,
+        "check": 2007758789,
+        "ready_span": 4880
+      }
+    },
+    {
+      "i": 4,
+      "mode": "A",
+      "sender": {
+        "ready_start": 0,
+        "ready_intent_start": 1980108,
+        "ready_intent_end": 3162212,
+        "ready_response_start": 2006815252,
+        "ready_response_end": 2008122557,
+        "ready_end": 2008131157,
+        "verified": 2008374358,
+        "prep_start": 2008379658,
+        "prep_end": 2008414858,
+        "guard_start": 2008419458,
+        "guard_end": 2032346144,
+        "formed": 2034035051,
+        "check_start": 2035223155,
+        "check_intent_start": 2036651560,
+        "check_intent_end": 2038152165,
+        "check_response_start": 4015783712,
+        "check_response_end": 4017129017,
+        "check_end": 4017137017,
+        "verified_both": 4017427117
+      },
+      "guest": {
+        "ready": 0,
+        "entry": 2008040064,
+        "check": 2008044760,
+        "ready_span": 5205
+      }
+    }
+  ]
+}
