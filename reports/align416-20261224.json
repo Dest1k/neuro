@@ -1,0 +1,75 @@
+{
+  "schema": "neuro.align416.result.v1",
+  "task": "NEURO-ALIGN416-20261224",
+  "source_event": "ASTRA-KIMI-NEURO-ALIGN416-20261224-R1",
+  "date": "2026-12-24",
+  "status": "completed",
+  "scope": "synthetic conservative BOOTTIME to boot400 MONOTONIC window mapping",
+  "implementation": {
+    "path": "tools/experiments/gb202/align416/align416.py",
+    "entry_points": [
+      "align_window",
+      "analyze_client_window"
+    ],
+    "one_shot_iterator_supported": true,
+    "input_materialization": "O(reports), only for bounded two-window analysis",
+    "unknown_or_empty_interprets_ndjson": false
+  },
+  "minimum_pair_format": {
+    "boot_before_ns": "first ordered BOOTTIME read",
+    "monotonic_ns": "MONOTONIC read between the two BOOTTIME reads",
+    "boot_after_ns": "last ordered BOOTTIME read",
+    "domain": "anonymized common boot/clock-namespace label supplied with provenance"
+  },
+  "validation": [
+    "before pair finishes no later than client start",
+    "after pair starts no earlier than client end",
+    "same anonymized domain",
+    "nondecreasing monotonic_ns across pairs",
+    "negative upper offset rejected as invalid Linux evidence",
+    "after upper offset below before lower offset rejected as discontinuity"
+  ],
+  "conversion": {
+    "offset_envelope": "[before.lower_ns, after.upper_ns]",
+    "outer": "[B0-upper-O, B1-lower-O)",
+    "inner": "[B0-lower-O, B1-upper-O)",
+    "constant_offset_or_interpolation": false,
+    "linux_model": "BOOTTIME-MONOTONIC is nondecreasing across suspend on one boot/clock namespace"
+  },
+  "outcomes": {
+    "bounded": "outer possible and inner guaranteed time membership; bounded-time-only",
+    "empty": "no timestamp overlap with capture, not unknown",
+    "unknown": "domain, bracket, order, offset, regression, outside-capture or empty-inner prevents attribution"
+  },
+  "not_established": [
+    "physical overlap",
+    "GPU execution",
+    "client visibility",
+    "ITL",
+    "admission"
+  ],
+  "verification": {
+    "unit": {
+      "command": "python3 -B -m unittest discover -s tools/experiments/gb202/align416 -p 'test_*.py' -v",
+      "tests": 11,
+      "passed": 11,
+      "failed": 0
+    },
+    "source_check": {
+      "command": "python3 -B tools/neuroctl.py source-check",
+      "passed": true
+    },
+    "independent_review": {
+      "reviewer": "agent-36",
+      "formula_confirmed": true,
+      "final_blocker": "negative upper offset could be accepted",
+      "resolution": "reject negative upper_ns before conversion; exact counterexample added",
+      "final_blockers": 0
+    }
+  },
+  "external_effects": {
+    "kit1_or_clockmap384_repeated_or_modified": false,
+    "live_capture_model_service_users_or_hardware": false,
+    "github_actions": false
+  }
+}
