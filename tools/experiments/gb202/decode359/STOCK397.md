@@ -756,3 +756,19 @@ The last case left a single identifiable file and rejected a second write.
 The 26 related launcher and process tests passed. These tests used local
 directories, fixture ownership and simulated services. Independent return
 on the target and the performance impact of OBS remain unmeasured.
+
+## Controller preparation after gateway release
+
+The controller child waits for the independent gateway release before
+entering the operator lock. It checks the active temporary generation and
+open admission, prepares the worker plan against the existing deadline,
+and leaves the lock before the holder handshake. A lost release, changed
+process or generation, closed admission, spent allocation, insufficient
+return time, failed protection check or revocation during validation
+prevents the handoff.
+
+Nine controller tests passed with the real plan builder and temporary
+journals. The 32 related tests also passed. The host, live validation
+and dispatch endpoints were simulated. No live window opened. The
+remaining integration must supply the actual locked host and protection
+callbacks and demonstrate independent recovery before limiting access.
