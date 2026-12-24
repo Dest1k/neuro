@@ -24,6 +24,17 @@ def value(leg, name):
 
 
 class CheckEntry(unittest.TestCase):
+    def test_a51_relative_clocks(self):
+        data = read(Path(__file__).with_name("a51-entry310-relative.json"))
+        measured = entry308.analyze(data["ready"], data["record"])
+        self.assertEqual(measured["to_entry_ns"], 8_317_097_084)
+        self.assertGreater(measured["to_entry_ns"], 6_000_000_000)
+        self.assertEqual(measured["entry_to_load_ns"], 53_898_260)
+        self.assertEqual(measured["thread_ns"]["entry_to_load"], 53_867_695)
+        self.assertEqual(measured["to_record_ns"], 9_001_863_553)
+        self.assertEqual(data["sender_elapsed_ns"], dict(
+            ready=7_815_559_372, between_calls=19_409_477, launch=8_297_235_175))
+
     def test_no_implicit_fallback(self):
         env = dict(get=lambda _: {"no_window": True}, sha=lambda _: "0"*64)
         exec(entry310.selector(), env)
