@@ -115,7 +115,7 @@ def paired_reports(root, *, reverse=False):
     """Return private reports and silence rows in A/B order, each sorted by body time."""
     require(type(reverse) is bool)
     root = Path(root)
-    a, b = (root / "a43", root / "b50") if reverse else (root / "a42", root / "b48")
+    a, b = (root / "a43", root / "b51") if reverse else (root / "a42", root / "b48")
     ma, ra, ia, clocks_a = _window(a, "A", match_cache=reverse)
     mb, rb, ib, clocks_b = _window(b, "B", match_cache=reverse)
     require(clocks_a == clocks_b and ma["checks"] == mb["checks"])

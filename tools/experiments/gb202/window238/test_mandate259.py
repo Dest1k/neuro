@@ -22,6 +22,7 @@ class Mandate(unittest.TestCase):
                                    retire=read("RETIRE")) for leg in ("A", "B")}
         cls.inputs = {k: prepare259.adapt(v, k, **PINS) for k, v in base.items()}
         cls.resumed = {k: prepare259.adapt(v, k, continuation=True, **PINS) for k, v in base.items()}
+        cls.recovered = {k: prepare259.adapt(v, k, after_b50=True, **PINS) for k, v in base.items()}
 
     def test_paired_scope(self):
         for leg, raw in self.inputs.items():
@@ -91,12 +92,48 @@ class Mandate(unittest.TestCase):
             with self.assertRaises(AssertionError):
                 ns["prepare"]("b49", "B") if leg == "B" else ns["prepare"]("a43", "A", "b49")
 
+    def test_pair266_requires_the_result_and_new_worker(self):
+        for leg, raw in self.recovered.items():
+            text = mandate259.adapt(raw, leg, "/fixture", after_b50=True)
+            self.assertIn("eid=event+'-PAIR266'", text)
+            self.assertIn("eid,reply+'-PAIR261-RESULT1']", text)
+            self.assertIn("assert 'received' in receipts(eid,'sol',mm)", text)
+            self.assertIn("api['command_check_stop']", text)
+            self.assertIn("ref.read_text().splitlines().count(root)==1", text)
+            args = ("b51", "B", None) if leg == "B" else ("a43", "A", "b51")
+            self.assertIn(f"assert (name,leg,ref)=={args!r}", text)
+            self.assertIn(f"assert name=={args[0]!r} and name=='b51'", text)
+            launch = session._assemble_verified(text, self.operator)
+            self.assertIn("_pair_link(folder,bind,last)", launch)
+            compile(launch, "<launch>", "exec")
+            funcs = [n for n in ast.parse(text).body if isinstance(n, ast.FunctionDef)
+                     and n.name in ("prepare", "run", "deliver", "reply_ok")]
+            receipts = {("PAIR261-CAUSE1", "assignment"), ("PAIR261-ABORT1", "assignment")}
+            ns = dict(known=lambda *a: ["received"] if a in receipts else [], event="assignment")
+            exec(compile(ast.Module(funcs, []), "<wrong>", "exec", optimize=0), ns)
+            with self.assertRaises(AssertionError):
+                ns["reply_ok"]()
+            receipts.add(("PAIR261-RESULT1", "assignment"))
+            self.assertTrue(ns["reply_ok"]())
+            for worker in ("b49", "b50"):
+                for fn in ("run", "deliver"):
+                    with self.assertRaises(AssertionError):
+                        ns[fn](worker)
+                with self.assertRaises(AssertionError):
+                    ns["prepare"](worker, "B") if leg == "B" else ns["prepare"]("a43", "A", worker)
+
     def test_refuse_mixed_modes(self):
         for leg in ("A", "B"):
-            for raw, mode in ((self.inputs[leg], True), (self.resumed[leg], False),
-                              (self.resumed[leg], 1)):
+            modes = [(self.inputs[leg], {}), (self.resumed[leg], dict(continuation=True)),
+                     (self.recovered[leg], dict(after_b50=True))]
+            for raw, expected in modes:
                 with self.assertRaises(ValueError):
-                    mandate259.adapt(raw, leg, "/fixture", continuation=mode)
+                    mandate259.adapt(raw, "B" if leg == "A" else "A", "/fixture", **expected)
+                for mode in [m for _, m in modes if m != expected] + [
+                    dict(continuation=1), dict(after_b50=1), dict(continuation=True, after_b50=True)
+                ]:
+                    with self.subTest(leg=leg, expected=expected, mode=mode), self.assertRaises(ValueError):
+                        mandate259.adapt(raw, leg, "/fixture", **mode)
 
     def test_reject_stale_source(self):
         raw = self.inputs["B"]

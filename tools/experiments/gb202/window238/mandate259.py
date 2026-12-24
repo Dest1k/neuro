@@ -3,7 +3,7 @@
 from hashlib import sha256
 from pathlib import PurePosixPath
 
-from tools.experiments.gb202.window238 import session
+from tools.experiments.gb202.window238 import prepare259, session
 
 
 def _replace(text, left, right, pin, body):
@@ -32,18 +32,27 @@ _CONTROL = """ eid=event+'-{control}'
 """
 
 
-def adapt(text, leg, kit, *, continuation=False):
+def adapt(text, leg, kit, *, continuation=False, after_b50=False):
     """Keep assignment, explicit stops, current scope and independent recovery."""
     folder = PurePosixPath(kit)
-    if type(continuation) is not bool or leg not in ("A", "B") or not folder.is_absolute() or ".." in folder.parts:
+    if (type(continuation) is not bool or type(after_b50) is not bool or (continuation and after_b50)
+            or leg not in ("A", "B") or not folder.is_absolute() or ".." in folder.parts):
         raise ValueError("invalid leg or operator path")
-    worker, control, result = (("b50", "PAIR261", "PAIR259-RESULT1") if continuation
-                               else ("b49", "PAIR259", "JOIN252-RESULT1"))
+    if after_b50:
+        worker, control, result = "b51", "PAIR266", "PAIR261-RESULT1"
+    elif continuation:
+        worker, control, result = "b50", "PAIR261", "PAIR259-RESULT1"
+    else:
+        worker, control, result = "b49", "PAIR259", "JOIN252-RESULT1"
     name, ref = (worker, None) if leg == "B" else ("a43", worker)
-    resumed = "assert last==p/'b49' and ref is None" if leg == "B" else "assert ref=='b50'"
+    resumed = prepare259._B50 if leg == "B" else prepare259._A43
+    recovered = prepare259._B51 if leg == "B" else prepare259._A43_AFTER_B51
+    initial = prepare259._B if leg == "B" else prepare259._A
     if (session.CHARTER_SHA256 not in text or session.SCOPE_SHA256 not in text
             or "api['command_check_stop']" not in text
-            or "ns['prepare259']" not in text or (resumed in text) != continuation):
+            or text.count(initial) != int(leg == "A" or not (continuation or after_b50))
+            or "ns['prepare259']" not in text or text.count(resumed) != int(continuation)
+            or text.count(recovered) != int(after_b50)):
         raise ValueError("require the adapted preparation and active scope")
     # Replace the recursive queue walk, leaving the explicit revocation checks
     # immediately above it in current(). Unrelated conversations are immaterial.

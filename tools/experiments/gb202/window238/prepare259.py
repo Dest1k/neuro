@@ -69,14 +69,42 @@ _A43 = """ assert ref=='b50' and name=='a43'
 """
 
 
-def adapt(text, leg, *, builder_sha, origin_sha, continuation=False):
+_B51 = """ assert last==p/'b50' and ref is None and name=='b51'
+ aborted=_pair_read(last)
+ close=get(last/'closed.json')
+ assert close['proof']==sha(last/'prelaunch-evidence.json') and not close.get('no_window')
+ assert aborted['leg']=='B' and aborted['pair_ref'] is aborted['pair_proof'] is None
+ assert aborted['hardware_trial'] and not aborted['success'] and not aborted['comparison_eligible']
+ assert not aborted['delivery_unknown'] and aborted['model_requests']==aborted['delivery']==aborted['confirmed_exits']==2
+ intent=last/'retire/slot.intent.json'
+ assert sha(intent)==get(last/'retire/slot.closed.json')['intent']
+ config_origin=sha(last/'retire/verify.json')
+ assert config_origin==origin259==get(intent)['return_check']
+ recovery=get(last/'retire/verify.json')['data']
+ assert recovery['independent'] and recovery['final']==close['final_gateway'] and recovery['final']['open']
+ end=get(last/'worker-closed.json')
+ assert end['previous']==sha(last/'closed.json') and end['operation']==aborted['operation']
+ assert end['worker_restored'] and end['service_verified'] and end['remaining']==0
+ assert end['proof']==sha(last/'worker-retire/returned.json') and (last/'worker-closed.json').read_bytes() in ledger.read_bytes()
+ returned=get(last/'worker-retire/returned.json')
+ assert returned['ok'] and all(returned['verified'][k] for k in ('missing','released','independent'))
+ assert returned['receipt']==sha(last/'worker-retire/dispose.json')
+ fresh=cfg_new(last)
+ previous=verified=restored=pair_proof=None
+"""
+_A43_AFTER_B51 = """ assert ref=='b51' and name=='a43'
+"""
+
+
+def adapt(text, leg, *, builder_sha, origin_sha, continuation=False, after_b50=False):
     """Replace only prepare after session.adapt(..., retire=...) for the given leg.
 
     builder_sha pins the new build81.py. origin_sha pins clear247/state.json
-    or, for PAIR261, the independently verified no-window return of B49.
+    or the verified retirement of B49 (PAIR261) or B50 (PAIR266).
     No file access, release generation, slot reservation or issuance here.
     """
-    if (type(continuation) is not bool or type(text) is not str or type(leg) is not str or leg not in ("A", "B")
+    if (type(continuation) is not bool or type(after_b50) is not bool or (continuation and after_b50)
+            or type(text) is not str or type(leg) is not str or leg not in ("A", "B")
             or any(type(v) is not str or not re.fullmatch("[0-9a-f]{64}", v)
                    for v in (builder_sha, origin_sha))):
         raise ValueError("invalid preparation arguments")
@@ -111,17 +139,18 @@ def adapt(text, leg, *, builder_sha, origin_sha, continuation=False):
  out=p/name
 """
     proof, match = (_B, _MATCH) if leg == "B" else (_A, "")
-    if continuation:
-        # W32 cfg_new already verifies the no-window receipt and worker removal.
-        # Its fresh_cfg drops the prior UUIDs and generations, keeps the quiet
-        # floor and uses the retirement sample for last_seen. Compare all keys.
+    if continuation or after_b50:
+        # B49 never closed admission. B50 ran inside a window and has a nonempty
+        # worker archive. Both use W32's recovery floor and retirement sample.
         if leg == "B":
-            proof, match = _B50, " assert origin==fresh\n"
+            proof, match = (_B51 if after_b50 else _B50), " assert origin==fresh\n"
         else:
-            proof = _A43 + _A
+            proof = (_A43_AFTER_B51 if after_b50 else _A43) + _A
         new_generation = " generation=secrets.token_hex(16)\n"
-        build = session._once(build, new_generation, new_generation +
-                              " assert generation!=get(p/'b49/binding.json')['generation']\n"
+        prior = ("b49", "b50") if after_b50 else ("b49",)
+        distinct = "".join(f" assert generation!=get(p/'{name}/binding.json')['generation']\n"
+                           for name in prior)
+        build = session._once(build, new_generation, new_generation + distinct +
                               " assert previous is None or generation!=previous['generation252']\n")
     code = old[:start] + prefix + proof + load + match + build + old[end:]
     # Reuse the pre-build evidence. Keep client bytes, CHECKS26 and identity

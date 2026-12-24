@@ -3,7 +3,7 @@
 from copy import deepcopy
 from hashlib import sha256
 from tools.experiments.gb202.window238 import (
-    bindings, bundle, guard252, observe252, pair249, site252,
+    bindings, bundle, guard252, observe252, pair249, resume265, site252,
 )
 
 JOB, POST, ONE = "release/job.py", "release/post.py", "release/one.py"
@@ -22,7 +22,7 @@ def checks(job, one):
     return sha256(text.encode()).hexdigest()
 
 
-def sources(originals, leg, *, operator, timer):
+def sources(originals, leg, *, operator, timer, resume=False):
     """Prepare a copy with the new client and independent observer, before site binding.
 
     All inputs come from verified manifests. The caller owns session binding,
@@ -34,6 +34,12 @@ def sources(originals, leg, *, operator, timer):
     files = pair249.configure_request(built, originals["release/client.py"])
     files["release/board.py"] = originals["release/board.py"].decode()
     job = guard252.adapt(files[JOB], leg, **timer)
+    if resume:
+        job = resume265.job(job)
+        if leg == "B":
+            worker = resume265.worker(originals["release/worker25.py"].decode())
+            files["release/worker25.py"] = worker
+            files["session81.py"] = resume265.with_worker_pin(files["session81.py"], worker)
     one = originals[ONE].decode()
     old = checks(before[JOB], one)
     updated = checks(job, one)

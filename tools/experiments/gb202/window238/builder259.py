@@ -14,7 +14,7 @@ from pathlib import Path
 import re
 
 from tools.experiments.gb202.window238 import (
-    assemble252, bindings, gateway, origin249, site252,
+    assemble252, bindings, gateway, owner265, origin249, site252,
 )
 
 
@@ -59,7 +59,7 @@ _PREPARE = '''def prepare259(leg, generation, ids, previous, verified, restored,
     return cfg, files, ctl
 '''
 
-def render(originals, sources, leg, origin):
+def render(originals, sources, leg, origin, *, resume=False):
     """Render a leg *before* generating a fresh operation or worker identity."""
     if leg not in ("A", "B"):
         raise ValueError("expected A or B")
@@ -95,6 +95,16 @@ def render(originals, sources, leg, origin):
         getsource(assemble252.initial_b), getsource(assemble252.after_b),
         getsource(assemble252.checks), getsource(packer), _PREPARE,
     ]
+    if resume:
+        # Keep _monitor's original source pin and bind the actual operator
+        # configuration before applying the fault-only diagnostic.
+        if "worker.resume265" not in files[assemble252.JOB]:
+            raise ValueError("missing resume instrumentation")
+        parts[-1:] = [getsource(owner265.adapt), _PREPARE.replace(
+            "    ctl = packer(bound",
+            "    board, fault = 'release/board.py', 'release/first_fault.py'\n"
+            "    bound[board], bound[fault] = adapt(bound[board], bound[fault])\n"
+            "    ctl = packer(bound")]
     text = "\n".join(parts) + "\n"
     compile(text, "<private paired builder>", "exec", dont_inherit=True)
     return text

@@ -20,7 +20,7 @@ def ranks(job):
     return ast.literal_eval(node.value)
 
 
-def instantiate(files, stock, owners, *, stale=False):
+def instantiate(files, stock, owners, *, stale=False, diagnostics=False):
     # Load only the two pinned support modules and the pinned/rebound board
     # in an isolated interpreter. No sampler, worker, NVML or model calls.
     program = """
@@ -39,6 +39,8 @@ assert monitor._trace.mode == 'stock' and not monitor._thread.is_alive()
         for name, pin in (("first_fault.py", "09dd34225aa523f48f71cdd6048d17310617bfaddf39d8ccf8d6d1a841e39aeb"),
                           ("retirement.py", "da68e90d5ed742b61ae4a7ae3aae6a7899557bae239e057a2dc87d9331683a21")):
             data = files["release/" + name]
+            if diagnostics and name == "first_fault.py":
+                pin = "7f4135248ae7ce742886981b333790f1019e3402ffdc472e469de9287ab74274"
             if sha256(data).hexdigest() != pin:
                 raise ValueError("unexpected monitor dependency")
             (Path(tmp) / name).write_bytes(data)

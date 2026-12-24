@@ -27,7 +27,15 @@ class PathStub(PurePosixPath):
         pass
 
     def read_bytes(self):
+        if self.name == "ledger":
+            return b"closed.json\nworker-closed.json\n"
+        if self.name in ("closed.json", "worker-closed.json"):
+            return self.name.encode() + b"\n"
         return FILES["release/" + self.name]
+
+    def exists(self):
+        assert self == PathStub("b50/success-evidence.json")
+        return False
 
 
 def node(text):
@@ -36,8 +44,9 @@ def node(text):
 
 
 class Harness:
-    def __init__(self, leg, *, continuation=False):
+    def __init__(self, leg, *, continuation=False, after_b50=False):
         self.leg = leg
+        self.after_b50 = after_b50
         self.last = PathStub("g03" if leg == "B" else "b49")
         self.name = "b49" if leg == "B" else "a43"
         self.ref = None if leg == "B" else "b49"
@@ -75,7 +84,7 @@ class Harness:
         self.certificate = dict(leg="B", generation="4"*32, operation="work", checks=CHECKS)
         self.prior = dict(config_origin=PINS["origin_sha"], operation="work")
         self.generation = "7"*32
-        if continuation:
+        if continuation or after_b50:
             self.last = PathStub("b49" if leg == "B" else "b50")
             self.name = "b50" if leg == "B" else "a43"
             self.ref = None if leg == "B" else "b50"
@@ -88,6 +97,41 @@ class Harness:
             self.hashes["b49/retire/verify.json"] = PINS["origin_sha"]
             self.origin.update(last_seen=dict(at=20, pid=54, generation="new", interval=None),
                                reconciled=(54, "new", 10, 0), miner=18)
+            self.previous.update(deepcopy(self.origin))
+            self.fresh = deepcopy(self.origin)
+        if after_b50:
+            self.last = PathStub("b50" if leg == "B" else "b51")
+            self.name = "b51" if leg == "B" else "a43"
+            self.ref = None if leg == "B" else "b51"
+            self.records.update({k.replace("b50/", "b51/"): deepcopy(v)
+                                 for k, v in self.records.items() if k.startswith("b50/")})
+            self.records["b51/retire/slot.closed.json"]["intent"] = "b51/retire/slot.intent.json"
+            self.records["b51/retire/slot.intent.json"]["return_check"] = "b51/retire/verify.json"
+            self.hashes["b50/retire/verify.json"] = PINS["origin_sha"]
+            self.records["b50/retire/slot.intent.json"]["return_check"] = PINS["origin_sha"]
+            self.records["b50/retire/verify.json"]["data"].update(independent=True, final=dict(at=42, open=True))
+            bind = dict(event="event", authority="assignment", operation="failed", generation="3"*32,
+                        version="prior", leg="B", pair_ref=None, pair_proof=None)
+            outcome = dict(hardware_trial=True, delivery=2, model_requests=2, comparison_eligible=False)
+            self.records.update({
+                "b50/binding.json": bind,
+                "b50/issued.json": dict(binding="b50/binding.json"),
+                "b50/closed.json": dict(**outcome, operation="failed", version="prior", leg="B",
+                                        spent=True, slot_released=True, service_verified=True,
+                                        proof="b50/prelaunch-evidence.json", retirement="b50/retire/slot.closed.json",
+                                        final_gateway=dict(at=42, open=True)),
+                "b50/prelaunch-evidence.json": dict(**bind, **outcome, success=False, return_ok=True,
+                                                     delivery_unknown=False, confirmed_exits=2,
+                                                     observed="b50/issue/observe.json", inventory="b50/preserved.sha256"),
+                "b50/worker-closed.json": dict(previous="b50/closed.json", operation="failed", worker_restored=True,
+                                               service_verified=True, remaining=0, proof="b50/worker-retire/returned.json"),
+                "b50/worker-retire/returned.json": dict(ok=True, receipt="b50/worker-retire/dispose.json",
+                                                       verified=dict(missing=True, independent=True,
+                                                                     released=True, total=1234)),
+            })
+            self.origin.update(stock=55, birth=120, miner=19, floor=dict(at=40),
+                               last_seen=dict(at=42, pid=54, generation="new", interval=None),
+                               reconciled=(54, "new", 40, 0))
             self.previous.update(deepcopy(self.origin))
             self.fresh = deepcopy(self.origin)
 
@@ -125,11 +169,11 @@ class Harness:
             return self.certificate
 
         def cfg_new(last):
-            assert last == PathStub("b49")
+            assert last == PathStub("b50" if self.after_b50 else "b49")
             self.calls.append("cfg_new")
             return self.fresh
 
-        ns = dict(p=PathStub(), v81=PathStub("kit"), ledger="ledger", op="operator",
+        ns = dict(p=PathStub(), v81=PathStub("kit"), ledger=PathStub("ledger"), op="operator",
                   get=lambda path: self.records[str(path)], sha=lambda f: self.hashes.get(str(f), str(f)),
                   new_open=lambda: self.last, re=re, _pair_reference=ref, physical_uuids=ids,
                   cfg_new=cfg_new, load_release=loader, recovered81="recovery",
@@ -139,14 +183,16 @@ class Harness:
                   msgHash="assignment", event="event", write=lambda *a: None, confirm=lambda f: None,
                   save=lambda f, v: self.written.update({str(f): v}), now=lambda: 1,
                   dig=lambda raw: sha256(raw).hexdigest(), print=lambda *a, **k: None)
-        exec(compile(ast.Module([node(text)], []), "<prepare stub>", "exec", optimize=0), ns)
+        funcs = [n for n in ast.parse(text).body if isinstance(n, ast.FunctionDef)
+                 and n.name in ("_pair_read", "prepare")]
+        exec(compile(ast.Module(funcs, []), "<prepare stub>", "exec", optimize=0), ns)
         ns["prepare"](self.name, self.leg, self.ref)
 
 
 class Inputs(unittest.TestCase):
     def test_bad_arguments(self):
         for key, value in (("leg", "AB"), ("builder_sha", None), ("origin_sha", "x"*64),
-                           ("continuation", 1)):
+                           ("continuation", 1), ("after_b50", 1)):
             with self.assertRaises(ValueError):
                 prepare259.adapt("", **(dict(PINS, leg="B") | {key: value}))
 
@@ -161,6 +207,7 @@ class Pinned(unittest.TestCase):
                                        retire=read("RETIRE")) for leg in ("A", "B")}
         cls.text = {k: prepare259.adapt(v, k, **PINS) for k, v in cls.base.items()}
         cls.resumed = {k: prepare259.adapt(v, k, **PINS, continuation=True) for k, v in cls.base.items()}
+        cls.recovered = {k: prepare259.adapt(v, k, **PINS, after_b50=True) for k, v in cls.base.items()}
 
     def test_only_prepare_changes(self):
         for leg, original in self.base.items():
@@ -248,6 +295,65 @@ class Pinned(unittest.TestCase):
                 h.execute(self.resumed[leg])
             self.assertNotIn("build", h.calls)
             self.assertFalse(h.written)
+
+    def test_pair266_binds_aborted_window_and_only_pairs_with_new_success(self):
+        for leg in ("B", "A"):
+            h = Harness(leg, after_b50=True)
+            h.execute(self.recovered[leg])
+            bind = h.written[h.name + "/binding.json"]
+            self.assertEqual(bind["generation"], h.generation)
+            if leg == "B":
+                self.assertEqual(h.calls, ["cfg_new", "build", "idle", "stage"])
+                self.assertEqual(bind["config_origin"], PINS["origin_sha"])
+                self.assertIsNone(bind["pair_ref"])
+                self.assertIsNone(bind["pair_proof"])
+            else:
+                self.assertEqual(h.calls, ["reference", "build", "idle", "stage"])
+                self.assertEqual(bind["config_origin"], "b51/retire/verify.json")
+                self.assertEqual(h.written["a43/link.json"], dict(reference="b51", proof="b51/success-evidence.json"))
+
+    def test_pair266_refuses_incomplete_or_mismatched_recovery(self):
+        for key, fields in (
+            ("closed", dict(no_window=True)), ("closed", dict(service_verified=False)),
+            ("closed", dict(version="changed")), ("closed", dict(final_gateway={})),
+            ("prelaunch-evidence", dict(success=True)), ("prelaunch-evidence", dict(delivery_unknown=True)),
+            ("prelaunch-evidence", dict(confirmed_exits=1)), ("prelaunch-evidence", dict(return_ok=False)),
+            ("retire/slot.intent", dict(return_check="other")), ("worker-closed", dict(remaining=1)),
+            ("worker-closed", dict(operation="other")), ("worker-retire/returned", dict(ok=False)),
+        ):
+            h = Harness("B", after_b50=True)
+            h.records["b50/" + key + ".json"].update(fields)
+            with self.subTest(key=key, fields=fields), self.assertRaises(AssertionError):
+                h.execute(self.recovered["B"])
+            self.assertNotIn("build", h.calls)
+            self.assertFalse(h.written)
+        for change in (
+            lambda h: h.hashes.update({"b50/retire/verify.json": "other"}),
+            lambda h: h.hashes.update({"b50/worker-retire/dispose.json": "other"}),
+            lambda h: h.records["b50/worker-retire/returned.json"]["verified"].update(independent=False),
+            lambda h: h.records["b50/retire/verify.json"]["data"].update(independent=False),
+            lambda h: h.fresh.update(stock=23), lambda h: h.fresh.update(miner=18),
+        ):
+            h = Harness("B", after_b50=True)
+            change(h)
+            with self.assertRaises(AssertionError):
+                h.execute(self.recovered["B"])
+            self.assertNotIn("build", h.calls)
+            self.assertFalse(h.written)
+
+    def test_pair266_rejects_wrong_predecessor_and_reused_generation(self):
+        for leg in ("A", "B"):
+            with self.assertRaises(ValueError):
+                prepare259.adapt(self.base[leg], leg, **PINS, continuation=True, after_b50=True)
+            changes = [dict(generation=g*32) for g in ("234" if leg == "A" else "23")]
+            changes.append(dict(ref="b50", last=PathStub("b50")) if leg == "A" else dict(last=PathStub("b49")))
+            for change in changes:
+                h = Harness(leg, after_b50=True)
+                vars(h).update(change)
+                with self.subTest(leg=leg, change=change), self.assertRaises(AssertionError):
+                    h.execute(self.recovered[leg])
+                self.assertNotIn("build", h.calls)
+                self.assertFalse(h.written)
 
     def test_wrong_predecessor_or_side(self):
         for leg in ("A", "B"):

@@ -26,7 +26,7 @@ def recovery():
     return ns["recovered81"]
 
 
-def templates(check_builder=False):
+def templates(check_builder=False, resume=False):
     def read(k):
         return Path(ROOTS[k]).read_text()
 
@@ -49,7 +49,7 @@ def templates(check_builder=False):
             raw[path] = (folder / path).read_bytes()
             if sha256(raw[path]).hexdigest() != pin:
                 raise ValueError("archive mismatch")
-        src = assemble252.sources(raw, leg, operator=operator, timer=timer)
+        src = assemble252.sources(raw, leg, operator=operator, timer=timer, resume=resume)
         if leg == "B":
             prior = site252._literal(src[assemble252.JOB], "expected")
             origin = origin249.build(data("clear247/state.json"), data("clear247/bindings.json"),
@@ -75,7 +75,12 @@ def templates(check_builder=False):
         cfg, previous = (b, None) if leg == "B" else (a, b)
         files, local = assemble252.release(raw, src, cfg, origin=origin, previous=previous)
         if check_builder:
-            text = builder259.render(raw, src, leg, origin)
+            if resume:
+                from tools.experiments.gb202.window238 import owner265
+                keys = "release/board.py", "release/first_fault.py"
+                changed = owner265.adapt(*(files[k].decode() for k in keys))
+                files.update({k: v.encode() for k, v in zip(keys, changed)})
+            text = builder259.render(raw, src, leg, origin, resume=resume)
             ns = {}
             exec(compile(text, "<local builder>", "exec", dont_inherit=True), ns)
             args = [leg, cfg["generation252"], ids, previous,
