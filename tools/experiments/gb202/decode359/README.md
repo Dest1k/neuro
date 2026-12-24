@@ -41,6 +41,37 @@ operation. A queue event, this kit and its tests confer no admission.
    service as soon as C and its protections have been verified. Reconcile
    an unknown outcome before considering another operation.
 
+## Which C memory measurement applies
+
+Keep the accepted context, KV policy and concurrency. The [initial C
+comparison](../../../../docs/inference-c-comparison-20261218.md) recorded
+143 MiB free during the wave and 144 MiB in a later snapshot. Those values
+cannot determine whether resident work fits on the accepted configuration.
+
+On 18 December the [accepted r43/1214 C](../../../../docs/inference-pair-service-20261218.md)
+had `VLLM_SPARSE_INDEXER_MAX_LOGITS_MB=256` in all four processes, an internal
+window of 1,048,576 positions, at most ten sequences, and an estimated KV
+capacity of 3,719,907 tokens across the engine. The [long-input series](../../../../docs/inference-pair-million-20261218.md)
+included three cold requests of 1,048,512 input tokens and one warm repeat.
+The minimum sampled free memory was 4,547 MiB **on each GPU** with both miners
+off. Short peaks between samples could be missed (maximum gap 264.04 ms).
+The parallel controls used shorter inputs. The 3,584 MiB reference applied
+with miners stopped. Separate before and after snapshots around SRBMiner
+startup showed 4,548 and 3,403 MiB free per GPU.
+
+A different workload in [PAIR25](../../../../docs/gb202-live19-pair25-20261223.json)
+on 23 December reached a whole-window minimum of 5,642 MiB per card in both
+arms. The trial phase minima across devices were 6,787 MiB for clean inference
+and 6,193 MiB with Kraken on GPU0 using full yield. These are historical
+measurements under different workloads.
+
+For a current decision use Sol's live readings by rank. Bind each sample to
+the running configuration, GPU, time, load, observer and miner state. Keep
+the open-service snapshot separate from the minima and maximum sampling gaps
+in each controlled phase. Apply the existing protections to the least free
+card. Do not infer the available budget for a new CUDA context from a past
+minimum or a single snapshot.
+
 ## Passive logger
 
 Build against the bridge244 directory at
