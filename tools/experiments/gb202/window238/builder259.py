@@ -8,11 +8,13 @@ import ast
 import base64
 import bz2
 import hashlib
+from copy import deepcopy
 from inspect import getsource
 import json
 from pathlib import Path
 import re
 
+from tools.experiments.gb202.window238.assemble252 import initial_b
 from tools.experiments.gb202.window238 import (
     assemble252, bindings, gateway, owner265, origin249, site252,
 )
@@ -38,16 +40,20 @@ _PREPARE = '''def prepare259(leg, generation, ids, previous, verified, restored,
     """One local construction. Inputs include neither a spend nor an authorization."""
     if leg != LEG259:
         raise ValueError("wrong template")
-    if leg == "B":
+    if leg == ORDER259[0]:
         if any(v is not None for v in (previous, verified, restored)):
             raise ValueError("unexpected predecessor data")
-        cfg = initial_b(ORIGIN259, ids, generation)
+        if leg == "B":
+            cfg = initial_b(ORIGIN259, ids, generation)
+        else:
+            cfg = initial_a(ORIGIN259, ids, generation)
     else:
         if previous is None or ids != previous["physical_uuids"]:
             raise ValueError("worker placement changed")
-        cfg = after_b(previous, generation, folder=folder, verified=verified,
-                      restored=restored, recovered81=recovered81)
-    bound = site252.rebind(FILES259, cfg, origin=ORIGIN259, previous=previous)
+        follow = after_b if leg == "A" else after_a
+        cfg = follow(previous, generation, folder=folder, verified=verified,
+                     restored=restored, recovered81=recovered81)
+    bound = site252.rebind(FILES259, cfg, origin=ORIGIN259, previous=previous, order=ORDER259)
     if site252._literal(bound["release/job.py"], "CHECKS26") != checks(
             bound["release/job.py"], bound["release/one.py"]):
         raise ValueError("different request checks")
@@ -59,9 +65,31 @@ _PREPARE = '''def prepare259(leg, generation, ids, previous, verified, restored,
     return cfg, files, ctl
 '''
 
-def render(originals, sources, leg, origin, *, resume=False):
+def initial_a(origin, ids, generation):
+    if (type(ids) is not list or len(ids) != 4 or len(set(ids)) != 4
+            or {"worker_generation", "uuid", "generation252", "physical_uuids"}.intersection(origin)):
+        raise ValueError("expected a fresh control and four distinct devices")
+    return deepcopy(dict(origin, physical_uuids=ids, generation252=generation))
+
+
+def after_a(previous, generation, *, folder, verified, restored, recovered81):
+    """Keep the reconciled service snapshot. Introduce a new worker only now."""
+    if (generation == previous["generation252"]
+            or {"worker_generation", "uuid"}.intersection(previous)
+            or verified["http"] != [200, 200, 401]
+            or not all(verified[k] is True for k in ("ok", "released", "protections",
+                                                     "missing", "independent"))
+            or verified["final"]["open"] is not True):
+        raise ValueError("expected a verified control return")
+    result = recovered81(folder, verified, verified["final"], restored, deepcopy(previous))
+    if {"worker_generation", "uuid", "generation252", "physical_uuids"}.intersection(result):
+        raise ValueError("stale worker or device binding")
+    return initial_b(result, list(previous["physical_uuids"]), generation)
+
+
+def render(originals, sources, leg, origin, *, resume=False, order="BA"):
     """Render a leg *before* generating a fresh operation or worker identity."""
-    if leg not in ("A", "B"):
+    if order not in ("AB", "BA") or leg not in ("A", "B"):
         raise ValueError("expected A or B")
     ctl = sources["controller.py"]
     expected = {"controller.py"} | {"release/" + n for n in
@@ -84,7 +112,7 @@ def render(originals, sources, leg, origin, *, resume=False):
         "from hashlib import sha256",
         "from pathlib import Path",
         "from types import SimpleNamespace",
-        f"LEG259={leg!r}", f"ORIGIN259={origin!r}", f"FILES259={files!r}",
+        f"ORDER259={order!r}", f"LEG259={leg!r}", f"ORIGIN259={origin!r}", f"FILES259={files!r}",
         f"gateway=SimpleNamespace(BASE_SHA256={gateway.BASE_SHA256!r},"
         f"RESULT_SHA256={gateway.RESULT_SHA256!r})",
         getsource(bindings._digest), getsource(bindings._link),
@@ -93,7 +121,7 @@ def render(originals, sources, leg, origin, *, resume=False):
         f"origin249=SimpleNamespace(_wire=_wire,_STAGE=set({sorted(origin249._STAGE)!r}))",
         fields, "site252=SimpleNamespace(rebind=rebind,_literal=_literal)",
         getsource(assemble252.initial_b), getsource(assemble252.after_b),
-        getsource(assemble252.checks), getsource(packer), _PREPARE,
+        getsource(initial_a), getsource(after_a), getsource(assemble252.checks), getsource(packer), _PREPARE,
     ]
     if resume:
         # Keep _monitor's original source pin and bind the actual operator

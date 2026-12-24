@@ -48,7 +48,8 @@ def _identity(cfg, origin):
     return generation
 
 
-def _check_pair(cfg, origin, previous, old):
+def _check_pair(cfg, origin, previous, old, *, order="BA"):
+    _require(order in ("BA", "AB"))
     _require(origin["app_hash"] == gateway.RESULT_SHA256 and old["app_hash"] == gateway.BASE_SHA256)
     _require(origin.keys() == old.keys() - _WORKER - {"physical_uuids"})
     _require(origin["APPGEN"] != old["APPGEN"] and origin["PROXY"] != old["PROXY"])
@@ -59,19 +60,26 @@ def _check_pair(cfg, origin, previous, old):
         _require(origin[key][0] == old[key][0] + len(b',"continuous_usage_stats":true')
                  and origin[key][1] != old[key][1])
     generation = _identity(cfg, origin)
-    if previous is None:
-        # B starts from the authenticated G03 snapshot. Its worker belongs only to B.
+    # Worker identity belongs to B in either position. A never owns one.
+    worker = order[0 if previous is None else 1] == "B"
+    if worker:
         _require(_WORKER <= old.keys() and cfg["uuid"] == cfg["physical_uuids"][0])
         _require(generation == cfg["worker_generation"] != old["worker_generation"])
+    else:
+        _require(not _WORKER.intersection(old))
+    if previous is None:
         _require(all(cfg[k] == v for k, v in origin.items()))
         return
 
-    # A is built from the verified return of B, *including* updated stock and
-    # gateway counters. Reusing the initial G03 config here would lose that floor.
-    _require(not _WORKER.intersection(old) and previous.keys() == cfg.keys() | _WORKER)
-    _require(previous["physical_uuids"] == cfg["physical_uuids"]
-             and previous["uuid"] == cfg["physical_uuids"][0])
-    _require(generation != _identity(previous, origin) == previous["worker_generation"])
+    # The second leg uses a new generation and the actual restored floor.
+    _require(previous["physical_uuids"] == cfg["physical_uuids"])
+    _require(generation != _identity(previous, origin))
+    if worker:
+        _require(previous.keys() == cfg.keys() - _WORKER)
+    else:
+        _require(previous.keys() == cfg.keys() | _WORKER)
+        _require(previous["uuid"] == cfg["physical_uuids"][0])
+        _require(previous["generation252"] == previous["worker_generation"])
     _require(all(previous[k] == v for k, v in origin.items()))
     prior, floor, last = previous["last_seen"], cfg["floor"], cfg["last_seen"]
     pin = cfg["reconciled"]
@@ -90,11 +98,11 @@ def _check_pair(cfg, origin, previous, old):
     _require(previous["last_seen"]["at"] < floor["at"] <= last["at"])
 
 
-def _rebind_job(bundle, cfg, *, origin, previous=None):
+def _rebind_job(bundle, cfg, *, origin, previous=None, order="BA"):
     """Update an authenticated request bundle after any guard edit and post relink.
 
-    origin is the result of origin249.build. Supply the actual B expected dict
-    as previous for A. The caller verifies the B return, its fresh config,
+    Pass the actual first expected dict as previous for the second leg.
+    The caller verifies the first return, its fresh config,
     the operation ledger, nonce uniqueness and the final inventory separately.
     """
     try:
@@ -105,7 +113,7 @@ def _rebind_job(bundle, cfg, *, origin, previous=None):
         _require(_literal(job, "NEW") == old["app_hash"])
         _require(job.count("len(data)==expected['template'][0]") == 3)
         _require("continuous_usage_stats=True" in bundle["release/client.py"])
-        _check_pair(cfg, origin, previous, old)
+        _check_pair(cfg, origin, previous, old, order=order)
         new = _change(job, "NEW", old["app_hash"], cfg["app_hash"])
         new = _change(new, "expected", old, cfg)
         out = dict(bundle)
@@ -163,10 +171,10 @@ def _monitor(source, job, leg):
     return source
 
 
-def rebind(bundle, cfg, *, origin, previous=None):
+def rebind(bundle, cfg, *, origin, previous=None, order="BA"):
     """Build the whole site-dependent inventory before packing or signing it."""
     if _BOARD not in bundle:
         raise ValueError("missing monitor template")
-    out = _rebind_job(bundle, cfg, origin=origin, previous=previous)
-    out[_BOARD] = _monitor(bundle[_BOARD], out[_JOB], "B" if previous is None else "A")
+    out = _rebind_job(bundle, cfg, origin=origin, previous=previous, order=order)
+    out[_BOARD] = _monitor(bundle[_BOARD], out[_JOB], order[0 if previous is None else 1])
     return out

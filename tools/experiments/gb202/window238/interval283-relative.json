@@ -1,0 +1,126 @@
+{
+  "order": "BA",
+  "checks": {
+    "authority": true,
+    "cache": true,
+    "hardware": true,
+    "operation": true,
+    "order": true,
+    "parallel": true,
+    "signatures": true,
+    "success": true,
+    "unique_clients": true
+  },
+  "B53": {
+    "armed_before_cut": true,
+    "guard_post": "observed",
+    "retired": true,
+    "removed": 61,
+    "protections": true,
+    "access_http": [
+      200,
+      200,
+      401
+    ],
+    "verifier_http": [
+      200,
+      200,
+      401
+    ],
+    "stock_management": "running",
+    "stock_contexts": 4,
+    "C_ready": "ready",
+    "return_ok": true,
+    "drain": {
+      "active_at_cut": 0,
+      "active_drained": 0,
+      "active_launch": 0,
+      "admitted_between": 0,
+      "completed_to_drain": 0,
+      "drain_from_cut_ns": 1416574247,
+      "pending_at_cut": 0,
+      "pending_drained": 0,
+      "unknown_growth": 0
+    },
+    "interval_ns": {
+      "before_cut_ns": 21602820,
+      "calendar_margin_ns": 619243400661,
+      "cut_margin_ns": 636388496828,
+      "lease_ns": 406000000000,
+      "open_read_to_calendar_ns": 4285507354,
+      "recovery_budget_ns": 215559875083,
+      "remaining_ns": 0
+    },
+    "open_delta": {
+      "admitted": 2,
+      "completed": 2,
+      "active": 0,
+      "unknown": 0
+    },
+    "from_cut_ns": {
+      "armed": -1522395685,
+      "access": 81955692215,
+      "restored": 106135655010,
+      "guard-post": 108007146720
+    },
+    "decode_request_seconds_sum": 1.37302106101,
+    "generation_tokens": 384,
+    "requests": 2
+  },
+  "A44": {
+    "armed_before_cut": true,
+    "guard_post": "observed",
+    "retired": true,
+    "removed": 55,
+    "protections": true,
+    "access_http": [
+      200,
+      200,
+      401
+    ],
+    "verifier_http": [
+      200,
+      200,
+      401
+    ],
+    "stock_management": "running",
+    "stock_contexts": 4,
+    "C_ready": "ready",
+    "return_ok": true,
+    "drain": {
+      "active_at_cut": 1,
+      "active_drained": 0,
+      "active_launch": 1,
+      "admitted_between": 0,
+      "completed_to_drain": 1,
+      "drain_from_cut_ns": 6594205262,
+      "pending_at_cut": 0,
+      "pending_drained": 0,
+      "unknown_growth": 0
+    },
+    "interval_ns": {
+      "before_cut_ns": 21681775,
+      "calendar_margin_ns": 3382079394,
+      "cut_margin_ns": 20387155552,
+      "lease_ns": 334000000000,
+      "open_read_to_calendar_ns": 123804455487,
+      "recovery_budget_ns": 215566486776,
+      "remaining_ns": 120422376093
+    },
+    "open_delta": {
+      "admitted": 4,
+      "completed": 3,
+      "active": 1,
+      "unknown": 0
+    },
+    "from_cut_ns": {
+      "armed": -1528074685,
+      "access": 11680393789,
+      "restored": 36070522186,
+      "guard-post": 37776546527
+    },
+    "decode_request_seconds_sum": 1.25002850202,
+    "generation_tokens": 384,
+    "requests": 2
+  }
+}
