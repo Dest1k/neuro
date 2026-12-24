@@ -1,0 +1,149 @@
+--- a/pairh.py
++++ b/pairh.py
+@@ -103,5 +103,7 @@
+    need(a['Id'] in P('/proc/'+l.split(',')[0]+'/cgroup').read_text(),'foreign cgroup')
+ class Real(launch.Host):
+- def __init__(self,store,target):
++ def __init__(self,store,target,baseline):
++  need(target in ('OBS','Q') and baseline==pins()['Q'],'unbound Q')
++  self.baseline=baseline
+   self.store=store
+   self.target=target
+@@ -131,9 +133,9 @@
+  def pre_stop(self,m,gate):
+   check_install(m)
+-  need(m['Restart']=='no' and m['InvocationID']==gate.owner and (gate.owner or (m['ActiveState']=='inactive' and gate.pin.cid!=ac.aid)) and m['ActiveState'] in ('active','inactive','failed'),'stop owner')
+-  if gate.pin.cid!=ac.aid:
++  need(m['Restart']=='no' and m['InvocationID']==gate.owner and (gate.owner or (m['ActiveState']=='inactive' and gate.pin!=self.baseline)) and m['ActiveState'] in ('active','inactive','failed'),'stop owner')
++  if gate.pin!=self.baseline:
+    bound=last_invocation(gate.pin,m)
+   if m['ActiveState']!='active':
+-   need(m['MainPID']=='0' and no_tasks() and not Docker(self).running(gate.pin) and gate.pin.cid!=ac.aid,'not a terminated trial')
++   need(m['MainPID']=='0' and no_tasks() and not Docker(self).running(gate.pin) and gate.pin!=self.baseline,'not a terminated trial')
+    gpu(m)
+  def control(self,action):
+@@ -154,6 +156,7 @@
+    return reply
+   need(action=='start-model','action')
++  need(self.target in ('OBS','Q') and pins()['Q']==self.baseline,'target drift')
+   charge=slots()
+-  need(charge>=(1 if self.target=='A' else 2),'no reserve')
++  need(type(charge) is int and charge>=(1 if self.target=='Q' else 2),'no reserve')
+   prior=machine()
+   check_install(prior)
+@@ -191,5 +194,5 @@
+   need(m['MainPID']==y['MainPID'] and m['InvocationID']==y['InvocationID'] and y['Restart']=='always','promotion')
+  def accept(self,limit):
+-  end=(self.now()+45*60 if self.target=='A' else min(limit-180,self.now()+35*60))
++  end=limit-180 if self.target=='OBS' else limit
+   target=pins()[self.target]
+   oldpid=None
+@@ -205,40 +208,13 @@
+     if s['engine_state']=='ready':break
+    elif oldpid or self.now()-self.start_mono>180:raise RuntimeError('exited')
+-   time.sleep(20)
++   time.sleep(min(20,max(0,end-self.now())))
+   else:raise RuntimeError('readiness limit')
+   proof=proofs.smoke(self.target,self.target+'-accept-'+x['InvocationID'])
+   logevent('accepted-'+self.target,proof=proof)
+   return proof
+-def controller(target):
++def controller(target,*,baseline,deadline,reserve):
+  st=Store(home)
+- host=Real(st,target)
+- return Controlled(st,host,pins(),host.now()+int(b.D-time.time())-120)
+-def switch(source,target,required):
+- need((source,target) in {('A','P'),('P','Q'),('P','A'),('Q','A')},'unauthorized leg')
+- with ac.lock():
+-  import prepchecked as pc
+-  b.state(source,False);b.metric()
+-  if target!='A':
+-   pc.compare(target,pins()[target].cid,pc.source(),True)
+-   need(slots()>=(3 if source=='A' else 2),'insufficient reserve')
+-  ctl=controller(target)
+-  logevent('leg',source=source,target=target,remaining=ctl.deadline-ctl.io.now())
+-  try:
+-   proof=ctl.switch(source,target,required)
+-   b.dump('leg-'+proof['inv'],proof)
+-   print('accepted',target,proof['inv'])
+-  except BaseException as exc:
+-   print('leg failure',type(exc).__name__)
+-   with (root/('failure-'+str(time.monotonic_ns()))).open('x') as out:
+-    traceback.print_exc(file=out)
+-   raise
+-def commit(target):
+- need(target=='A','owner decision required')
+- with ac.lock():
+-  ctl=controller(target)
+-  proof=json.loads(ac.verify(root/('leg-'+ac.svc('server-model')+'.json')))
+-  ctl.commit(target,proof)
+-  print('service',target,ac.svc('server-model','Restart'),ac.svc('server-model'))
+-
++ host=Real(st,target,baseline)
++ return Controlled(st,host,pins(),deadline,baseline=baseline,reserve=reserve)
+
+ def last_invocation(pin,m):
+@@ -247,4 +223,7 @@
+  return x
+ class Controlled(Window):
++ def budget(self,target,required,starts):
++  need(target==self.io.target and self.pins==pins(),'mismatched operator leg')
++  return super().budget(target,required,starts)
+  def rehold(self):
+   # Confirm a specific activation before dispatch is fenced. Never reuse
+@@ -253,47 +232,18 @@
+   g=self.store.read()
+   if not g.hold_proof:
++   need(not g.stopping and g.mode!='pending','unresolved dispatch')
+    m=machine()
+-   if not g.owner and g.pin.cid!=ac.aid:
+-    x=last_invocation(g.pin,m)
+-    need(not g.stopping and not self.docker.running(g.pin) and g.mode in ('closed','pending') and x['seq']<=g.seq and (x['inv'] or (m['ActiveState']=='inactive' and x['seq']==g.seq)),'unresolved ticket')
+-    with self.store.lock():
+-     self.store.ensure_clean()
+-     self.docker.check(g.pin,ROLE,False)
+-     g=self.store.write(g,Gate(g.pin,owner=x['inv']))
++   need(g.owner,'reconcile unowned service before stop')
+    self.io.pre_stop(m,g)
+   super().rehold()
+  def attempt(self,source,target,required,old_inv):
+-  if target=='A':
+-   # Do not stop a restored A on a diagnostic or an acceptance timeout.
+-   return self.launch(source,target,required,old_inv)
+-  if getattr(self.io,'failed_oom',False):raise RuntimeError('return from hold after OOM')
++  need(target==self.io.target,'mismatched operator target')
++  if target!='Q' and getattr(self.io,'failed_oom',False):
++   raise RuntimeError('return from hold after OOM')
+   return super().attempt(source,target,required,old_inv)
+-def recover(observed):
++def finish_service(*,baseline,deadline,reserve):
++ target='Q'
+  with ac.lock():
+-  ctl=controller('A')
+-  ctl.store.ensure_clean()
+-  gate=ctl.store.read()
+-  need(not gate.stopping and not gate.original,'unreconciled or initial')
+-  need(observed in (None,'A','P','Q'),'bad role')
+-  if not gate.hold_proof:
+-   need(observed in ('P','Q') and gate.pin==ctl.pins[observed],'verify trial to stop')
+-   with ctl.store.lock('window.lock'):ctl.rehold()
+-  ctl.held()
+-  ctl.inventory(observed)
+-  proof=ctl.return_from_hold(observed)
+-  b.dump('leg-'+proof['inv'],proof)
+-  print('A returned',proof['inv'])
+-def open_verified():
+- with ac.lock():
+-  raw,denied,bound=ac.conf()
+-  if ac.verify(ac.p)==denied:
+-   need(ac.status()['engine_state']=='ready' and ac.health()==403,'recheck denial')
+-   ac.apply(denied,bound)
+-   need(ac.health()==200 and ac.health(False)==401,'wrong auth')
+-  ac.restore()
+-
+-def finish_service(target):
+- with ac.lock():
+-  ctl=controller(target)
++  ctl=controller(target,baseline=baseline,deadline=deadline,reserve=reserve)
+   with ctl.store.lock('window.lock'):
+    ctl.store.ensure_clean()

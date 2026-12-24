@@ -123,3 +123,30 @@ gives the later break-even comparison. Divide the positive deficit in
 accepted work, counting transition costs once, by verified decode wall
 time merged across clients. Missing coverage cannot establish a numeric
 threshold. This estimate has no bearing on whether to run the passive test.
+
+## Operator adapter
+
+Sol identified two incompatible paths in the older adapter. Its second
+start-budget check reserved two starts even for Q. Its stop handler could
+rewrite a pending start before the stock guard saw it. [STOCK405](stock405.patch)
+changes the December 18 `pairh.py` adapter in the working copy. It requires
+one remaining start for Q, two for OBS, and keeps the original pending
+record until the operator reconciles the command. The existing Q service
+has an owner and no trial ticket.
+
+Use the current operation directory and its two pins. Create a controller
+for the intended target with the same independent `baseline`, `deadline`
+and `reserve` on both legs. Keep the existing operator lock over a leg.
+Use the normal maintenance and delivery path. The historical commands
+for A, P, Q and the old access-file switch were removed from this copy.
+The Q-only service completion check remains. The operator must supply
+current site evidence, paths, service bindings, readiness checks and
+independent recovery. Do not execute a historical window or load its
+grants, snapshots or fixed host identities.
+
+[Five additional CPU cases](test_stock405.py) exercised the adapter class
+methods with fake I/O. The last slot restored Q, the same slot refused
+OBS even at dispatch, an unresolved start kept its pending record, the
+running Q used its original owner and an inconsistent target failed
+before stop. Run with the same archive setting as STOCK402. No live
+service, access, timer or GPU operation was exercised by these tests.
