@@ -67,18 +67,26 @@
       "bool_and_float_header_values_rejected": true,
       "trailing_bytes_forces_incomplete": true,
       "new_service": false
+    },
+    "pair_view": {
+      "cli_flag": "--pair-view",
+      "unified_client_and_validated_observer": true,
+      "missing_or_corrupt_snapshot_preserves_client": true,
+      "invalid_client_pair_rejected": true,
+      "generation_required_only_with_snapshot": true,
+      "trailing_bytes_marks_incomplete": true
     }
   },
   "verification": {
     "full_integration": {
-      "tests": 25,
-      "passed": 25,
+      "tests": 33,
+      "passed": 33,
       "failed": 0,
       "sources": "actual serial417, service414/quality359 and ALIGN416"
     },
     "default_without_optional_sources": {
       "passed": 2,
-      "skipped": 23,
+      "skipped": 31,
       "failed": 0
     },
     "source_check": {

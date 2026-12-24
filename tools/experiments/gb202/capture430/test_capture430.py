@@ -8,7 +8,7 @@ import sys
 import tempfile
 import unittest
 
-from capture430 import _phase_result, summarize_capture, summarize_observer, summarize_snapshot
+from capture430 import _phase_result, summarize_capture, summarize_observer, summarize_pairview, summarize_snapshot
 
 
 SOURCE = os.environ.get("NEURO_SERIAL417_SOURCE")
@@ -391,6 +391,126 @@ class TraceJoin442Test(unittest.TestCase):
                  "--align-source", str(ALIGN)], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout)["scope"], "observer_evidence_only")
+
+
+
+@unittest.skipUnless(SOURCE and SERVICE, "set NEURO_SERIAL417_SOURCE and NEURO_SERVICE414_SOURCE")
+class PairView447Test(unittest.TestCase):
+    def setUp(self):
+        sys.path.insert(0, SOURCE)
+        sys.path.insert(0, str(Path(SOURCE).parent / "live19"))
+        sys.path.insert(0, SERVICE)
+        sys.path.insert(0, str(ALIGN / "align416"))
+        sys.path.insert(0, str(ALIGN / "slicetime403"))
+        from align416 import analyze_client_window
+        self.align = analyze_client_window
+        self.plans, self.records, self.activations, self.lines = fixture()
+        self.record = self.records["OBS"]
+        self.raw = b"".join(line.encode("ascii") + b"\n" for line in self.lines)
+        first = json.loads(self.lines[0])
+        self.snapshot = {
+            "bytes": len(self.raw),
+            "sha256": hashlib.sha256(self.raw).hexdigest(),
+            "trailing_bytes": 0,
+            "header": first,
+            "cid": self.record["cid"],
+            "inv": self.record["inv"],
+            "rid": self.record["plan"]["rid"],
+            "seal": self.record["seal"],
+            "source": "boot400.ndjson",
+        }
+
+    def summarize(self, *, raw="keep", snapshot="keep"):
+        return summarize_pairview(
+            self.records,
+            self.raw if raw == "keep" else raw,
+            self.snapshot if snapshot == "keep" else snapshot,
+            seal="seal", activations=self.activations, plans=self.plans,
+            generation=359, align=self.align, domain="synthetic",
+            verified=True, same_recipe=True,
+        )
+
+    def test_valid_pair_view_unifies_client_and_observer_evidence(self):
+        result = self.summarize()
+        self.assertEqual(result["scope"], "serial_acceptance_only")
+        self.assertTrue(result["retained_complete"])
+        self.assertFalse(result["tail_unknown"])
+        self.assertEqual(result["observer_phases"]["status"], "bounded")
+        self.assertEqual(set(result["observer_phases"]["inner_analysis"]["phases"]),
+                         {"prefill", "decode", "mixed"})
+
+    def test_missing_snapshot_preserves_client_times(self):
+        result = self.summarize(raw=None, snapshot=None)
+        self.assertIn("ttfc_ns", result["measurements"]["OBS"])
+        self.assertEqual(result["observer_phases"],
+                         {"status": "unknown", "attribution": "unknown"})
+        self.assertFalse(result["retained_complete"])
+        self.assertTrue(result["tail_unknown"])
+
+    def test_corrupt_snapshot_does_not_hide_client_or_substitute_observer(self):
+        for snapshot in (dict(self.snapshot, sha256="0" * 64),
+                         dict(self.snapshot, cid="other"),
+                         dict(self.snapshot, source="other")):
+            with self.subTest(snapshot=snapshot):
+                result = self.summarize(snapshot=snapshot)
+                self.assertIn("ttfc_ns", result["measurements"]["OBS"])
+                self.assertEqual(result["observer_phases"],
+                                 {"status": "unknown", "attribution": "unknown"})
+                self.assertTrue(result["tail_unknown"])
+
+    def test_trailing_bytes_keeps_pair_but_marks_incomplete(self):
+        result = self.summarize(snapshot=dict(self.snapshot, trailing_bytes=3))
+        self.assertEqual(result["observer_phases"]["status"], "bounded")
+        self.assertFalse(result["retained_complete"])
+        self.assertTrue(result["tail_unknown"])
+
+    def test_cli_missing_snapshot_does_not_require_generation(self):
+        payload = dict(seal="seal", activations=self.activations, plans=self.plans,
+                       records=self.records, verified=True, same_recipe=True,
+                       ndjson=self.lines, domain="synthetic")
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "input.json"
+            path.write_text(json.dumps(payload))
+            tool = ALIGN / "capture430" / "capture430.py"
+            result = subprocess.run(
+                [sys.executable, "-B", str(tool), str(path), "--pair-view",
+                 "--serial-source", SOURCE, "--service-source", SERVICE,
+                 "--align-source", str(ALIGN)], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        output = json.loads(result.stdout)
+        self.assertIn("ttfc_ns", output["measurements"]["OBS"])
+        self.assertEqual(output["observer_phases"],
+                         {"status": "unknown", "attribution": "unknown"})
+
+    def test_invalid_client_pair_has_no_pair_or_observer_result(self):
+        self.records["Q"]["seal"] = "another-operation"
+        with self.assertRaises(ValueError):
+            self.summarize()
+
+    def test_public_pair_view_has_no_identifiers(self):
+        raw = json.dumps(self.summarize())
+        for field in BANNED:
+            with self.subTest(field=field):
+                self.assertNotIn(field, raw)
+
+    def test_cli_pair_view(self):
+        payload = dict(seal="seal", activations=self.activations, plans=self.plans,
+                       records=self.records, verified=True, same_recipe=True,
+                       ndjson=self.lines, domain="synthetic", generation=359,
+                       snapshot=self.snapshot)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "input.json"
+            path.write_text(json.dumps(payload))
+            tool = ALIGN / "capture430" / "capture430.py"
+            result = subprocess.run(
+                [sys.executable, "-B", str(tool), str(path), "--pair-view",
+                 "--serial-source", SOURCE, "--service-source", SERVICE,
+                 "--align-source", str(ALIGN)], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        output = json.loads(result.stdout)
+        self.assertEqual(output["scope"], "serial_acceptance_only")
+        self.assertEqual(output["observer_phases"]["status"], "bounded")
+        self.assertNotIn("measurements", output["observer_phases"])
 
 
 if __name__ == "__main__":

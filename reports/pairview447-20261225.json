@@ -1,0 +1,61 @@
+{
+  "schema": "neuro.pairview447.result.v1",
+  "task": "NEURO-PAIRVIEW447-20261225",
+  "source_event": "ASTRA-KIMI-NEURO-PAIRVIEW447-20261225-R1",
+  "date": "2026-12-25",
+  "status": "completed",
+  "scope": "unified public OBS to Q client and observer result",
+  "composition": {
+    "entry_point": "summarize_pairview",
+    "existing_components": [
+      "serial417.captures",
+      "summarize_snapshot"
+    ],
+    "cli_flag": "--pair-view",
+    "new_service_or_decoder": false,
+    "valid_snapshot_phases": [
+      "prefill",
+      "decode",
+      "mixed"
+    ],
+    "invalid_client_pair": "rejected before output, with no delta or observer fallback",
+    "missing_or_corrupt_snapshot": "observer unknown, client result preserved, retained_complete=false and tail_unknown=true",
+    "different_cached_tokens_delta": null,
+    "retained_complete_rule": "complete nonempty analyses and zero trailing bytes",
+    "generation_required": "only when snapshot is present",
+    "raw_identifiers_or_causal_itl": false
+  },
+  "verification": {
+    "full_suite": {
+      "tests": 33,
+      "passed": 33,
+      "failed": 0
+    },
+    "default_without_optional_sources": {
+      "passed": 2,
+      "skipped": 31,
+      "failed": 0
+    },
+    "source_check": {
+      "command": "python3 -B tools/neuroctl.py source-check",
+      "passed": true
+    },
+    "independent_review": {
+      "reviewer": "agent-36",
+      "initial_blocker": "CLI required generation even when snapshot was absent",
+      "resolution": "generation is required only when snapshot is present; missing snapshot and generation returns client evidence with observer unknown",
+      "final_blockers": 0
+    }
+  },
+  "not_established": [
+    "observer evidence from a missing or corrupt snapshot",
+    "causal observer overhead",
+    "individual-token ITL",
+    "GPU overlap or admission"
+  ],
+  "external_effects": {
+    "kit1_or_live_configuration_modified": false,
+    "model_service_users_or_hardware": false,
+    "github_actions": false
+  }
+}

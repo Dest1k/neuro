@@ -184,6 +184,33 @@ def summarize_snapshot(raw, snapshot, *, record, generation, align, domain, veri
     return result
 
 
+def summarize_pairview(records, raw, snapshot, *, seal, activations, plans,
+                       generation, align, domain, verified, same_recipe):
+    import serial417
+    result = serial417.captures(
+        records, seal=seal, activations=activations, plans=plans,
+        verified=verified, same_recipe=same_recipe,
+    )
+    if raw is None or not isinstance(snapshot, dict):
+        phase = {"status": "unknown", "attribution": "unknown"}
+        complete = False
+    else:
+        try:
+            observed = summarize_snapshot(
+                raw, snapshot, record=records["OBS"], generation=generation,
+                align=align, domain=domain, verified=verified)
+        except (ValueError, KeyError, TypeError, json.JSONDecodeError, UnicodeError):
+            phase = {"status": "unknown", "attribution": "unknown"}
+            complete = False
+        else:
+            phase = observed["observer_phases"]
+            complete = observed["retained_complete"]
+    result["observer_phases"] = phase
+    result["retained_complete"] = complete
+    result["tail_unknown"] = not complete
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input", type=Path)
@@ -197,6 +224,7 @@ def main():
                         default=os.environ.get("NEURO_ALIGN_SOURCE"))
     parser.add_argument("--observer-only", action="store_true")
     parser.add_argument("--snapshot", action="store_true")
+    parser.add_argument("--pair-view", action="store_true")
     args = parser.parse_args()
     if args.serial_source:
         sys.path.insert(0, str(args.serial_source))
@@ -217,16 +245,27 @@ def main():
     payload = json.loads(args.input.read_text())
     if payload.get("domain") and analyze_client_window is None:
         raise ValueError("domain supplied without ALIGN416")
-    if args.snapshot:
+    if args.snapshot or args.pair_view:
         ndjson = payload.get("ndjson", [])
         if isinstance(ndjson, str):
             raw = ndjson.encode("ascii")
         else:
             raw = b"".join(line.encode("ascii") + b"\n" for line in ndjson)
-        result = summarize_snapshot(
-            raw, payload["snapshot"], record=payload["records"]["OBS"],
-            generation=payload["generation"], align=analyze_client_window,
-            domain=payload.get("domain"), verified=payload["verified"])
+        if args.pair_view:
+            generation = payload.get("generation")
+            if payload.get("snapshot") is not None and generation is None:
+                raise ValueError("generation required with snapshot")
+            result = summarize_pairview(
+                payload["records"], raw, payload.get("snapshot"),
+                seal=payload["seal"], activations=payload["activations"],
+                plans=payload["plans"], generation=generation,
+                align=analyze_client_window, domain=payload.get("domain"),
+                verified=payload["verified"], same_recipe=payload["same_recipe"])
+        else:
+            result = summarize_snapshot(
+                raw, payload["snapshot"], record=payload["records"]["OBS"],
+                generation=payload["generation"], align=analyze_client_window,
+                domain=payload.get("domain"), verified=payload["verified"])
     elif args.observer_only:
         result = summarize_observer(
             payload["records"]["OBS"], payload.get("ndjson", []),
