@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Replay several decode intervals while parsing each card's log once."""
 from tools.experiments.gb202.decode359 import overlap359, windows436
+from tools.experiments.gb202.decode359.index440 import SampleIndex
 
 
 def _parse_card(card, begin, finish, grid):
@@ -124,8 +125,15 @@ def combine(cards, *, intervals, elapsed_ns, clock_id, tiles_per_attempt):
             if (state["opening"] is not None and len(samples) >= 2
                     and samples[0][0] <= start
                     and samples[-2][0] >= end and end - start > 1):
-                lower, _ = overlap359.counter_bounds(
-                    samples, start, end - 1, read_before_stamp=True)
+                # Short captures did not amortize index construction.
+                # Index longer captures lazily on the first covered interval.
+                if len(intervals) <= 2:
+                    lower, _ = overlap359.counter_bounds(
+                        samples, start, end - 1, read_before_stamp=True)
+                else:
+                    if "index" not in state:
+                        state["index"] = SampleIndex(samples)
+                    lower, _ = state["index"].bounds(start, end - 1)
                 sampled = max(0, lower - tiles_per_attempt)
 
             bound = max(

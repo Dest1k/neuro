@@ -679,3 +679,24 @@ alternating execution order. Each pair of results was checked for equality.
 
 This measures offline CPU analysis only. It gives no estimate of GPU
 throughput, accepted pool work or the effect of OBS on inference.
+
+## INDEX440 · repeated counter lookups
+
+[SampleIndex](index440.py) stores a validated snapshot for each card.
+Binary searches preserve the extra observation needed after a counter read.
+For one and two intervals replay retains the direct scan. Index construction
+on two intervals initially cost more than it saved (282.27 versus 270.38 µs).
+
+Using the synthetic four-rank fixture and alternating blocks described above,
+the final replay and the reader at 342432a gave identical outputs. The table
+reports median CPU microseconds per call in this comparison. Single-interval
+timings varied even with the same direct counter scan.
+
+| Intervals | 342432a | Final |
+| ---: | ---: | ---: |
+| 1 | 150.02 | 160.79 |
+| 2 | 184.57 | 184.50 |
+| 16 | 670.33 | 429.78 |
+
+Five differential and input-validation tests passed. No live request,
+GPU speed measurement or change to recovery policy was involved.
