@@ -4,6 +4,7 @@ from dataclasses import dataclass
 import json
 import math
 import secrets
+import select
 import socket
 import struct
 import time
@@ -309,6 +310,10 @@ class SnapshotReader:
             self._socket.close()
             raise
 
+    @property
+    def last_snapshot(self):
+        return self._last_snapshot
+
     def _fail(self, reason):
         if self._error is None:
             self._error = reason
@@ -322,6 +327,15 @@ class SnapshotReader:
             return None
         except OSError:
             return self._fail("transport")
+
+    def wait_readable(self, timeout):
+        """Wait for a datagram with a finite timeout, without active polling."""
+        if self._error is not None:
+            return False
+        if (type(timeout) is bool or not isinstance(timeout, (int, float))
+                or not math.isfinite(timeout) or not 0 <= timeout <= 3600):
+            raise ValueError("invalid timeout")
+        return bool(select.select([self._socket], [], [], timeout)[0])
 
     def read(self):
         if self._error is not None:
