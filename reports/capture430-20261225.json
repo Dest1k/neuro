@@ -51,18 +51,25 @@
     "mixed_operations": "rejected",
     "individual_itl_or_causal_overhead": false,
     "gpu_overlap": false,
-    "raw_identifiers_and_extra_fields": false
+    "raw_identifiers_and_extra_fields": false,
+    "explicit_observer_only_mode": {
+      "cli_flag": "--observer-only",
+      "automatic_fallback": false,
+      "bound_generation_required": true,
+      "bound_only_is_zero_activity": false,
+      "incomplete_tail_preserved_with_completion_false": true
+    }
   },
   "verification": {
     "full_integration": {
-      "tests": 7,
-      "passed": 7,
+      "tests": 15,
+      "passed": 15,
       "failed": 0,
       "sources": "actual serial417, service414/quality359 and ALIGN416"
     },
     "default_without_optional_sources": {
       "passed": 2,
-      "skipped": 5,
+      "skipped": 13,
       "failed": 0
     },
     "source_check": {

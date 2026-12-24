@@ -104,6 +104,36 @@ def summarize_capture(records, *, seal, activations, plans, verified, same_recip
     return result
 
 
+def summarize_observer(record, lines, *, generation, align, domain, verified):
+    if type(generation) is not int or generation <= 0:
+        raise ValueError("invalid generation")
+    records = list(lines)
+    if not records:
+        raise ValueError("missing bound")
+    first = json.loads(records[0])
+    if first.get("event") != "bound" or first.get("generation") != generation:
+        raise ValueError("generation mismatch")
+    if align is None or type(domain) is not str or not domain.strip():
+        phase = {"status": "unknown", "attribution": "unknown"}
+    else:
+        import serial417
+        phase = serial417.phase_bounds(record, records, align=align,
+                                       domain=domain, verified=verified)
+    if phase["status"] != "bounded":
+        complete = False
+    else:
+        complete = all(
+            phase[name]["complete"] and phase[name]["outcome"] != "no_data"
+            for name in ("outer_analysis", "inner_analysis")
+        )
+    return {
+        "scope": "observer_evidence_only",
+        "observer_phases": _phase_result(phase),
+        "retained_complete": complete,
+        "tail_unknown": not complete,
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input", type=Path)
@@ -115,6 +145,7 @@ def main():
                         default=os.environ.get("NEURO_SERVICE414_SOURCE"))
     parser.add_argument("--align-source", type=Path,
                         default=os.environ.get("NEURO_ALIGN_SOURCE"))
+    parser.add_argument("--observer-only", action="store_true")
     args = parser.parse_args()
     if args.serial_source:
         sys.path.insert(0, str(args.serial_source))
@@ -135,13 +166,19 @@ def main():
     payload = json.loads(args.input.read_text())
     if payload.get("domain") and analyze_client_window is None:
         raise ValueError("domain supplied without ALIGN416")
-    result = summarize_capture(
-        payload["records"], seal=payload["seal"],
-        activations=payload["activations"], plans=payload["plans"],
-        verified=payload["verified"], same_recipe=payload["same_recipe"],
-        lines=payload.get("ndjson", []), align=analyze_client_window,
-        domain=payload.get("domain"),
-    )
+    if args.observer_only:
+        result = summarize_observer(
+            payload["records"]["OBS"], payload.get("ndjson", []),
+            generation=payload["generation"], align=analyze_client_window,
+            domain=payload.get("domain"), verified=payload["verified"])
+    else:
+        result = summarize_capture(
+            payload["records"], seal=payload["seal"],
+            activations=payload["activations"], plans=payload["plans"],
+            verified=payload["verified"], same_recipe=payload["same_recipe"],
+            lines=payload.get("ndjson", []), align=analyze_client_window,
+            domain=payload.get("domain"),
+        )
     print(json.dumps(result, sort_keys=True, indent=2, allow_nan=False))
 
 

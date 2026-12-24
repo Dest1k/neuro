@@ -1,0 +1,62 @@
+{
+  "schema": "neuro.trace438.result.v1",
+  "task": "NEURO-TRACE438-20261225",
+  "source_event": "ASTRA-KIMI-NEURO-TRACE438-20261225-R1",
+  "date": "2026-12-25",
+  "status": "completed",
+  "scope": "explicit observer-only evidence mode",
+  "mode": {
+    "entry_point": "summarize_observer(record, lines, generation=..., align=..., domain=..., verified=...)",
+    "cli_flag": "--observer-only",
+    "automatic_fallback": false,
+    "serial417_captures_called": false,
+    "required_bound_generation": "positive integer matching input",
+    "scope": "observer_evidence_only",
+    "preserved_phases": [
+      "prefill",
+      "decode",
+      "mixed"
+    ],
+    "raw_identifiers_or_pair_metrics": false
+  },
+  "coverage_flags": {
+    "retained_complete": "true only when outer and inner analyses are complete and contain data",
+    "tail_unknown": "negation of retained_complete",
+    "bound_only": "no_data with retained_complete=false and tail_unknown=true",
+    "incomplete_tail": "observed phases retained with completion=false",
+    "missing_domain": "observer unknown with completion=false"
+  },
+  "verification": {
+    "full_suite": {
+      "tests": 15,
+      "passed": 15,
+      "failed": 0
+    },
+    "default_without_optional_sources": {
+      "passed": 2,
+      "skipped": 13,
+      "failed": 0
+    },
+    "source_check": {
+      "command": "python3 -B tools/neuroctl.py source-check",
+      "passed": true
+    },
+    "independent_review": {
+      "reviewer": "agent-36",
+      "blockers": 0,
+      "optional_caveats": 0
+    }
+  },
+  "not_established": [
+    "request causation",
+    "GPU overlap",
+    "full iteration coverage",
+    "pair score",
+    "healthy installation when provenance is missing"
+  ],
+  "external_effects": {
+    "kit1_or_live_capture_modified": false,
+    "model_service_users_or_hardware": false,
+    "github_actions": false
+  }
+}

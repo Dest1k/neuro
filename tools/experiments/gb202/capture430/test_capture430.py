@@ -7,7 +7,7 @@ import sys
 import tempfile
 import unittest
 
-from capture430 import _phase_result, summarize_capture
+from capture430 import _phase_result, summarize_capture, summarize_observer
 
 
 SOURCE = os.environ.get("NEURO_SERIAL417_SOURCE")
@@ -56,7 +56,7 @@ def fixture():
     activations = {role: (record["cid"], record["inv"])
                    for role, record in records.items()}
     ndjson = [
-        json.dumps({"event": "bound", "origin_monotonic_ns": 1}),
+        json.dumps({"event": "bound", "origin_monotonic_ns": 1, "generation": 359}),
         json.dumps({
             "schema": "reader359.v1", "outcome": "deadline", "elapsed_ns": 5000,
             "slice_start_ns": 0, "packets": 3,
@@ -155,6 +155,114 @@ class Capture430Test(unittest.TestCase):
         self.assertEqual(output["observer_phases"]["status"], "bounded")
         for field in BANNED:
             self.assertNotIn(field, result.stdout)
+
+
+
+@unittest.skipUnless(SOURCE and SERVICE, "set NEURO_SERIAL417_SOURCE and NEURO_SERVICE414_SOURCE")
+class Trace438Test(unittest.TestCase):
+    def setUp(self):
+        sys.path.insert(0, SOURCE)
+        sys.path.insert(0, str(Path(SOURCE).parent / "live19"))
+        sys.path.insert(0, SERVICE)
+        sys.path.insert(0, str(ALIGN / "align416"))
+        sys.path.insert(0, str(ALIGN / "slicetime403"))
+        from align416 import analyze_client_window
+        self.align = analyze_client_window
+        self.plans, self.records, _, self.lines = fixture()
+        self.record = self.records["OBS"]
+
+    def observe(self, *, record=None, lines=None, align="keep", domain="synthetic",
+                generation=359):
+        return summarize_observer(
+            self.record if record is None else record,
+            self.lines if lines is None else lines,
+            generation=generation,
+            align=self.align if align == "keep" else align,
+            domain=domain,
+            verified=True,
+        )
+
+    def test_explicit_observer_mode_preserves_actual_phases(self):
+        result = self.observe()
+        self.assertEqual(result["scope"], "observer_evidence_only")
+        self.assertTrue(result["retained_complete"])
+        self.assertFalse(result["tail_unknown"])
+        self.assertEqual(set(result["observer_phases"]["inner_analysis"]["phases"]),
+                         {"prefill", "decode", "mixed"})
+        self.assertNotIn("measurements", result)
+
+    def test_missing_q_never_triggers_automatic_fallback(self):
+        with self.assertRaises(ValueError):
+            summarize_capture({"OBS": self.record}, seal="seal",
+                              activations={"OBS": ("container-OBS", "activation-OBS")},
+                              plans={"OBS": self.plans["OBS"]},
+                              verified=True, same_recipe=True,
+                              lines=self.lines, align=self.align, domain="synthetic")
+        result = self.observe()
+        self.assertEqual(result["observer_phases"]["status"], "bounded")
+        self.assertNotIn("observer_minus_q", result)
+
+    def test_bound_alone_is_not_phase_evidence(self):
+        result = self.observe(lines=[json.dumps({"event": "bound",
+                                                "origin_monotonic_ns": 1,
+                                                "generation": 359}),
+                                   json.dumps({"event": "end", "state": "HOLD"})])
+        self.assertEqual(result["observer_phases"]["inner_analysis"]["outcome"], "no_data")
+        self.assertFalse(result["retained_complete"])
+        self.assertTrue(result["tail_unknown"])
+
+    def test_generation_mismatch_is_rejected(self):
+        with self.assertRaises(ValueError):
+            self.observe(generation=360)
+
+    def test_incomplete_tail_retains_evidence_without_claiming_completion(self):
+        incomplete = json.loads(self.lines[1])
+        incomplete["outcome"] = "stale"
+        result = self.observe(lines=[self.lines[0], json.dumps(incomplete)])
+        self.assertEqual(result["observer_phases"]["status"], "bounded")
+        self.assertFalse(result["retained_complete"])
+        self.assertTrue(result["tail_unknown"])
+        self.assertEqual(result["observer_phases"]["inner_analysis"]["outcome"],
+                         "incomplete")
+        self.assertEqual(set(result["observer_phases"]["inner_analysis"]["phases"]),
+                         {"prefill", "decode", "mixed"})
+
+    def test_missing_domain_is_unknown_not_zero(self):
+        result = self.observe(align=None, domain=None)
+        self.assertEqual(result["observer_phases"],
+                         {"status": "unknown", "attribution": "unknown"})
+        self.assertFalse(result["retained_complete"])
+        self.assertTrue(result["tail_unknown"])
+
+    def test_observer_output_has_no_identifiers_or_pair_metrics(self):
+        raw = json.dumps(self.observe())
+        for field in BANNED:
+            with self.subTest(field=field):
+                self.assertNotIn(field, raw)
+        self.assertNotIn("observer_minus_q", raw)
+        self.assertNotIn("measurements", raw)
+
+    def test_cli_requires_explicit_observer_mode_for_missing_q(self):
+        payload = dict(seal="seal",
+                       activations={"OBS": ("container-OBS", "activation-OBS")},
+                       plans={"OBS": self.plans["OBS"]},
+                       records={"OBS": self.record}, verified=True, same_recipe=True,
+                       ndjson=self.lines, domain="synthetic", generation=359)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "input.json"
+            path.write_text(json.dumps(payload))
+            tool = ALIGN / "capture430" / "capture430.py"
+            base = [sys.executable, "-B", str(tool), str(path),
+                    "--serial-source", SOURCE, "--service-source", SERVICE,
+                    "--align-source", str(ALIGN)]
+            pair = subprocess.run(base, capture_output=True, text=True)
+            observer = subprocess.run([*base, "--observer-only"],
+                                      capture_output=True, text=True)
+        self.assertNotEqual(pair.returncode, 0)
+        self.assertEqual(observer.returncode, 0, observer.stderr)
+        result = json.loads(observer.stdout)
+        self.assertEqual(result["scope"], "observer_evidence_only")
+        self.assertNotIn("measurements", result)
 
 
 if __name__ == "__main__":
