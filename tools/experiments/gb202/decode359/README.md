@@ -12,6 +12,8 @@ See [passive counter timing](PASSIVE372.md) for what a logger can establish
 about a group reaching the client before or after a counter update.
 The [r43 output replay](ORIGIN374.md) separates retained step tokens from
 the DELTA formed for handoff. Neither count establishes client delivery.
+The [collector replay](COALESCE376.md) checks both generator read paths
+and keeps native output flowing if the observer loses a span.
 
 ## Order and controls
 

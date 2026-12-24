@@ -41,6 +41,23 @@ requires a separate check at the command consumer. Preserve unconditional
 emergency stop. No deployment, current site binding or recovery of the live
 model was established by this test.
 
+## RETURN375 · a delayed command across an activation change
+
+On saved code the extra BIND373 case delivered both old ordinary commands
+to a simulated replacement through new connections. The isolated change
+bound command consumption to the intended activation and rejected those
+commands. All 39 local checks passed, including unconditional emergency
+stop and loss of the test controller. The reverse patches restored the
+hashes of all twelve input files. External services and hardware were
+simulated. The revised contract also requires updating the normal caller.
+
+The operator made one read-only observation. It stopped before service and
+container inspection because a combined comparison with a prior registry
+sample failed. The evidence cannot distinguish timestamp order, revision
+change and a changed unknown count. There was no retry. That sample cannot
+establish a service outage, current activation or a working rollback.
+Record each predicate separately against an independent baseline.
+
 ## What the warm controls cover
 
 Both [PAIR249 schedules](../window238/pair249.py) leave 214 s from alarm to
