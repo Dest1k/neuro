@@ -1,10 +1,14 @@
 # SPDX-License-Identifier: MIT
-"""B50-shaped synthetic isolation checks without system or network access."""
+"""B51-shaped synthetic isolation checks without system or network access."""
 from pathlib import Path
 import sys
+from types import SimpleNamespace
 import unittest
+from unittest.mock import Mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+here = Path(__file__).resolve().parent
+sys.path[:0] = [str(here), str(here.parent / "live19")]
+from fanout import publish
 from resume_model import MS, Snapshot, resume_ready
 
 
@@ -17,68 +21,127 @@ def checks(**changes):
 
 class ResumeModelTests(unittest.TestCase):
     def snapshot(self, **changes):
-        values = dict(generation=7, started_ns=0, completed_ns=173 * MS,
+        values = dict(generation=7, fresh_enter_ns=10_000 * MS,
+                      fresh_end_ns=10_149 * MS, after_fresh_end_ns=10_150 * MS,
                       fingerprint="full-state-A")
         values.update(changes)
         return Snapshot(**values)
 
-    def test_b50_margin_is_not_a_state_change_proof(self):
-        snapshot = self.snapshot()
-        self.assertTrue(resume_ready(snapshot, now_ns=179 * MS, ready_ns=174 * MS,
-            generation=7, current_fingerprint="full-state-A", checks=checks()))
-        self.assertFalse(resume_ready(snapshot, now_ns=179 * MS, ready_ns=174 * MS,
-            generation=7, current_fingerprint="full-state-B", checks=checks()))
+    def writes(self):
+        return {"0": [355 * MS, 356 * MS], "1": [357 * MS, 358 * MS],
+                "2": [359 * MS, 360 * MS], "3": [361 * MS, 362 * MS]}
 
-    def test_internal_and_publication_deadlines(self):
-        snapshot = self.snapshot()
-        self.assertFalse(resume_ready(snapshot, now_ns=181 * MS, ready_ns=174 * MS,
-            generation=7, current_fingerprint="full-state-A", checks=checks()))
-        late = Snapshot(generation=7, started_ns=30 * MS, completed_ns=173 * MS,
-                        fingerprint="full-state-A")
-        self.assertFalse(resume_ready(late, now_ns=401 * MS, ready_ns=174 * MS,
-            generation=7, current_fingerprint="full-state-A", checks=checks(),
-            fresh_limit_ns=500 * MS))
+    def resume(self, snapshot=None, **changes):
+        values = dict(
+            snapshot=snapshot or self.snapshot(), ranks=("0", "1", "2", "3"),
+            writes=self.writes(), frame_begin_ns=180 * MS,
+            fresh_begin_ns=200 * MS, ready_ns=355 * MS, hold_begin_ns=100 * MS,
+            until_ns=400 * MS, generation=7, current_fingerprint="full-state-A",
+            checks=checks())
+        values.update(changes)
+        return resume_ready(**values)
 
-    def test_ttl_and_all_required_checks(self):
-        snapshot = Snapshot(generation=7, started_ns=200 * MS,
-                            completed_ns=300 * MS, fingerprint="full-state-A")
-        self.assertFalse(resume_ready(snapshot, now_ns=651 * MS, ready_ns=500 * MS,
-            generation=7, current_fingerprint="full-state-A", checks=checks(),
-            fresh_limit_ns=500 * MS, publish_limit_ns=200 * MS))
-        self.assertFalse(resume_ready(self.snapshot(), now_ns=179 * MS, ready_ns=174 * MS,
-            generation=7, current_fingerprint="full-state-A", checks=checks(recovery=False)))
-        self.assertFalse(resume_ready(self.snapshot(full=False), now_ns=179 * MS,
-            ready_ns=174 * MS, generation=7,
-            current_fingerprint="full-state-A", checks=checks()))
+    def test_full_state_is_still_required(self):
+        self.assertTrue(self.resume())
+        self.assertFalse(self.resume(current_fingerprint="full-state-B"))
+        self.assertFalse(self.resume(snapshot=self.snapshot(full=False)))
+        self.assertFalse(self.resume(checks=checks(recovery=False)))
 
-    def test_ready_before_full_read_is_rejected(self):
+    def test_boottime_uses_the_read_after_fresh_end(self):
+        late_read = self.snapshot(fresh_end_ns=10_179 * MS,
+                                  after_fresh_end_ns=10_180 * MS)
+        self.assertFalse(self.resume(snapshot=late_read))
+        exact = self.snapshot(after_fresh_end_ns=10_180 * MS)
+        self.assertFalse(self.resume(snapshot=exact))
+        inside = self.snapshot(after_fresh_end_ns=10_180 * MS - 1)
+        self.assertTrue(self.resume(snapshot=inside))
+
+    def test_fresh_begin_deadline_is_strict_for_every_rank_and_edge(self):
+        for rank in ("0", "1", "2", "3"):
+            for lo, hi in ((399 * MS, 400 * MS), (400 * MS, 401 * MS)):
+                with self.subTest(rank=rank, lo=lo, hi=hi):
+                    writes = self.writes()
+                    writes[rank] = [lo, hi]
+                    self.assertFalse(self.resume(writes=writes,
+                        frame_begin_ns=200 * MS, until_ns=500 * MS))
+
+    def test_new_publication_begin_deadline_is_independent(self):
+        self.assertTrue(self.resume(until_ns=500 * MS))
+        for lo, hi in ((379 * MS, 380 * MS), (380 * MS, 381 * MS)):
+            with self.subTest(lo=lo, hi=hi):
+                writes = self.writes()
+                writes["3"] = [lo, hi]
+                self.assertFalse(self.resume(writes=writes, until_ns=500 * MS))
+
+    def test_hold_ttl_is_independent_of_freshness_and_publication(self):
+        writes = self.writes()
+        self.assertTrue(self.resume(hold_begin_ns=100 * MS, writes=writes))
+        self.assertFalse(self.resume(hold_begin_ns=0, writes=writes))
+        self.assertFalse(self.resume(hold_begin_ns=12 * MS))
+
+    def test_until_bounds_both_ends_of_each_write(self):
+        self.assertFalse(self.resume(until_ns=362 * MS))
+        self.assertFalse(self.resume(until_ns=361 * MS))
+
+    def test_clock_epoch_offsets_do_not_change_the_decision(self):
+        for enter in (0, 900_000_000 * MS):
+            for offset in (0, 500_000_000 * MS):
+                with self.subTest(enter=enter, offset=offset):
+                    snapshot = self.snapshot(fresh_enter_ns=enter,
+                        fresh_end_ns=enter + 149 * MS,
+                        after_fresh_end_ns=enter + 150 * MS)
+                    writes = {rank: [lo + offset, hi + offset]
+                              for rank, (lo, hi) in self.writes().items()}
+                    self.assertTrue(self.resume(snapshot=snapshot, writes=writes,
+                        frame_begin_ns=180 * MS + offset,
+                        fresh_begin_ns=200 * MS + offset, ready_ns=355 * MS + offset,
+                        hold_begin_ns=100 * MS + offset, until_ns=400 * MS + offset))
+
+    def test_unknown_end_and_b51_without_positive_frame_fail_closed(self):
+        incomplete = self.snapshot(fresh_end_ns=None, after_fresh_end_ns=None)
+        self.assertFalse(self.resume(snapshot=incomplete, ready_ns=None, writes={}))
+        self.assertFalse(self.resume(snapshot=self.snapshot(fresh_end_ns=None)))
+        self.assertFalse(self.resume(snapshot=self.snapshot(after_fresh_end_ns=None)))
+        for rank in ("0", "1", "2", "3"):
+            for edge in (0, 1):
+                with self.subTest(rank=rank, edge=edge):
+                    writes = self.writes()
+                    writes[rank][edge] = None
+                    self.assertFalse(self.resume(writes=writes))
+
+    def test_real_fanout_rejects_the_last_rank_and_closes_the_group(self):
+        ranks = ("0", "1", "2", "3")
+        writers = {rank: Mock() for rank in ranks}
+        for writer in writers.values():
+            writer.send.return_value = 1
+        close = Mock()
+        ticks = iter((355 * MS, 356 * MS, 357 * MS, 358 * MS,
+                      359 * MS, 360 * MS, 361 * MS, 400 * MS)).__next__
         with self.assertRaises(ValueError):
-            resume_ready(self.snapshot(), now_ns=179 * MS, ready_ns=0,
-                generation=7, current_fingerprint="full-state-A", checks=checks())
+            publish(ranks, writers, SimpleNamespace(permille=1000, reason="test"),
+                    7, 180 * MS, 380 * MS, ticks, close)
+        close.assert_called_once_with()
+        observed = self.writes()
+        del observed["3"]
+        self.assertFalse(self.resume(writes=observed))
+
+    def test_ready_must_precede_every_positive_write(self):
+        self.assertFalse(self.resume(ready_ns=357 * MS))
 
     def test_empty_fingerprints_are_rejected(self):
         for empty in ("", " ", None):
             with self.subTest(empty=empty):
-                self.assertFalse(resume_ready(self.snapshot(fingerprint=empty),
-                    now_ns=179 * MS, ready_ns=174 * MS, generation=7,
-                    current_fingerprint=empty, checks=checks()))
-                self.assertFalse(resume_ready(self.snapshot(), now_ns=179 * MS,
-                    ready_ns=174 * MS, generation=7,
-                    current_fingerprint=empty, checks=checks()))
+                self.assertFalse(self.resume(snapshot=self.snapshot(fingerprint=empty),
+                                             current_fingerprint=empty))
+                self.assertFalse(self.resume(current_fingerprint=empty))
 
-    def test_future_recovery_is_rejected(self):
+    def test_invalid_snapshot_and_generation_are_rejected(self):
         with self.assertRaises(ValueError):
-            resume_ready(self.snapshot(), now_ns=179 * MS, ready_ns=200 * MS,
-                generation=7, current_fingerprint="full-state-A", checks=checks())
-
-    def test_future_snapshot_and_wrong_generation_are_rejected(self):
-        snapshot = self.snapshot()
+            self.resume(snapshot=self.snapshot(fresh_end_ns=10_151 * MS))
         with self.assertRaises(ValueError):
-            resume_ready(snapshot, now_ns=100 * MS, ready_ns=50 * MS,
-                generation=7, current_fingerprint="full-state-A", checks=checks())
+            self.resume(frame_begin_ns=201 * MS)
         with self.assertRaises(ValueError):
-            resume_ready(snapshot, now_ns=179 * MS, ready_ns=174 * MS,
-                generation=8, current_fingerprint="full-state-A", checks=checks())
+            self.resume(generation=8)
 
 
 if __name__ == "__main__":
