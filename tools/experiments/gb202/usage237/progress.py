@@ -49,3 +49,57 @@ def compare(a, b):
         covered = end
     return dict(total=total, max_lag_ns=max_lag, max_lead_ns=max_lead,
                 late_count=late_count, lag_area_ns=area)
+
+
+def milestones(summary):
+    """Client counter points from a closed usage.summarize result, or None.
+
+    Do not use the timestamps of visible text as counter timestamps. A partial
+    sequence cannot be repaired using the final usage row.
+    """
+    mode = summary["counter_mode"]
+    if mode in ("partial", "final_only"):
+        return None
+    if mode != "continuous" or summary["missing_usage"] != 0:
+        raise ValueError("inconsistent usage mode")
+    counts = summary["token_increments"]
+    times = [summary["first_increment_ns"], *summary["increment_gaps_ns"]]
+    if (len(times) != len(counts) or not counts
+            or any(type(n) is not int or n < 0 for n in times)
+            or any(type(n) is not int or n <= 0 for n in counts)
+            or type(summary["done_ns"]) is not int or type(summary["total_generated"]) is not int):
+        raise ValueError("invalid counter series")
+    points = []
+    stamp = total = 0
+    for ns, n in zip(times, counts):
+        stamp += ns
+        total += n
+        points.append((stamp, total))
+    if stamp > summary["done_ns"] or total != summary["total_generated"]:
+        raise ValueError("counter series does not close")
+    return points
+
+
+def pair(a, b):
+    """One matched request. Preserve text stalls even without continuous usage.
+
+    The caller matches role, settings, body, cache, overlap and clock origin.
+    Gaps are within the stream. Start and termination are separate.
+    """
+    if any(a[k] != b[k] for k in ("prompt_tokens", "total_generated")):
+        raise ValueError("different request sizes")
+    left, right = milestones(a), milestones(b)
+    result = {"counter": None}
+    if left is not None and right is not None:
+        result["counter"] = compare(left, right)
+    for key, summary in (("a", a), ("b", b)):
+        gaps = sorted(summary["visible_gaps_ns"])
+        first, last, done = (summary[k] for k in ("first_content_ns", "last_content_ns", "done_ns"))
+        if (len(gaps) + 1 != summary["visible_events"]
+                or any(type(x) is not int or x < 0 for x in (first, last, done, *gaps))
+                or first + sum(gaps) != last or last > done):
+            raise ValueError("invalid text series")
+        result[key] = dict(first_ns=first, done_ns=done, tail_ns=done-last,
+                           gap_p95_ns=gaps[(95*len(gaps)-1)//100] if gaps else None,
+                           gap_max_ns=max(gaps, default=None))
+    return result
