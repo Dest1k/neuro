@@ -179,3 +179,13 @@ All 518 [scenarios](cut387_test.cpp) passed with UBSan and optimized GCC
 per empty call and 0.380 ns per record in a full batch. The benchmark
 inlines synthetic callbacks on a single thread. It measures neither
 cross-thread response nor GPU yield latency.
+
+[DISCARD399](discard399.hpp) distinguishes a record fetched during
+revocation from a consumed record. A failed fetch contributes neither.
+An in-progress consumer may finish. The [CPU test](discard399_test.cpp)
+passed 519 cases with UBSan and optimized GCC 15.2. In 31 alternating
+batches of 131,072 calls or records, the empty-call medians were 0.291 ns
+for CUTREAD387 and 0.323 ns with accounting. Full batches took 0.366 and
+0.365 ns per record respectively. This single-thread inlined workload
+shows no meaningful throughput gain. It says nothing about cross-thread
+revocation or GPU yield. The live executor was unchanged.
