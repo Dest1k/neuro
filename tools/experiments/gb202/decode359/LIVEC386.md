@@ -208,3 +208,31 @@ loop averages for constant increments. Reader scheduling and overlap
 were uncontrolled. The add is a synthetic reference without overflow
 handling. This does not measure a gain in the executor, explain a GPU
 latency difference or change the operating configuration.
+
+### BATCHCOST408 · How often to publish counts
+
+[The single-writer benchmark](batchcost408.cpp) compares local totals
+with one checked Counter404 publication per batch, using the same two
+revocation checks and the same synthetic integer sequence. Each pass
+consumed 1,000,000 records. Both paths agreed on the sum, the number
+of reads, the number consumed and the final counts in all 15 pairs.
+Revocation before entry left the source untouched. Revocation inside
+the third read gave two consumed records and one discarded record.
+
+On December 24 both GCC 15.2 builds passed. Use
+`g++ -std=c++17 -O2 -fsanitize=undefined -fno-sanitize-recover=all batchcost408.cpp`
+for checking and `g++ -std=c++17 -O3 batchcost408.cpp` for timing. The
+five optimized pairs alternated order. All values are ns per record.
+Deltas are computed within pairs before taking the median.
+
+| Batch | Local median | Publish median | Median delta | Range of paired deltas |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 1.0823 | 1.2657 | +0.1834 | +0.0210 to +0.4062 |
+| 8 | 1.1322 | 1.0779 | −0.0428 | −0.1075 to −0.0006 |
+| 64 | 1.0744 | 1.0501 | −0.0243 | −0.1283 to +0.0959 |
+
+Only the single-record case showed a consistent extra cost. These short
+local loops have no competing reader. Code generation and scheduling can
+affect both timings. Negative deltas do not establish an executor speedup.
+The trial gives no reason to delay a revoke check, change the live batch
+size or attribute the hardware throughput difference to accounting.
