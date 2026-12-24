@@ -61,3 +61,17 @@ Identify the exact candidate, reconcile pending dispatches, stop only that
 instance, and verify release before restoring C. Preserve prior intent on
 an unknown stop outcome. A local transaction cannot cancel a queued service
 operation. The fixture did not exercise the site or consume an operation.
+
+## TAKEOVER369 follow-up
+
+The operator's second isolated fixture passed all 28 tests on replay
+(`takeover369.py` SHA-256
+`fe68aac58d2c847e94366aa95f1a5728456a4e5a9c8cc3eb1707125304bbe63b`).
+The simulated dispatcher can now reconcile a complete candidate after a
+controller failure. An additional six cases retained the first one, two or
+three process and context entries in each of the starting and stopping
+phases before the fence. All six remained isolated and blocked. The model
+expects a complete inventory until its single exit event. A real manager
+needs to recognize a partially started or exiting process tree, exclude
+late jobs and independently establish complete release. The service and
+GPU behavior on the site remain unverified.

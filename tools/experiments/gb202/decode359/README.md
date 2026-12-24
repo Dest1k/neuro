@@ -210,6 +210,8 @@ fixture for this screen. Never reconstruct individual token times from DSpark.
   request counter proves a device overlap.
   [ATTEST368 replay](ATTEST368.md) documents why the interval summary alone
   cannot attest to a specific pair of kernels executing on the SMs.
+  For offline replay, [bound370](bound370.py) checks raw records against an
+  independent rank, GPU and context map before calling the same calculator.
 * Publish accepted pool work per elapsed time only from authenticated
   submission and acceptance records. The loopback fixture provides no such
   measurement. Keep instantaneous, during-decode and whole-run rates separate.

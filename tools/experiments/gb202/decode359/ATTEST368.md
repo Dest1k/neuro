@@ -54,3 +54,30 @@ Agreement between two labels supplied later cannot recover it. Leave SM
 co-residency unknown without an independently bound observation. For multiple
 windows, intersect the unions per rank. A single intersection across every
 window can erase real common time. Keep pool credit separate.
+
+## TRACEBIND370 follow-up
+
+[c48cc6d](https://github.com/Dest1k/neuro/commit/c48cc6d56a59ecdefe581b2689896956dd5a755b)
+passed 16 tests. The classifier now leaves SM execution unknown for every
+summary. The replay rejected the old inference from a swapped GPU map, an
+unrelated kernel pair, a null SM row and contradictory durations. Device-time
+evidence still survives. The two common windows [10, 12) and [13, 15) ns
+remain separate and contribute 4 ns in total. There was no pool evidence.
+
+The classifier trusts a consistent result from the producer. Removing a
+rank key after reduction yields unknown. Replacing its row with null while
+retaining the old aggregate and empty unknown map can still display stale
+joint overlap. A missing input to the original calculator correctly removes
+the four-way result.
+
+For replay use [summarize_bound](bound370.py) on the original records. Supply
+an independently recorded `expected` map for this decode, keyed by rank
+strings and containing `uuid`, `decode_context` and `kraken_context`. Verify
+the source capture, clock mapping and decode association before calling it.
+Copying the expected fields from the candidate records would defeat the check.
+An unbound rank is excluded, while valid ranks retain their own intervals.
+Repeated GPU identities are rejected before filtering. The original
+[calculator](kernels359.py) computes all durations. No cached aggregate
+enters this path. This is a local analysis tool with no effect on a live run.
+
+Run `python3 -IB tools/experiments/gb202/decode359/test_kernels359.py`.
