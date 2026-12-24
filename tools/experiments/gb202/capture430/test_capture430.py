@@ -606,20 +606,18 @@ class PairLag456Test(PairView447Test):
 
     def test_middle_lag_with_same_first_and_end(self):
         self.record["event"]["report"].update(
-            chunk_ns=[28, 33, 42],
-            usage_samples=[[18, 0], [28, 64], [33, 136], [42, 192]],
+            content_first_ns=24,
+            chunk_ns=[24, 39, 42],
+            usage_samples=[[18, 0], [24, 64], [39, 136], [42, 192]],
         )
-        result = self.summarize(tolerance_ns=0)
-        self.assertEqual(result["group_lag"]["relative_to_start"], {
-            "compare": {"total": 192, "max_lag_ns": 4, "max_lead_ns": 2,
-                        "late_count": 64, "lag_area_ns": 256},
-            "run_lag": (1, 64, 256),
-        })
-        self.assertEqual(result["group_lag"]["relative_to_first_group"], {
-            "compare": {"total": 192, "max_lag_ns": 0, "max_lead_ns": 6,
-                        "late_count": 0, "lag_area_ns": 0},
-            "run_lag": (0, 0, 0),
-        })
+        result = self.summarize(tolerance_ns=1)
+        for series in result["group_lag"].values():
+            self.assertEqual(series["run_lag"], (65, 136, 216))
+        self.assertEqual(result["observer_minus_q"]["ttfc_ns"], 0)
+        self.assertEqual(result["observer_minus_q"]["full_ns"], 0)
+        result = self.summarize(tolerance_ns=4)
+        for series in result["group_lag"].values():
+            self.assertEqual(series["run_lag"], (0, 0, 0))
 
     def test_different_group_sizes_and_counts(self):
         self.record["event"]["report"].update(
@@ -642,9 +640,41 @@ class PairLag456Test(PairView447Test):
         self.assertIsNone(result["group_lag"])
         self.assertIn("ttfc_ns", result["measurements"]["OBS"])
 
-    def test_bool_tolerance_is_rejected(self):
-        with self.assertRaises(ValueError):
-            self.summarize(tolerance_ns=True)
+    def test_invalid_tolerance_rejected_before_compare_early_returns(self):
+        original_samples = self.record["event"]["report"]["usage_samples"]
+        for case in ("valid_pair", "incomparable_cache", "missing_groups"):
+            self.records["Q"]["event"]["report"]["cached_tokens"] = (
+                256 if case == "incomparable_cache" else 0)
+            self.record["event"]["report"]["usage_samples"] = (
+                [] if case == "missing_groups" else original_samples)
+            for tolerance_ns in (True, -1, 1.5):
+                with self.subTest(case=case, tolerance_ns=tolerance_ns):
+                    with self.assertRaises(ValueError):
+                        self.summarize(tolerance_ns=tolerance_ns)
+
+    def test_cli_negative_lag_rejected_before_compare_early_returns(self):
+        original_samples = self.record["event"]["report"]["usage_samples"]
+        for case in ("incomparable_cache", "missing_groups"):
+            with self.subTest(case=case):
+                self.records["Q"]["event"]["report"]["cached_tokens"] = (
+                    256 if case == "incomparable_cache" else 0)
+                self.record["event"]["report"]["usage_samples"] = (
+                    [] if case == "missing_groups" else original_samples)
+                payload = dict(seal="seal", activations=self.activations,
+                               plans=self.plans, records=self.records,
+                               verified=True, same_recipe=True, ndjson=self.lines,
+                               domain="synthetic", generation=359, snapshot=self.snapshot)
+                with tempfile.TemporaryDirectory() as directory:
+                    path = Path(directory) / "input.json"
+                    path.write_text(json.dumps(payload))
+                    tool = ALIGN / "capture430" / "capture430.py"
+                    result = subprocess.run(
+                        [sys.executable, "-B", str(tool), str(path), "--pair-view",
+                         "--lag-ns", "-1", "--serial-source", SOURCE,
+                         "--service-source", SERVICE, "--align-source", str(ALIGN)],
+                        capture_output=True, text=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("tolerance_ns", result.stderr)
 
     def test_cli_lag_flag_and_default_shape(self):
         payload = dict(seal="seal", activations=self.activations, plans=self.plans,

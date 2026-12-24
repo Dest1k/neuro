@@ -210,6 +210,7 @@ def summarize_pairview(records, raw, snapshot, *, seal, activations, plans,
     result["retained_complete"] = complete
     result["tail_unknown"] = not complete
     if tolerance_ns is not None:
+        _uint(tolerance_ns, "tolerance_ns")
         import grouplag452
         result["group_lag"] = grouplag452.compare(
             records, seal=seal, activations=activations, plans=plans,

@@ -1,0 +1,58 @@
+{
+  "schema": "neuro.lagfix463.result.v1",
+  "task": "NEURO-LAGFIX463-20261225",
+  "source_event": "ASTRA-KIMI-NEURO-LAGFIX463-20261225-R1",
+  "date": "2026-12-25",
+  "status": "completed",
+  "tolerance_validation": {
+    "existing_uint_called_before_compare": true,
+    "api_rejected": [true, -1, 1.5],
+    "api_early_return_cases": ["incomparable_cache", "missing_groups"],
+    "cli_negative_rejected": true,
+    "cli_early_return_cases": ["incomparable_cache", "missing_groups"],
+    "zero_accepted": true,
+    "omitted_output_unchanged": true,
+    "grouplag452_modified": false
+  },
+  "middle_lag_fixture": {
+    "same_ttfc_and_full_delta_zero": true,
+    "run_lag_at_1_ns_both_anchors": [65, 136, 216],
+    "run_lag_at_4_ns_both_anchors": [0, 0, 0]
+  },
+  "verification": {
+    "regressions_reproduced_before_fix": {
+      "targeted_tests": 3,
+      "failed_assertions": 8
+    },
+    "targeted_after_fix": {
+      "tests": 3,
+      "passed": 3,
+      "failed": 0
+    },
+    "full_suite": {
+      "tests": 56,
+      "passed": 56,
+      "failed": 0
+    },
+    "default_without_optional_sources": {
+      "passed": 2,
+      "skipped": 54,
+      "failed": 0
+    },
+    "source_check": {
+      "command": "python3 -B tools/neuroctl.py source-check",
+      "passed": true
+    }
+  },
+  "external_effects": {
+    "live_configuration_or_hardware_modified": false,
+    "model_service_or_users": false,
+    "github_actions": false
+  },
+  "not_established": [
+    "individual-token ITL",
+    "causal observer overhead",
+    "new acceptance threshold",
+    "live admission"
+  ]
+}
