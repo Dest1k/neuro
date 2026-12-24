@@ -1,0 +1,170 @@
+# R43LIVE359 · first controlled decode attempt
+
+24 December 2026. Seven prior TP4 full-yield comparisons are the reference.
+The next endpoint is useful Kraken work during real DeepSeek generation,
+with measured service impact. Preserve the running C configuration, all
+hardware limits, data and access controls. Sol alone controls the site.
+The existing mandate and independently tested recovery apply to each
+operation. A queue event, this kit and its tests confer no admission.
+
+## Order and controls
+
+1. While open, check the exact r43 build, logger signatures, actual KV and
+   free memory on **each** rank, isolation, saved C and the independent way
+   back. Reserve a finite window including full restoration and verification.
+   Before restricting access arm that recovery, then use the normal notice,
+   drain through delivery, isolate all paths and clear existing miners.
+2. On the same fixed synthetic profile measure clean C. Record input order,
+   concurrency, scheduled arrival offsets, warm state, actual prefix hits,
+   output count and verification. Repeat with only the passive logger. If the
+   plugin stops reporting, restore C and diagnose before another operation.
+   The first observation needs no mining or hardware time sharing.
+3. Before any partial trial also measure matched full HOLD. Freeze the
+   controls and thresholds in the operation evidence. Keep C, observer-only
+   and HOLD separate. Measure a cold, isolated attempt with no user request
+   to establish memory, callback duration and revocation behaviour. If that
+   path is too slow, isolate device initialization from launch before a
+   concurrent trial. CPU readiness alone cannot establish GPU readiness.
+4. Only with verified protection, use one synchronous attempt at the minimum
+   positive NIF1 setting on selected ranks. The other ranks remain held.
+   Advance 1 → 2 → 4 if needed. A fresh operation and generation are required
+   for each new exposure. A setting of 1 in 1000 controls pacing, not a
+   guaranteed SM allocation or actual fraction of GPU time. The one-shot
+   path explicitly cannot establish sustained throughput. Determine scaling
+   from measured duty, overlap, service quality and useful calendar work.
+5. On new demand, queued work, pressure, telemetry loss, any stream ending,
+   missed deadline or operator stop, revoke immediately. Preserve the pending
+   reply and account for verified work exactly once. Confirm all drains and
+   context release. Trim alone does not destroy a resident CUDA context.
+   Use the existing LIVE19 exit handshake on normal exit. Independent
+   recovery must also handle a fatal exit without that handshake. Restore
+   service as soon as C and its protections have been verified. Reconcile
+   an unknown outcome before considering another operation.
+
+## Passive logger
+
+Build against the bridge244 directory at
+`d2f7639773139075587fd3abd2b791c09eee68e5`. Three files are pinned. The
+staged directory exports just the lazy STARTUP263 entry point through
+distribution metadata. No changes to the installed vLLM tree are needed.
+
+```sh
+d=tools/experiments/gb202/decode359
+python3 -IB "$d/kit359.py" "$NEURO_BRIDGE244_DIR" "$NEW_DIRECTORY"
+(cd "$NEW_DIRECTORY" && sha256sum -c SHA256SUMS)
+```
+
+Mount the checked directory read-only in the experimental frontend's import
+path. Preserve other plugins and verify discovery of exactly one startup263.
+Use enabled statistics and `--enable-logging-iteration-details`. Use a fresh
+private `NEURO_BRIDGE244_CHANNEL` and positive `NEURO_BRIDGE244_GENERATION`
+in the same network and clock namespaces. Start the passive reader first
+and verify its bound event before the first callback.
+
+```sh
+python3 -IB "$NEW_DIRECTORY/reader359.py" --bridge-dir "$NEW_DIRECTORY" \
+    --max-seconds "$CAPTURE_SECONDS"
+```
+
+The finite capture must span the actual reload, warmup and measurements.
+A gap of 350 ms expires the observation but keeps the socket open. A lost
+reader permanently disables the lazy writer for that generation. Never
+rebind it as a retry. The report is always HOLD. Inspect gaps, missing
+details, dummy and mixed steps, frontend lag, delivery time, iteration
+continuity and actual transitions. Only the last 256 runs are retained.
+An engine index of zero is a DP observation shared by TP4. It does not
+prove per-device execution. Do not feed the report to the actuator.
+
+## Separate one-shot build
+
+The ordinary path keeps its original behaviour. Use a fresh build tree with
+the project's verified proof dependencies. This include enables
+`NEURO_DECODE_ONCE` in the gate, engine and coordinator together.
+
+```sh
+d=tools/experiments/gb202/decode359
+cmake -S . -B "$BUILD" -DCMAKE_BUILD_TYPE=Release -DNEURO_ENABLE_PROOF=ON \
+    -DNEURO_ENABLE_CUDA=OFF -DNEURO_PIPE_WAKE=ON -DNEURO_PIPE_RECHECK=ON \
+    -DCMAKE_PROJECT_INCLUDE="$PWD/$d/once359.cmake"
+cmake --build "$BUILD" --target decode359_native_pulse_test decode359_engine_once_test
+"$BUILD/decode359_native_pulse_test"
+"$BUILD/decode359_engine_once_test"
+"$BUILD/decode359_engine_once_test" --stop-at-prep
+python3 -IB -m unittest discover -s "$d" -p 'test_*.py'
+```
+
+For the isolated CUDA build use another directory, CUDA enabled, architecture
+`120-real`, static CUDA runtime and only the `live19_miner` target. Its
+generated frontend requires a local synthetic profile, progress, pipe,
+NDRAIN2 generation, stop file, bounded worker lifetime and exit channel.
+No batch, attempt cap, standalone miner or pool submission in this probe.
+Worker lifetime is distinct from maintenance time. For the Python tests set
+`NEURO_BRIDGE244_DIR` and `NEURO_CLIENT_DIR` to the verified bridge and the
+private B64 synthetic client source directory. Without these, fixture tests
+are explicitly skipped.
+
+An initial trim HOLD is followed by warm HOLD. While held, one CPU panel is
+prepared, with cancellation and control service retained. The issuer emits
+`NPREP1 sequence monotonic_ns generation` before acquiring a compute lease.
+Do not start a client until the selected workers are ready. Keep a continuous
+chain of acknowledged warm zeroes while waiting for first useful content.
+The first positive record spends the process opportunity, even on failure.
+After admission, the worker checks the input again immediately before the
+callback. The conservative 5 ms **entry** budget includes millisecond
+rounding. It cannot stop a CUDA kernel already executing. A late revocation
+before entry cancels the attempt without a fabricated resume. Shutdown
+after preparation also settles the reservation.
+
+`stage359.prepare` creates a new local copy from two pinned files. Supply
+unchanged dependencies separately. The client reports completed body send,
+nonblank content progress and termination on its inherited packet channel.
+The full delivery check still waits for the response, digest, EOF and child
+exit. Earlier serial delivery callbacks arrived too late to control decode.
+The operator must call `Capture.close` on loss and provide immediate revoke
+independent of client finalization. A missing sequence invalidates progress.
+
+`publish359.Publisher` owns the four ordered writers at the point of the
+decision. An external single owner must bind the active gateway cohort, fresh
+contiguous engine snapshots, memory/thermal guards, stream deadlines,
+independent stop mechanism and a unique spent operation. Convert BOOTTIME,
+MONOTONIC, wall time and device timestamps conservatively to one measured
+domain. Reject skew, discontinuity or an unbounded interval. The legacy
+350 ms heartbeat expiry alone is insufficient. Supply a verified cutoff
+including outstanding work. The observer and the CPU fixtures cannot
+supply that proof. Revoke on the earliest trigger and recheck all ACKs.
+
+## Prespecified pilot screen and reporting
+
+Use `quality359.freeze(C)` for the observer and `freeze(C, HOLD)` for a partial
+candidate, before the respective run. For each matched stream allow at most
+5% increase over each control in first nonblank useful content, full time,
+p95 gap and worst gap. Require at least 97% of control delivered tokens/s
+per stream and in aggregate, no new errors and at most 5 ms to drained ACK
+from the actual revocation trigger. These are engineering pilot thresholds.
+A failure returns the system to HOLD for diagnosis. A small successful series
+does not establish p99 or final service acceptance. Report group sizes,
+tails and long stalls per stream. Use a verified fixed-output no-reasoning
+fixture for this screen. Never reconstruct individual token times from DSpark.
+
+* `timing359` ties readiness to generation and the opening HOLD, measures
+  grant to admission/completion, outstanding time and revoke to seen/ACK.
+* `overlap359` bounds verified local tiles inside a separately established
+  decode interval, and reports whole elapsed TH/s including pauses. Keep
+  cancelled, stale or duplicate work out of the verified totals.
+* `kernels359` intersects actual device kernel intervals on each GPU and all
+  four together. Bind both contexts, rank, full coverage, interval error and
+  trace losses. Use identical trace settings on controls. Zero, uncertain and
+  missing evidence are different outcomes. Neither a grant nor a nonzero
+  request counter proves a device overlap.
+* Publish accepted pool work per elapsed time only from authenticated
+  submission and acceptance records. The loopback fixture provides no such
+  measurement. Keep instantaneous, during-decode and whole-run rates separate.
+
+## Local evidence
+
+The CPU gate passed 20 scenarios. The engine with a scripted pool and a real
+control pipe passed 42 checks for a single pulse and 24 for stop at readiness.
+Both ordinary engine and gate regression suites passed. All 57 Python tests
+passed with the pinned sources, including four real anonymous control pipes.
+The separate SM120 executable compiled locally. No CUDA execution, service
+quality, simultaneous mining or accepted pool result is claimed here.

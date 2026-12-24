@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "neuro/mining_job.hpp"
+#if defined(NEURO_DECODE_ONCE) && NEURO_DECODE_ONCE
+#include "neuro/inference_gate.hpp"
+#endif
 #include "proof_worker.hpp"
 #include "neuro/compute_suspend.hpp"
 #include "neuro/selected_tile.hpp"
@@ -385,8 +388,16 @@ Result Coordinator::evaluate_claimed(const Ticket& ticket, const Compute& comput
                 try { prepare_control(); }
                 catch (...) { control_failed = true; throw; }
             });
+#if defined(NEURO_DECODE_ONCE) && NEURO_DECODE_ONCE
+        if (!step(Stage::after_prepare)) return result;
+        fullk::Input arithmetic_input = defer_a_noise ? panel_for(ticket, prepared) : prepared.noisy;
+        // Report CPU readiness after constructing the arithmetic input but
+        // before taking ComputeLease. Device admission is still mandatory.
+        if (!step(Stage::before_compute)) return result;
+#else
         if (!step(Stage::after_prepare) || !step(Stage::before_compute)) return result;
         fullk::Input arithmetic_input = defer_a_noise ? panel_for(ticket, prepared) : prepared.noisy;
+#endif
         // CPU preparation can span a change in the inference budget. Cancel
         // the reserved index without submitting work on a newly busy GPU.
         std::optional<ComputeLease> admission;
@@ -415,6 +426,12 @@ Result Coordinator::evaluate_claimed(const Ticket& ticket, const Compute& comput
             arithmetic = compute(arithmetic_input);
             admission.reset();
             if (defer_a_noise) prepared.signal_a.swap(arithmetic_input.signal_a);
+#if defined(NEURO_DECODE_ONCE) && NEURO_DECODE_ONCE
+        } catch (const PulseCancelled&) {
+            // Gate revoked immediately before callback entry. No GPU submission.
+            result.status = Status::cancelled;
+            return result;
+#endif
         } catch (const std::exception& error) {
             // Compute is not preempted by ticket invalidation. In particular,
             // a concurrent new job must not hide a failed CUDA context behind
