@@ -229,6 +229,19 @@ fixture for this screen. Never reconstruct individual token times from DSpark.
   cannot attest to a specific pair of kernels executing on the SMs.
   For offline replay, [bound370](bound370.py) checks raw records against an
   independent rank, GPU and context map before calling the same calculator.
+* For several non-overlapping decode windows from one capture, use
+  [common444.combine_bound](common444.py) with the independent rank map.
+  It reports guaranteed overlap duration, number of windows with proven
+  overlap and longest continuous span within one window, separately for
+  each rank and for the simultaneous four-way intersection. Adjacent
+  windows stay distinct. An incomplete rank invalidates its result and
+  the joint result. Zero means no positive duration was proved.
+  The denominator is nominal decode time. With uncertain window edges,
+  dividing by this duration does not give a guaranteed fraction.
+  In a synthetic two-window test, the four-way intervals lasted 9 and
+  7 ns. Each individual rank exceeded 16 ns in total. In another test
+  every rank had positive overlap and the four-way intersection was empty.
+  These are CPU fixtures. No hardware overlap or pool credit follows.
 * Publish accepted pool work per elapsed time only from authenticated
   submission and acceptance records. The loopback fixture provides no such
   measurement. Keep instantaneous, during-decode and whole-run rates separate.
