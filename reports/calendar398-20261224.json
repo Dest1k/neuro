@@ -1,0 +1,77 @@
+{
+  "schema": "neuro.calendar398.result.v1",
+  "task": "NEURO-CALENDAR398-20261224",
+  "source_event": "ASTRA-KIMI-NEURO-CALENDAR398-20261224-R1",
+  "date": "2026-12-24",
+  "status": "completed",
+  "scope": "offline accepted-work break-even accounting and synthetic tests",
+  "formula": {
+    "deficit": "D = W_H - W_P0 + E",
+    "required_decode_rate": "max(0, D) / V",
+    "units": "accepted difficulty per verified union wall-second",
+    "positive_deficit_with_zero_verified_decode": null,
+    "lower_verified_coverage_effect": "larger conservative threshold",
+    "nonpositive_deficit": 0
+  },
+  "terms": {
+    "W_H": "full-HOLD accepted work on the same sequence and horizon",
+    "W_P0": "partial baseline accepted work excluding candidate decode output",
+    "E": "additional partial transition cost in accepted-work units, counted exactly once",
+    "V": "directly verified union decode seconds, never registry silence or summed client durations",
+    "resume": "per-gap max(0, gap-resume), with matched event boundaries"
+  },
+  "coverage": {
+    "overlap_rule": "merge intervals; do not multiply engine time by concurrent users",
+    "route394_rule": "single-frontend blind spots leave unknown time uncounted; zero lower coverage with positive deficit has no finite threshold",
+    "parallelism_rule": "recompute union, gaps and merged transition blocks from the actual sequence; no 1.5x/2x/3x extrapolation",
+    "prefill_decode_from_silence": false
+  },
+  "quality": {
+    "full_hold_role": "independent service-quality baseline",
+    "service_delay_converted_to_mining_gain": false,
+    "b39_local_tiles_used_as_pool_accepted_work": false,
+    "accepted_ledger_and_verified_decode_available_for_numeric_threshold": false
+  },
+  "verification": {
+    "unit": {
+      "command": "python3 -B -m unittest discover -s tools/experiments/gb202/calendar398 -p 'test_*.py' -v",
+      "tests": 7,
+      "passed": 7,
+      "failed": 0
+    },
+    "source_check": {
+      "command": "python3 -B tools/neuroctl.py source-check",
+      "passed": true
+    },
+    "independent_review": {
+      "reviewer": "agent-36",
+      "sign_or_unit_blockers": 0,
+      "required_boundaries": [
+        "all work and extra transition costs use the same accepted units and enter exactly once",
+        "overlapping decode intervals are unioned",
+        "lower coverage increases only a positive-deficit threshold",
+        "service degradation remains an independent rejection criterion"
+      ]
+    }
+  },
+  "first_result_inputs": [
+    "merged demand blocks and gap durations in ns",
+    "matched resume duration and event boundary",
+    "accepted gap work and measured busy work",
+    "extra partial transition work not already included",
+    "verified decode union lower bound in ns with engine/generation/coverage proof",
+    "independent service-quality outcome"
+  ],
+  "not_established": [
+    "numeric decode break-even in TH/s",
+    "pool acceptance or independent pool accounting",
+    "live partial-mode service quality",
+    "actual C frontend count",
+    "admission"
+  ],
+  "external_effects": {
+    "kit1_modified": false,
+    "site_model_service_users_or_hardware": false,
+    "github_actions": false
+  }
+}
