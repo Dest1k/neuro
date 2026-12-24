@@ -1,0 +1,117 @@
+# r43/1214 on four GPUs · passive observer first
+
+24 December 2026. The first hardware result must show DeepSeek answering on
+four ranks, prefill and decode observations from the passive logger, and the
+measured change in service quality compared with clean C. No such measurement
+was made in LIVEC386. The operator found a recovery incompatibility before
+restricting access. No hardware operation was issued. Once recovery and site
+readiness are established, run the observer directly. Following a successful
+screen, proceed to controlled simultaneous work under the [existing
+program](README.md#order-and-controls). The independent studies below do not
+gate that sequence.
+
+## What must survive the switch
+
+EARLY383 exercised the independent recovery process on an isolated local
+service manager. It armed before the first change. Ten cases across four
+revisions retained the existing service once and restored the saved instance
+once per case in the other nine. The manager rejected 83 stale deliveries.
+The last revision covered a silent controller stall with both locks held.
+The full matrix was not repeated on that revision. Two earlier failures
+remain recorded. The stop handler required a claim before one existed, and
+an abnormal exit left a simulated object running without a stop callback.
+All 602 files in the manifest and the saved verifier output were checked.
+Docker, model load, GPU release and service recovery on the site were outside
+this fixture.
+
+LIVEC386 checked the actual saved service contract. Running C already has
+an owner and uses its original stop handler. The trial's ticket requires
+an unowned slot. An after-the-fact claim would misrepresent how C started.
+Retain its original stop path. Bind the independent handler to the current
+boot, owner, invocation, full container ID and saved specification before
+restriction. If C stopped, require its matching termination record and actual
+release. Bind subsequent jobs to their own exact instance. Reconcile any
+uncertain stop or start before taking action. The operator is implementing
+this distinction in ADOPT389. See the [recovery budget](SAMEBOOT367.md).
+
+## Historical delivery gap
+
+The previous reference had three unknown outcomes. RECONCILE379 recorded
+four in the same gateway generation, with 2,231 admissions, 2,226 completions
+and one active request. The engine had one running request and the private
+path check was inconclusive. The archived sample cannot support a switch.
+
+[bind390.py](bind390.py) adapts the unissued RECONCILE379 caller in memory.
+Its two inputs are the patched job source and the pinned observation bytes.
+The initial public read checks historical continuity only. It retains the old
+floor and requires the exact 3 to 4 transition, matching process, revision
+and monotonic counters. A new gap invalidates the transition. A separate
+pair of fresh reads must bracket an idle engine, verified direct isolation
+and clear delivery paths with unchanged traffic. Only the exact last
+observation can supply a new reconciliation key to the strict barrier.
+All four prior outcomes remain unknown. No delivery credit is inferred.
+
+The witness import now runs inside the observation function because the
+release directory is unavailable at initial staging. [Tests](test_bind390.py)
+exercise the patched call in a temporary copy with simulated I/O, including
+the check before intent, the single-use handoff and the first closed read.
+A new unknown at any of those four sample boundaries is rejected. No issued
+source, credential, service or ledger is changed. The operator must use the
+new operation's own schedule and verified recovery reserve. Historical
+lease durations from the replay have no bearing on the new window.
+
+## Measuring the observer
+
+Freeze the existing [quality screen](quality359.py) on clean C before the
+observer comparison. Use the same synthetic inputs, client instrumentation,
+scheduled release offsets, warm state, actual prefix hits, sampling settings
+and TP4 layout. Keep miners off for both legs. Retain the reader's bound
+event, measurement boundaries apart from warmup, phase counts, omitted
+runs, sequence gaps, stale periods and delivery lag. Verify all four ranks
+and sample free memory on each. A callback for DP engine zero does not
+attribute GPU work to each rank.
+
+[impact386.py](impact386.py) consumes the operator's two verified exit
+records for each leg, ordered by planned slot. Supply verified run identity,
+recipe signature and planned request IDs from the corresponding operation.
+The reports alone cannot authenticate a mode, recipe or running plugin.
+
+```python
+from impact386 import capture, baseline
+
+control = capture(c_exits, mode="C", **c_evidence)
+compare = baseline(control)
+observed = capture(observer_exits, mode="observer", **observer_evidence)
+report = compare(observed)
+```
+
+Each evidence mapping supplies `order`, `run`, `signature` and `verified`.
+Use distinct runs, disjoint IDs and the same verified signature. The
+371/256/192 profile had 14 readable clean client records across seven
+archived controls. They tested the adapter only. The new comparison needs
+contemporaneous measurements. Report per-stream first useful text, total
+time through client finish, p95 and worst visible group gap, group count,
+delivered tokens per elapsed second and cohort throughput. Inspect actual
+request spacing alongside the deltas. A timing increase over 5% or a rate
+below 97% of control is outside the pilot limits. Any new error invalidates
+the comparison. This yields neither individual token latency nor tail
+acceptance, and never enables work.
+
+CLOCKMAP384 identified an important constraint for later concurrent trials.
+The client uses BOOTTIME and the passive reader uses MONOTONIC offsets.
+Callback delivery cannot establish that the represented engine step
+followed visible text. Keep these records separate until the source time
+and clock relationship are established. This does not prevent passive
+phase observation and independent client comparisons.
+
+## Parallel CPU work
+
+[CUTREAD387](cut387.hpp) checks the revoke flag before reading a telemetry
+record and again before consuming it. Revocation observed during the read
+excludes that record. A callback already past the second check can finish.
+This property is insufficient for executor admission or an independent stop.
+All 518 [scenarios](cut387_test.cpp) passed with UBSan and optimized GCC
+15.2. Median optimized times across 31 batches of 65,536 were 0.323 ns
+per empty call and 0.380 ns per record in a full batch. The benchmark
+inlines synthetic callbacks on a single thread. It measures neither
+cross-thread response nor GPU yield latency.

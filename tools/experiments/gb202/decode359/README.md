@@ -1,8 +1,11 @@
 # R43LIVE359 · first controlled decode attempt
 
 24 December 2026. Seven prior TP4 full-yield comparisons are the reference.
-The next endpoint is useful Kraken work during real DeepSeek generation,
-with measured service impact. Preserve the running C configuration, all
+The [next checkpoint](LIVEC386.md) is r43/1214 answering on four GPUs
+with a passive observer, phase data and measured overhead against clean C.
+After that comparison proceed directly to useful Kraken work during
+DeepSeek generation, subject to the existing service and hardware limits.
+Preserve the running C configuration, all
 hardware limits, data and access controls. Sol alone controls the site.
 The existing mandate and independently tested recovery apply to each
 operation. A queue event, this kit and its tests confer no admission.
