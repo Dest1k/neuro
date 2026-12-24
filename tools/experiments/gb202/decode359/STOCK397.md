@@ -638,3 +638,22 @@ transitions, model preparation and the cold return reserve. The 300 seconds
 in the recovery plan cover a single return phase. They do not cap maintenance
 duration. Proceed on readiness and reopen promptly after verified recovery.
 Four local tests cover rounding, separation, type checks and overflow.
+
+## OBS capture and disjoint decode intervals
+
+The local worker now takes a single private snapshot of complete observer
+lines after the OBS receipt and before yielding. Collection failure cannot
+authorize another request. A partial trailing line is excluded. The code
+cannot account for data the writer has yet to flush. Five local process
+tests of the assembled control path covered reserve arithmetic, one writer,
+writer failure, owner loss and revocation. They used simulated service
+effects. Independent production recovery and the OBS transition remain
+unconfirmed.
+
+[WINDOWS436](windows436.py) combines lower bounds for disjoint decode
+intervals in a single capture. It counts calendar work once and weights
+the rate by measured decode duration. Missing evidence on one rank makes
+the combined bound unknown. The [four-rank test](test_windows_wire436.py)
+uses synthetic frames with the existing decoder and checks a completion
+exactly on the excluded right edge. Neither pool credit nor simultaneous
+device execution follows from this calculation.
