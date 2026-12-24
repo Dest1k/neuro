@@ -6,6 +6,8 @@ with measured service impact. Preserve the running C configuration, all
 hardware limits, data and access controls. Sol alone controls the site.
 The existing mandate and independently tested recovery apply to each
 operation. A queue event, this kit and its tests confer no admission.
+See [stopped-C recovery](SAMEBOOT367.md) for the limit of the previous
+control schedules and the offline calculation before a switch.
 
 ## Order and controls
 

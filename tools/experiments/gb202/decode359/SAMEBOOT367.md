@@ -1,0 +1,48 @@
+# R43LIVE359 · recovery after stopping C on the same boot
+
+24 December 2026. **No live switch or overlap measurement here.** The
+[gateway recovery check](../upgrade241/restore.py) expects the original
+workers and stock process. The [boot recovery path](../../../../docs/gb202-local13-return5-20261221.md)
+requires a boot change. Neither establishes that independent recovery
+can restart the saved C after a switch on the running host.
+
+## What the warm controls cover
+
+Both [PAIR249 schedules](../window238/pair249.py) leave 214 s from alarm to
+operation expiry. With the [timer allowance](../window238/timing.py) of
+1.25 s, 212.75 s remain. The scheduled release stage is earlier, at
+alarm + 44 s. A late alarm leaves 42.75 s until that stage, including
+guard time. Only 30 s are explicitly budgeted for rollback.
+
+The [18 December comparison](../../../../docs/inference-pair-64k-20261218.md)
+reported 1,221.7 s to engine initialization and 1,226.0 s in the startup
+summary for r43/1214 with the indexer set to 256 MiB. These timings overlap.
+That startup alone exceeds the entire late-alarm remainder by 1,013.25 s.
+The summary lacks a separate API-ready timestamp. This counterexample rules
+out reusing the warm schedule for that case. It supplies no upper bound for
+a future start. Increasing forward load or compilation time shifts alarm
+and expiry equally and leaves recovery time unchanged.
+
+## Independent recovery budget
+
+[Offline calculation](reserve367.py) takes explicit upper bounds in ns for
+revoking the candidate's ability to start, clearing partial work and freeing
+resources, starting saved C through API readiness, verifying a control reply,
+and a margin for uncertainty. Use the worst reachable state, including
+loss of control mid-switch. Count overlapping load and compile spans once.
+The calculation rounds the sum up to seconds and preserves any larger
+existing rollback allocation. Stock recovery and final verification keep
+their separate budgets. The synthetic values in the tests are fixtures only.
+
+Before any service restriction Sol must verify an independent recovery
+process tied to the exact operation, generation and saved C. Demonstrate
+that a delayed candidate cannot take over, a start in progress is recognized,
+and an unknown outcome never triggers a duplicate start. Keep access isolated
+on failed recovery. Expiry of the ordinary [gateway marker](../window238/gateway.py)
+alone cannot enforce that condition. Verify protections, the actual model
+response, access controls and normal miner management. Reopen as soon as
+readiness is established. The calculation issues no operation and changes
+no timer. The independent handler and actual readiness times still require
+operator evidence.
+
+Run `python3 -IB tools/experiments/gb202/decode359/test_reserve367.py` from the repository root.
