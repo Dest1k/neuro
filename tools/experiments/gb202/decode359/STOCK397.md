@@ -831,3 +831,18 @@ Unknown counts, foreign owners and changes in activation remain grounds
 for refusal. This time the temporary gateway opened, the independent model
 guardian armed, and both controller and worker started on the target.
 These observations establish the gateway recovery path only.
+
+## First OBS process start on TP4, 25 December
+
+After confirmation of the model return timer, the gateway displayed the
+maintenance notice and accepted work drained. The stock miner released the
+four GPUs. The Q stop and OBS start each have a separate dispatch and effect.
+At 02:55:33 MSK the pinned OBS container was running with zero restarts,
+the pinned Q container was stopped and no compute processes were visible yet.
+
+At 02:57:16 MSK compute processes were visible on four distinct GPUs. Free
+memory was 22,278 MiB per device. Temperatures in device order were
+40, 39, 36 and 36 °C. These readings describe the load phase. The service
+remained in maintenance under independent recovery. A successful response,
+observer phase records and a matched service comparison were still pending
+at that timestamp.
