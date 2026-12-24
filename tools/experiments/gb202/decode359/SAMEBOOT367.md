@@ -76,6 +76,34 @@ checks passed. The next check must reconcile the engine, direct paths
 and outstanding delivery against one fresh registry observation before
 relying on a drain. No switch or access restriction occurred here.
 
+## RECONCILE379 · 24 December, 18:21:03–06 MSK
+
+The operator made one observation with service open. Against REGISTRY377,
+both accepted and completed increased by 102. Both boundary samples had
+2,231 accepted, 2,226 completed, one active, zero pending and four unknown.
+The engine had one running and none waiting. Matching counts do not identify
+the same request. Empty transport queues cannot prove past delivery. The
+direct path check returned unmatched, so isolation remains unconfirmed.
+The observation produced no grant. No live barrier or switch ran.
+
+The 16-file manifest and the operator's 38 isolated cases checked out.
+Those cases start at the join and the successful fixture uses two historical
+unknowns. [Replaying the preceding check](test_reconcile379.py) reveals a
+separate issue. Applied to the archived A54 inputs, the proposed strict
+open check rejects four unknowns against three before reaching the join.
+Public continuity validation accepts the numerical increase. That result
+alone cannot certify a drain.
+
+Keep the old record unchanged. Compare with the independently observed
+history, then require a fresh uninterrupted check of the actual engine,
+public path and direct paths within the operation. In a synthetic later
+interval, completion alone still failed with unverified direct paths.
+Only the fixture with all checks clear could establish a current quiet
+sample. The four historical outcomes remained unknown. A fifth unknown
+inside the interval invalidated the check. Never copy a reconciliation
+key from these archives into another operation. The caller transition
+remains to be integrated and tested before any live use.
+
 ## What the warm controls cover
 
 Both [PAIR249 schedules](../window238/pair249.py) leave 214 s from alarm to
