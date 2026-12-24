@@ -1,0 +1,14 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "neuro-bridge244"
+version = "0.0.0+startup263"
+requires-python = ">=3.11"
+
+[project.entry-points."vllm.stat_logger_plugins"]
+startup263 = "startup263_plugin:Startup263StatLogger"
+
+[tool.setuptools]
+py-modules = ["bridge244", "startup263", "startup263_plugin"]
