@@ -222,7 +222,7 @@ class WakeGate324Tests(unittest.TestCase):
 
                 def flag(name):
                     calls.append(name)
-                    return name == terminal and calls.count(name) == 2
+                    return name == terminal and calls.count(name) == 3
 
                 def inspect():
                     inspections.append("inspect")

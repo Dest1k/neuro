@@ -60,7 +60,8 @@ class GateWindow:
 
     @property
     def exited(self):
-        return self._result == ("notified", None)
+        return (self._result is not None and self._result[0]
+                in ("notified", "ready", "stop", "revoked", "callback-error"))
 
 
 def _finish(window, result):
@@ -159,19 +160,23 @@ def _unpack_inspection(inspection):
 
 
 def _check_pass(inspect, key_of, ready, current, stop, revoked):
-    ready_ok = ready()
-    current_ok = current()
     stopped = stop()
     is_revoked = revoked()
     if stopped:
         return "stop", None
     if is_revoked:
         return "revoked", None
+    ready_ok = ready()
+    current_ok = current()
     if not ready_ok:
         raise RuntimeError("ready check failed")
     if not current_ok:
         raise RuntimeError("bridge check failed")
     is_ready, stalled = _unpack_inspection(inspect())
+    if stop():
+        return "stop", None
+    if revoked():
+        return "revoked", None
     return ("ready" if is_ready else "stalled"), (None if is_ready else key_of(stalled))
 
 
@@ -179,29 +184,35 @@ def run_gate(window, observer, inspect, key_of, *, ready, current, stop,
              revoked, clock=time.perf_counter_ns, select_fn=select.select,
              read_fn=os.read, sleep_fn=time.sleep):
     if window._result is not None:
+        previous = window._result[0]
         if stop():
             status = "stop"
         elif revoked():
             status = "revoked"
         else:
-            _sleep_remaining(window, clock, sleep_fn)
             status = "spent"
+            if previous not in ("stop", "revoked", "callback-error"):
+                _sleep_remaining(window, clock, sleep_fn)
         return dict(status=status, wake="unused", error=None, passes=[status])
-    status, key = _check_pass(inspect, key_of, ready, current, stop, revoked)
-    passes = [status]
-    result = dict(status=status, wake="unused", error=None, passes=passes)
-    if status != "stalled":
+    try:
+        status, key = _check_pass(inspect, key_of, ready, current, stop, revoked)
+        passes = [status]
+        result = dict(status=status, wake="unused", error=None, passes=passes)
+        if status != "stalled":
+            _finish(window, (status, None))
+            return result
+        result["wake"], result["error"] = gate_wait(
+            observer, key, window, clock=clock, select_fn=select_fn,
+            read_fn=read_fn, sleep_fn=sleep_fn)
+        if result["wake"] == "notified":
+            result["status"], _key = _check_pass(
+                inspect, key_of, ready, current, stop, revoked)
+            passes.append(result["status"])
+            if result["status"] == "stalled":
+                _sleep_remaining(window, clock, sleep_fn)
+            else:
+                _finish(window, (result["status"], None))
         return result
-    if window.exited:
-        _sleep_remaining(window, clock, sleep_fn)
-        return result
-    result["wake"], result["error"] = gate_wait(
-        observer, key, window, clock=clock, select_fn=select_fn,
-        read_fn=read_fn, sleep_fn=sleep_fn)
-    if result["wake"] == "notified":
-        result["status"], _key = _check_pass(
-            inspect, key_of, ready, current, stop, revoked)
-        passes.append(result["status"])
-        if result["status"] == "stalled":
-            _sleep_remaining(window, clock, sleep_fn)
-    return result
+    except Exception as error:
+        _finish(window, ("callback-error", type(error).__name__))
+        raise

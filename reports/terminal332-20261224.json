@@ -1,0 +1,130 @@
+{
+  "schema": "terminal332.v1",
+  "event_id": "ASTRA-KIMI-NEURO-TERMINAL332-20261224-R1",
+  "task_id": "NEURO-TERMINAL332-20261224",
+  "base_commit": "50b2ce34dc315be55660ebed3306d874e5ebb929",
+  "scope": {
+    "cpu_only": true,
+    "fake_clock_only": true,
+    "synthetic_callbacks_and_observers_only": true,
+    "hardware_or_inference_used": false,
+    "prior_measurement_series_repeated": false
+  },
+  "performance_measured": false,
+  "working_path_changed": false,
+  "previous_reports_changed": false,
+  "real_observers_used": false,
+  "stale_inotify_or_arm_wait_checked": false,
+  "post_inspect_stop_revoke_check": true,
+  "external_recheck_before_action_required": true,
+  "callback_exception_consumes_window": true,
+  "unexpected_callback_exception_reraised": true,
+  "operational_callback_errors_caught_by_gate_wait": "fallback with original-window remainder; window consumed",
+  "terminal_window_reset_by_clearing_flag": false,
+  "transitions": [
+    {
+      "entry": "fresh stop",
+      "first_result": "stop",
+      "stored_result": "stop",
+      "inspect_on_first_entry": false,
+      "sleep": false,
+      "reentry_without_fresh_terminal": "spent without ready or sleep"
+    },
+    {
+      "entry": "fresh revoked",
+      "first_result": "revoked",
+      "stored_result": "revoked",
+      "inspect_on_first_entry": false,
+      "sleep": false,
+      "reentry_without_fresh_terminal": "spent without ready or sleep"
+    },
+    {
+      "entry": "fresh immediate ready with post-inspect controls clear",
+      "first_result": "ready",
+      "stored_result": "ready",
+      "sleep": false,
+      "reentry_without_fresh_terminal": "spent, no inspect, remaining-budget sleep only"
+    },
+    {
+      "entry": "inspect changes stop or revoke and returns ready",
+      "first_result": "stop or revoked",
+      "stored_result": "stop or revoked",
+      "sleep": false,
+      "ready_returned": false
+    },
+    {
+      "entry": "unexpected fresh-path callback raises, including second inspect after notify",
+      "first_result": "original exception reraised",
+      "stored_result": "callback-error",
+      "reentry_without_fresh_terminal": "spent without ready, inspect or sleep"
+    },
+    {
+      "entry": "operational callback error caught by gate_wait, including OSError from select/read",
+      "first_result": "stalled",
+      "stored_result": "fallback",
+      "sleep": "remaining original budget",
+      "reentry": "spent without ready, inspect or additional sleep"
+    },
+    {
+      "entry": "stalled then wait fallback or timeout",
+      "first_result": "stalled",
+      "stored_result": "fallback or timeout",
+      "sleep": "only remaining original budget",
+      "reentry": "spent without new inspect or read"
+    },
+    {
+      "entry": "stalled then notified then ready",
+      "first_result": "ready",
+      "stored_result": "ready",
+      "sleep": false,
+      "reentry_without_fresh_terminal": "spent with remaining-budget sleep only"
+    },
+    {
+      "entry": "stalled then notified then stop or revoked",
+      "first_result": "stop or revoked",
+      "stored_result": "stop or revoked",
+      "sleep": false,
+      "ready_returned": false
+    },
+    {
+      "entry": "stalled then notified then stalled",
+      "first_result": "stalled",
+      "stored_result": "notified",
+      "sleep": "remaining original budget",
+      "reentry": "spent without another active loop"
+    },
+    {
+      "entry": "any used window",
+      "first_result": "fresh stop/revoke wins; otherwise spent",
+      "inspect_ready_current_claim_select_read": false,
+      "cached_ready_reused": false,
+      "sleep": "none after stop, revoke or callback-error; otherwise remaining budget only"
+    },
+    {
+      "entry": "new GateWindow",
+      "first_result": "fresh transition table applies",
+      "fresh_inspection_allowed": true,
+      "cached_state_inherited": false
+    }
+  ],
+  "revocation_guarantee": {
+    "checked_at_pass_start": true,
+    "fresh_terminal_precedes_ready_current": true,
+    "checked_after_successful_inspect_before_key_wait_or_ready": true,
+    "covers_change_inside_inspect": true,
+    "last_internal_moment": "return of the final post-inspect stop/revoke callback",
+    "external_requirement": "recheck revocation and authorization immediately before any real action under the caller's external control",
+    "event_or_ready_is_admission": false
+  },
+  "verification": {
+    "new_command": "python3 -B -m unittest discover -s tools/experiments/gb202/terminal332 -p 'test_*.py' -v",
+    "new_test_count": 8,
+    "new_status": "passed",
+    "regression_command": "python3 -B -m unittest discover -s tools/experiments/gb202/wake_gate324 -p 'test_*.py' -v",
+    "regression_test_count": 10,
+    "regression_status": "passed",
+    "regression_change": "between-pass terminal trigger moved from callback 2 to callback 3 because post-inspect checking was added"
+  },
+  "adoption": "not_evaluated",
+  "performance_conclusion": "not_measured"
+}
