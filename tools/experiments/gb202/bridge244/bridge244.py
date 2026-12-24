@@ -123,6 +123,7 @@ class Snapshot:
 class ReadResult:
     snapshot: Snapshot | None
     error: str | None
+    observations: object = ()
 
     @property
     def valid(self):
@@ -340,6 +341,7 @@ class SnapshotReader:
             if extra is not None:
                 return self._fail("backlog")
 
+        observed = []
         now = self._clock()
         wall_now = self._wall_clock()
         for data in packets:
@@ -368,6 +370,7 @@ class SnapshotReader:
                 if kind in _DETAIL_KINDS:
                     self._last_iteration = snapshot.stats["iteration_index"]
                 self._last_snapshot = snapshot
+                observed.append(snapshot)
             except (ValueError, TypeError, KeyError, UnicodeError, json.JSONDecodeError):
                 return self._fail("integrity")
 
@@ -383,7 +386,7 @@ class SnapshotReader:
         if ("iteration_wall_ns" in snapshot.stats
                 and wall_now - snapshot.stats["iteration_wall_ns"] >= self.ttl_ns):
             return self._fail("stale")
-        return ReadResult(snapshot, None)
+        return ReadResult(snapshot, None, tuple(observed))
 
     def close(self):
         if self._error is None:
