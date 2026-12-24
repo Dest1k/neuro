@@ -657,3 +657,25 @@ the combined bound unknown. The [four-rank test](test_windows_wire436.py)
 uses synthetic frames with the existing decoder and checks a completion
 exactly on the excluded right edge. Neither pool credit nor simultaneous
 device execution follows from this calculation.
+
+## REPLAY439 · offline counter replay
+
+[REPLAY439](replay439.py) parses the log once per device in each call.
+[Tests](test_replay439.py) compare its results with WINDOWS436, including
+a real parser fed synthetic frames. A test double initially returned five
+values for a three-field resume event. Correcting that fixture left the
+production decoder unchanged.
+
+From the repository root run `python3 -m tools.experiments.gb202.decode359.bench_replay439`.
+Four synthetic rank logs each contain 15 progress frames. The table shows
+local median microseconds per call across ten blocks of 20 calls with
+alternating execution order. Each pair of results was checked for equality.
+
+| Disjoint intervals | WINDOWS436 | REPLAY439 |
+| ---: | ---: | ---: |
+| 1 | 166.89 | 154.76 |
+| 2 | 297.83 | 188.40 |
+| 16 | 2404.96 | 532.96 |
+
+This measures offline CPU analysis only. It gives no estimate of GPU
+throughput, accepted pool work or the effect of OBS on inference.
