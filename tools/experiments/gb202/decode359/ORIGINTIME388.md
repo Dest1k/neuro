@@ -53,3 +53,33 @@ Measure client impact independently against clean C as in [LIVEC386](LIVEC386.md
 This reproduction used a synthetic batch and the pinned frontend fixture.
 The prevalence of empty output on the live service and any change in
 inference performance remain unmeasured.
+
+## EMPTYTIME392 follow-up
+
+The [incremental patch](https://github.com/Dest1k/neuro/commit/b3a622d17c4bae439499a1e0611920586e6fd645)
+copies the scheduler's existing BOOTTIME value to iteration details. All seven
+pinned tests ran successfully. The empty-map attachment test compares two
+values that can both be absent. [An additional replay](replay392.py) executes
+the output-building tail of the patched scheduler with deterministic clocks
+and a stub statistics factory. It distinguishes two paths.
+
+| Input | Observation |
+| --- | --- |
+| Scheduler assembles no output items with logging and details enabled | Client zero receives the stamp 123456 through the async logger. IterationStats remains absent. |
+| Core attaches details to a bare map without a scheduler batch | No origin. The attachment must not read the clock. |
+| Two clients in either order | Only the first receives scheduler details. |
+| Completion only for client 9 | Client 9 receives the same stamp. |
+| Scheduler logging disabled | No origin and no BOOTTIME read in the assembly code. |
+
+Each enabled assembly reads BOOTTIME once. The test value is synthetic.
+Run with msgspec 0.23.0, the pinned vLLM tree in
+`NEURO_EMPTYTIME392_SOURCE` and the fixture directory from the linked revision.
+
+```sh
+python -IB replay392.py /path/to/gb202/emptytime392
+```
+
+This closes the empty-output transport gap in the prototype for steps with
+details. It does not change the KIT1 wire format or phase counters. The
+stamp dates scheduler assembly. A client with no details cannot infer idle
+time from silence. No GPU measurements or admission changes are implied.
