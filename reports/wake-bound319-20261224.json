@@ -1,0 +1,76 @@
+{
+  "schema": "wake_bound319.v1",
+  "event_id": "ASTRA-KIMI-NEURO-WAKEBOUND319-20261224-R1",
+  "task_id": "NEURO-WAKEBOUND319-20261224",
+  "base_commit": "65e946976ddc8017235e635c5e41e48c4ddfbf5b",
+  "scope": {
+    "cpu_only": true,
+    "fake_clock_only": true,
+    "synthetic_data_only": true,
+    "hardware_or_inference_used": false,
+    "prior_timing_series_repeated": false,
+    "published_raw_changed": false
+  },
+  "performance_measured": false,
+  "working_path_changed": false,
+  "legacy_counterexamples": {
+    "missing_rank": "StopIteration before the legacy try block",
+    "empty_read": "legacy notify_wait returned notified",
+    "rebased_window": "legacy caller supplied now + 5 ms on every fast pass"
+  },
+  "contracts": {
+    "one_early_exit_per_absolute_window": {
+      "passed": true,
+      "covers": [
+        "stalled rank change",
+        "duplicate event batch",
+        "repeated wake_wait call"
+      ]
+    },
+    "absolute_deadline_and_remainder": {
+      "passed": true,
+      "late_failure_at_ms": 4,
+      "original_window_ms": 5,
+      "remaining_fallback_ms": 1,
+      "wall_clock_measurement": false
+    },
+    "safe_fallback": {
+      "passed": true,
+      "covers": [
+        "missing rank",
+        "descriptor failure",
+        "empty read",
+        "queue overflow",
+        "malformed event"
+      ]
+    },
+    "safe_timeout": {
+      "passed": true,
+      "covers": [
+        "lost notification",
+        "readiness at original deadline"
+      ]
+    },
+    "lf_terminated_samples": {
+      "passed": true,
+      "rank_count": 4,
+      "minimum_samples_per_rank": 2,
+      "unterminated_tail_is_ready": false,
+      "prefix_errors_propagate": true
+    },
+    "controls_and_ack_isolation": {
+      "passed": true,
+      "ready_current_rechecked": true,
+      "stop_revocation_rechecked": true,
+      "observer_wait_called": false,
+      "foreign_ack_consumed": false
+    }
+  },
+  "verification": {
+    "command": "python3 -B -m unittest discover -s tools/experiments/gb202/wake_bound319 -p 'test_*.py' -v",
+    "test_count": 14,
+    "status": "passed"
+  },
+  "adoption": "not_evaluated",
+  "performance_conclusion": "not_measured"
+}
