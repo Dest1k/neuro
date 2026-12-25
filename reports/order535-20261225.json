@@ -1,0 +1,50 @@
+{
+  "schema": "neuro.order535.result.v1",
+  "task": "NEURO-ORDER535-20261225",
+  "source_event": "ASTRA-KIMI-NEURO-ORDER535-20261225-R1",
+  "date": "2026-12-25",
+  "status": "completed",
+  "design": {
+    "physical_order": "OBS_then_C",
+    "c_c_label": "C0_then_C1",
+    "one_start_per_side": true,
+    "first_records_per_side": 1,
+    "warmup_records_per_side": 1,
+    "measured_records_per_side": 20,
+    "input_tokens": 371,
+    "completion_tokens": 192,
+    "unique_rid_per_request": true,
+    "real_cached_tokens_required": true,
+    "matched_cache_recipe_payload_required": true,
+    "context_errors_remain_visible": true,
+    "extra_control_to_40_without_primary_reselection": true,
+    "outliers_removed": false,
+    "individual_itl_reconstructed": false
+  },
+  "metrics": ["admission_ns", "ttfc_ns", "full_ns", "full_tps", "after_first_tps", "gap_p95_ns", "gap_max_ns"],
+  "quality": {
+    "timing_ratio_above": 1.05,
+    "rate_ratio_below": 0.97,
+    "median_paired_ratio": true,
+    "p95_and_worst_reported": true,
+    "c_c_failure_blocks_causal_attribution": true,
+    "next_experiment_on_failure": "repeat or extend C/C to 40 before OBS attribution",
+    "next_experiment_on_success": "one controlled joint trial, not final acceptance"
+  },
+  "verification": {
+    "tests": {"passed": 7, "failed": 0},
+    "fixed_c_c_context_and_both_rates": "passed",
+    "outlier_preserved": "passed",
+    "after_first_and_full_rate_limits": "passed",
+    "p95_and_worst_tail_reported": "passed",
+    "errors_and_first_warmup_visible": "passed",
+    "cache_order_rid_and_missing_data_strict": "passed",
+    "c_expansion_to_40": "passed",
+    "source_check": {"command": "python3 -B tools/neuroctl.py source-check", "passed": true}
+  },
+  "external_effects": {
+    "live_load_or_real_requests": false,
+    "site_or_hardware_accessed": false,
+    "github_actions": false
+  }
+}
