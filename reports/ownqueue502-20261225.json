@@ -1,0 +1,39 @@
+{
+  "schema": "neuro.ownqueue502.result.v1",
+  "task": "NEURO-OWNQUEUE502-20261225",
+  "source_event": "ASTRA-KIMI-NEURO-OWNQUEUE502-20261225-R1",
+  "supplement_event": "ASTRA-KIMI-NEURO-OWNQUEUE502-20261225-R1-SRC1",
+  "date": "2026-12-25",
+  "status": "completed",
+  "candidate": {
+    "scope": "post-body gateway-active continuation only",
+    "local_queued_plus_active_maximum": 1,
+    "present_identifier_must_equal_verified_plan_rid": true,
+    "ownership_inferred_from_uniqueness": false,
+    "foreign_changed_second_or_simultaneous_work_rejected": true,
+    "pre_body_and_post_delivery_zero_required": true,
+    "pending_and_new_unknown_rejected": true,
+    "hold_hardware_and_running_service_required": true,
+    "failure_text_contains_identifiers": false,
+    "stock_source_modified": false
+  },
+  "verification": {
+    "tests": {"passed": 5, "failed": 0},
+    "same_rid_queued_active_completed": "passed",
+    "strict_zero_outside_response": "passed",
+    "foreign_second_changed_and_non_string_rejected": "passed",
+    "pending_unknown_hold_hardware_and_service_strict": "passed",
+    "gateway_count_mismatch_rejected": "passed",
+    "patch_dry_run_applies": true
+  },
+  "deployment_boundary": {
+    "temp_internal_request_id_must_equal_serial_bound_rid": true,
+    "other_request_id_scheme_fails_closed": true,
+    "successful_response_is_admission_waiver": false
+  },
+  "external_effects": {
+    "real_sources_or_delivery_modified": false,
+    "live_system_or_telemetry_accessed": false,
+    "github_actions": false
+  }
+}
