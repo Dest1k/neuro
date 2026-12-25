@@ -1,0 +1,60 @@
+{
+  "schema": "neuro.coldtail655.result.v1",
+  "task": "NEURO-COLDTAIL655-20261225",
+  "source_event": "ASTRA-KIMI-NEURO-COLDTAIL655-20261225-R1",
+  "date": "2026-12-25",
+  "status": "completed_offline_counterexample",
+  "observed_cold_ranges_ms": {
+    "submit_to_done": [106.326, 132.979],
+    "closing_hold_before": 5.0,
+    "revoke_to_ack": [103.729, 130.484],
+    "reset_to_release": [6.343, 12.793]
+  },
+  "current_rank_predicates": {
+    "done_not_after_until": true,
+    "ack_minus_revoke_max_ns": 5000000,
+    "reset_release_max_ns": 300000000,
+    "required_tiles": 61440
+  },
+  "evaluation": {
+    "all_four_meet_current_positive_credit": false,
+    "completion_within_until": false,
+    "ack_within_revoke_pulse": false,
+    "reset_release_within_limit": true,
+    "tiles_match": true,
+    "actual_live_result_reconstructed": false,
+    "entry_only_comment_overrides_collector": false,
+    "independent_recovery_evidence_is_not_credit": true
+  },
+  "allocation_only_preparation": {
+    "source_action": "select device and ensure_resident allocation",
+    "mining_kernel_or_callback_launched": false,
+    "pool_or_ledger_submission": false,
+    "positive_record_required": false,
+    "matching_resident_allocation_is_idempotent": true,
+    "ordering": "allocate, NREADY, rearm, NPREP, grant wait, admission, compute",
+    "zero_interference_with_user_c_proven": false,
+    "compute_or_ack_improvement_proven": false,
+    "ticket_retry_or_pulse_latch_reset_allowed": false,
+    "multi_trial_reuse_created": false
+  },
+  "source_pins": {
+    "trial647_native_sha256": "3df6e05216d6d344ae140ab83684e014a9b83786f1b9377bde224c9298d97162",
+    "ready643_miner_engine_sha256": "ba662baa344d98ea3306719bedc00ed35a0edc1c335282551322e9b34b5854ed",
+    "ready643_mining_cuda_sha256": "1d15aad426bbb0ceedd7b0d3c465de0e29ab9b6d1539ad74ab3a8c92cb2da072"
+  },
+  "verification": {
+    "numerical_cpu_tests": {"passed": 3, "failed": 0},
+    "actual_ranges_and_exact_boundaries": "passed",
+    "invalid_evidence_rejected": "passed",
+    "source_check": {"command": "python3 -B tools/neuroctl.py source-check", "passed": true}
+  },
+  "external_effects": {
+    "model_or_inference_calls": false,
+    "hardware_or_site_signals": false,
+    "user_data_or_dsh": false,
+    "goal_or_actions": false,
+    "internal_sources_paths_or_identifiers_published": false,
+    "envelope640_duplicated": false
+  }
+}
