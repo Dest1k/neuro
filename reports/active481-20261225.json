@@ -1,0 +1,47 @@
+{
+  "schema": "neuro.active481.result.v1",
+  "task": "NEURO-ACTIVE481-20261225",
+  "source_event": "ASTRA-KIMI-NEURO-ACTIVE481-20261225-R1",
+  "date": "2026-12-25",
+  "status": "completed",
+  "confirmed_cause": {
+    "continuing_calls_stock_protected": true,
+    "stock_protected_calls_quiet": true,
+    "quiet_rejects_any_active_or_queued": true,
+    "guard_exception_escapes_boolean_check": true,
+    "historical_real_run_cause_established": false
+  },
+  "candidate": {
+    "pre_body_fully_quiet": true,
+    "post_exit_fully_quiet": true,
+    "single_body_and_count_bound_active": true,
+    "gateway_and_local_single_active_required": true,
+    "pending_queued_and_new_unknown_rejected": true,
+    "rid_matched_to_internal_id": false,
+    "hold_isolation_gateway_hardware_and_running_service_checked": true,
+    "one_registry_read_per_check": true,
+    "guard_false_or_exception_latched": true,
+    "started_response_read_to_final_result": true,
+    "guard_failure_forces_nonzero_acceptance_outcome": true,
+    "new_work_or_retry_added": false
+  },
+  "verification": {
+    "active_guard_tests": {"passed": 6, "failed": 0},
+    "delivery_tests": {"passed": 5, "failed": 0},
+    "total": {"passed": 11, "failed": 0},
+    "idle_own_active_idle": "passed",
+    "foreign_and_ambiguous_work_rejected": "passed",
+    "service_hardware_and_exception_paths": "passed",
+    "streamloss477_terminal_result_preserved_and_acceptance_rejected": "passed",
+    "patch_dry_run_applies": true
+  },
+  "publication": {
+    "safe_aggregates_only": true,
+    "internal_source_patch_data_or_paths_published": false
+  },
+  "external_effects": {
+    "stock_or_live_configuration_modified": false,
+    "live_requests_services_or_hardware": false,
+    "github_actions": false
+  }
+}
