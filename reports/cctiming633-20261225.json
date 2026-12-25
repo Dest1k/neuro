@@ -1,0 +1,66 @@
+{
+  "schema": "neuro.cctiming633.result.v1",
+  "task": "NEURO-CCTIMING633-20261225",
+  "source_event": "ASTRA-KIMI-NEURO-CCTIMING633-20261225-R1",
+  "date": "2026-12-25",
+  "status": "completed_offline",
+  "source": {
+    "existing_marks": ["capture report interim_ns/body_ns", "body receipt at before durable intent write"],
+    "existing_evaluator": "admission617",
+    "new_hot_path_timestamp_or_write": false,
+    "current_public_aggregate_contains_rows": false,
+    "current_per_position_internal_values_reconstructed": false,
+    "missing_body_at_recovery": "unavailable; no interpolation or new hot-path action"
+  },
+  "implementation": {
+    "module": "tools/experiments/gb202/cctiming633.py",
+    "test": "tools/experiments/gb202/test_cctiming633.py",
+    "mode": "offline deep-copy projection",
+    "fields_added": ["interim_to_intent_ns", "intent_to_body_ns"],
+    "original_admission617_rows": 44,
+    "future_c_c_rows": 42,
+    "stockpair625_compatible": true,
+    "control618_or_criteria_modified": false,
+    "new_estimator": false,
+    "raw_timestamps_or_real_identifiers_exported": false
+  },
+  "upstream_binding_checks": [
+    "request RID, invocation and container IDs",
+    "sample position and capture digest",
+    "interim less than body.at less than body",
+    "clock brackets",
+    "continue, permission, send and admission identities"
+  ],
+  "attach_checks": [
+    "schema and fixed physical order",
+    "role and exact position sequence without shuffling",
+    "same load alias and one verified load for C/C",
+    "unchanged outer admission durations",
+    "intent components sum to permission",
+    "continue plus permission plus send equals admission"
+  ],
+  "future_c_c_contract": {
+    "schema": "admission617.c-c.v1",
+    "physical_order": "C0_then_C1",
+    "measured_per_block": 20,
+    "one_load_verified": true,
+    "positions": "0, 1, 2-21, 22-41",
+    "rows_per_single_c_load": 42,
+    "same_immutable_snapshot_required": true
+  },
+  "verification": {
+    "cctiming633_tests": {"passed": 5, "failed": 0},
+    "upstream_admission617_tests": {"passed": 10, "failed": 0},
+    "stockpair625_tests": {"passed": 7, "failed": 0},
+    "real_stockpair625_composition": "passed on synthetic augmented export",
+    "source_check": {"command": "python3 -B tools/neuroctl.py source-check", "passed": true}
+  },
+  "external_effects": {
+    "real_requests_or_user_data": false,
+    "site_or_hardware_accessed": false,
+    "production_or_admission_changed": false,
+    "dsh_used": false,
+    "goal_or_actions": false,
+    "joint_trial_condition_created": false
+  }
+}
