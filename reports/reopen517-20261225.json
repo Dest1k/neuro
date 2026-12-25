@@ -1,0 +1,30 @@
+{
+  "schema": "neuro.reopen517.result.v1",
+  "task": "NEURO-REOPEN517-20261225",
+  "source_event": "ASTRA-KIMI-NEURO-REOPEN517-20261225-R1",
+  "date": "2026-12-25",
+  "status": "completed",
+  "conclusion": {
+    "normal_yield_loses_opened": false,
+    "correction_required": false,
+    "release_hold_waits_for_async_stock_start": true,
+    "opened_recorded_only_after_successful_reopen_and_stock": true,
+    "marker_removal_or_unhold_ack_is_not_opened": true
+  },
+  "verification": {
+    "tests": {"passed": 5, "failed": 0},
+    "removed_request_pause_recovery_then_opened": "passed",
+    "missing_unhold_confirmation_rejected": "passed",
+    "miner_error_rejected": "passed",
+    "foreign_hold_rejected": "passed",
+    "owner_change_rejected": "passed",
+    "default_without_source": {"passed": 0, "skipped": 5, "failed": 0},
+    "management_commands_or_control_measurements": false
+  },
+  "external_effects": {
+    "real_requests_or_miner_control": false,
+    "stock_sources_modified": false,
+    "live_system_or_hardware": false,
+    "github_actions": false
+  }
+}
