@@ -41,3 +41,9 @@ C689 reached SRBMiner HOLD. The coordinator confirmed suspension, the old proces
 * C690 ended earlier, at direct-route verification, before stock HOLD. The 0.116 s restriction was removed. The independent resident confirmed stock service and four contexts, yielding to new demand. C690 does not settle the earlier timing hypothesis.
 
 The previous direct-route checker grouped several socket-pair and owner mismatches under one error. It cannot prove a particular foreign sender. A transition now permits bounded passive observation for up to six seconds within the same drain. The operation must obtain a fresh strict match before changing any direct-path rule. A persistent mismatch, a duplicate, a new admission or a deadline ends the trial. The local suite passed all 28 cases. The [independent refusal analysis](https://github.com/Dest1k/neuro/commit/67e50bd298b2b20abf26f38cf0d070665f222842) also confirmed that a refusal counter is not evidence of delivery.
+
+## Pause at C692
+
+C692 passed the TCP check. A 250 ms freshness check failed between recording the HOLD intent and calling the coordinator. Independent observation confirmed the same running SRBMiner process. The maximum measured duration of a full protection check was 367.697 ms. The record does not establish that the specific failing call took that long. The prepared change measures the age of the stock sample separately, after perimeter verification, and checks protection again immediately before HOLD. All 32 local checks passed. No further launch followed.
+
+The marker-to-release interval was 4.004 s. Both original service activations remained unchanged. The resident confirmed 200/200/401, four stock mining contexts and the end of recovery. No temporary ingress rule, experimental process or pending experiment remained. No Kraken execution or recall time on these builds has been established. Dest paused NEURO at this checkpoint. The next step is not scheduled.
