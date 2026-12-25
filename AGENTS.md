@@ -2,6 +2,29 @@
 
 ## Active program · NEURO / LIVE19 / SHARE235 · Dest · 25 December 2026
 
+**STOP659 amendment · Dest · 25 December 2026, 23:03 MSK**
+
+This decision overrides conflicting restrictions and permissions below.
+Astra alone may run autonomous, isolated four-GPU Kraken calibration with
+the same DeepSeek C loaded, including CALIBRATE662, PANEL657 and justified
+follow-ups. Prefer natural idle. Give all users including Dest the standard
+maintenance notice, temporarily restrict ingress, protect and finish accepted
+work, and hold and restore SRBMiner. Aim for 15–30 seconds of actual
+restriction per prepared probe. Keep inference priority, hardware protection
+and independently verified automatic return. End the experiment and restore
+service on any service problem. Do not retry unknown outcomes or repeat an
+unchanged failed test without a new testable hypothesis.
+
+No server or VM reboot, no stop, restart, replacement or switch of working
+inference or gateway. No OBS installation or concurrent generation trial.
+Only a separate explicit decision by Dest may lift those bans. Preserve
+the STOP for all former launches. No old slot, delayed launch or signal is
+authority. Separate preparation, execution, completion, recall and resource
+release times. Keep the 5 ms execution and recall targets. Report readiness
+and an OBS plan before any future change. Khan and Gigachad work in parallel,
+with Gigachad outside the measurement intervals. Sol remains in reserve.
+Publish results in NEURO. No GOAL or Actions.
+
 **STOP659 · Direct order from Dest · 25 December 2026, 21:12 MSK**
 
 Until Dest gives separate explicit permission, do not reboot the server or
