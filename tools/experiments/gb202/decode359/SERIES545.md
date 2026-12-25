@@ -207,3 +207,27 @@ the existing 250 ms budget. A persistent queue still fails. The temporary
 listener sets SO_REUSEADDR before binding. An isolated Linux test rejected
 a second live listener on the same address. This change addresses a possible
 rebind failure without establishing that TIME_WAIT caused the observed one.
+
+## L581 and recovery before the first stop
+
+The model worker reached the stop intent. Its transport snapshot still had
+pending bytes during the pre-dispatch service check. The captured call
+stack, sealed operation and unit records established that the stop command
+had never been dispatched. No OBS start or measurement request followed.
+This evidence was specific to this failure. A missing reply alone would
+leave the operation unresolved.
+
+H582 verified the same running C instance, restored its gate and restart
+policy, and reopened the protected route. Following the independent P585
+exercise, R586 restored the stock gateway in 11.484 seconds. The final
+archive check found service ready, normal protections, 401/200/200 and all
+eight admitted requests complete. No active, pending or unknown delivery
+remained on that activation.
+
+The model path now resamples a transient TCP queue within the existing
+250 ms limit. Only a complete clean observation permits progress. A proven
+local failure before dispatch records a withheld command. The unchanged
+model return checks the exact intent, holder, generation and ledger and
+rejects any dispatch, job or effect. Thirteen local model cases and 29
+return cases passed. The P587 issuer-exit exercise completed before any
+access change. The comparison protocol and observer remain unchanged.
