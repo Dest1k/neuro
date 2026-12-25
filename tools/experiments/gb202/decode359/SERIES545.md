@@ -177,3 +177,33 @@ P572 proved independent operation. R573 returned the stock gateway in
 149 admissions. After return, access checks produced 401, 200 and 200.
 The stock registry showed 4/4 completions and later 8/8 at archive, with
 zero unknown. Neither L561 nor L564 supplied any OBS performance samples.
+
+## Stage lineage and L577
+
+The original model and its stopped observer remained intact after the
+two-step gate recovery. P574 rejected the old creation key before allocation.
+The stored recipe includes the gate sequence. Its creation sequence was
+108 and the same model now held 110. The comparison with the creation
+receipt now checks that exact retained-owner transition, the original
+records and the independently confirmed return. Only the historical key
+uses 108. Live observations must agree on 110. No receipt was rewritten.
+P576 confirmed independent exit before release.
+
+L577 recorded a nonempty TCP queue during the last isolation check before
+HOLD. It issued no HOLD, model stop or generation request. The original C
+service reopened. During gateway recovery the temporary maintenance
+listener failed its readiness check after the route guard had been installed
+but before any mapping or exchange. The exception did not retain a socket
+error number. With the original workers gone and all four admissions
+completed, a dedicated withdrawal verified the exact guard and notice,
+removed them and verified service. P578 and R579 then returned the stock
+gateway in 11.790 seconds. A separate read confirmed the original model,
+unchanged protections, 401/200/200 and eight completions in eight admissions.
+The old observer remains in the created state. No performance sample exists
+for this attempt.
+
+Pending bytes now require a fresh complete transport observation within
+the existing 250 ms budget. A persistent queue still fails. The temporary
+listener sets SO_REUSEADDR before binding. An isolated Linux test rejected
+a second live listener on the same address. This change addresses a possible
+rebind failure without establishing that TIME_WAIT caused the observed one.
