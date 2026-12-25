@@ -1,0 +1,42 @@
+{
+  "schema": "neuro.method523.result.v1",
+  "task": "NEURO-METHOD523-20261225",
+  "source_event": "ASTRA-KIMI-NEURO-METHOD523-20261225-R1",
+  "date": "2026-12-25",
+  "status": "completed",
+  "design": {
+    "c_c_before_c_obs": true,
+    "measurements_per_arm": 20,
+    "after_warmup_under_load": true,
+    "balanced_ab_ba_order": true,
+    "matched_payload_recipe_cache_and_completion": true,
+    "outliers_removed": false,
+    "errors_or_incomplete_fail_screen": true,
+    "median_p95_and_worst_reported": true,
+    "p95": "nearest rank, no smoothing",
+    "paired_median_ratio_used": true,
+    "max_timing_ratio": 1.05,
+    "min_delivered_rate_ratio": 0.97,
+    "individual_itl_reconstructed": false
+  },
+  "separate_metrics": ["admission_ns", "ttfc_ns", "full_ns", "delivered_tps", "DSpark visible group gaps"],
+  "limitations": [
+    "pilot screen only, not p99 or capacity acceptance",
+    "C/C failure blocks causal attribution to OBS",
+    "one PAIR506 pair cannot separate observer and natural variation"
+  ],
+  "verification": {
+    "tests": {"passed": 5, "failed": 0},
+    "identical_c_c_and_finite_json": "passed",
+    "outlier_preserved": "passed",
+    "admission_ttfc_full_and_gap_p95_separate": "passed",
+    "threshold_error_and_incomplete_failures": "passed",
+    "mismatch_missing_data_and_unbalanced_order_rejected": "passed",
+    "source_check": {"command": "python3 -B tools/neuroctl.py source-check", "passed": true}
+  },
+  "external_effects": {
+    "live_requests_or_real_measurements": false,
+    "site_or_hardware_accessed": false,
+    "github_actions": false
+  }
+}
