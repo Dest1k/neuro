@@ -104,3 +104,33 @@ recorded outside the state machines without inputs or request content.
 The stopped observer, workload, comparison criteria and protocol are
 unchanged. P553 confirmed issuer exit before release. L547 contributes
 zero measurements to the comparison.
+
+## L554 and L557
+
+L554 confirmed automatic independent gateway recovery in the unchanged-model
+case. The series did not start. At the final pre-HOLD status check the
+controller rejected the miner state. No HOLD was issued. The independent
+resident recorded the reverse exchange and reopening. The original process,
+stock gateway and access checks were verified again, with all six admissions
+completed and zero unknown. A failed trial and a successful recovery are
+separate outcomes.
+
+Two subsequent reads showed a paused coordinator label with a busy backend
+and no current pause proof. The label can persist while the backend checks
+pause status again. An isolated run of the pinned code with that exact
+combination reproduced the refusal at the recorded line. The precise
+instantaneous state at refusal was not retained. The transport hypothesis
+from L547 is insufficient to explain L554. This combination now permits
+only a single request to stop the managed workload. It cannot certify
+release of resources. Success still requires the explicit response,
+inactive workload, stopped coordinator state, absence of residual mining
+contexts, consistent generation and all four board protections. Ten
+isolated tests of that change passed.
+
+P556 proved issuer loss before release. L557 stopped at the open registry
+check before any notification, gateway or model switch, or test request.
+The predicate combines a freshness bound with an empty registry. Its
+specific failing term was not logged. The untouched stock service was
+verified with 38 of 38 requests complete, and an active request was seen
+during a later check. Only the unused staged file was archived.
+Neither run produced a comparison sample.
