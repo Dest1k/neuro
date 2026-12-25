@@ -1306,3 +1306,49 @@ checks passed on local fixtures. To run the seven extra checks set
 `NEURO_STOCK_SOURCE` to the isolated stock module. They skip when it is
 absent. No experiment or deployment occurred in this verification.
 These cases cannot establish the cause of the earlier hardware incident.
+
+### L506 gateway return and candidate 520
+
+The model and gateway have separate outcomes. The saved four-GPU
+inference service was running on its normal restart policy. The observer
+had exited. The temporary gateway was still serving requests. Its original
+image was present and verified. The operation slot remains occupied.
+
+The gateway resident entered its return phase after the original issuer
+exited. The maintenance interval ran from 07:41:01 to 07:46:01 Moscow
+time on 25 December. The resident confirmed a closed gateway, zero active
+and pending entries and idle engine metrics. The next transport check
+failed before the final delivery check, route seal, return intent or image
+exchange. The guardian then reported the resident's nonzero exit at join.
+This does not identify any earlier exception in the model guardian.
+
+One assertion grouped the engine listener count, direct connection
+balance and bridge connection balance. The saved stack identifies the
+assertion. It contains no counters to distinguish those three conditions.
+A transient mismatch is plausible. The evidence cannot prove it.
+
+At 08:04 the temporary gateway returned 401 for unauthenticated model
+discovery and 200 for both authenticated health and model discovery.
+Its registry reported 69 admitted, 69 completed and zero active, pending
+or unknown. The coordinator was ready and both holds were clear.
+The expired marker and both operation tables remained. The three timed
+address sets had no live targets. These observations establish availability
+through the temporary gateway. The return-effect record is absent.
+
+The local fallback scheduled for 07:39 started at 08:03:02. The receipt
+was reconciled with the active turn. The cause of the delay is unknown.
+The resident had its own independent schedule.
+
+Candidate 520 reports distinct failures for the listener, direct balance,
+bridge balance and combined imbalance. Only the balance errors allow a
+fresh read of the transport snapshot under the same coverage. There are
+at most four reads, 25 ms apart, with a 250 ms budget to start a new
+read. The checks of engine activity, ownership and delivery stay mandatory.
+A persistent mismatch stops the return. The change issues no extra
+notice, model request, exchange, restart or release.
+
+All eight [isolated checks](test_idle520.py) and 36 prior recovery checks
+passed on the assembled candidate. The tests use simulated socket rows.
+Set `NEURO_RETURN520_FIXTURE` to the isolated candidate loader to run the
+eight checks. They skip without that fixture. The candidate has not been
+deployed. No new switch or reopening was issued during this review.
