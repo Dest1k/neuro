@@ -1,0 +1,82 @@
+{
+  "schema": "neuro.groupedge621.result.v1",
+  "task": "NEURO-GROUPEDGE621-20261225",
+  "source_event": "ASTRA-KIMI-NEURO-GROUPEDGE621-20261225-R1",
+  "date": "2026-12-25",
+  "status": "completed_offline",
+  "basis": {
+    "series545_commit": "1ada363",
+    "boundary_cumulative_tokens": [1, 7],
+    "client_pause_located": true,
+    "existing_client_evidence_identifies_generation_or_delivery": false,
+    "grouplag452_duplicated": false,
+    "join382_used_as_group_send_evidence": false
+  },
+  "existing_marks": {
+    "client_usage_samples_and_chunk_ns": "exact receive marks when groups 0 to 1 and 1 to 7 exist and usage agrees",
+    "r43_dspark_callback_runs": "first/last times and counts; exact request and cumulative group binding not generally retained",
+    "body_sent_ns": "not a per-group send mark",
+    "join382": "no tested shared dispatcher or per-group output-writer send evidence"
+  },
+  "required_per_group_marks": ["engine cumulative-group-ready", "output cumulative-group-sent", "client cumulative-group-received"],
+  "required_bindings": [
+    "unique event identity and one request ID/current generation on every mark",
+    "exact cumulative ranges 0 to 1 and 1 to 7 on every mark",
+    "common clock and bounded error on every timestamp",
+    "complete coverage with zero known gaps and losses",
+    "nominal engine, send and receive ordering"
+  ],
+  "formula": {
+    "visible": "R1 - R0",
+    "generation_side": "E1 - E0",
+    "emission_delay_delta": "(S1 - E1) - (S0 - E0)",
+    "transport_delay_delta": "(R1 - S1) - (R0 - S0)",
+    "identity": "visible = generation_side + emission_delay_delta + transport_delay_delta",
+    "errors": "conservative lower/upper interval arithmetic"
+  },
+  "rejections": [
+    "grouping or skip across cumulative token 7",
+    "missing or duplicate mark and reused event identity",
+    "request, generation, clock or source mismatch",
+    "unknown timestamp error or invalid event order",
+    "loss, gaps or incomplete coverage"
+  ],
+  "indistinguishability_example": {
+    "same_visible_gap_ns": 3003000,
+    "record_a_generation_side_ns": 3000000,
+    "record_b_generation_side_ns": 100000,
+    "same_client_receive_marks": true,
+    "cause_cannot_be_inferred_from_client_alone": true
+  },
+  "c_c_without_obs": {
+    "stock_c_only": true,
+    "use_control618_positions": true,
+    "record_six_marks_per_valid_response": true,
+    "missing_engine_or_send_means_unknown": true,
+    "existing_control618_thresholds_automatically_extended_to_components": false,
+    "obs_effect_established": false
+  },
+  "implementation": {
+    "module": "tools/experiments/gb202/groupedge621.py",
+    "test": "tools/experiments/gb202/test_groupedge621.py",
+    "synthetic_only": true,
+    "request_or_event_ids_returned": false,
+    "individual_token_itl_created": false,
+    "gpu_or_obs_causality_created": false
+  },
+  "verification": {
+    "tests": {"passed": 6, "failed": 0},
+    "exact_arithmetic_and_nonzero_error_bounds": "passed",
+    "indistinguishability_example": "passed",
+    "identity_grouping_loss_and_order_rejections": "passed",
+    "r43_and_dspark_without_obs": "passed",
+    "source_check": {"command": "python3 -B tools/neuroctl.py source-check", "passed": true}
+  },
+  "external_effects": {
+    "real_requests_or_user_data": false,
+    "site_or_hardware_accessed": false,
+    "production_or_admission_changed": false,
+    "dsh_used": false,
+    "goal_or_actions": false
+  }
+}
