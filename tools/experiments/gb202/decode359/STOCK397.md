@@ -1352,3 +1352,28 @@ passed on the assembled candidate. The tests use simulated socket rows.
 Set `NEURO_RETURN520_FIXTURE` to the isolated candidate loader to run the
 eight checks. They skip without that fixture. The candidate has not been
 deployed. No new switch or reopening was issued during this review.
+
+### Offline validation of expired address sets
+
+The [EXPIRED521 tests](https://github.com/Dest1k/neuro/commit/881c2fccfd6da06cf294f7488ebd6ada5ba415d5)
+passed on their original fixture. A separate replay found that an empty
+set could pass with an inconsistent timing record. The example allowed
+100 nanoseconds from application to the deadline for a 50 millisecond
+timeout. The original route requires the entire timeout to fit strictly
+before the deadline. The example also used an interface name as an IPv4
+target.
+
+The local validator now checks integer clock samples and converts the
+timeout to nanoseconds before comparing it with the remaining interval.
+Equality at the application deadline fails. Reading a consistent expired
+record at or after the deadline is allowed. All three expected targets
+must be IPv4 addresses. The original seven cases passed with corrected
+inputs, as did six [additional tests](test_expiry522.py). The corrected
+fixture uses a documentation address.
+
+The extra tests require the original isolated inputs in
+`NEURO_EXPIRED521_SOURCE`, the published test file in
+`NEURO_EXPIRED521_FIXTURE`, and the reviewed validator directory in
+`NEURO_EXPIRY522_SOURCE`. Without them the tests skip. Only synthetic
+records were checked. No live rule was inspected, changed or removed in
+this verification. The results do not certify gateway recovery.
