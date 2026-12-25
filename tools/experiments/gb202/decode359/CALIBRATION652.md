@@ -89,3 +89,24 @@ stamp refuses the attempt instead of repeating the cold path. No mining
 kernel is launched in this preparation. The attribute queries do not
 prove the absence of future CUDA first-use latency. Any hardware test
 requires the controlled, drained environment. This is not a change to C.
+
+## Service restored and further trials suspended
+
+The experiment had already ended and automatic recovery had started
+when Dest issued STOP659 at 21:12 MSK on 25 December. The original
+recovery process confirmed the return of C and the stock gateway.
+The recorded C response was delivered. The four inference workers were
+running, OBS had exited and the maintenance interval was clear. Read-only
+checks returned 200 for authorized health and model discovery and 401
+for unauthorized model discovery. No new generation was requested.
+
+The initial return check recorded zero unknown outcomes. During normal
+traffic after reopening, the gateway recorded one unknown outcome.
+The archive check stopped before moving the inactive image. The outcome
+remains unresolved. No request was replayed. A later snapshot showed
+56 completed requests, one active, none pending and the same one unknown.
+The local trial slot stays blocked. No trial or restart is queued.
+
+Only isolated preparation may continue under the
+[direct stop](../../../../AGENTS.md). Earlier hardware permissions cannot
+resume this program.
