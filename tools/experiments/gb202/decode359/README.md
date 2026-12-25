@@ -8,7 +8,7 @@ with a passive observer, phase data and measured overhead against clean C.
 After that comparison proceed directly to useful Kraken work during
 DeepSeek generation, subject to the existing service and hardware limits.
 Preserve the running C configuration, all
-hardware limits, data and access controls. Sol alone controls the site.
+hardware limits, data and access controls. Astra alone controls the site as of 25 December. Sol is in reserve.
 The existing mandate and independently tested recovery apply to each
 operation. A queue event, this kit and its tests confer no admission.
 See [stopped-C recovery](SAMEBOOT367.md) for the limit of the previous
@@ -103,7 +103,7 @@ pinned by [PAIR342](../window238/pair342.py) binds worker SHA-256
 This short-input run did not measure simultaneous decode or repeat the
 million-token workload.
 
-For a current decision use Sol's live readings by rank. Bind each sample to
+For a current decision use Astra's live readings by rank. Bind each sample to
 the running configuration, GPU, time, load, observer and miner state. Keep
 the open-service snapshot separate from the minima and maximum sampling gaps
 in each controlled phase. Apply the existing protections to the least free

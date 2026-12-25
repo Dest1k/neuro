@@ -508,7 +508,7 @@ start under the operator lock, check the exact Q activation and gateway
 images, give the standard notice and drain all accepted requests before
 the one return command. Missing acknowledgments cannot prove preservation.
 Never synthesize a model reply or race a model recovery already in progress.
-Sol is integrating this step. Live automatic return remains unverified.
+At this stage Sol was integrating this step. Live automatic return was still unverified.
 
 ### Withdrawal before publication of the trigger
 
@@ -900,8 +900,13 @@ in the original generation. No request or model launch was replayed.
 | First useful content after sending the body | 1,087.954 ms |
 | Last content after sending the body | 1,435.993 ms |
 | End of stream after sending the body | 1,503.375 ms |
-| Full client time including the initial handshake | 1,790.796 ms |
+| Full client time including the initial handshake | 1,790.715 ms |
 | Total maintenance interval through marker removal | 44 min 3.717 s |
+
+Client timestamps are truncated to whole microseconds. The 32 intervals
+between visible chunks had a nearest-rank p95 of 19.107 ms (rank 31)
+and a maximum of 28.545 ms. These describe one response. Per-chunk
+token counts were unavailable, so individual token gaps are unknown.
 
 The synthetic answer, completion accounting, profile checks and client
 exit passed. The original model and gateway were active with automatic
