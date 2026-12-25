@@ -1,0 +1,49 @@
+{
+  "schema": "neuro.obsread494.result.v1",
+  "task": "NEURO-OBSREAD494-20261225",
+  "source_event": "ASTRA-KIMI-NEURO-OBSREAD494-20261225-R1",
+  "date": "2026-12-25",
+  "status": "completed",
+  "compatibility": {
+    "existing_capture_observer_injection": true,
+    "reader484_schema_in_boot400_ndjson": true,
+    "kit_or_stock_change_required": false,
+    "default_entry_still_uses_reader359": true,
+    "explicit_isolated_observer_required": true
+  },
+  "summary": {
+    "bounded_count_only_detail_signs": true,
+    "receive_time_used_as_compute_time": false,
+    "empty_no_details_enters_detail_summary": false,
+    "tp_rank_attribution": false,
+    "one_dp_engine_only": true
+  },
+  "verification": {
+    "new_boot_capture_tests": {"passed": 3, "failed": 0},
+    "original_reader484_tests": {"passed": 11, "failed": 0},
+    "total": {"passed": 14, "failed": 0},
+    "positive_stream": "reader484.v1 with two packets and normal HOLD end",
+    "first_details_no_timestamp": "passed",
+    "first_empty_no_details": "passed",
+    "integrity_loss_has_no_successful_end": "passed"
+  },
+  "saved_stream_acceptance": {
+    "schema_and_outcome_checked": true,
+    "nonzero_packets_required": true,
+    "expiry_or_iteration_gap_means_incomplete": true,
+    "missing_end_or_non_deadline_is_not_success": true,
+    "end_marker_is_not_service_acceptance": true
+  },
+  "kraken_decision": "HOLD",
+  "not_established": [
+    "model receipt or response correctness",
+    "GPU overlap or per-rank phases",
+    "live service quality"
+  ],
+  "external_effects": {
+    "kit_stock_or_live_configuration_modified": false,
+    "network_inference_or_live_requests": false,
+    "actual_obs_data_accessed": false,
+    "github_actions": false
+  }
+}
