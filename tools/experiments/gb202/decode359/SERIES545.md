@@ -458,3 +458,28 @@ Adjacent compares second over first. Drift compares the last ten over the first 
 | After first group, actual | 1.1980 / 1.4378 / 0.8755–1.6280 | 0.9426 / 1.1799 / 0.6665–1.1799 | 1.0205 / 1.1415 / 0.8386–1.1415 |
 
 The final three rows are descriptive. The proxy uses 192 tokens from first text to completion. The actual rate uses the remaining tokens from the first to the last group. Group gaps do not establish token ITL. Fixed order limits causal attribution.
+
+### L611 admission timing and transport
+
+A read-only check of the sealed receipts split admission at the timestamp
+taken immediately before the durable send intent. All 20 warmed pairs
+remain in the calculation. Positive differences mean more time in OBS.
+The **means** of the paired differences add up. The medians do not.
+
+| Interval | C median, ms | OBS median, ms | Mean paired difference, ms | OBS slower out of 20 |
+| --- | ---: | ---: | ---: | ---: |
+| Client start to HTTP 100 | 2.080 | 2.006 | −0.0067 | 9 |
+| HTTP 100 to timestamp before intent | 863.064 | 935.928 | +59.1882 | 17 |
+| Timestamp before intent to body write start | 373.310 | 395.623 | +17.0409 | 16 |
+| Body write | 0.084 | 0.091 | +0.0079 | 14 |
+| Total admission | 1240.657 | 1328.029 | +76.2304 | 19 |
+
+Between HTTP 100 and body write start the mean excess was 76.2291 ms.
+The latter part includes the durable write, final checks, local IPC and
+scheduling. These receipts cannot separate those costs. The difference
+precedes generation of this response. The next comparison needs time
+boundaries inside the checks and a matched stock control. The original
+decision stands.
+
+The [separate SSH incident report](TRANSPORT616.md) covers the simultaneous
+loss of remote visibility. The guest continued the series independently.
