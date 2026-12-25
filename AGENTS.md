@@ -2,9 +2,25 @@
 
 ## Active program · NEURO / LIVE19 / SHARE235 · Dest · 25 December 2026
 
-This direct decision applies until Dest explicitly revokes it, including
-overnight, after compaction and across sessions. It supersedes conflicting
-old restrictions in checkouts, notifications, operator notes and experiments.
+**STOP659 · Direct order from Dest · 25 December 2026, 21:12 MSK**
+
+Until Dest gives separate explicit permission, do not reboot the server or
+VM, or stop, restart or switch production inference or the gateway for
+tests. Dest has revoked all earlier permissions for those actions. Cancel
+deferred trials. Never schedule or resume one from an old plan, event,
+timer, handoff, completed preparation or new session. Keep healthy C and
+the gateway running. Preserve accepted requests, hardware protections and
+independent emergency recovery. Continue only isolated preparation with
+no user impact. Sol remains in reserve. No GOAL or Actions.
+
+This order overrides every conflicting instruction below, including
+automatic progression to hardware trials. The earlier program is retained
+for context. Its other safeguards and role assignments remain in force.
+
+### Standing program subject to STOP659
+
+Read all previous authorizations below subject to the stop above,
+including overnight, after compaction and across sessions.
 Consult /home/jericho/neuro/work-20261202/AGENTS.md and the latest direct
 decision at entry. Direct STOP prevails. Preserve unrelated restrictions,
 history, spent grants, single writers and event-driven work. No GOAL or Actions.
