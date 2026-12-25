@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: MIT
+from dataclasses import replace
 import os
 from pathlib import Path
 import socket
@@ -56,10 +57,13 @@ class Writer:
         self.active = True
         self.sequence = 2
         self.calls = []
+        self.on_send = None
 
     def send(self, decision, *, retries):
         assert retries == 0
         self.calls.append((decision.permille, decision.release))
+        if self.on_send:
+            self.on_send(decision)
         self.sequence += 1
         return self.sequence
 
@@ -84,9 +88,18 @@ class Harness:
                              1, 1, 0, 1020 * MS, True)
         self.result = None
         self.pressure = True
-        self.bracket = (949 * MS, 999 * MS, 1001 * MS)
-        self.tap = TapPulse(self.publisher, self.feed, self.observe,
-                            self.stream, self.plan, max_clock_error_ns=100 * MS)
+        self.bracket = (951 * MS, 1001 * MS, 951 * MS + 2000)
+        self.errors = []
+        self.samples = []
+        self.tap = TapPulse(self.publisher, self.feed, self.observe, self.plan,
+                            on_error=self.errors.append, max_clock_error_ns=MS)
+        original_publish = self.publisher.publish
+
+        def checked_publish(sample, prepared, warm):
+            self.samples.append(sample)
+            return original_publish(sample, prepared, warm)
+
+        self.publisher.publish = checked_publish
         writer, self.reader = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
         writer.settimeout(1.0)
         self.writer = writer
@@ -95,7 +108,7 @@ class Harness:
 
     def observe(self):
         return (self.result, 1001 * MS, self.pressure, LINES, WARM,
-                self.gateway, self.safety, self.bracket)
+                self.gateway, self.safety, self.stream, self.bracket)
 
     def send(self, kind, stamp, count=None):
         self.emitter(kind, stamp, count)
@@ -119,21 +132,29 @@ class Pulse508Test(unittest.TestCase):
         h.send(b"S", 10 * MS)
         h.send(b"T", 900 * MS, 1)
         self.assertTrue(all(not writer.calls for writer in h.writers))
+        h.bracket = (951 * MS + 1000, 1001 * MS + 1000, 951 * MS + 3000)
+        h.stream = replace(h.stream, at_ns=998 * MS, progress_by_ns=1021 * MS)
         h.result = packet(1, kind="details:no_timestamp")
         h.send(b"T", 940 * MS, 2)
         self.assertTrue(all(not writer.calls for writer in h.writers))
-        h.result = packet(2, kind="empty:no_details")
-        h.send(b"T", 941 * MS, 3)
-        self.assertTrue(all(not writer.calls for writer in h.writers))
-        h.result = packet(2, sequence=4)
-        h.send(b"T", 945 * MS, 4)
+        h.bracket = (951 * MS + 2000, 1001 * MS + 2000, 951 * MS + 4000)
+        h.stream = replace(h.stream, at_ns=999 * MS, progress_by_ns=1022 * MS)
+        h.result = packet(2, sequence=3)
+        h.send(b"T", 945 * MS, 3)
         self.assertEqual([writer.calls for writer in h.writers], [[(1, False)]] * 4)
-        h.result = packet(3, sequence=5)
-        h.send(b"T", 946 * MS, 5)
+        self.assertEqual(len(h.samples), 1)
+        stream = h.samples[0].streams[0]
+        self.assertEqual(stream.worst_gap_ns, 40 * MS)
+        self.assertEqual(stream.at_ns, 999 * MS)
+        self.assertEqual(stream.progress_by_ns, 1022 * MS)
+        h.stream = replace(h.stream, at_ns=1000 * MS, progress_by_ns=1023 * MS)
+        h.result = packet(3, sequence=4)
+        h.send(b"T", 946 * MS, 4)
         h.send(b"Z", 950 * MS)
         self.assertEqual(h.capture.reason, "finished")
         self.assertEqual([writer.calls for writer in h.writers],
                          [[(1, False), (0, True)]] * 4)
+        self.assertEqual(len(h.samples), 1)
         self.assertEqual(h.closed, 0)
 
     def test_stale_snapshot_revokes_without_interrupting_finish(self):
@@ -161,7 +182,7 @@ class Pulse508Test(unittest.TestCase):
         h.send(b"S", 10 * MS)
         h.send(b"T", 900 * MS, 1)
         self.assertTrue(all(not writer.calls for writer in h.writers))
-        h.bracket = (949 * MS, 1100 * MS, 1000 * MS)
+        h.bracket = (1051 * MS, 1151 * MS, 1051 * MS + 2000)
         h.result = packet(1)
         h.send(b"T", 940 * MS, 2)
         self.assertEqual([writer.calls for writer in h.writers], [[(0, True)]] * 4)
@@ -180,6 +201,80 @@ class Pulse508Test(unittest.TestCase):
         h.send(b"S", 10 * MS)
         h.send(b"T", 999 * MS, 1)
         self.assertEqual([writer.calls for writer in h.writers], [[(0, True)]] * 4)
+
+    def test_incomplete_and_pressure_loss_after_publish_revokes(self):
+        h = self.harness()
+        h.result = packet(0, kind="details:no_timestamp")
+        h.send(b"S", 10 * MS)
+        h.send(b"T", 900 * MS, 1)
+        self.assertTrue(all(not writer.calls for writer in h.writers))
+        h.result = packet(1, kind="details:no_timestamp")
+        h.send(b"T", 940 * MS, 2)
+        h.result = packet(2, sequence=3)
+        h.send(b"T", 941 * MS, 3)
+        self.assertEqual([writer.calls for writer in h.writers], [[(1, False)]] * 4)
+        h.pressure = False
+        h.result = packet(3, kind="empty:no_details")
+        h.send(b"T", 942 * MS, 4)
+        self.assertEqual([writer.calls for writer in h.writers],
+                         [[(1, False), (0, True)]] * 4)
+        h.send(b"Z", 950 * MS)
+        self.assertEqual(h.capture.reason, "finished")
+
+    def test_stale_stream_or_progress_revokes(self):
+        for at_ns, progress in ((980 * MS, 1020 * MS), (990 * MS, 989 * MS)):
+            with self.subTest(at_ns=at_ns, progress=progress):
+                h = self.harness()
+                h.result = packet(0, prefill=True)
+                h.send(b"S", 10 * MS)
+                h.send(b"T", 900 * MS, 1)
+                h.result = packet(1, kind="details:no_timestamp")
+                h.send(b"T", 940 * MS, 2)
+                h.stream = replace(h.stream, at_ns=at_ns, progress_by_ns=progress)
+                h.result = packet(2, sequence=3)
+                h.send(b"T", 941 * MS, 3)
+                self.assertEqual([writer.calls for writer in h.writers], [[(0, True)]] * 4)
+
+    def test_publish_exception_is_reported_and_f_finishes(self):
+        h = self.harness()
+
+        def fail(decision):
+            if decision.permille:
+                raise OSError("synthetic publish failure")
+
+        h.writers[1].on_send = fail
+        h.result = packet(0, prefill=True)
+        h.send(b"S", 10 * MS)
+        h.send(b"T", 900 * MS, 1)
+        h.result = packet(1, kind="details:no_timestamp")
+        h.send(b"T", 940 * MS, 2)
+        h.result = packet(2, sequence=3)
+        h.send(b"T", 941 * MS, 3)
+        self.assertIn("publish", h.errors)
+        h.send(b"Z", 950 * MS)
+        self.assertEqual(h.capture.reason, "finished")
+
+    def test_revoke_exception_is_reported_and_f_finishes(self):
+        h = self.harness()
+
+        def fail(decision):
+            if not decision.permille:
+                raise OSError("synthetic revoke failure")
+
+        for writer in h.writers:
+            writer.on_send = fail
+        h.result = packet(0, prefill=True)
+        h.send(b"S", 10 * MS)
+        h.send(b"T", 900 * MS, 1)
+        h.result = packet(1, kind="details:no_timestamp")
+        h.send(b"T", 940 * MS, 2)
+        h.result = packet(2, sequence=3)
+        h.send(b"T", 941 * MS, 3)
+        h.result = packet(3, kind="empty:no_details")
+        h.send(b"T", 942 * MS, 4)
+        self.assertIn("revoke", h.errors)
+        h.send(b"Z", 950 * MS)
+        self.assertEqual(h.capture.reason, "finished")
 
     def test_pressure_failure_revokes(self):
         for pressure in (False, None, 1):

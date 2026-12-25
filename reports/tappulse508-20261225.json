@@ -2,6 +2,7 @@
   "schema": "neuro.tappulse508.result.v1",
   "task": "NEURO-TAPPULSE508-20261225",
   "source_event": "ASTRA-KIMI-NEURO-TAPPULSE508-20261225-R1",
+  "followup_event": "ASTRA-KIMI-NEURO-SINK509-20261225-R1",
   "date": "2026-12-25",
   "status": "completed",
   "integration": {
@@ -14,20 +15,25 @@
     "protocol_or_stock_source_changed": false
   },
   "clock_evidence": {
-    "operator_supplied_boot_monotonic_bracket": true,
+    "ordered_narrow_boot_reads_only": true,
     "bounded_bracket_width": true,
     "offsets_intersected_across_observations": true,
     "disjoint_domain_revokes": true,
-    "conservative_upper_bound_for_content": true,
-    "closed_content_gap_not_itl": true
+    "first_upper_bound": true,
+    "last_lower_bound_for_aging": true,
+    "real_max_adjacent_gap": true,
+    "fresh_stream_at_and_progress_per_observation": true
   },
   "verification": {
-    "new_tests": {"passed": 7, "failed": 0},
+    "new_tests": {"passed": 11, "failed": 0},
     "probe359_tests": {"passed": 9, "failed": 0},
     "publish359_tests": {"passed": 7, "failed": 0},
     "tap359_tests": {"passed": 4, "skipped": 1, "failed": 0},
-    "total_passing_checks": 27,
-    "default_new_tests": {"passed": 0, "skipped": 7, "failed": 0},
+    "total_passing_checks": 31,
+    "default_new_tests": {"passed": 0, "skipped": 11, "failed": 0},
+    "post_publish_incomplete_and_pressure_revoke": true,
+    "valid_repeat_returns_saved_proposal_without_publish": true,
+    "publish_revoke_exceptions_preserve_f": true,
     "source_check": {"command": "python3 -B tools/neuroctl.py source-check", "passed": true},
     "stale_generation_clock_and_pressure_failures": "revoke",
     "final_f_not_interrupted_by_sensor_failures": true

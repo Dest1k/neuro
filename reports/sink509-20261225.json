@@ -1,0 +1,51 @@
+{
+  "schema": "neuro.sink509.result.v1",
+  "task": "NEURO-SINK509-20261225",
+  "source_event": "ASTRA-KIMI-NEURO-SINK509-20261225-R1",
+  "related_event": "ASTRA-KIMI-NEURO-TAPPULSE508-20261225-R1",
+  "date": "2026-12-25",
+  "status": "completed",
+  "clock_bounds": {
+    "boottime_must_be_less_or_equal_to_monotonic": false,
+    "ordered_narrow_boot_reads_required": true,
+    "offsets_intersected": true,
+    "first_upper_bound_for_gateway_engine_order": true,
+    "last_lower_bound_for_aging": true,
+    "admission_extended_upward": false,
+    "real_max_adjacent_gap": true,
+    "disjoint_or_unproven_bounds_revoke": true
+  },
+  "fresh_stream": {
+    "at_ns_updated_per_observation": true,
+    "progress_by_ns_updated_per_observation": true,
+    "at_covers_latest_upper_content": true,
+    "progress_precedes_observation_rejected": true
+  },
+  "post_publish": {
+    "incomplete_packet_revokes": true,
+    "pressure_loss_revokes": true,
+    "valid_repeat_returns_saved_proposal_without_publish": true,
+    "second_grant": false
+  },
+  "failures": {
+    "publish_exception_reported_to_on_error": true,
+    "revoke_exception_reported_to_on_error": true,
+    "failure_field_set": true,
+    "final_f_interrupted": false
+  },
+  "verification": {
+    "new_tests": {"passed": 11, "failed": 0},
+    "probe359_tests": {"passed": 9, "failed": 0},
+    "publish359_tests": {"passed": 7, "failed": 0},
+    "tap359_tests": {"passed": 4, "skipped": 1, "failed": 0},
+    "total_passing_checks": 31,
+    "default_new_tests": {"passed": 0, "skipped": 11, "failed": 0},
+    "source_check": {"command": "python3 -B tools/neuroctl.py source-check", "passed": true},
+    "s_t1_t2_t3_with_updated_clocks": "passed"
+  },
+  "external_effects": {
+    "live_control_path_or_inference_network": false,
+    "stock_or_hardware_modified": false,
+    "github_actions": false
+  }
+}
