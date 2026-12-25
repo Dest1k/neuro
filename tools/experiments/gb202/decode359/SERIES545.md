@@ -353,3 +353,108 @@ after sending the body. Median completion was 1,293.286 ms and median full
 rate was 148.46 tokens/s. The median of per-response P95 visible group gaps
 was 12.903 ms. Client admission took a separate median 1,328.029 ms.
 These are unpaired values pending stock controls and the matched screens.
+
+## L611 complete, 25 December
+
+Both arms finished. The 44 distinct requests have 44 body, capture,
+acceptance and sample records. All 20 warmed pairs matched with 256
+cached tokens. All 20 OBS traces covered their response to EOF. The
+series is valid and fails the pilot thresholds. No concurrent mining
+is authorized by this result.
+
+Admission was 6.51% longer at the paired median. Of the 76.230 ms mean
+difference, 76.229 ms fell between HTTP 100 and body release, before any
+decode of that request. The paired median of the maximum visible group
+gap increased by 7.63%. The first group transition was longer in 18
+of 20 OBS positions. It produced 16 of the 20 OBS maxima and 5 of the
+20 C maxima. Adjacent C/C pairs failed two screens as well. A repeat
+must isolate control variance and admission overhead before attributing
+this difference to the logger. No outlier was removed.
+
+The independent resident restored C and the original gateway. A boolean
+summary recorded false because the successful model finish returns a
+string and the caller checks object identity with boolean true. The raw
+flag was retained. A fresh check reconciled the unique intent, effect,
+actual running C instance, stopped OBS, stock protection and all four
+boards. The access checks returned 401, 200 and 200. After the temporary
+image was archived, seven of seven new admissions were complete with
+zero pending, active or unknown. The spent slot was released.
+
+### Fixed order · OBS then C
+
+Positions 0 and 1 are the first request and warmup. Positions 2–21 are measured.
+
+| Check | Result | Failed checks |
+| --- | ---: | ---: |
+| Measurement | Pass | — |
+| C/C | Fail | Adjacent · After first text, proxy, tokens/s, Adjacent · Maximum group gap, ms |
+| OBS/C | Fail | Admission, ms, Maximum group gap, ms |
+| Combined | Fail | See individual checks |
+
+| Coverage and cache | Observed |
+| --- | ---: |
+| Covered OBS measurements | 20 / 20 |
+| Matched cache counts | 20 / 20 |
+| C measured cached token counts | 256 |
+| C cache miss positions | 0 |
+| OBS measured cached token counts | 256 |
+| OBS cache miss positions | 0 |
+| Cache mismatch positions | — |
+| Uncovered OBS positions | — |
+| Errors or incomplete requests | 0 |
+| Measured OBS callbacks · prefill | 20 |
+| Measured OBS callbacks · mixed | 0 |
+| Measured OBS callbacks · decode | 640 |
+
+| Context | C first | OBS first | C warmup | OBS warmup |
+| --- | ---: | ---: | ---: | ---: |
+| Cached tokens | 0 | 0 | 256 | 256 |
+| Visible groups | 33 | 33 | 33 | 33 |
+| Tokens in first group | 1 | 1 | 1 | 1 |
+| Admission, ms | 1294.907 | 1385.286 | 1164.785 | 1290.176 |
+| First text from send, ms | 1568.523 | 989.878 | 1107.109 | 1103.809 |
+| Completion from send, ms | 2124.318 | 1396.098 | 1465.207 | 1419.906 |
+| Full rate, tokens/s | 90.382 | 137.526 | 131.039 | 135.220 |
+| After first text, proxy, tokens/s | 345.451 | 472.649 | 536.165 | 607.408 |
+| Group gap P95, ms | 21.667 | 14.857 | 17.395 | 12.702 |
+| Maximum group gap, ms | 33.622 | 28.982 | 19.647 | 17.916 |
+| First text from start, ms | 2863.430 | 2375.164 | 2271.894 | 2393.985 |
+| Completion from start, ms | 3419.226 | 2781.385 | 2629.993 | 2710.082 |
+| After first group, actual, tokens/s | 356.767 | 570.161 | 539.823 | 612.622 |
+
+#### Measured arms
+
+P95 uses nearest rank. Parentheses give positions of extrema. All observations remain included.
+
+| Metric | C median | C P95 | C min – max | OBS median | OBS P95 | OBS min – max |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Admission, ms | 1240.657 | 1294.966 | 1207.116 (5) – 1331.428 (12) | 1328.029 | 1375.957 | 1260.895 (16) – 1390.280 (4) |
+| First text from send, ms | 1075.655 | 1182.532 | 814.051 (15) – 1349.130 (21) | 962.825 | 1072.077 | 810.236 (16) – 1082.842 (15) |
+| Completion from send, ms | 1459.148 | 1613.816 | 1217.981 (14) – 1697.490 (21) | 1293.286 | 1402.258 | 1106.004 (16) – 1406.522 (8) |
+| Full rate, tokens/s | 131.587 | 151.571 | 113.108 (21) – 157.638 (14) | 148.459 | 171.641 | 136.507 (8) – 173.598 (16) |
+| After first text, proxy, tokens/s | 495.111 | 568.617 | 378.184 (15) – 619.449 (17) | 582.431 | 651.834 | 490.661 (18) – 652.428 (3) |
+| Group gap P95, ms | 16.816 | 18.688 | 12.283 (17) – 21.047 (13) | 12.903 | 20.360 | 9.559 (16) – 21.908 (6) |
+| Maximum group gap, ms | 18.470 | 27.185 | 12.859 (17) – 27.429 (11) | 20.156 | 23.378 | 14.314 (11) – 23.737 (6) |
+| First text from start, ms | 2325.076 | 2436.985 | 2070.070 (15) – 2586.492 (21) | 2293.319 | 2401.383 | 2071.130 (16) – 2435.995 (15) |
+| Completion from start, ms | 2717.007 | 2863.585 | 2505.713 (7) – 2934.853 (21) | 2623.705 | 2736.611 | 2366.898 (16) – 2748.787 (15) |
+| After first group, actual, tokens/s | 512.758 | 572.784 | 380.192 (15) – 639.465 (17) | 590.117 | 656.617 | 495.900 (18) – 658.878 (3) |
+
+#### Paired ratios
+
+Each cell shows median / P95 / min–max. The design has 20 OBS/C pairs and 10 pairs per C/C check from the same C arm.
+Adjacent compares second over first. Drift compares the last ten over the first ten.
+
+| Metric | OBS/C | C/C adjacent | C/C drift |
+| --- | ---: | ---: | ---: |
+| Admission | 1.0651 / 1.1069 / 0.9959–1.1237 | 0.9762 / 1.0081 / 0.9552–1.0081 | 1.0005 / 1.0803 / 0.9798–1.0803 |
+| First text from send | 0.8797 / 1.1771 / 0.6924–1.3302 | 0.9669 / 1.1675 / 0.8392–1.1675 | 0.9320 / 1.2794 / 0.7933–1.2794 |
+| Completion from send | 0.8833 / 1.0559 / 0.7243–1.1220 | 1.0035 / 1.1448 / 0.8485–1.1448 | 0.9523 / 1.1695 / 0.8537–1.1695 |
+| Full rate | 1.1321 / 1.3490 / 0.8913–1.3806 | 0.9967 / 1.1786 / 0.8735–1.1786 | 1.0501 / 1.1714 / 0.8551–1.1714 |
+| After first text, proxy | 1.2218 / 1.4329 / 0.8960–1.6231 | 0.9288 / 1.1511 / 0.6681–1.1511 | 0.9922 / 1.1396 / 0.8380–1.1396 |
+| Group gap P95 | 0.8033 / 1.3187 / 0.5743–1.5889 | 1.0470 / 1.3595 / 0.7525–1.3595 | 0.9905 / 1.2221 / 0.7624–1.2221 |
+| Maximum group gap | 1.0763 / 1.4280 / 0.5218–1.5855 | 1.1199 / 1.5832 / 0.6309–1.5832 | 0.9101 / 1.1788 / 0.6613–1.1788 |
+| First text from start | 0.9782 / 1.0943 / 0.8630–1.1768 | 0.9607 / 1.0613 / 0.9231–1.0613 | 0.9833 / 1.1288 / 0.9175–1.1288 |
+| Completion from start | 0.9693 / 1.0663 / 0.8586–1.0788 | 0.9846 / 1.0738 / 0.9163–1.0738 | 0.9947 / 1.0917 / 0.9333–1.0917 |
+| After first group, actual | 1.1980 / 1.4378 / 0.8755–1.6280 | 0.9426 / 1.1799 / 0.6665–1.1799 | 1.0205 / 1.1415 / 0.8386–1.1415 |
+
+The final three rows are descriptive. The proxy uses 192 tokens from first text to completion. The actual rate uses the remaining tokens from the first to the last group. Group gaps do not establish token ITL. Fixed order limits causal attribution.
