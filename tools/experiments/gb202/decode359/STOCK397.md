@@ -1213,3 +1213,40 @@ for C and 556.653 for OBS. This diagnostic rate describes grouped client
 delivery. The full quality screen retains all 192 tokens and every pause.
 It still fails. One pair cannot establish a cause or individual token times.
 The [regression test](test_quality359.py) uses the recorded group boundaries.
+
+### RETURNEDGE512 and the observed return sequence
+
+The saved resident state showed an issuer exit at the first wait. The
+second wait still held the completion event and the original deadline.
+The event counter was zero. The model guardian was waiting to join the
+resident. The original source line of the failure before release is
+unknown. An early completion signal is a separate reproducible case.
+
+The [independent correction](https://github.com/Dest1k/neuro/commit/77c3bae75d3d995eecd26d57783fa968dd463068)
+passed its five isolated checks. It adds a directory watch to the second
+wait. The integrated candidate also reads the terminal record before
+acting on it. A writer can create an empty file before finishing its
+contents. The completion signal only wakes the reader. A complete outcome,
+the original recovery binding, exclusive ownership and the existing
+service checks remain necessary. On failure the guardian records the
+module and line of the first known decision site before joining the child.
+It omits paths, exception text and requests.
+
+The local candidate passed 11 notification and error checks plus 20
+promotion and recovery checks. A late opening record woke the resident
+with no completion signal. A partial write waited for close. Missing or
+conflicting outcomes, a changed recovery binding and a spent return
+intent all failed closed. The running operation kept its original code
+and timer. These results cover the local candidate only.
+
+### ALIGN515 · Frontend timing in the OBS leg
+
+The two brackets for monotonic time minus boot time overlapped. To
+retain the outer uncertainty, the replay used the combined limits of
+−773 to +2,027 ns. The prefill callback preceded first visible text by
+3.318539–3.321339 ms. The final timed decode callback preceded the last
+visible text by 1.889755–1.892555 ms. The untimed detail arrived after
+the last text. From the client completion marker to EOF, 70.014142 ms
+elapsed. These observations locate callback and delivery boundaries.
+They cannot attribute delay to the observer, identify individual tokens
+or establish GPU overlap.
