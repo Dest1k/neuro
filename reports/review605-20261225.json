@@ -1,0 +1,57 @@
+{
+  "schema": "neuro.review605.result.v1",
+  "task": "NEURO-REVIEW605-20261225",
+  "source_event": "ASTRA-KIMI-NEURO-REVIEW605-20261225-R1",
+  "date": "2026-12-25",
+  "status": "completed",
+  "scope": {
+    "attempts": ["L547", "L554", "L557", "L561", "L564", "L577", "L581", "L588", "L594"],
+    "separate_case": "L601",
+    "operator_code_executed": false,
+    "live_system_accessed": false
+  },
+  "findings": {
+    "valid_obs_performance_series_from_attempts": 0,
+    "cause_is_procedural_not_proven_obs_regression": true,
+    "recurrent_classes": [
+      "inconsistent freshness and state assumptions",
+      "wrong retained-C lifecycle expectation",
+      "first exception lost or masked",
+      "fixed attempts versus shared deadlines",
+      "historical unknown confused with current unsafe service"
+    ],
+    "l601_requires_history_preservation_without_forced_recovery": true
+  },
+  "architecture": {
+    "state_flow": ["OPEN_C", "NOTICE_CLOSED", "DRAINED", "HOLD", "OBS_RUNNING", "HOLD", "EXACT_C_RESTORED", "OPEN_C"],
+    "immutable_operation_context": true,
+    "journaled_once_no_replay": true,
+    "first_failure_before_join_or_recovery": true,
+    "one_coherent_fresh_evidence_bundle_per_boundary": true,
+    "shared_original_deadline_for_resamples": true,
+    "new_orchestrator_required": false,
+    "safe_to_retain_distinct_from_new_admission": true,
+    "measurement_eligibility_distinct_from_recovery": true,
+    "accepted_requests_delivered_and_exact_return_preserved": true,
+    "unknown_or_hardware_failure_stops_new_work": true
+  },
+  "current_convergence_preserved": [
+    "first-error location recording",
+    "durable terminal validation rather than eventfd alone",
+    "owner and deadline checks during miner start",
+    "fixed activation identity for the series",
+    "separate coverage, cache and screen checks without ITL"
+  ],
+  "verification": {
+    "method523_tests": {"passed": 5, "failed": 0},
+    "order535_tests": {"passed": 7, "failed": 0},
+    "cc548_tests": {"passed": 5, "failed": 0},
+    "total_public_calculator_tests": 17,
+    "production_source_modified": false
+  },
+  "external_effects": {
+    "operator_files_executed": false,
+    "site_or_secrets_accessed": false,
+    "github_actions": false
+  }
+}
