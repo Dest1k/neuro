@@ -327,3 +327,29 @@ P610 confirmed independent handling of issuer exit before closure, with
 C serving, all four board checks passing and no change in the unknown
 count. The two builds share the same 92 modules and the comparison
 protocol remains frozen. These checks yield no inference measurements.
+
+## L611 on TP4, observer arm
+
+The service stopped C and started OBS on the four devices after draining
+and clearing mining. The closed observer trace and all 22 OBS deliveries
+were verified independently of any result from the returning C arm.
+No measurement was removed. A monitoring connection failed during the
+run. The local supervisor and the protected record of delivered work
+survived. No control request or switch was resubmitted.
+
+| Position | Requests | Cached input tokens per request | Prefill callbacks | Decode callbacks |
+| --- | ---: | ---: | ---: | ---: |
+| First | 1 | 0 | 1 | 32 |
+| Warmup | 1 | 256 | 1 | 32 |
+| Measured | 20 | 256 | 20 | 640 |
+
+Each request also produced one untimed detail and one empty event.
+Neither is credited as a timed decode step. All 20 measured positions
+passed the frozen coverage check. Counts are engine callbacks. They
+cannot establish per-GPU overlap, token ITL or the cost of the observer.
+
+For the warmed OBS positions the median first useful text was 962.825 ms
+after sending the body. Median completion was 1,293.286 ms and median full
+rate was 148.46 tokens/s. The median of per-response P95 visible group gaps
+was 12.903 ms. Client admission took a separate median 1,328.029 ms.
+These are unpaired values pending stock controls and the matched screens.
