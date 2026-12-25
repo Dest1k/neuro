@@ -1,0 +1,38 @@
+{
+  "schema": "neuro.returnedge512.result.v1",
+  "task": "NEURO-RETURNEDGE512-20261225",
+  "source_event": "ASTRA-KIMI-NEURO-RETURNEDGE512-20261225-R1",
+  "date": "2026-12-25",
+  "status": "completed",
+  "root_cause": {
+    "eventfd_can_precede_durable_record": true,
+    "trigger_model_event_skipped_wait": true,
+    "late_opened_could_fail_before_join": true
+  },
+  "correction": {
+    "inotify_terminal_records": ["opened", "preserved", "orphan-obs"],
+    "eventfd_and_deadline_preserved": true,
+    "polling_or_spin_loops": false,
+    "signal_without_record_is_success": false,
+    "existing_record_returns_immediately": true,
+    "missing_record_times_out": true,
+    "first_error_recorded_before_join": "gw-first-error",
+    "join_exception_masks_original": false,
+    "operator415_or_c_return_modified": false
+  },
+  "verification": {
+    "tests": {"passed": 5, "failed": 0},
+    "late_opened_after_eventfd": "passed",
+    "preserved_and_orphan_terminal_types": "passed",
+    "missing_terminal_timeout": "passed",
+    "existing_terminal_immediate": "passed",
+    "first_error_before_join_and_original_preserved": "passed",
+    "default_without_source": {"passed": 0, "skipped": 5, "failed": 0},
+    "patch_dry_run_applies": true
+  },
+  "external_effects": {
+    "running_processes_or_live_systems_touched": false,
+    "stock_or_operator_files_modified": false,
+    "github_actions": false
+  }
+}
