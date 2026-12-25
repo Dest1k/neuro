@@ -1134,3 +1134,58 @@ gaps were 21.097 and 21.999 ms. Including admission, first text took
 The return log shows the observer stopped before the original C started.
 The run did not include mining. Per-GPU overlap cannot be inferred from
 engine callbacks or the list of GPU processes.
+
+### Matched result and service recovery
+
+Both serial controls used the same temporary gateway, input profile,
+content digest, 371 prompt tokens, zero cached tokens and 192 generated
+tokens. The original C ran second. Both clients finished with valid
+HTTP 200 responses and 33 useful text groups. The observer log closed
+successfully. **The service quality pilot failed.** The next overlapping
+workload stays on HOLD. [Paired delivery times](pair506.json) are
+relative to each client's own send event.
+
+| Metric | C | OBS |
+| --- | ---: | ---: |
+| Client start to first useful text | 2,212.683 ms | 2,572.314 ms |
+| Client start to finish | 2,540.067 ms | 2,986.115 ms |
+| Body sent to first text | 902.556 ms | 1,187.576 ms |
+| Body sent to EOF | 1,229.837 ms | 1,601.243 ms |
+| First to last useful text | 322.759 ms | 343.122 ms |
+| p95 gap across 32 adjacent groups | 14.571 ms | 21.097 ms |
+| Longest gap | 29.463 ms | 21.999 ms |
+| Delivered tokens per second over the full client interval | 75.589 | 64.298 |
+| Delivered tokens per second from body sent to EOF | 156.118 | 119.907 |
+
+The existing 5% latency and 97% rate screens failed on both timing
+boundaries. OBS took 446.048 ms longer end to end. The largest difference
+was 284.772 ms from response headers to first text. The interval between
+first and last text accounted for 20.363 ms. Admission accounted for
+74.611 ms and last text to EOF for 66.024 ms. This one ordered pair
+cannot isolate logger overhead from startup, process scheduling and
+transport variability. Group intervals do not establish token ITL.
+
+C resumed on all four devices after OBS exited. Both replies and the
+C service policy were confirmed before reopening stalled. The model
+guardian was waiting for its gateway child to exit. The child was
+waiting for a completion signal or the independent timer. The original
+exception location was still unavailable before the join. A separate
+read-only verification caught a nonempty TCP queue. It issued no release.
+The later verification required complete idle observations, both engine
+gauges, unchanged ownership, actual hardware protections and a drained
+registry. The operator then finished the remaining release once. No
+request, commit or model switch was repeated.
+
+The main notice lasted 2,471.974 seconds. At 05:39 MSK normal access
+and miner management were restored. Fresh checks confirmed the expected
+401, 200 and 200 responses, automatic restart policy and no unknown
+requests. The temporary gateway was still serving at verification.
+The original image was preserved for the existing resident to restore.
+The end-to-end return therefore required operator intervention.
+
+A local correction for the next run verifies an already committed C
+without promoting it twice. It bounds re-observation of transient TCP
+states, preserves all release checks and distinguishes the one unhold
+acknowledgement from asynchronous miner startup. Ten focused cases
+and ten existing recovery cases passed locally. This correction was
+not installed into the active operation.
