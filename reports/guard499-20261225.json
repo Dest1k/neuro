@@ -1,0 +1,45 @@
+{
+  "schema": "neuro.guard499.result.v1",
+  "task": "NEURO-GUARD499-20261225",
+  "source_event": "ASTRA-KIMI-NEURO-GUARD499-20261225-R1",
+  "date": "2026-12-25",
+  "status": "completed",
+  "post_before_first_content": {
+    "inevitably_breaks_guard": false,
+    "gateway_active_with_empty_local_active_accepted": true,
+    "gateway_active_with_single_local_active_accepted": true,
+    "completed_idle_accepted": true,
+    "registry_pending_rejected": true,
+    "local_queue_rejected": true,
+    "actual_runtime_pending_or_queue_established": false
+  },
+  "real_failures_preserved": [
+    "foreign or extra work",
+    "new unknown work",
+    "miner HOLD loss",
+    "hardware failure",
+    "service failure"
+  ],
+  "diagnostic_order": {
+    "failure_latched_before_final_result": true,
+    "failure_emitted_after_final_result": true,
+    "after_f_timestamp_is_exception_time": false,
+    "successful_response_clears_failure": false
+  },
+  "verification": {
+    "tests": {"passed": 6, "failed": 0},
+    "code_zero_and_192_tokens_with_delivery_guard_false_reproduced": true,
+    "final_then_guard_exception_then_client_ok": true,
+    "stock_source_modified": false
+  },
+  "required_discriminating_observation": [
+    "same-boundary gateway counters and local active, queued and unknown fields",
+    "HOLD and running-service state",
+    "saved failure ordering relative to final and client_ok"
+  ],
+  "external_effects": {
+    "live_configuration_or_hardware_modified": false,
+    "live_requests_or_telemetry_accessed": false,
+    "github_actions": false
+  }
+}
