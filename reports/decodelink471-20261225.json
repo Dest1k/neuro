@@ -1,0 +1,61 @@
+{
+  "schema": "neuro.decodelink471.result.v1",
+  "task": "NEURO-DECODELINK471-20261225",
+  "source_event": "ASTRA-KIMI-NEURO-DECODELINK471-20261225-R1",
+  "date": "2026-12-25",
+  "status": "completed",
+  "gap": "probe359 and publish359 existed, but this branch lacked the native preprepared single-attempt decode worker",
+  "implementation": {
+    "reused_commit": "09cef76",
+    "new_controller_or_orchestrator": false,
+    "native_files_byte_identical_to_reviewed_source": true,
+    "compile_time_gate": "NEURO_DECODE_ONCE=1",
+    "normal_build_behavior_changed": false,
+    "duty_permille": 1,
+    "entry_budget_ms": 5,
+    "process_single_use": true,
+    "warm_hold_and_nprep_required": true,
+    "final_admission_and_callback_recheck": true,
+    "hold_eof_or_expiry_fails_closed": true,
+    "stock_launch_modified": false
+  },
+  "verification": {
+    "pinned_proof_build_passed": true,
+    "native_pulse_cases": {"passed": 20, "failed": 0},
+    "engine_single_pulse_checks": {"passed": 42, "failed": 0},
+    "engine_stop_at_preparation_checks": {"passed": 24, "failed": 0},
+    "ordinary_regressions": {
+      "neuro_inference_gate": "passed",
+      "neuro_miner_engine": "passed",
+      "failed": 0
+    },
+    "source_check": {"command": "python3 -B tools/neuroctl.py source-check", "passed": true},
+    "cuda_execution": false,
+    "actual_obs_records_accessed": false
+  },
+  "safety_boundary": {
+    "publisher_revoke_preserved": true,
+    "external_armed_completion_bound_required": true,
+    "existing_independent_return_replaced": false,
+    "live_independent_return_verified_here": false,
+    "entry_limit_stops_running_cuda_kernel": false
+  },
+  "required_obs_q_inputs": [
+    "complete ordered per-rank NPREP1, NDRAIN2, NRESUME1 and pipe-closure evidence with original logs and command journals",
+    "one monotonic time domain with expiry and shutdown boundaries",
+    "earliest revocation cause and per-rank grant and HOLD send, observation, ACK and completion times",
+    "matched client request, confirmed body write, first useful content, grouped samples, final delivery, errors and cache comparability",
+    "private worker, build, operation and device bindings plus protection and independent-return outcomes"
+  ],
+  "not_established": [
+    "live service quality or GPU overlap",
+    "individual-token ITL",
+    "independent post-entry CUDA completion bound",
+    "live independent recovery"
+  ],
+  "external_effects": {
+    "live_configuration_or_hardware_modified": false,
+    "live_requests_or_services": false,
+    "github_actions": false
+  }
+}

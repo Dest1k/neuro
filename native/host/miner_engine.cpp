@@ -167,6 +167,11 @@ AttemptOutcome outcome_of(Status status) {
 void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTransport& pool,
                const Compute& compute, const EngineOptions& options, std::atomic<bool>& stop,
                EngineStats& stats) {
+#if defined(NEURO_DECODE_ONCE) && NEURO_DECODE_ONCE
+    if (!options.gate || !options.gate->reports_drains() || !compute ||
+        options.scan_batch || options.max_attempts != 0 || options.timing)
+        throw std::invalid_argument("single decode attempt needs synchronous drain and stop");
+#endif
     if (options.result_queue_cap < 1) throw std::invalid_argument("result queue cap");
     if (options.proof_worker) {
         if (!options.gate || !compute || options.scan_batch)
@@ -218,7 +223,13 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
     std::thread compute_thread([&] {
         auto* const profile = options.timing;
         std::uint64_t aligned = 0;
+#if defined(NEURO_DECODE_ONCE) && NEURO_DECODE_ONCE
+        bool preparation_spent = false, pulse_ready = false;
+#endif
         const std::function<bool()> allow_launch = [&] {
+#if defined(NEURO_DECODE_ONCE) && NEURO_DECODE_ONCE
+            if (!pulse_ready) return false;
+#endif
             if (profile) profile->mark(AttemptProfile::ready);
             return !stop.load() &&
                    (!options.gate || options.gate->admit_prepared(profile ? &profile->read_ns : nullptr));
@@ -227,7 +238,9 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
             std::unique_ptr<ProofWorker> proofs;
             if (options.proof_worker)
                 proofs = std::make_unique<ProofWorker>([gate = options.gate]{ gate->service_proof(); });
-#if defined(NEURO_BTENGINE57) && NEURO_BTENGINE57 == 1
+#if defined(NEURO_DECODE_ONCE) && NEURO_DECODE_ONCE
+            constexpr bool direct_gate_control = true;
+#elif defined(NEURO_BTENGINE57) && NEURO_BTENGINE57 == 1
             const bool direct_gate_control = !proofs && options.gate && options.gate->reports_drains() &&
                                              options.defer_a_noise && !profile && !options.scan_batch;
 #else
@@ -247,6 +260,15 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
                     }
                 };
             }
+#if defined(NEURO_DECODE_ONCE) && NEURO_DECODE_ONCE
+            // No compute lease, job, ledger or queue lock spans this wait.
+            // The coordinator checks the ticket again on return.
+            proof_timing = [&](Stage stage, const Ticket&) {
+                if (stage == Stage::before_compute && !stop.load() &&
+                    !compute_suspended() && options.gate->signal_prepared())
+                    pulse_ready = options.gate->wait(stop);
+            };
+#endif
             // Admission is rechecked after preparation. Start accounting
             // there so slow CPU setup or disk I/O cannot consume a grant.
             Compute paced;
@@ -275,7 +297,16 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
                     continue;
                 }
                 if (profile) profile->mark(AttemptProfile::start);
+#if defined(NEURO_DECODE_ONCE) && NEURO_DECODE_ONCE
+                // Keep servicing HOLD after the attempt until supervisor stop.
+                if (preparation_spent || !options.gate->warm_hold()) {
+                    options.gate->service_control();
+                    std::this_thread::sleep_until(work_deadline(Milliseconds(3)));
+                    continue;
+                }
+#else
                 if (options.gate && !options.gate->wait(stop)) break;
+#endif
                 if (profile) profile->mark(AttemptProfile::granted);
                 Ticket ticket;
                 {
@@ -315,7 +346,12 @@ void run_miner(Coordinator& coordinator, MinerLedger& ledger, wire::PoolTranspor
                     }
                 }
                 if (!coordinator.current(ticket) || compute_suspended() || stop.load() ||
+#if defined(NEURO_DECODE_ONCE) && NEURO_DECODE_ONCE
+                    !options.gate->warm_hold()) continue;
+                preparation_spent = true;
+#else
                     (options.gate && !options.gate->permitted(rollover && options.reserve_group))) continue;
+#endif
                 try {
                     if (rollover) coordinator.open_series(ticket);
                     else if (ticket.generation != aligned && plan.index > 0)

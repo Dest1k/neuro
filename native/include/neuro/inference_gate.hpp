@@ -9,8 +9,18 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#if defined(NEURO_DECODE_ONCE) && NEURO_DECODE_ONCE
+#include <exception>
+#endif
 
 namespace neuro::host {
+
+#if defined(NEURO_DECODE_ONCE) && NEURO_DECODE_ONCE
+// Only before the controlled callback has begun. Never hide backend errors.
+struct PulseCancelled final : std::exception {
+    const char* what() const noexcept override { return "decode pulse revoked before callback"; }
+};
+#endif
 
 // Console and compute threads share one stream when drain events are enabled.
 bool write_progress_line(std::ostream& out, const std::string& line);
@@ -60,6 +70,11 @@ public:
     InferenceGate& operator=(const InferenceGate&) = delete;
     // Compute thread only. No pool, queue or ledger lock during a wait.
     bool wait(const std::atomic<bool>& stop);
+#if defined(NEURO_DECODE_ONCE) && NEURO_DECODE_ONCE
+    // CPU panel only. Neither method admits compute or owns a ComputeLease.
+    bool warm_hold();
+    bool signal_prepared();
+#endif
     bool permitted();
     // Force a refresh once after a durable rollover without stamping admission.
     bool permitted(bool force_refresh);

@@ -32,6 +32,17 @@ constexpr auto interval = milliseconds(3);
 constexpr std::int64_t ttl_ms = 350;
 std::mutex progress_output;
 
+#if defined(NEURO_DECODE_ONCE) && NEURO_DECODE_ONCE
+#ifndef __linux__
+#error "NEURO_DECODE_ONCE requires the Linux synchronous pipe worker"
+#endif
+// One worker process per rank. Never reset this on gate reconstruction.
+// The first positive record reserves the only opportunity, even if stale,
+// superseded before admission, or a protocol mismatch. No GRANT renewal.
+std::atomic<bool> pulse_reserved{false};
+constexpr std::int64_t pulse_ms = 5;
+#endif
+
 bool write_locked(std::ostream& out, const std::string& line) {
     out << line << '\n' << std::flush;
     return bool(out);
@@ -103,6 +114,23 @@ class PermitPipe {
     std::int64_t seq = 0, timestamp = 0;
     bool broken = false;
 
+#if defined(NEURO_DECODE_ONCE) && NEURO_DECODE_ONCE
+    steady_clock::time_point held_until{}, pulse_until{};
+    bool prepared = false, consumed = false;
+
+    void observe_positive(const Record& record) {
+        pulse_until = {};
+        if (pulse_reserved.exchange(true) || !prepared || record.duty != 1) return;
+        // NIF1 is stamped in wall milliseconds. Subtract a full tick for
+        // truncation, then pin the remaining interval to the first read.
+        // The preceding acknowledged HOLD must still cover admission.
+        const auto age = received_wall - record.ts;
+        if (age < 0 || age >= pulse_ms - 1) return;
+        pulse_until = std::min(held_until, steady_clock::time_point(
+            milliseconds(received_steady + pulse_ms - 1 - age)));
+    }
+#endif
+
     void stamp_read() {
         received_steady = duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
         received_wall = duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count();
@@ -153,6 +181,51 @@ public:
 
     bool failed() const noexcept { return broken; }
     void discard() { last.clear(); }
+
+#if defined(NEURO_DECODE_ONCE) && NEURO_DECODE_ONCE
+    void acknowledged(std::int64_t expiry_ms) {
+        // A GRANT already buffered with this HOLD cannot reflect its ACK.
+        held_until = queued.empty() ? steady_clock::time_point(milliseconds(expiry_ms))
+                                    : steady_clock::time_point{};
+        pulse_until = {};
+    }
+
+    void invalidate_preparation(steady_clock::time_point now, Grant sample) {
+        if (prepared && (sample.release || sample.permille < 0 || now >= held_until))
+            pulse_reserved.store(true);
+    }
+
+    bool warm() const {
+        return !broken && !pulse_reserved.load() && steady_clock::now() < held_until;
+    }
+
+    bool mark_prepared() {
+        pollfd watch{fd, POLLIN, 0};
+        if (prepared || !queued.empty() || ::poll(&watch, 1, 0) != 0 || !warm())
+            return false;
+        prepared = true;
+        return true;
+    }
+
+    bool candidate() const {
+        return !consumed && steady_clock::now() < pulse_until;
+    }
+
+    bool consume() {
+        if (!candidate()) return false;
+        consumed = true; // cancellation after admission still spends the pulse
+        return true;
+    }
+
+    bool enter_once() {
+        // A ticket recheck separates final admission from callback entry.
+        // Fail closed on intervening data, EOF or loss of the time budget.
+        const auto limit = std::exchange(pulse_until, steady_clock::time_point{});
+        pollfd watch{fd, POLLIN, 0};
+        return consumed && !broken && queued.empty() && ::poll(&watch, 1, 0) == 0
+               && steady_clock::now() < limit;
+    }
+#endif
 
     // A scheduling hint only. Leave validation, deadlines and consumption
     // to read_latest on the next visit by the sole issuer.
@@ -247,7 +320,11 @@ public:
                 const int n = receive(buffer, remaining);
                 if (n < 0 || n >= remaining) return lost();
                 if (!n) return last;
+#if defined(NEURO_DECODE_ONCE) && NEURO_DECODE_ONCE
+                stamp_read();
+#else
                 if (proof) stamp_read();
+#endif
                 remaining -= n;
                 queued.assign(buffer, n);
                 if (queued.back() != '\n') return lost();
@@ -258,6 +335,10 @@ public:
             queued.erase(0, nl + 1);
             Record record;
             if (!valid_next(line, record, seq, timestamp)) return lost();
+#if defined(NEURO_DECODE_ONCE) && NEURO_DECODE_ONCE
+            // Inspect every record, including grants hidden by a later one.
+            if (record.duty) observe_positive(record);
+#endif
             if (proof) {
                 auto& timer = previews[record.seq % previews.size()];
                 if (!start_timer(timer, line, record)) return lost();
@@ -323,6 +404,10 @@ InferenceGate::InferenceGate(std::filesystem::path file, std::atomic<int>& state
                              const std::atomic<std::uint64_t>* tiles, std::string generation)
     : path(std::move(file)), status(state), reclaim(drop), events(drain_events),
       drain_tiles(tiles), worker_generation(std::move(generation)) {
+#if defined(NEURO_DECODE_ONCE) && NEURO_DECODE_ONCE
+    if (!events || pipe_fd < 0 || !tiles)
+        throw std::invalid_argument("single decode attempt requires NDRAIN2 on a private pipe");
+#endif
     if (drain_tiles || !worker_generation.empty()) {
         if (!drain_tiles || !events || pipe_fd < 0 || worker_generation.size() != 32 ||
             worker_generation.find_first_not_of("0123456789abcdef") != std::string::npos)
@@ -452,6 +537,12 @@ void InferenceGate::refresh(Clock::time_point now, std::int64_t* read_ns) {
     if (pipe && grant.permille < 0) pipe->discard();
     report_closure();
     const bool new_hold = events && grant.permille == 0 && (captured || heartbeat.sequence() != previous);
+#if defined(NEURO_DECODE_ONCE) && NEURO_DECODE_ONCE
+    pipe->invalidate_preparation(now, grant);
+    // A denied GRANT closes local admission but must never forge a HOLD ACK.
+    if (grant.permille > 0 && (grant.permille != 1 || !pipe->candidate()))
+        grant = {0, false};
+#endif
     const auto seen = captured ? captured : new_hold ? ns(Clock::now()) : 0;
     pacing.update(now, grant.permille);
     poll = now + interval;
@@ -510,6 +601,9 @@ void InferenceGate::refresh(Clock::time_point now, std::int64_t* read_ns) {
             if (drain_tiles) line += " " + std::to_string(completed) + " " + worker_generation;
             if (!write_locked(*events, line))
                 throw std::runtime_error("drain event write failed");
+#if defined(NEURO_DECODE_ONCE) && NEURO_DECODE_ONCE
+            pipe->acknowledged(heartbeat.expiry_ms());
+#endif
             // The next HOLD may already have been read during proof.
             // Avoid a full polling interval between ordered acknowledgements.
             if (proof_mode && pipe->buffered_hold()) poll = {};
@@ -539,12 +633,40 @@ void InferenceGate::service_control() {
     refresh(Clock::now());
 }
 
+#if defined(NEURO_DECODE_ONCE) && NEURO_DECODE_ONCE
+bool InferenceGate::warm_hold() {
+    if (current.submit || lost_pending) return false;
+    poll = {};
+    refresh(Clock::now());
+    return grant.permille == 0 && !grant.release && pipe->warm();
+}
+
+bool InferenceGate::signal_prepared() {
+    if (!warm_hold()) return false;
+    const std::lock_guard<std::mutex> lock(progress_output);
+    if (!pipe->mark_prepared()) return false;
+    try {
+        if (!write_locked(*events, "NPREP1 " + std::to_string(heartbeat.sequence()) +
+                          " " + std::to_string(ns(Clock::now())) + " " + worker_generation))
+            throw std::runtime_error("CPU preparation event write failed");
+    } catch (...) {
+        pulse_reserved.store(true);
+        throw;
+    }
+    poll = {};
+    return true;
+}
+#endif
+
 bool InferenceGate::permitted() {
     return permitted(false);
 }
 
 bool InferenceGate::permitted(bool force_refresh) {
     if (proof_mode && (current.submit || lost_pending)) return false;
+#if defined(NEURO_DECODE_ONCE) && NEURO_DECODE_ONCE
+    force_refresh = true; // check for revocation before preparing work
+#endif
     if (force_refresh) poll = {};
     service_control();
     return grant.permille > 0;
@@ -557,11 +679,25 @@ bool InferenceGate::admit_prepared(std::int64_t* read_ns) {
     poll = {};
     refresh(Clock::now(), read_ns);
     if (grant.permille <= 0) return false;
+#if defined(NEURO_DECODE_ONCE) && NEURO_DECODE_ONCE
+    poll = {}; // never return a cached positive grant after admission
+    if (!pipe->consume()) return false;
+#endif
     if (events) current.admitted = ns(Clock::now());
     return true;
 }
 
 steady_clock::time_point InferenceGate::begin_compute() {
+#if defined(NEURO_DECODE_ONCE) && NEURO_DECODE_ONCE
+    if (!current.admitted || current.submit || grant.permille != 1)
+        throw std::logic_error("single decode attempt requires fresh admission");
+    if (!pipe->enter_once()) {
+        status.store(-1);
+        current = {};
+        pending_resume = 0;
+        throw PulseCancelled{};
+    }
+#endif
     const auto begin = Clock::now();
     if (events) current.submit = ns(begin); // Host proxy, not a CUDA kernel timestamp.
     return begin;
