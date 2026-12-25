@@ -1,0 +1,144 @@
+--- a/native/include/neuro/miner_engine.hpp
++++ b/native/include/neuro/miner_engine.hpp
+@@ -19,6 +19,9 @@
+
+ struct EngineOptions {
+     InferenceGate* gate = nullptr;
++#if defined(NEURO_WARM624)
++    std::function<void(const fullk::Shape&)> prepare_device;
++#endif
+     fullk::Shape shape{1024, 1024};
+     int max_attempts = 0; // 0 runs until stop
+     int recv_timeout_ms = 50;
+--- a/native/include/neuro/mining_cuda.hpp
++++ b/native/include/neuro/mining_cuda.hpp
+@@ -64,6 +64,9 @@
+ // Exclusive executable only, between synchronous attempts on its sole GPU
+ // worker. Never use inside an application sharing this CUDA context.
+ void reclaim_idle_cuda_context();
++#if defined(NEURO_WARM624)
++void prepare_compact_device(const fullk::Shape& shape, int device);
++#endif
+ int cuda_device_count();
+ std::string cuda_device_name(int device);
+ std::string cuda_pci_bus(int device);
+--- a/native/host/miner_engine.cpp
++++ b/native/host/miner_engine.cpp
+@@ -263,10 +263,19 @@
+ #if defined(NEURO_DECODE_ONCE) && NEURO_DECODE_ONCE
+             // No compute lease, job, ledger or queue lock spans this wait.
+             // The coordinator checks the ticket again on return.
+-            proof_timing = [&](Stage stage, const Ticket&) {
+-                if (stage == Stage::before_compute && !stop.load() &&
+-                    !compute_suspended() && options.gate->signal_prepared())
+-                    pulse_ready = options.gate->wait(stop);
++            proof_timing = [&](Stage stage, const Ticket& ticket) {
++                if (stage != Stage::before_compute || stop.load() || compute_suspended()) return;
++#if defined(NEURO_WARM624)
++                {
++                    // Exclude the existing suspend/reclaim hook only while
++                    // allocating. No lease spans NPREP1 or the grant wait.
++                    ComputeLease resources(true);
++                    if (!resources || !coordinator.current(ticket) || !options.gate->warm_hold()) return;
++                    options.prepare_device(ticket.job->shape);
++                }
++                if (stop.load() || compute_suspended() || !coordinator.current(ticket)) return;
++#endif
++                if (options.gate->signal_prepared()) pulse_ready = options.gate->wait(stop);
+             };
+ #endif
+             // Admission is rechecked after preparation. Start accounting
+--- a/native/cuda/mining_cuda.cu
++++ b/native/cuda/mining_cuda.cu
+@@ -689,6 +689,21 @@
+     return read_jackpot_index(resident, tiles, seed, bound);
+ }
+
++#if defined(NEURO_WARM624)
++// Allocation only. The first compact deferred panel has a nonempty
++// mutation_rows list. Keep the stream, but never set an upload stamp.
++void prepare_compact_device(const fullk::Shape& shape, int device) {
++    if (device != 0 || shape.rows != 1536 || shape.cols != 5120)
++        throw std::invalid_argument("expected the isolated compact fixture");
++    std::lock_guard<std::mutex> lock(cache().mutex);
++    select_device(device);
++    ensure_resident(cache().resident, device, shape,
++                    static_cast<std::size_t>(shape.rows) * fullk::inner,
++                    static_cast<std::size_t>(shape.cols) * fullk::inner,
++                    fullk::transcript_words(shape), 0, true);
++}
++#endif
++
+ void reclaim_idle_cuda_context() {
+     // All work in this standalone worker has already synchronized. Clear
+     // every cached pointer, stream and stamp before dropping its context.
+--- a/tools/experiments/gb202/decode359/once359.cmake
++++ b/tools/experiments/gb202/decode359/once359.cmake
+@@ -9,6 +9,12 @@
+   endif()
+   target_compile_definitions(neuro_miner_engine PUBLIC NEURO_DECODE_ONCE=1)
+   target_compile_definitions(neuro_mining_job PRIVATE NEURO_DECODE_ONCE=1)
++  if(NEURO_WARM624)
++    target_compile_definitions(neuro_miner_engine PUBLIC NEURO_WARM624=1)
++    if(NEURO_ENABLE_CUDA)
++      target_compile_definitions(neuro_mining_cuda PRIVATE NEURO_WARM624=1)
++    endif()
++  endif()
+   if(NEURO_ENABLE_CUDA)
+     if(NOT TARGET live19_miner)
+       message(FATAL_ERROR "decode359 requires the isolated LIVE19 entry")
+--- a/tools/experiments/gb202/decode359/engine_once_test.cpp
++++ b/tools/experiments/gb202/decode359/engine_once_test.cpp
+@@ -90,6 +90,17 @@
+     const auto tiles = neuro::fullk::tile_count(opt.shape);
+     std::atomic<bool> stop{false};
+     std::atomic<int> calls{0};
++#if defined(NEURO_WARM624)
++    std::atomic<int> warm_calls{0};
++    std::atomic<std::int64_t> warm_at{0};
++    std::atomic<bool> shape_ok{false}, before_work{false};
++    opt.prepare_device = [&](const auto& shape) {
++        shape_ok = shape.rows == opt.shape.rows && shape.cols == opt.shape.cols;
++        before_work = !calls && !stats.attempts && !stats.tiles;
++        ++warm_calls;
++        warm_at = tick();
++    };
++#endif
+     std::atomic<std::int64_t> entered{0};
+     Compute compute = [&](const neuro::fullk::Input& input) {
+         entered = tick();
+@@ -107,12 +118,20 @@
+     require(wait_until([&] { return stats.jobs == 1; }, 1000), "scripted job not delivered");
+     require(!calls && !stats.attempts && !stats.tiles &&
+             report_field(ledger.report_json(), "once359", "next") == -1, "claim under trim HOLD");
++#if defined(NEURO_WARM624)
++    require(!warm_calls, "resource allocation under trim");
++#endif
+     Drain359 warm(records, 2, control.send(2, 0), 0);
+     std::int64_t prepared;
+     std::string generation;
+     records.read("NPREP1", 2, prepared, generation);
+     require(warm.ack <= prepared && prepared <= tick() && generation == generation359,
+             "wrong preparation boundary");
++#if defined(NEURO_WARM624)
++    require(shape_ok, "wrong resource shape");
++    require(before_work, "work before allocation");
++    require(warm_calls == 1 && warm.ack <= warm_at && warm_at <= prepared, "wrong allocation boundary");
++#endif
+     // A held ComputeLease would block this until the test watchdog fired.
+     suspend_compute(false);
+     resume_compute();
+--- a/tools/experiments/gb202/live19/worker.cmake
++++ b/tools/experiments/gb202/live19/worker.cmake
+@@ -28,6 +28,11 @@
+         fail("expected controlled local compact fixture");
+     const int exit_channel = live19::arm();
+     open_gate();
++#if defined(NEURO_WARM624)
++    options.prepare_device = [device = config.device](const auto& shape) {
++        neuro::host::prepare_compact_device(shape, device);
++    };
++#endif
+     std::string device_label = use_cuda]=] unit "${unit}")
+   string(REPLACE "    worker.join();\n    if (timing"
+     [=[    worker.join();
