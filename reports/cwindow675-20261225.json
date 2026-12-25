@@ -4,6 +4,8 @@
   "source_event": "ASTRA-KIMI-NEURO-CWINDOW675-20261225-R1",
   "date": "2026-12-25",
   "status": "local_fixes_cpu_validated_not_live_qualified",
+  "superseded_by": "NEURO-REFUSED685-20261225",
+  "current_code_correction": "C r43 may omit num_requests_swapped; when present it must be zero",
   "authority": {
     "stop659_amendment_2303_verified": true,
     "calibration_operator": "astra_only",

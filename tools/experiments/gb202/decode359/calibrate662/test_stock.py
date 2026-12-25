@@ -59,14 +59,16 @@ class Owner:
         return self.held is held and (self.failure != "demand" or self.quiet_count != 3)
 
     def metrics(self, b):
-        row = dict(num_requests_running=0, num_requests_waiting=0, num_requests_swapped=0,
+        row = dict(num_requests_running=0, num_requests_waiting=0,
                    num_preemptions_total=0, prompt_tokens_total=10, generation_tokens_total=5)
         if self.failure == "busy":
             row["num_requests_running"] = 1
         if self.failure == "missing":
             row.pop("generation_tokens_total")
-        if self.failure == "missing_swapped":
-            row.pop("num_requests_swapped")
+        if self.failure == "swapped":
+            row["num_requests_swapped"] = 1
+        if self.failure == "swapped_zero":
+            row["num_requests_swapped"] = 0
         if self.failure == "prior_preemption":
             row["num_preemptions_total"] = 7
         if self.failure == "new_tokens" and self.quiet_count >= 3:
@@ -137,7 +139,7 @@ class Boundary(unittest.TestCase):
             self.assertEqual(p.call_count, 1)
 
     def test_early_stop(self):
-        for fault in ("guard", "route", "arrival", "hold", "busy", "missing", "missing_swapped"):
+        for fault in ("guard", "route", "arrival", "hold", "busy", "missing", "swapped"):
             with self.subTest(fault=fault), patch.object(stock, "pulse") as p:
                 o = Owner(self.kit)
                 o.failure = fault
@@ -244,7 +246,8 @@ class Boundary(unittest.TestCase):
 
     def test_counter_change(self):
         def change(kit, op, gate, record):
-            self.site.row["refused"] += 1
+            self.site.row["unknown"] += 1
+            self.site.row["admitted"] += 1
             self.assertTrue(gate.lost.wait(.2))
             self.assertFalse(gate.safe())
         with patch.object(stock, "pulse", side_effect=change), self.assertRaises(ValueError):
@@ -276,6 +279,14 @@ class Boundary(unittest.TestCase):
         self.site.failure = "prior_preemption"
         with patch.object(stock, "pulse", return_value="finished"):
             self.assertEqual(self.execute(), "finished")
+
+    def test_r43_missing_or_zero_swapped(self):
+        for failure in (None, "swapped_zero"):
+            with self.subTest(failure=failure):
+                owner = Owner(self.kit)
+                owner.failure = failure
+                with patch.object(stock, "pulse", return_value="finished"):
+                    self.assertEqual(run(owner, self.kit, owner.binding), "finished")
 
     def test_tokens_changed_without_current_demand(self):
         for failure in ("new_tokens", "new_preemptions"):

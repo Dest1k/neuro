@@ -162,8 +162,21 @@ class IdleTests(unittest.TestCase):
         self.assertTrue(idle.drain(closed(), LEASE))
         self.rejected(idle, idle.drain, closed(32), LEASE)
 
+    def test_refused_only_is_not_gpu_demand(self):
+        idle = start()
+        self.assertTrue(idle.drain(closed(), LEASE))
+        self.assertTrue(idle.check(closed(31, refused=5)))
+        self.assertTrue(idle.check(closed(32, refused=8)))
+        self.rejected(idle, idle.check, closed(33, refused=7))
+        for change in (dict(admitted=10, active=1), dict(pending=1),
+                       dict(unknown=2, completed=7),
+                       dict(cancelled=1, cancelled_slot="c"*64, completed=7)):
+            idle = start()
+            self.assertTrue(idle.drain(closed(), LEASE))
+            self.rejected(idle, idle.check, closed(31, refused=5, **change))
+
     def test_idle_and_reopen(self):
-        for bad in (closed(), closed(31, refused=5), closed(31, pending=1),
+        for bad in (closed(), closed(31, pending=1),
                     closed(31, admitted=10, completed=9), closed(31, completed=7, unknown=2),
                     closed(31, generation="c" * 32), closed(31, interval=[20, 101]),
                     closed(31, interval=None), closed(100)):

@@ -95,8 +95,8 @@ def counters(owner, bound, *, held):
             "incomplete metrics")
     values = {}
     idle = {"num_requests_running", "num_requests_waiting", "num_requests_swapped"}
-    required = idle | {"num_preemptions_total", "prompt_tokens_total",
-                       "generation_tokens_total"}
+    required = (idle - {"num_requests_swapped"}) | {"num_preemptions_total",
+                                                     "prompt_tokens_total", "generation_tokens_total"}
     for line in raw.splitlines():
         if not line.startswith("vllm:"):
             continue

@@ -96,9 +96,9 @@ class Idle:
         return idle
 
     def check(self, row):
-        """Only the sample timestamp may change after the drain."""
+        """After drain, only the timestamp and non-admitting refusals may change."""
         old, new = self._next(row, "idle", 1)
-        _require(new == dict(old, at=new["at"]), "idle state changed")
+        _require(new == dict(old, at=new["at"], refused=new["refused"]), "idle state changed")
         self._last, self._phase = new, "idle"
         return True
 

@@ -1,0 +1,81 @@
+{
+  "schema": "neuro.refused685.result.v1",
+  "task": "NEURO-REFUSED685-20261225",
+  "source_event": "ASTRA-KIMI-NEURO-REFUSED685-20261225-R1",
+  "date": "2026-12-25",
+  "status": "narrow_local_fix_cpu_validated_not_live_qualified",
+  "authority": {
+    "stop659_amendment_2303_verified": true,
+    "live_gateway_modified_or_called": false,
+    "gpu_site_user_request_model_or_dsh_used": false,
+    "timer_or_deferred_launch_created": false,
+    "astra_local_files_modified": false,
+    "sol_contacted": false,
+    "goal_or_actions": false
+  },
+  "gateway_semantics": {
+    "maintenance_503_increments": ["refused"],
+    "maintenance_503_returns_before_token_live_or_admitted_mutation": true,
+    "ordinary_503_creates_gpu_demand": false,
+    "accepted_work_terminal_states": ["completed", "unknown", "cancelled"],
+    "refusal_and_accepted_work_interchangeable": false,
+    "offline_fixture_503_has_upstream_dispatch": false,
+    "offline_fixture_partial_upload_refused_without_dispatch": true,
+    "refused_counter_proves_client_received_response": false,
+    "socket_direct_and_independent_protection_still_required": true
+  },
+  "idle_change": {
+    "file": "tools/experiments/gb202/decode359/calibrate662/idle665.py",
+    "method": "Idle.check",
+    "allowed_changes": ["at strictly increases", "refused does not decrease"],
+    "exactly_unchanged": [
+      "pid", "generation", "revision", "admitted", "active", "completed",
+      "pending", "unknown", "cancelled", "cancelled_slot", "interval"
+    ],
+    "watch_safe_independently_required": true,
+    "drain_reopen_and_recovery_changed": false
+  },
+  "r43_correction": {
+    "fresh_reading_supplied_by_astra": true,
+    "num_requests_swapped_present_on_current_r43": false,
+    "cwindow675_mandatory_swapped_reverted": true,
+    "running_and_waiting_required_zero": true,
+    "swapped_zero_if_present": true,
+    "preemptions_remain_stable_cumulative_delta": true
+  },
+  "separate_ingress_note": {
+    "astra_file_modified": false,
+    "current_step_requires_exact_known_notice_refusal": true,
+    "extra_refusal_during_isolation_fails_closed": true,
+    "failure_is_not_gpu_demand_evidence": true,
+    "optional_integration_relaxation": "refused-only after the known notice, with live and perimeter checks retained"
+  },
+  "negative_cpu_coverage": {
+    "successive_refused_only_increases_accepted": true,
+    "refused_regression_rejected": true,
+    "refused_plus_admitted_active_rejected": true,
+    "refused_plus_pending_rejected": true,
+    "refused_plus_unknown_completed_rejected": true,
+    "refused_plus_cancelled_slot_completed_rejected": true,
+    "balanced_unknown_admitted_change_loses_watch": true,
+    "r43_missing_swapped_accepted": true,
+    "optional_zero_swapped_accepted": true,
+    "nonzero_swapped_rejected_before_pulse": true,
+    "stable_historical_preemptions_accepted": true,
+    "increasing_preemptions_rejected": true
+  },
+  "verification": {
+    "refused_only_test_red_before_idle_fix": true,
+    "r43_missing_swapped_test_red_before_correction": true,
+    "calibrate662_tests_after_fix": {"passed": 48, "failed": 0},
+    "idle665_tests_after_fix": {"passed": 12, "failed": 0},
+    "source_check": {"command": "python3 -B tools/neuroctl.py source-check", "passed": true},
+    "json_diff_and_privacy_validation": "passed"
+  },
+  "external_effects": {
+    "production_gateway_or_inference_change": false,
+    "hardware_or_user_effect": false,
+    "secrets_accessed": false,
+    "envelope640_resumed_or_duplicated": false
+  }
+}
