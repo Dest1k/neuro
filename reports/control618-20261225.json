@@ -1,0 +1,68 @@
+{
+  "schema": "neuro.control618.result.v1",
+  "task": "NEURO-CONTROL618-20261225",
+  "source_event": "ASTRA-KIMI-NEURO-CONTROL618-20261225-R1",
+  "date": "2026-12-25",
+  "status": "completed_offline",
+  "basis": {
+    "series545_commit": "9ffc1d0f3d6415f6d94c08c90ae30918d3fa0701",
+    "series_valid_and_failed": true,
+    "obs_c_failures": ["admission_ns", "gap_max_ns"],
+    "adjacent_c_c_also_failed": true,
+    "causal_attribution_to_obs_available": false
+  },
+  "preregistration": {
+    "one_retained_c_load": true,
+    "physical_order": "C0_then_C1",
+    "first_records": 1,
+    "warmup_records": 1,
+    "measured_blocks": 2,
+    "measurements_per_block": 20,
+    "total_unique_requests": 42,
+    "contiguous_sequence": "0 through 41",
+    "cold_first_actual_cached_tokens": 0,
+    "warmup_and_measured_actual_cached_tokens": 256,
+    "input_tokens": 371,
+    "completion_tokens": 192,
+    "minimum_settle_ns": 1350000000,
+    "settling_gap_outside_request_timer": true,
+    "longer_settling_observations_retained": true,
+    "restart_reload_or_cache_clear_between_blocks": false,
+    "outliers_removed": false,
+    "errors_and_incomplete_fail_screen": true,
+    "individual_itl_reconstructed": false
+  },
+  "analysis": {
+    "block_comparison": "ORDER535 fixed-position C1/C0 over 20 pairs",
+    "within_each_block": "CC548 adjacent second/first and late/early, 10 pairs per view",
+    "timing_ratio_above": 1.05,
+    "rate_ratio_below": 0.97,
+    "existing_estimators_reused": true,
+    "new_ratio_rate_or_percentile_estimator": false,
+    "any_failure_blocks_obs_attribution": true
+  },
+  "limitations": [
+    "C-only control does not establish an OBS effect",
+    "fixed C0 to C1 order confounds early/late drift with block differences",
+    "20 block pairs and 10 within-block pairs cannot prove small effects, p99 or capacity",
+    "one cold first is separate context, not a warmed measurement",
+    "a later OBS comparison requires separate preregistration"
+  ],
+  "verification": {
+    "control618_tests": {"passed": 6, "failed": 0},
+    "order535_tests": {"passed": 7, "failed": 0},
+    "cc548_tests": {"passed": 5, "failed": 0},
+    "exact_threshold_boundaries": "passed",
+    "settle_cache_sequence_load_and_rid_checks": "passed",
+    "cold_warm_context_and_error_visibility": "passed",
+    "within_block_drift_and_extrema": "passed",
+    "source_check": {"command": "python3 -B tools/neuroctl.py source-check", "passed": true}
+  },
+  "external_effects": {
+    "site_or_hardware_accessed": false,
+    "real_requests_or_user_data": false,
+    "production_or_admission_changed": false,
+    "dsh_used": false,
+    "goal_or_actions": false
+  }
+}
