@@ -296,3 +296,34 @@ process, configuration, profiles, tokenizer and image. The stopped OBS
 candidate and the independent return to C remain in place. The former
 A and B comparison environments are no longer available as local targets.
 Historical comparison reports describe the earlier deployment.
+
+## L601 and the next switch on 25 December
+
+L601 stopped before the first notice. No service command or benchmark
+request was issued. A previously admitted request had an unresolved
+delivery result already visible during the preceding issuer-exit test.
+Two subsequent checks of the same original activation showed 67 admitted
+and 66 complete, then 69 and 68. Both had zero active and pending requests.
+The one unknown remains unknown. No request was replayed. The new reader
+binds that exact cumulative difference to this activation alone, rejects
+growth, and requires fresh gateways and benchmark requests to start clean.
+
+Two transport checks outside initial drain could exhaust their four reads
+at 0, 25, 50 and 75 ms despite a 250 ms budget. For the identified
+transient TCP states the reader now takes full snapshots for at most
+one second within the caller's deadline. A clean first read returns
+immediately. A revoked owner or an expired observation cannot pass.
+
+A separate pre-dispatch failure was reproduced with no model start sent.
+When the client's facts check failed, the recovery code sought a missing
+dispatch record. The callback now records a withheld start if the intent,
+gate and stopped C receipt agree and there is no dispatch or later event.
+An uncertain result after dispatch remains pending. The 9 registry,
+10 transport and 7 pre-dispatch checks passed locally. An independent
+virtual-clock simulation passed 11 tests. Only empty status timeouts are
+eligible for another read in the deployed path.
+
+P610 confirmed independent handling of issuer exit before closure, with
+C serving, all four board checks passing and no change in the unknown
+count. The two builds share the same 92 modules and the comparison
+protocol remains frozen. These checks yield no inference measurements.
