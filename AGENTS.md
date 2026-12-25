@@ -2,6 +2,15 @@
 
 ## Active program · NEURO / LIVE19 / SHARE235 · Dest · 25 December 2026
 
+**Paused at C692 by Dest · 25 December 2026, 23:40 MSK**
+
+All NEURO work is paused at this checkpoint, including research, builds and
+calibration. Preserve existing work and all independent recovery protections.
+Leave stock C, the gateway and SRBMiner in service. No queued event, earlier
+mandate, timer, handoff or session change resumes work. Wait for a direct
+instruction from Dest. The restrictions on switching, restarts, OBS and
+concurrent generation remain in force. No GOAL or Actions.
+
 **STOP659 amendment · Dest · 25 December 2026, 23:03 MSK**
 
 This decision overrides conflicting restrictions and permissions below.
