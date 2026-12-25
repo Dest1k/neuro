@@ -1,0 +1,121 @@
+{
+  "schema": "neuro.firstuse667.result.v1",
+  "task": "NEURO-FIRSTUSE667-20261225",
+  "source_event": "ASTRA-KIMI-NEURO-FIRSTUSE667-20261225-R1",
+  "date": "2026-12-25",
+  "status": "offline_source_review_completed",
+  "authority": {
+    "stop659_clarification_verified": true,
+    "reviewed_exact_assignment_snapshot": true,
+    "gpu_or_production_operation_performed": false,
+    "positive_nif1_or_kernel_launch_performed": false,
+    "deferred_launch_created": false,
+    "sol_contacted": false
+  },
+  "build": {
+    "decode_once": true,
+    "ready643": true,
+    "warm624": true,
+    "miner_cuda": true,
+    "panel657_cuda": true,
+    "btview41": false,
+    "rowupload37": false,
+    "pinindex44": false,
+    "architecture": "sm_120",
+    "optimization": "-O3"
+  },
+  "ordering": {
+    "prepare_device_precedes_before_compute": true,
+    "before_compute_publishes_nready_before_rearm_and_nprep": true,
+    "prepare_compact_device_launches_kernels": false,
+    "pre_nready_operations": [
+      "device selection, stream creation and resident allocation",
+      "attribute queries for compact fuse, packed fullK and scan kernels",
+      "full cached-Bt copy and compact pack without BTVIEW41",
+      "20 MiB Bt H2D, stream sync and stamp installation"
+    ],
+    "npanel1_limitations": [
+      "device selection and allocation precede its first timestamp",
+      "cached copy and pack are combined",
+      "H2D call return and stream sync are combined"
+    ]
+  },
+  "first_compute_valid_warm_path": {
+    "host_validation_remains": true,
+    "compute_lease_and_cache_mutex_reacquired": true,
+    "cuda_set_device_remains": true,
+    "device_property_query_repeated_for_same_checked_device": false,
+    "resident_allocation_repeated_when_predicate_matches": false,
+    "panel657_stale_bt_fail_closed_guard": true,
+    "bt_copy_pack_or_h2d_repeated_when_keep_bt_matches": false,
+    "signal_mapping_and_upload_remain": true,
+    "cold_attempt_zero_signal_row_bytes": 4096,
+    "fuse_kernel_launches": 2,
+    "packed_fullk_launch_remains": true,
+    "jackpot_clear_scan_d2h_and_sync_remain": true,
+    "ordinary_index_destination_pageable_without_pinindex44": true,
+    "hit_adds_winner_d2h_and_sync": true
+  },
+  "latency_conclusion": {
+    "tens_of_ms_attributed_to_a_specific_stage": false,
+    "pre_nready_unranked_hypotheses": [
+      "initial context, driver, stream and allocation work",
+      "cached 20 MiB copy and compact host packing",
+      "pageable 20 MiB H2D call and stream sync"
+    ],
+    "post_admission_unranked_hypotheses": [
+      "residual first module/function launch cost despite attribute queries and SASS",
+      "CUDA API or lock contention",
+      "actual fuse, fullK and scan execution exposed by pageable D2H and sync"
+    ],
+    "bounded_host_checks_alone_supported_as_tens_of_ms": false,
+    "l652_is_panel657_evidence": false,
+    "new_per_stage_hardware_measurements": false
+  },
+  "minimum_separated_check": {
+    "executed": false,
+    "no_compute_under_hold": [
+      "split host timestamps for select, allocation, each attribute helper, cached copy and pack",
+      "split Bt H2D call return from stream sync",
+      "correlate with NREADY1, rearm ACK and NPREP1 without positive NIF1",
+      "repeat only the no-compute compute preamble with identical resident state and stamps",
+      "do not repeat prepare_compact_device or reset its single-use state"
+    ],
+    "later_separately_authorized_compute_check": [
+      "host marks around preamble, signal upload, each enqueue, index D2H and sync",
+      "existing CUDA stream intervals for execution split",
+      "fresh processes for cold observations; same-process repeats are warm only"
+    ],
+    "controlled_fixture_currently_rejects_timing_option": true
+  },
+  "movement_boundary": {
+    "no_compute_candidates": [
+      "bounded host validation",
+      "device and attribute queries",
+      "stream and buffer allocation",
+      "strictly separated fixed-Bt copy, pack, H2D and required sync"
+    ],
+    "must_stay_after_admission": [
+      "whole enqueue_panel",
+      "fuse kernels",
+      "packed fullK",
+      "jackpot clear, scan, result D2H and their sync",
+      "any nominal warm-up kernel"
+    ],
+    "stale_panel_guard_weakened_or_post_grant_rebuild_proposed": false,
+    "signal_staging_for_other_states_requires_separate_review": true,
+    "zero_interference_with_resident_c_claimed": false
+  },
+  "verification": {
+    "source_copies_modified": false,
+    "source_check": {"command": "python3 -B tools/neuroctl.py source-check", "passed": true},
+    "json_validation": "passed",
+    "diff_and_privacy_validation": "passed"
+  },
+  "external_effects": {
+    "model_hardware_dsh_or_user_data_calls": false,
+    "site_or_access_changes": false,
+    "goal_or_actions": false,
+    "envelope640_resumed_or_duplicated": false
+  }
+}
