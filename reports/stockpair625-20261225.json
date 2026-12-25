@@ -1,0 +1,86 @@
+{
+  "schema": "neuro.stockpair625.result.v1",
+  "task": "NEURO-STOCKPAIR625-20261225",
+  "source_event": "ASTRA-KIMI-NEURO-STOCKPAIR625-20261225-R1",
+  "date": "2026-12-25",
+  "status": "completed_offline",
+  "adapter": {
+    "module": "tools/experiments/gb202/stockpair625.py",
+    "source_model": "export544.c-c.v1",
+    "target": "control618.compare_blocks",
+    "required_physical_order": "C0_then_C1",
+    "rows": 42,
+    "positions": {"first": 0, "warmup": 1, "C0": "2-21", "C1": "22-41"},
+    "one_verified_load_alias": true,
+    "current_l611_twenty_relabelled": false,
+    "existing_obs_c_export_accepted": false,
+    "actual_cached_tokens_required": 256,
+    "cache_hit_consistency_checked": true,
+    "minimum_settle_ns": 1350000000,
+    "spacing_order": "pause_ns <= prior_settled_to_start_ns < prior_eof_to_start_ns",
+    "derived_fields_checked_by_existing_order535_record": ["gap_p95_ns", "gap_max_ns", "full_tps", "after_first_tps"],
+    "groups_checked_against_original_gaps": true,
+    "new_estimator": false,
+    "order535_cc548_or_control618_modified": false
+  },
+  "required_anonymized_row_fields": [
+    "arm=C", "verified position-alias rid", "position", "phase", "physical_order",
+    "payload_digest", "recipe_digest", "input_tokens=371", "completion_tokens=192",
+    "actual cached_tokens", "cache_hit", "admission_ns", "ttfc_ns", "full_ns",
+    "original gaps", "completed", "error", "export544 derived consistency fields",
+    "post-first pause_ns, prior_settled_to_start_ns and prior_eof_to_start_ns"
+  ],
+  "l611_permissible_conclusions": [
+    "44 requests are distinct and all 20 warmed pairs have actual cached counts 256",
+    "OBS/C fails frozen pilot admission and maximum visible group-gap thresholds",
+    "within-C run-to-run variability also fails adjacent C/C checks",
+    "OBS causality is not isolated and no-effect is not proved either",
+    "the first visible 1 to 7 pause is located at the client without generation/delivery attribution",
+    "fixed order, separate loads and limited power remain"
+  ],
+  "published_observations": {
+    "admission_paired_median_increase_percent": 6.51,
+    "maximum_visible_group_gap_ratio": 1.0763,
+    "first_interval_increases": "18 of 20",
+    "first_interval_median_difference_ms": 3.945,
+    "cache_count_mismatch_positions": 0,
+    "outliers_removed": false
+  },
+  "control_distinguishes": [
+    "within-one-load C variance without a model switch or OBS",
+    "cold first and warmup versus two warmed blocks",
+    "fixed-position C1/C0 and within-block adjacent and early/late drift"
+  ],
+  "next_obs_c_comparison": {
+    "physical_order": "OBS_then_C",
+    "calculator": "ORDER535",
+    "first_and_warmup_per_arm": 1,
+    "warmed_pairs": 20,
+    "actual_cached_tokens": 256,
+    "input_tokens": 371,
+    "completion_tokens": 192,
+    "minimum_settle_ns": 1350000000,
+    "timing_ratio_above": 1.05,
+    "rate_ratio_below": 0.97,
+    "thresholds_revised": false,
+    "outliers_removed": false,
+    "interpretation_conditional_on_c_c_and_fixed_order": true,
+    "admission_or_hardware_gate_created": false
+  },
+  "verification": {
+    "tests": {"passed": 7, "failed": 0},
+    "current_obs_c_relabeling_rejected": "passed",
+    "load_position_cache_and_settle_boundaries": "passed",
+    "derived_field_and_cache_consistency": "passed",
+    "context_errors_preserved": "passed",
+    "control618_real_composition": "passed",
+    "source_check": {"command": "python3 -B tools/neuroctl.py source-check", "passed": true}
+  },
+  "external_effects": {
+    "site_or_hardware_accessed": false,
+    "real_requests_or_user_data": false,
+    "production_or_admission_changed": false,
+    "dsh_used": false,
+    "goal_or_actions": false
+  }
+}
