@@ -134,3 +134,46 @@ specific failing term was not logged. The untouched stock service was
 verified with 38 of 38 requests complete, and an active request was seen
 during a later check. Only the unused staged file was archived.
 Neither run produced a comparison sample.
+
+## L561, L564 and the retained C instance
+
+L561 failed during the ownership check before allocation. The captured
+exception had no inner location. Stock C and its original gateway remained
+open. L564 retained the inner stack location in that failure path. The
+first notice now lets requests finish on C before restricting direct routes,
+with the same final drain and board checks. The miner transition accepts an
+observed pause only for issuing an explicit HOLD when the resume margin is
+sufficient. It still requires a stopped workload and independent checks.
+
+L564 reached the drained and held states on four boards. The four accepted
+requests had all completed, with zero unknown. A post-HOLD snapshot showed
+6,700 MiB free on each card and temperatures of 66, 63, 57 and 59 °C. These
+are single readings, not a headroom guarantee. The model gate closed once
+but never reached the durable stopping state. There was no stop intent,
+launch, or measurement request. The failure occurred after sealing the
+original service and before the next gate update. An inconsistent TCP
+snapshot in either of two checks reproduced that state locally. The first
+exception was lost, so the cause on the server remains unresolved.
+
+The automatic return rejected the sealed original service because it
+expected a stopped model or the observer. After verifying the released
+writer, original process, zero outstanding work, inactive observer and
+unchanged protections, a separate one-shot recovery restored the same
+service and restart policy, reopened access and released the mining hold.
+The gateway resident exited without a return intent. The original C model
+never restarted. The new recovery branch distinguishes the two-step gate
+transition from a withdrawn stop and rejects an ambiguous command.
+
+R569 and R571 withdrew before exchange. The first observed a transitioning
+socket, the second observed a queue with outstanding data. Access reopened
+with 31/31 and 60/60 completions respectively. Under closed admission the
+new check allows up to 2.5 seconds for complete transport snapshots to
+settle. It still requires a successful full snapshot and delivery check
+before exchange. A persistent backlog or foreign owner fails the check.
+Four isolated tests covered these cases.
+
+P572 proved independent operation. R573 returned the stock gateway in
+11.933 seconds. The open sample before the notice had 149 completions in
+149 admissions. After return, access checks produced 401, 200 and 200.
+The stock registry showed 4/4 completions and later 8/8 at archive, with
+zero unknown. Neither L561 nor L564 supplied any OBS performance samples.
