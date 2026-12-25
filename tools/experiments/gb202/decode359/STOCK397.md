@@ -1250,3 +1250,30 @@ the last text. From the client completion marker to EOF, 70.014142 ms
 elapsed. These observations locate callback and delivery boundaries.
 They cannot attribute delay to the observer, identify individual tokens
 or establish GPU overlap.
+
+### REOPEN517 and demand before miner startup
+
+The [five isolated checks](https://github.com/Dest1k/neuro/commit/fd4e03de3dfd6169c41a995bdd409b8071e59a58)
+passed against the proposed recovery code. They cover a brief pause,
+missing acknowledgement, a miner error, a foreign HOLD and an owner
+change. The candidate waits up to 30 seconds for the stock miner after
+acknowledgement. The earlier hardware build sampled it immediately.
+
+A [separate simulation](test_demand517.py) places a new request before
+the asynchronous miner start. Both cases have 120 seconds left and
+assume an immediate start when demand ends. Five seconds of demand
+allow both final checks to pass. With 35 seconds of demand, all 60
+observations from 0 to 29.5 seconds are negative. The method reports
+an unresolved release at 30 seconds. Access is already open and the
+single unhold command was acknowledged. The caller cannot record
+`opened` yet. Neither condition justifies repeating the command.
+
+The coordinator can defer startup while a request is queued or active.
+Freezing an [existing process](../../../../docs/gb202-live19-accept31-20261221.md)
+can leave it running in the coordinator's view. The simulation tests
+deferred startup. It supplies no cause for the earlier hardware failure.
+
+For the isolated test, set `NEURO_REOPEN517_SOURCE` to the reviewed
+candidate directory and `NEURO_REOPEN517_FIXTURE` to the original
+REOPEN517 test file from the linked commit. Without those inputs
+the case is skipped.
