@@ -503,3 +503,24 @@ accepted the exact successful value with matching evidence. It rejected
 nine wrong values, eight missing records, seven altered fields and one
 contradictory return. This tests the interpretation of saved evidence.
 The corrected reporter has not run in a new hardware window.
+
+### L611 location of the largest visible pause
+
+GAPCAUSE619 checked the saved timestamps of all 40 measured responses.
+The first visible interval ran from one to seven cumulative output tokens
+in all 20 matched pairs. Its median was 15.439 ms in C and 19.977 ms in
+OBS. The median of paired differences was +3.945 ms, with 18 increases
+and two decreases. The first interval was the longest in 16 of 20 OBS
+responses and five of 20 C responses. There were no tied maxima.
+
+One pair had different later group boundaries. C reported counts 97, 103,
+109 while OBS went from 97 to 109. The three intervals without a matching
+counterpart remain in the maxima. Position-specific comparisons omit only
+those unmatched boundaries and use no interpolation. The resulting median
+OBS/C maximum-gap ratio is still 1.0763.
+
+This retrospective check locates the difference at the client. It cannot
+assign it to the observer, the first decoding step or the delivery path.
+The earlier C/C variability and fixed order still preclude that inference.
+The [single-load stock control](https://github.com/Dest1k/neuro/blob/919caa08bab0723971c1b4d0ef228eeddd3f9cdb/docs/gb202-control618-20261225.md)
+has been specified and tested offline. No further hardware run was used.
