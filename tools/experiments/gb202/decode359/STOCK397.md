@@ -1111,3 +1111,26 @@ C. Report both the full client interval and the interval from body sent,
 which excludes control admission time. Record delivery, eligibility of
 the trace and the quality screen separately. No partial work is permitted
 on incomplete evidence or a failed screen.
+
+### Closed TP4 observer recording on 25 December
+
+The next run delivered the correct 192-token response to the 371-token
+control with zero cached or reasoning tokens. The serial checkpoint was
+accepted. The original delivery fault did not recur. OBS had compute
+processes on four distinct GPUs. The first timed prefill was followed by
+32 timed decode callbacks. The final decode detail without a timestamp
+and an empty update were both after the last visible text. They provide
+no additional timed iterations.
+
+The reader completed a 1,319-byte record with the normal end marker,
+no trailing fragment and no index gap from 0 through 33. At client EOF
+the conservative residual lifetime of the observations was 288.249 ms.
+The client received 33 nonempty text groups. First text arrived 1,187.576 ms
+after the body was sent, EOF at 1,601.243 ms. The p95 and longest group
+gaps were 21.097 and 21.999 ms. Including admission, first text took
+2,572.314 ms and the client finished in 2,986.115 ms.
+
+[Relative timings and counts](obs506.json) describe the observer leg only.
+The return log shows the observer stopped before the original C started.
+The run did not include mining. Per-GPU overlap cannot be inferred from
+engine callbacks or the list of GPU processes.
