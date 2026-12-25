@@ -1058,4 +1058,28 @@ of complete coverage or authorization for overlapping work.
 After the writer yielded and the registry drained, the independent
 guardian took ownership without an accepted OBS checkpoint. It stopped
 OBS before starting the saved C instance. C processes were verified
-on all four GPUs. Restoration of user access requires a separate check.
+on all four GPUs.
+
+### Automatic return confirmed on 25 December
+
+The independent recovery path delivered a correct 192-token C response
+to a 371-token input. First text arrived 1,010.351 ms after the body
+was sent, EOF at 1,469.068 ms. The gateway had completed all four
+admissions and had no active, pending or unknown requests. Access checks
+returned the expected 401, 200 and 200. Normal service reopened at
+04:47 MSK after 1,969.518 seconds of maintenance. The original restart
+policy and miner management were restored and all three temporary
+processes exited. No manual restart or repeat of the OBS request occurred.
+
+The return used a different verification path. Its timings cannot establish
+the cost of OBS. This trial earns no joint load credit.
+
+### Reproducing the guard refusal
+
+The installed coordinator places a reserved request in its queue before
+admission. The gateway already counts that request as active. An isolated
+replay with the original guard reproduced the refusal during this interval.
+The old record identifies only the shared assertion helper, so the precise
+predicate that fired on hardware remains unknown. The reader also waited
+for its full capture deadline to write the end marker, while the operator
+could return earlier. The incomplete record stays incomplete.
