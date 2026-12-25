@@ -972,3 +972,39 @@ identity checked separately, the target loaded 88 modules, passed all
 eight cases including a separate process handoff and confirmed C active
 on four GPUs. No model or gateway was restarted during these checks.
 Physical automatic recovery through this failure branch has yet to run.
+
+## Recovery preparation and observer capture
+
+The first run produced two legitimate packet shapes. The reviewed r43
+frontend can omit iteration stats when it receives no output records.
+The scheduler can also omit details on a zero-token step or a count-only
+update. The 748,676 ns gap measures receipt spacing. The surviving data
+cannot distinguish the underlying branch, establish a lost packet or
+assign a phase to any rank. All four vLLM files identified in
+[the compatibility review](https://github.com/Dest1k/neuro/blob/b9447ccc87ece307b98915c90f548b259b7108bd/docs/gb202-compat485-20261225.md)
+match the installed sources.
+
+The new kit installs reader484 under the name imported by the stock
+capture entry and binds the fault-isolated logger. Three additional
+in-memory capture tests reproduced a timed packet, both partial kinds
+and a broken stream. A partial record is preserved on failure. A missing
+end marker cannot attest complete coverage. See
+[the capture examples](https://github.com/Dest1k/neuro/blob/476fce1ae4aafaab6c51cb01a002693e41f59882/docs/gb202-obsread494-20261225.md).
+
+The new guardian entry fixes a local import that shadowed an interpreter
+check and avoids charging quiescence a second time after the writer
+yielded. The full cold recovery reserve and coverage margin remain intact.
+All 10 isolated return cases passed on the target with the 88-module build.
+A separate on-host exercise detected a real issuer exit before access
+changed. This exercise did not switch models or test a cold return.
+
+A parked temporary image was identified by its original manifest and
+file identity and archived. Two later attempts stopped with service open
+before any model command. One saw inconsistent connection counts across
+the host and engine, the other failed the queue check. Each was reconciled
+against the original C owner and 59 admitted, 59 completed, zero pending
+and zero unresolved gateway entries. The exact transient source was
+not preserved. A short existing read-only interval now covers both errors.
+It still requires a complete clean observation and stable gateway counts.
+All ten transient and persistent mismatch cases passed. No operation,
+grant or request is retried by this change.
