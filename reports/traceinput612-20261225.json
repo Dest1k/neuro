@@ -1,0 +1,81 @@
+{
+  "schema": "neuro.traceinput612.result.v1",
+  "task": "NEURO-TRACEINPUT612-20261225",
+  "source_event": "ASTRA-KIMI-NEURO-TRACEINPUT612-20261225-R1",
+  "date": "2026-12-25",
+  "status": "completed_offline",
+  "raw_format": {
+    "source": "Nsight Systems SQLite export",
+    "kernel_table": "CUPTI_ACTIVITY_KIND_KERNEL",
+    "runtime_table": "CUPTI_ACTIVITY_KIND_RUNTIME",
+    "device_tables": ["TARGET_INFO_CUDA_DEVICE", "TARGET_INFO_GPU"],
+    "kernel9_compatible_fields": ["start", "end", "deviceId", "contextId", "streamId", "correlationId", "graphId", "graphNodeId"],
+    "serialized_pid_tid_decoded": true,
+    "process_specific_device_id_checked_against_uuid": true,
+    "process_scoped_context_ids": true,
+    "repeated_local_device_and_context_ids_tested": true,
+    "read_only_path_open": true,
+    "real_tp4_export_verified": false
+  },
+  "implementation": {
+    "module": "tools/experiments/gb202/decode359/traceinput612.py",
+    "test": "tools/experiments/gb202/decode359/test_traceinput612.py",
+    "new_overlap_calculator": false,
+    "pinned_estimators_reused": ["bound370", "kernels359", "sweep445"],
+    "estimator_source_commit": "74ef825b72d6fa5b17156de1c08ed397c776cee3",
+    "kernel_name_used_for_role": false,
+    "timestamp_coincidence_used_for_role": false,
+    "cached_aggregate_accepted": false,
+    "graph_launches_rejected": true,
+    "failure_policy": "reject the complete TP4 conversion before calculation"
+  },
+  "required_capture_signals": [
+    "correlationId to rank, role, decode epoch, capture generation, process/thread and context/device/stream from engine/NVTX launch binding",
+    "independent rank to GPU UUID/device map with current boot and process/context generations",
+    "common clock identity and bounded endpoint error with independent decode windows",
+    "continuous coverage with zero known gaps, dropped records and unclassified kernel activity",
+    "real intended-version Nsight/CUPTI export demonstrating the required schema"
+  ],
+  "positive_fixture": {
+    "synthetic_ids_only": true,
+    "in_memory_sqlite": true,
+    "temporary_read_only_file_path": true,
+    "normalized_and_sqlite_paths": true,
+    "matches_direct_bound370": true,
+    "matches_direct_sweep445": true
+  },
+  "negative_coverage": [
+    "both-zero, reversed and invalid timestamps",
+    "unknown error, loss, coverage gaps and unclassified records",
+    "missing or duplicate launch/API/kernel correlations",
+    "failed launch and process/thread/stream mismatch",
+    "rank, GPU, device, context, generation, decode and clock mismatch",
+    "graph launch and missing real launch binding",
+    "missing or inconsistent SQLite target GPU mapping"
+  ],
+  "collection_without_kernel_changes": {
+    "cuda_activity_and_target_metadata": "documented standard capture path",
+    "launch_role_manifest_available": "not_established",
+    "live_capture_ready_claimed": false,
+    "offline_export_changes_critical_path": false,
+    "zero_collection_overhead_claimed": false
+  },
+  "collection_cost": {
+    "measured": false,
+    "method": "separate synthetic GPU stand; OFF/OFF drift then matched balanced OFF/ON pairs; separate writer, first-record, reader/export, allocation, loss and client-visible costs",
+    "obscost524_used_as_cupti_estimate": false
+  },
+  "verification": {
+    "tests": {"passed": 10, "failed": 0},
+    "test_command": "python3 -B tools/experiments/gb202/decode359/test_traceinput612.py -v",
+    "source_check": {"command": "python3 -B tools/neuroctl.py source-check", "passed": true},
+    "real_gpu_or_live_inference_validation": false
+  },
+  "external_effects": {
+    "site_or_hardware_accessed": false,
+    "production_changed": false,
+    "user_data_used": false,
+    "dsh_used": false,
+    "goal_or_actions": false
+  }
+}
