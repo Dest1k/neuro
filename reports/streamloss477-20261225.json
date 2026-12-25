@@ -1,0 +1,56 @@
+{
+  "schema": "neuro.streamloss477.result.v1",
+  "task": "NEURO-STREAMLOSS477-20261225",
+  "source_event": "ASTRA-KIMI-NEURO-STREAMLOSS477-20261225-R1",
+  "date": "2026-12-25",
+  "status": "completed",
+  "real_run_summary": {
+    "admitted": 3,
+    "completed": 2,
+    "unknown": 1,
+    "pending": 0,
+    "active": 0,
+    "slot_body_and_retirement_present": true,
+    "client_exit_present": false,
+    "capture_present": false,
+    "acceptance_present": false,
+    "observer_notices_missing_required_fields": 2
+  },
+  "confirmed_defect": {
+    "kind": "final delivery races continuing guard",
+    "guard_checked_before_final_readability": true,
+    "queued_valid_result_can_be_discarded": true,
+    "actual_real_run_cause_established": false
+  },
+  "candidate": {
+    "scope": "final delivery read only",
+    "nonblocking_final_result_check": true,
+    "initial_continue_guard_unchanged": true,
+    "no_result_guard_loss_remains_fail_closed": true,
+    "retry_or_new_work_added": false,
+    "freshness_or_one_shot_weakened": false,
+    "independent_recovery_changed": false,
+    "internal_source_or_patch_published": false
+  },
+  "verification": {
+    "deterministic_failures_before_fix": 1,
+    "tests_after_fix": {"passed": 4, "failed": 0},
+    "ordinary_delivery": "passed",
+    "completed_result_during_guard_loss": "passed",
+    "pre_body_guard_loss_rejected": "passed",
+    "post_body_guard_loss_without_result_rejected": "passed",
+    "patch_dry_run_applies": true
+  },
+  "unestablished": [
+    "actual cause of the real unknown",
+    "terminal client state and response correctness",
+    "observer notice contribution to guard loss",
+    "GPU behavior or service impact"
+  ],
+  "external_effects": {
+    "stock_or_live_configuration_modified": false,
+    "live_requests_or_hardware": false,
+    "additional_operator_transfer_accessed": false,
+    "github_actions": false
+  }
+}
