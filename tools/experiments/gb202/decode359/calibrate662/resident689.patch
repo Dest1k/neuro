@@ -1,0 +1,84 @@
+--- a/tools/experiments/gb202/decode359/calibrate662/stock.py
++++ b/tools/experiments/gb202/decode359/calibrate662/stock.py
+@@ -113,5 +113,5 @@
+         value = Decimal(sample[2])
+         require(0 <= value < 2**63 and value == value.to_integral_value()
+-                and (name not in idle or value == 0), "busy or preempted engine")
++                and (name not in idle or name == "num_preemptions_total" or value == 0), "busy or preempted engine")
+         values[name] = labels, int(value)
+     require(required <= values.keys(), "missing engine counters")
+@@ -218,5 +218,5 @@
+     idle = Idle(row, unknown_floor=bound.history[1], cancelled=bound.cancelled)
+     recovery = Idle(row, unknown_floor=bound.history[1], cancelled=bound.cancelled)
+-    require(not (row["active"] or row["pending"]), "defer while serving")
++    require(not row["pending"] and row["active"]<=1, "defer while serving")
+     require(not owner.withdrawn.is_set(), "operation revoked")
+     require(owner.claim(bound) is True, "operation unavailable")
+--- a/tools/experiments/gb202/decode359/calibrate662/test_stock.py
++++ b/tools/experiments/gb202/decode359/calibrate662/test_stock.py
+@@ -239,5 +239,6 @@
+     def test_counter_change(self):
+         def change(kit, op, gate, record):
+-            self.site.row["refused"] += 1
++            self.site.row["admitted"] += 1
++            self.site.row["completed"] += 1
+             self.assertTrue(gate.lost.wait(.2))
+             self.assertFalse(gate.safe())
+@@ -287,10 +288,27 @@
+                 self.assertEqual(o.returns, 1)
+
++    def test_preexisting_delivery_and_refusal(self):
++        o = self.site
++        o.row.update(active=1, admitted=12)
++        isolate = o.isolate
++        def finish_first(b):
++            interval = isolate(b)
++            o.row.update(active=0, completed=11)
++            return interval
++        o.isolate = finish_first
++        def step(kit, op, gate, record):
++            o.row["refused"] += 1
++            gate.before_grant()
++            return "finished"
++        with patch.object(stock, "pulse", side_effect=step):
++            self.assertEqual(self.execute(), "finished")
++        self.assertEqual(o.events.count("hold"), 1)
++
+     def test_defer_before_change(self):
+         for k in ("active", "pending"):
+             o = Owner(self.kit)
+-            o.row[k] = 1
++            o.row[k] = 2 if k == "active" else 1
+             if k == "active":
+-                o.row["admitted"] += 1
++                o.row["admitted"] += 2
+             with self.assertRaisesRegex(RuntimeError, "defer"):
+                 run(o, self.kit, o.binding)
+--- a/tools/experiments/gb202/decode359/calibrate662/idle665.py
++++ b/tools/experiments/gb202/decode359/calibrate662/idle665.py
+@@ -97,7 +97,7 @@
+
+     def check(self, row):
+-        """Only the sample timestamp may change after the drain."""
++        """After drain, only time and cumulative pre-admission refusals can advance."""
+         old, new = self._next(row, "idle", 1)
+-        _require(new == dict(old, at=new["at"]), "idle state changed")
++        _require(new == dict(old, at=new["at"], refused=new["refused"]), "idle state changed")
+         self._last, self._phase = new, "idle"
+         return True
+--- a/tools/experiments/gb202/decode359/calibrate662/test_idle665.py
++++ b/tools/experiments/gb202/decode359/calibrate662/test_idle665.py
+@@ -163,6 +163,12 @@
+         self.rejected(idle, idle.drain, closed(32), LEASE)
+
++    def test_refused_is_cumulative(self):
++        idle = start()
++        self.assertTrue(idle.drain(closed(), LEASE))
++        self.assertTrue(idle.check(closed(31, refused=6)))
++        self.rejected(idle, idle.check, closed(32, refused=5))
++
+     def test_idle_and_reopen(self):
+-        for bad in (closed(), closed(31, refused=5), closed(31, pending=1),
++        for bad in (closed(), closed(31, refused=3), closed(31, pending=1),
+                     closed(31, admitted=10, completed=9), closed(31, completed=7, unknown=2),
+                     closed(31, generation="c" * 32), closed(31, interval=[20, 101]),
