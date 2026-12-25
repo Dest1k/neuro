@@ -1,0 +1,179 @@
+--- a/native/host/inference_gate.cpp
++++ b/native/host/inference_gate.cpp
+@@ -117,6 +117,9 @@
+ #if defined(NEURO_DECODE_ONCE) && NEURO_DECODE_ONCE
+     steady_clock::time_point held_until{}, pulse_until{};
+     bool prepared = false, consumed = false;
++#if defined(NEURO_READY643)
++    bool seed = false, ready = false;
++#endif
+
+     void observe_positive(const Record& record) {
+         pulse_until = {};
+@@ -183,7 +186,12 @@
+     void discard() { last.clear(); }
+
+ #if defined(NEURO_DECODE_ONCE) && NEURO_DECODE_ONCE
+-    void acknowledged(std::int64_t expiry_ms) {
++    void acknowledged(std::int64_t expiry_ms, bool trim) {
++#if defined(NEURO_READY643)
++        if (seq == 2) seed = !trim && queued.empty();
++#else
++        (void)trim;
++#endif
+         // A GRANT already buffered with this HOLD cannot reflect its ACK.
+         held_until = queued.empty() ? steady_clock::time_point(milliseconds(expiry_ms))
+                                     : steady_clock::time_point{};
+@@ -199,7 +207,22 @@
+         return !broken && !pulse_reserved.load() && steady_clock::now() < held_until;
+     }
+
++#if defined(NEURO_READY643)
++    // Remember only the fact that warm 2 was acknowledged. It never
++    // refreshes the 350 ms command timer or authorizes arithmetic.
++    bool seed_idle() const {
++        pollfd watch{fd, POLLIN, 0};
++        return seed && seq == 2 && !ready && !broken && !prepared && !consumed &&
++               !pulse_reserved.load() && queued.empty() && ::poll(&watch, 1, 0) == 0;
++    }
++    void note_ready() { ready = true; }
++    bool awaiting_rearm() const { return ready && !broken && !prepared && !pulse_reserved.load(); }
++#endif
++
+     bool mark_prepared() {
++#if defined(NEURO_READY643)
++        if (!awaiting_rearm() || seq != 3) return false;
++#endif
+         pollfd watch{fd, POLLIN, 0};
+         if (prepared || !queued.empty() || ::poll(&watch, 1, 0) != 0 || !warm())
+             return false;
+@@ -602,7 +625,7 @@
+             if (!write_locked(*events, line))
+                 throw std::runtime_error("drain event write failed");
+ #if defined(NEURO_DECODE_ONCE) && NEURO_DECODE_ONCE
+-            pipe->acknowledged(heartbeat.expiry_ms());
++            pipe->acknowledged(heartbeat.expiry_ms(), grant.release);
+ #endif
+             // The next HOLD may already have been read during proof.
+             // Avoid a full polling interval between ordered acknowledgements.
+@@ -640,6 +663,43 @@
+     refresh(Clock::now());
+     return grant.permille == 0 && !grant.release && pipe->warm();
+ }
++
++#if defined(NEURO_READY643)
++bool InferenceGate::preparation_open() const {
++    // A long CPU panel may have sampled expiry and displayed -1. Explicit
++    // trim, EOF, queued bytes, supersession and grants invalidate the seed.
++    return !current.submit && !lost_pending && heartbeat.sequence() == 2 &&
++           pipe->seed_idle() && !drain_tiles->load();
++}
++
++bool InferenceGate::signal_ready() {
++    const std::lock_guard<std::mutex> lock(progress_output);
++    if (!preparation_open()) return false;
++    pipe->note_ready();
++    try {
++        if (!write_locked(*events, "NREADY1 2 " + std::to_string(ns(Clock::now())) + " " + worker_generation))
++            throw std::runtime_error("device readiness event write failed");
++    } catch (...) {
++        pulse_reserved.store(true);
++        throw;
++    }
++    return true;
++}
++
++bool InferenceGate::wait_rearm(const std::atomic<bool>& stop) {
++    // No lease or work lock. Only this thread reads, validates and ACKs.
++    // The operator owns the bounded preparation window. EOF is terminal.
++    poll = {};
++    while (!stop.load() && pipe->awaiting_rearm()) {
++        refresh(Clock::now());
++        if (!pipe->awaiting_rearm() || stop.load()) return false;
++        if (heartbeat.sequence() != 2)
++            return heartbeat.sequence() == 3 && grant.permille == 0 && !grant.release && pipe->warm();
++        if (pipe->ready_until(poll, stop)) poll = {};
++    }
++    return false;
++}
++#endif
+
+ bool InferenceGate::signal_prepared() {
+     if (!warm_hold()) return false;
+--- a/native/include/neuro/inference_gate.hpp
++++ b/native/include/neuro/inference_gate.hpp
+@@ -74,6 +74,11 @@
+     // CPU panel only. Neither method admits compute or owns a ComputeLease.
+     bool warm_hold();
+     bool signal_prepared();
++#if defined(NEURO_READY643)
++    bool preparation_open() const;
++    bool signal_ready();
++    bool wait_rearm(const std::atomic<bool>& stop);
++#endif
+ #endif
+     bool permitted();
+     // Force a refresh once after a durable rollover without stamping admission.
+--- a/native/host/miner_engine.cpp
++++ b/native/host/miner_engine.cpp
+@@ -270,10 +270,19 @@
+                     // Exclude the existing suspend/reclaim hook only while
+                     // allocating. No lease spans NPREP1 or the grant wait.
+                     ComputeLease resources(true);
++#if defined(NEURO_READY643)
++                    if (!resources || !coordinator.current(ticket) || stop.load() ||
++                        !options.gate->preparation_open()) return;
++#else
+                     if (!resources || !coordinator.current(ticket) || !options.gate->warm_hold()) return;
++#endif
+                     options.prepare_device(ticket.job->shape);
+                 }
+                 if (stop.load() || compute_suspended() || !coordinator.current(ticket)) return;
++#endif
++#if defined(NEURO_READY643)
++                if (!options.gate->signal_ready() || !options.gate->wait_rearm(stop) ||
++                    stop.load() || compute_suspended() || !coordinator.current(ticket)) return;
+ #endif
+                 if (options.gate->signal_prepared()) pulse_ready = options.gate->wait(stop);
+             };
+@@ -308,7 +317,12 @@
+                 if (profile) profile->mark(AttemptProfile::start);
+ #if defined(NEURO_DECODE_ONCE) && NEURO_DECODE_ONCE
+                 // Keep servicing HOLD after the attempt until supervisor stop.
++#if defined(NEURO_READY643)
++                if (!preparation_spent) options.gate->service_control();
++                if (preparation_spent || !options.gate->preparation_open()) {
++#else
+                 if (preparation_spent || !options.gate->warm_hold()) {
++#endif
+                     options.gate->service_control();
+                     std::this_thread::sleep_until(work_deadline(Milliseconds(3)));
+                     continue;
+@@ -356,7 +370,11 @@
+                 }
+                 if (!coordinator.current(ticket) || compute_suspended() || stop.load() ||
+ #if defined(NEURO_DECODE_ONCE) && NEURO_DECODE_ONCE
++#if defined(NEURO_READY643)
++                    !options.gate->preparation_open()) continue;
++#else
+                     !options.gate->warm_hold()) continue;
++#endif
+                 preparation_spent = true;
+ #else
+                     (options.gate && !options.gate->permitted(rollover && options.reserve_group))) continue;
+--- a/tools/experiments/gb202/decode359/once359.cmake
++++ b/tools/experiments/gb202/decode359/once359.cmake
+@@ -9,6 +9,13 @@
+   endif()
+   target_compile_definitions(neuro_miner_engine PUBLIC NEURO_DECODE_ONCE=1)
+   target_compile_definitions(neuro_mining_job PRIVATE NEURO_DECODE_ONCE=1)
++  if(NEURO_READY643)
++    if(NOT NEURO_WARM624 OR NOT NEURO_PIPE_WAKE OR NOT NEURO_PIPE_RECHECK)
++      message(FATAL_ERROR "READY643 requires WARM624 and both synchronous pipe controls")
++    endif()
++    target_compile_definitions(neuro_miner_engine PUBLIC NEURO_READY643=1)
++    target_compile_definitions(neuro_mining_job PRIVATE NEURO_READY643=1)
++  endif()
+   if(NEURO_WARM624)
+     target_compile_definitions(neuro_miner_engine PUBLIC NEURO_WARM624=1)
+     if(NEURO_ENABLE_CUDA)

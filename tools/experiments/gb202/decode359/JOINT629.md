@@ -124,3 +124,59 @@ The resident stopped OBS, and all four devices were clear before the
 start of C. Temporary workers were gone. The next change separates the
 worker startup interval from a fresh first HOLD while keeping the
 command lifetime and the hardware sampling limit intact.
+
+## Return and post-run checks
+
+At 20:01 MSK on 25 December, the original resident reported the gateway
+return and guardian completion. A real C response was accepted. An
+independent check and the archive check agreed on the activation, the
+return effect, the retired actors, restored stock management, four boards
+and HTTP checks (401, 200, 200). The new gateway had completed six of
+six admissions with no pending, active or unknown outcome at archive time.
+The negative trial outcome is unchanged.
+
+A later read of this same open activation found **one** unknown delivery.
+The count remained one as admissions grew from 36 to 54 and completions
+from 34 to 51. The difference also included one and then two in flight.
+No unknown request was retried. The archive describes the return instant,
+not a promise about later traffic.
+
+## Preparation with C still loaded
+
+The next long switch is deferred. After [WARM624](warm624.patch),
+[READY643](ready643.patch) adds an opt-in handshake for the compact
+one-attempt build. Wait for zero progress on each new process before
+sending the first trim. A zero-duty acknowledgement allows preparation
+only. A preparation record from every worker must then precede a fresh
+zero-duty command and its acknowledgement. Only the resulting NPREP1
+can enter the publication path. No previous command is extended.
+The separate limits cover process start (3 s), preparation (8 s), command
+freshness (350 ms), acknowledgement (345 ms), final preparation response
+(330 ms), hardware sample coverage (250 ms), the one attempt (5 ms) and
+resource release after reset (300 ms).
+
+The GPU binary was built offline. SHA-256
+`7d822e00283b2b7de06ec2ddccf26319aa2499052c3e841fe6f358d1aa153e9f`.
+CPU injection delayed an early stage by 405 ms, preparation by another
+405 ms and the new zero-duty command by 400 ms. The delayed attempt and
+stop paths passed 58 and 40 assertions. Stop and trim during preparation
+passed 23 and 29. The process fixture passed 24 tests and simulated board
+supervision passed five. These tests do not measure CUDA duration.
+
+Two closed archives yielded 22 and 2 verified reply traces. Replays use
+the actual cumulative SSE samples and recorded first and last callback
+times for each run. Intermediate callback times, demand and device events
+are simulated. No missing token count is interpolated. The first replay
+exposed a missing prefill check. With a contiguous sequence of decode
+events and no prefill, the old path could send four positive commands.
+The candidate binds the prefill to the same reply and requires it before
+the first decode. Delivery is independent of permission to compute.
+
+The planned three matched pairs use the same OBS activation with fresh
+workers and new request identities. Target visible groups 3, 12 and 22,
+respectively, retaining one attempt at 1 per mille. The same point is
+observed without computation in each control. This tests early, middle and
+late placement separately. An unsuccessful, unverified or degraded trial
+cannot justify more load. Only a proven local skip with zero positive
+writes, complete replies, healthy service and verified release is eligible
+for the next independent pair. No position can be repeated.
