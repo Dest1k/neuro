@@ -846,3 +846,37 @@ memory was 22,278 MiB per device. Temperatures in device order were
 remained in maintenance under independent recovery. A successful response,
 observer phase records and a matched service comparison were still pending
 at that timestamp.
+
+## First TP4 observer delivery and interrupted return, 25 December
+
+The observer received two callbacks in two batches. The first arrived
+1,189.249 seconds after the reader started. It carried iteration details
+without a usable timestamp. The second had no details. The observed gap
+was 0.749 ms and maximum packet delivery time was 1.785 ms. The reader
+remained in HOLD. These are callback timings. Neither phase, token
+latency nor the effect on model service can be inferred from them.
+
+The gateway recorded one additional admission, taking totals from two
+admissions and two completions to three admissions, two completions and
+one unknown delivery. Active and pending counts both drained to zero.
+The operator had a body record and a retired slot but no verified client
+exit or stream capture. The request remains spent. No repeat was issued.
+A subsequent reading while OBS was running showed 9,354 MiB free on each
+of the four devices.
+
+Independent recovery detected issuer exit and obtained the writer handoff.
+It did not complete the return. The old path could not account for the
+unknown delivery. The same gateway generation could no longer accept a
+second serial control under that notice. This is a failed recovery case
+despite the previously successful early return with an unchanged model.
+
+A separate recovery process kept the maintenance notice and mining hold,
+preserved the outstanding delivery as unknown, and verified the stopped
+writer and exclusive lock. A TCP queue snapshot interrupted the return
+before any stop dispatch. Fresh idle observations then allowed one OBS
+stop. The start accounting horizon crossed a journal boundary after the
+stop. Once the stopped layout and settled accounting were confirmed,
+recovery continued from that hold. The original C container was running
+by 03:26:56 MSK, with OBS exited and zero restarts. At 03:30:07 four
+devices showed compute processes, 22,278 MiB free each and temperatures
+of 33, 32, 31 and 30 °C. Service verification was still pending.
