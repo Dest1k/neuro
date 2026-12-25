@@ -1,0 +1,47 @@
+{
+  "schema": "neuro.cc548.result.v1",
+  "task": "NEURO-CC548-20261225",
+  "source_event": "ASTRA-KIMI-NEURO-CC548-20261225-R1",
+  "date": "2026-12-25",
+  "status": "completed",
+  "design": {
+    "existing_control_rows": 20,
+    "new_load_required": false,
+    "adjacent_pairs": "C(1,2), C(3,4), ..., C(19,20)",
+    "adjacent_direction": "second / first",
+    "drift_pairs": "same index, late half / early half",
+    "pair_count_per_view": 10,
+    "cache_recipe_payload_match_required": true,
+    "outliers_removed": false,
+    "individual_itl_reconstructed": false
+  },
+  "criteria": {
+    "timing_ratio_above": 1.05,
+    "rate_ratio_below": 0.97,
+    "median_min_max_and_delta_reported": true,
+    "errors_and_incomplete_visible": true
+  },
+  "power_limits": [
+    "only 10 pairs per view",
+    "limited small-effect power",
+    "no causality, p99, capacity or final acceptance"
+  ],
+  "after_first_text": {
+    "elapsed_basis": "full_ns - ttfc_ns",
+    "grouped_sse_and_first_group_usage_are_not_token_timing": true
+  },
+  "verification": {
+    "tests": {"passed": 5, "failed": 0},
+    "identical_controls": "passed",
+    "second_over_first_direction": "passed",
+    "early_late_drift_separate": "passed",
+    "strict_error_cache_and_count_rejection": "passed",
+    "group_tail_preserved": "passed",
+    "source_check": {"command": "python3 -B tools/neuroctl.py source-check", "passed": true}
+  },
+  "external_effects": {
+    "site_or_real_load_accessed": false,
+    "order535_modified": false,
+    "github_actions": false
+  }
+}
