@@ -1,0 +1,96 @@
+{
+  "schema": "neuro.cwindow675.result.v1",
+  "task": "NEURO-CWINDOW675-20261225",
+  "source_event": "ASTRA-KIMI-NEURO-CWINDOW675-20261225-R1",
+  "date": "2026-12-25",
+  "status": "local_fixes_cpu_validated_not_live_qualified",
+  "authority": {
+    "stop659_amendment_2303_verified": true,
+    "calibration_operator": "astra_only",
+    "local_fixes_and_cpu_tests_allowed": true,
+    "gpu_site_gateway_or_user_operation_performed": false,
+    "old_l652_job_applied": false,
+    "deferred_launch_created": false,
+    "sol_contacted": false
+  },
+  "source_base": "49e9ff79",
+  "current_binding_observation": {
+    "fresh_live_reading": false,
+    "active_work_present": true,
+    "unknown_history_present": true,
+    "qualifies_for_entry": false,
+    "required_next_evidence": "fresh operation-bound drained and reconciled chain"
+  },
+  "gateway_accounting": {
+    "status_names_match": ["unknown", "cancelled", "cancelled_slot"],
+    "admission_balance": "admitted = active + completed + unknown + cancelled",
+    "pending_tracked_separately": true,
+    "unknown_exact_and_nonincreasing": true,
+    "cancelled_count_and_slot_exact_and_nonincreasing": true,
+    "nonzero_unknown_requires_explicit_reconciliation": true,
+    "active_and_pending_zero_before_admission": true,
+    "idle_snapshots_change_only_timestamp": true,
+    "direct_and_detached_delivery_covered": true,
+    "post_reopen_new_work_is_distinguished_from_old_unfinished_work": true,
+    "service_reads_require_two_admissions_and_completions": true,
+    "change_needed": false
+  },
+  "fixes": [
+    {
+      "file": "tools/experiments/gb202/decode359/calibrate662/stock.py",
+      "problem": "missing num_requests_swapped was accepted",
+      "change": "require the swapped gauge and its zero value",
+      "regression_coverage": "missing_swapped refuses before pulse"
+    },
+    {
+      "file": "tools/experiments/gb202/decode359/calibrate662/stock.py",
+      "problem": "nonzero historical num_preemptions_total was treated as current demand",
+      "change": "require the cumulative counter to remain stable instead of requiring zero",
+      "regression_coverage": "stable historical value passes; any increase refuses before grant"
+    }
+  ],
+  "metric_names": {
+    "prefix": "vllm:",
+    "required": [
+      "num_requests_running",
+      "num_requests_waiting",
+      "num_requests_swapped",
+      "num_preemptions_total",
+      "prompt_tokens_total",
+      "generation_tokens_total"
+    ],
+    "one_consistent_engine_model_label_set": true,
+    "running_waiting_swapped_must_be_zero": true,
+    "preemption_and_token_counters_must_be_stable": true,
+    "alias_only_compatibility_added": false
+  },
+  "required_continuation_barriers": [
+    "fresh Astra operation and exact build, rank, C and gateway identities",
+    "notice, temporary ingress restriction and accepted-work delivery under the authorized resident",
+    "independent automatic return armed before notice",
+    "reconciled history, exact balance, stable activation and revision edges",
+    "zero active and pending requests with direct-route and quiet-engine evidence",
+    "complete zero gauges and stable cumulative metrics at every checkpoint",
+    "confirmed SRBMiner HOLD, hardware margins and four rank readiness before one 5 ms pulse",
+    "separate execution, completion, recall and resource-release evidence",
+    "no retry after changed history, demand, incomplete or unknown evidence"
+  ],
+  "verification": {
+    "baseline_tests_before_fix": {"passed": 45, "failed": 0},
+    "new_tests_red_before_source_fix": true,
+    "calibrate662_tests_after_fix": {"passed": 46, "failed": 0},
+    "focused_metric_tests_after_fix": {"passed": 3, "failed": 0},
+    "current_ingress673_cpu_tests": {"passed": 11, "failed": 0},
+    "l652_replay": {"ranks_verified": 4, "mutations_rejected": 9, "credit": false},
+    "source_check": {"command": "python3 -B tools/neuroctl.py source-check", "passed": true},
+    "json_diff_and_privacy_validation": "passed"
+  },
+  "external_effects": {
+    "gpu_or_hardware_calls": false,
+    "production_or_gateway_changes": false,
+    "user_requests_or_model_calls": false,
+    "dsh_or_secrets_used": false,
+    "goal_or_actions": false,
+    "envelope640_resumed_or_duplicated": false
+  }
+}

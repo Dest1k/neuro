@@ -1,0 +1,359 @@
+--- a/native/include/neuro/mining_cuda.hpp
++++ b/native/include/neuro/mining_cuda.hpp
+@@ -3,6 +3,7 @@
+
+ #include "neuro/fullk.hpp"
+
++#include <cstdint>
+ #include <functional>
+ #include <string>
+
+@@ -16,6 +17,27 @@
+ struct HostSubmission;
+ struct CudaSample {
+     double initial_us = 0, fullk_us = 0, scan_us = 0, index_us = 0, winner_us = 0;
++};
++
++// Host steady-clock phases in nanoseconds for one successful compute_cuda
++// call. These are not device or CUDA-event times. setup includes validation,
++// locks, device selection, resident/staging allocation and input setup before
++// issue; submit is the remaining non-wait host path through enqueue_panel and
++// read_jackpot_index to the last synchronization (including CPU packing and
++// output allocation); wait is the sum of existing explicit stream
++// synchronizations (device work plus driver wakeup); return is the host work
++// after the final synchronization through the pre-return stamp. On an exception no
++// durations are published: the pointer is left zero with valid == false.
++struct HostLatency661 {
++    std::uint64_t setup_ns = 0;
++    std::uint64_t submit_ns = 0;
++    std::uint64_t wait_ns = 0;
++    std::uint64_t return_ns = 0;
++    std::uint64_t total_ns = 0;
++    // Subsets of submit_ns.
++    std::uint64_t panel_ns = 0;
++    std::uint64_t index_copy_ns = 0;
++    bool valid = false;
+ };
+
+ // Synchronous, bounded CUDA compute callback for the host Coordinator.
+@@ -44,12 +66,14 @@
+ // client that links it still requires the proof library.
+ fullk::Result compute_cuda(const fullk::Input& input, int device,
+                            TranscriptDownload download = TranscriptDownload::full,
+-                           CudaSample* sample = nullptr, HostSubmission* issue = nullptr);
++                           CudaSample* sample = nullptr, HostSubmission* issue = nullptr,
++                           HostLatency661* latency = nullptr);
+ #if defined(NEURO_PININDEX44)
+ namespace detail {
+ // Explicit opt-in. The regular entry point also replays batch winners.
+ fullk::Result compute_pinned_winner(const fullk::Input& input, int device,
+-                                    CudaSample* sample = nullptr, HostSubmission* issue = nullptr);
++                                    CudaSample* sample = nullptr, HostSubmission* issue = nullptr,
++                                    HostLatency661* latency = nullptr);
+ }
+ #endif
+ // Standalone only. One stream, up to 32 compact or 8 wide panels and one readback.
+--- a/native/cuda/mining_cuda.cu
++++ b/native/cuda/mining_cuda.cu
+@@ -11,6 +11,7 @@
+
+ #include <cuda_runtime.h>
+
++#include <chrono>
+ #include <cstddef>
+ #include <cstdint>
+ #include <cstring>
+@@ -21,7 +22,6 @@
+ #include <string>
+
+ #if defined(NEURO_PANEL657)
+-#include <chrono>
+ #include <cstdio>
+ cudaError_t compact_noise_attributes657();
+ cudaError_t compact_scan_attributes657();
+@@ -34,6 +34,65 @@
+ void check(cudaError_t result, const char* operation) {
+     if (result != cudaSuccess)
+         throw std::runtime_error(std::string(operation) + ": " + cudaGetErrorString(result));
++}
++
++// Host monotonic time; no CUDA synchronization, allocation, formatting or I/O.
++std::uint64_t host_now661() {
++    return static_cast<std::uint64_t>(
++        std::chrono::duration_cast<std::chrono::nanoseconds>(
++            std::chrono::steady_clock::now().time_since_epoch()).count());
++}
++
++struct HostLatencyWork661 {
++    std::uint64_t entry_ns = 0;
++    // Subsets of submit_ns.
++    std::uint64_t panel_ns = 0;
++    std::uint64_t index_copy_ns = 0;
++    std::uint64_t first_issue_ns = 0;
++    std::uint64_t wait_ns = 0;
++    std::uint64_t last_sync_end_ns = 0;
++    std::uint64_t exit_ns = 0;
++};
++
++struct WaitProbe661 {
++    HostLatencyWork661* const work;
++    std::uint64_t started_ns = 0;
++
++    explicit WaitProbe661(HostLatencyWork661* value) : work(value) {
++        if (work) started_ns = host_now661();
++    }
++    ~WaitProbe661() {
++        if (!work) return;
++        const auto end_ns = host_now661();
++        work->wait_ns += end_ns - started_ns;
++        work->last_sync_end_ns = end_ns;
++    }
++};
++
++// Called only after compute_one returns; arithmetic only, no clock or output.
++void publish_host_latency661(const HostLatencyWork661& work, HostLatency661& out) {
++    out = HostLatency661{};
++    if (!work.first_issue_ns || !work.last_sync_end_ns || !work.exit_ns ||
++        work.first_issue_ns < work.entry_ns ||
++        work.last_sync_end_ns < work.first_issue_ns ||
++        work.exit_ns < work.last_sync_end_ns)
++        return;
++    const auto total = work.exit_ns - work.entry_ns;
++    const auto setup = work.first_issue_ns - work.entry_ns;
++    const auto tail = work.exit_ns - work.last_sync_end_ns;
++    if (setup > total || work.wait_ns > total - setup ||
++        tail > total - setup - work.wait_ns)
++        return;
++    const auto submit = total - setup - work.wait_ns - tail;
++    if (work.panel_ns > submit || work.index_copy_ns > submit - work.panel_ns) return;
++    out.panel_ns = work.panel_ns;
++    out.index_copy_ns = work.index_copy_ns;
++    out.setup_ns = setup;
++    out.wait_ns = work.wait_ns;
++    out.return_ns = tail;
++    out.submit_ns = submit;
++    out.total_ns = total;
++    out.valid = true;
+ }
+
+ // One resident shape for this process. Attempts of the same shape reuse the
+@@ -227,7 +286,8 @@
+ // winner is already allocated. The caller has the CUDA mutex and has set the device.
+ int read_jackpot_index(Resident& resident, int tiles, const std::uint8_t seed[32],
+                        const std::uint8_t bound[32], SampleEvents* events = nullptr,
+-                       HostSubmission* issue = nullptr, void* pinned_index = nullptr) {
++                       HostSubmission* issue = nullptr, void* pinned_index = nullptr,
++                       HostLatencyWork661* work = nullptr) {
+     unsigned index = 0xffffffffu;
+     void* const index_destination = pinned_index ? pinned_index : &index;
+     if (issue) issue->mark(HostSubmission::scan);
+@@ -238,12 +298,17 @@
+           "launch jackpot scan");
+     if (events) events->record(3);
+     if (issue) issue->mark(HostSubmission::copy);
++    const auto copy_start = work ? host_now661() : 0;
+     check(cudaMemcpyAsync(index_destination, resident.jackpot, sizeof(index), cudaMemcpyDeviceToHost,
+                           resident.stream),
+           "download jackpot index");
++    if (work) work->index_copy_ns = host_now661() - copy_start;
+     if (issue) issue->mark(HostSubmission::sync);
+     if (events) events->record(4);
+-    check(cudaStreamSynchronize(resident.stream), "complete jackpot scan");
++    {
++        WaitProbe661 wait(work);
++        check(cudaStreamSynchronize(resident.stream), "complete jackpot scan");
++    }
+     // Include the host read in sync_index. Never consume a failed transfer.
+     if (pinned_index) std::memcpy(&index, pinned_index, sizeof(index));
+     if (issue) issue->mark(HostSubmission::done);
+@@ -564,7 +629,8 @@
+ }
+
+ static fullk::Result compute_one(const fullk::Input& input, int device, TranscriptDownload download,
+-                                 CudaSample* sample, HostSubmission* issue, bool pin_index) {
++                                 CudaSample* sample, HostSubmission* issue, bool pin_index,
++                                 HostLatencyWork661* work) {
+     if ((sample || issue) && download != TranscriptDownload::winner)
+         throw std::invalid_argument("CUDA attempt timing requires winning transcript mode");
+     if (download != TranscriptDownload::full &&
+@@ -613,12 +679,18 @@
+     if (!resident.sparse || !resident.bt || !input.bt.empty() || !input.bt_resident_stamp ||
+         resident.bt_stamp != input.bt_resident_stamp)
+         throw std::runtime_error("prepared compact Bt no longer current");
++    if (!resident.signal || !resident.signal_stamp || resident.signal_stamp != input.signal_stamp ||
++        resident.signal_attempt != 0 || input.signal_attempt != 0 ||
++        input.signal_rows.size() != 1 || input.signal_rows.front() != input.changed_row ||
++        input.signal_a.size() != fullk::inner)
++        throw std::runtime_error("prepared mutation no longer current");
+ #endif
+     Uploads uploads;
+     std::optional<SampleEvents> timing;
+     auto* events = sample ? &timing.emplace(resident.stream) : nullptr;
+     DrainOnError drain{resident.stream};
+     if (events) events->start();
++    if (work) work->first_issue_ns = host_now661();
+     if (issue) issue->mark(HostSubmission::panel);
+ #if defined(NEURO_ROWUPLOAD37)
+     enqueue_panel(resident, input, uploads, pinned_row ? resident.staging : nullptr,
+@@ -626,14 +698,16 @@
+ #else
+     enqueue_panel(resident, input, uploads, nullptr, nullptr, events);
+ #endif
++    if (work) work->panel_ns = host_now661() - work->first_issue_ns;
+     if (input.device_jackpot) {
+         const int tiles = static_cast<int>(transcript_count / fullk::milestones);
+         const int index = read_jackpot_index(resident, tiles, input.a_noise_seed.data(),
+-                                             input.jackpot_bound.data(), events, issue, index_staging);
++                                             input.jackpot_bound.data(), events, issue, index_staging, work);
+         output.jackpot_evaluated = true;
+         if (index < 0) {
+             output.jackpot_hit = false;
+             if (events) events->finish(*sample, false);
++            if (work) work->exit_ns = host_now661();
+             return output;
+         }
+         const int tile_cols = input.shape.cols / fullk::hash_cols;
+@@ -652,8 +726,12 @@
+                                     word * tiles, word, words.size(), cudaMemcpyDeviceToHost,
+                                     resident.stream), "download winning milestones");
+             if (events) events->record(5);
+-            check(cudaStreamSynchronize(resident.stream), "complete winning milestone download");
++            {
++                WaitProbe661 wait(work);
++                check(cudaStreamSynchronize(resident.stream), "complete winning milestone download");
++            }
+             if (events) events->finish(*sample, true);
++            if (work) work->exit_ns = host_now661();
+             return output;
+         }
+         output.transcript.resize(transcript_count);
+@@ -661,7 +739,11 @@
+                               transcript_count * sizeof(std::uint32_t), cudaMemcpyDeviceToHost,
+                               resident.stream),
+               "download transcript");
+-        check(cudaStreamSynchronize(resident.stream), "complete CUDA compute callback");
++        {
++            WaitProbe661 wait(work);
++            check(cudaStreamSynchronize(resident.stream), "complete CUDA compute callback");
++        }
++        if (work) work->exit_ns = host_now661();
+         return output;
+     }
+     output.transcript.resize(transcript_count);
+@@ -669,21 +751,42 @@
+                           transcript_count * sizeof(std::uint32_t), cudaMemcpyDeviceToHost,
+                           resident.stream),
+           "download transcript");
+-    check(cudaStreamSynchronize(resident.stream), "complete CUDA compute callback");
++    {
++        WaitProbe661 wait(work);
++        check(cudaStreamSynchronize(resident.stream), "complete CUDA compute callback");
++    }
+     // An invalidated ticket still owns this result until the synchronization
+     // above. The Coordinator discards it before proof or submission.
++    if (work) work->exit_ns = host_now661();
+     return output;
+ }
+
+ fullk::Result compute_cuda(const fullk::Input& input, int device, TranscriptDownload download,
+-                           CudaSample* sample, HostSubmission* issue) {
+-    return compute_one(input, device, download, sample, issue, false);
++                           CudaSample* sample, HostSubmission* issue, HostLatency661* latency) {
++    HostLatencyWork661 work{};
++    if (latency) {
++        *latency = HostLatency661{};
++        work.entry_ns = host_now661();
++    }
++    auto output = compute_one(input, device, download, sample, issue, false,
++                              latency ? &work : nullptr);
++    if (latency) publish_host_latency661(work, *latency);
++    return output;
+ }
+
+ #if defined(NEURO_PININDEX44)
+ fullk::Result detail::compute_pinned_winner(const fullk::Input& input, int device,
+-                                             CudaSample* sample, HostSubmission* issue) {
+-    return compute_one(input, device, TranscriptDownload::winner, sample, issue, true);
++                                            CudaSample* sample, HostSubmission* issue,
++                                            HostLatency661* latency) {
++    HostLatencyWork661 work{};
++    if (latency) {
++        *latency = HostLatency661{};
++        work.entry_ns = host_now661();
++    }
++    auto output = compute_one(input, device, TranscriptDownload::winner, sample, issue, true,
++                              latency ? &work : nullptr);
++    if (latency) publish_host_latency661(work, *latency);
++    return output;
+ }
+ #endif
+
+@@ -704,7 +807,7 @@
+ }
+
+ #if defined(NEURO_WARM624)
+-// Single-use fixture. Stage the fixed Bt only while isolated, before the
++// Single-use fixture. Stage input bytes only while isolated, before the
+ // fresh zero acknowledgement. No A fusion, scan, GEMM or ledger credit.
+ void prepare_compact_device(const fullk::Input& input, int device) {
+     const auto& shape = input.shape;
+@@ -719,7 +822,7 @@
+                     static_cast<std::size_t>(shape.cols) * fullk::inner,
+                     fullk::transcript_words(shape), 0, true);
+     auto& r = cache().resident;
+-    if (r.bt_stamp || !r.sparse || !r.bt || !r.stream)
++    if (r.bt_stamp || !r.sparse || !r.bt || !r.stream || !r.signal || r.signal_stamp)
+         throw std::runtime_error("invalid initial Bt reservation");
+     using namespace std::chrono;
+     const auto tick = []() -> long long {
+@@ -736,10 +839,21 @@
+     const auto packed = tick();
+     if (src != uploads.bt_fallback.data() || uploads.bt_fallback.size() != bytes)
+         throw std::runtime_error("invalid packed Bt panel");
++    // The single-use compact fixture starts at attempt zero. Its raw
++    // mutation is one row in sparse slot 0. No noise generation under HOLD.
++    if (!input.signal_stamp || input.signal_attempt != 0 ||
++        input.signal_rows.size() != 1 || input.signal_rows.front() != input.changed_row ||
++        input.changed_row < 0 || input.changed_row >= shape.rows ||
++        input.signal_a.size() != fullk::inner)
++        throw std::invalid_argument("expected the first sparse mutation");
+     DrainOnError drain{r.stream};
+     check(cudaMemcpyAsync(r.bt, src, bytes, cudaMemcpyHostToDevice, r.stream), "stage compact Bt");
++    check(cudaMemcpyAsync(r.signal, input.signal_a.data(), fullk::inner,
++                          cudaMemcpyHostToDevice, r.stream), "stage initial signal row");
+     check(cudaStreamSynchronize(r.stream), "finish compact Bt staging");
+     const auto stored = tick();
++    r.signal_attempt = 0;
++    r.signal_stamp = input.signal_stamp;
+     r.bt_stamp = input.bt_resident_stamp;
+     // Durations only. No job ID, stamp, or panel contents in the output.
+     std::fprintf(stderr, "NPANEL1 %lld %lld %lld\n", attributes-allocated, packed-attributes, stored-packed);
+--- a/tools/experiments/gb202/live19/worker.cmake
++++ b/tools/experiments/gb202/live19/worker.cmake
+@@ -34,10 +34,26 @@
+     };
+ #endif
+     std::string device_label = use_cuda]=] unit "${unit}")
++  # Only the one-shot test worker. Leave the stock miner and base pins alone.
++  string(REPLACE "    const auto compute = [&]"
++    "    neuro::host::HostLatency661 latency661{};\n    const auto compute = [&]"
++    unit "${unit}")
++  string(REPLACE "compute_cuda(input, config.device, download, sample, issue);"
++    "compute_cuda(input, config.device, download, sample, issue, &latency661);"
++    unit "${unit}")
++  if(NOT unit MATCHES "HostLatency661 latency661" OR NOT unit MATCHES "issue, &latency661")
++    message(FATAL_ERROR "Missing diagnostic callback")
++  endif()
+   string(REPLACE "    worker.join();\n    if (timing"
+     [=[    worker.join();
+     if (!stats.fatal.load())
+         bc_exit::retire(exit_channel, neuro::host::reclaim_idle_cuda_context);
++    // No logging until both the worker join and the D/EOF/E barrier.
++    if (!stats.fatal.load() && latency661.valid)
++        std::cerr << "NLAT661 " << drain_generation << ' ' << latency661.setup_ns
++                  << ' ' << latency661.submit_ns << ' ' << latency661.wait_ns
++                  << ' ' << latency661.return_ns << ' ' << latency661.total_ns
++                  << ' ' << latency661.panel_ns << ' ' << latency661.index_copy_ns << '\n';
+     if (timing]=] unit "${unit}")
+   if(NOT unit MATCHES "live19::arm" OR NOT unit MATCHES "bc_exit::retire")
+     message(FATAL_ERROR "missing lifetime guards")

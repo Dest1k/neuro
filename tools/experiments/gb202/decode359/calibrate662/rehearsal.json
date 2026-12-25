@@ -1,0 +1,257 @@
+{
+  "mode": "offline_cpu_synthetic_workers_no_gpu",
+  "live": false,
+  "granted_hardware_authority": false,
+  "cases": [
+    {
+      "mode": "slowready",
+      "fault": null,
+      "verdict": true,
+      "events": "claim guard isolate hold intent exit finish restored",
+      "issued_per_rank": [
+        1,
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "mode": "ok",
+      "fault": null,
+      "verdict": true,
+      "events": "claim guard isolate hold intent exit finish restored",
+      "issued_per_rank": [
+        1,
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "mode": "ok,ok,late,ok",
+      "fault": null,
+      "verdict": false,
+      "events": "claim guard isolate hold intent exit finish restored",
+      "issued_per_rank": [
+        1,
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "mode": "ok,ok,cancel,ok",
+      "fault": null,
+      "error": "RuntimeError",
+      "reason": "unbound worker exit",
+      "notes": [],
+      "events": "claim guard isolate hold intent exit fault finish restored",
+      "issued_per_rank": [
+        1,
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "mode": "bad_reset",
+      "fault": null,
+      "error": "RuntimeError",
+      "reason": "RuntimeError",
+      "notes": [],
+      "events": "claim guard isolate hold intent fault finish restored",
+      "issued_per_rank": [
+        1,
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "mode": "duplicate",
+      "fault": null,
+      "error": "RuntimeError",
+      "reason": "bad readiness",
+      "notes": [],
+      "events": "claim guard isolate hold intent fault finish restored",
+      "issued_per_rank": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "mode": "foreign",
+      "fault": null,
+      "error": "RuntimeError",
+      "reason": "foreign generation",
+      "notes": [],
+      "events": "claim guard isolate hold intent fault finish restored",
+      "issued_per_rank": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "mode": "slowprep",
+      "fault": null,
+      "error": "TimeoutError",
+      "reason": "prepare_deadline",
+      "notes": [],
+      "events": "claim guard isolate hold intent fault finish restored",
+      "issued_per_rank": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "mode": "ok",
+      "fault": "arrival",
+      "error": "ValueError",
+      "reason": "new work during drain",
+      "notes": [],
+      "events": "claim guard isolate finish restored",
+      "issued_per_rank": []
+    },
+    {
+      "mode": "ok",
+      "fault": "hold",
+      "error": "RuntimeError",
+      "reason": "stock HOLD unconfirmed",
+      "notes": [],
+      "events": "claim guard isolate hold finish restored",
+      "issued_per_rank": []
+    },
+    {
+      "mode": "ok",
+      "fault": "guard",
+      "error": "RuntimeError",
+      "reason": "independent return unavailable",
+      "notes": [],
+      "events": "claim guard finish",
+      "issued_per_rank": []
+    },
+    {
+      "mode": "ok",
+      "fault": "route",
+      "error": "RuntimeError",
+      "reason": "drain timeout or lost access protection",
+      "notes": [],
+      "events": "claim guard isolate finish restored",
+      "issued_per_rank": []
+    },
+    {
+      "mode": "ok",
+      "fault": "double",
+      "error": "RuntimeError",
+      "reason": "stock HOLD unconfirmed",
+      "notes": [
+        "return unconfirmed: RuntimeError"
+      ],
+      "events": "claim guard isolate hold finish",
+      "issued_per_rank": []
+    },
+    {
+      "mode": "ok",
+      "fault": "intent",
+      "error": "RuntimeError",
+      "reason": "worker intent not durable",
+      "notes": [],
+      "events": "claim guard isolate hold intent fault finish restored",
+      "issued_per_rank": []
+    },
+    {
+      "mode": "ok",
+      "fault": "exit",
+      "error": "RuntimeError",
+      "reason": "exit record unconfirmed",
+      "notes": [],
+      "events": "claim guard isolate hold intent exit fault finish restored",
+      "issued_per_rank": [
+        1,
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "mode": "ok",
+      "fault": "demand",
+      "error": "RuntimeError",
+      "reason": "engine or direct route busy",
+      "notes": [],
+      "events": "claim guard isolate hold intent fault finish restored",
+      "issued_per_rank": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "mode": "ok",
+      "fault": "finish",
+      "error": "RuntimeError",
+      "reason": "return unconfirmed",
+      "notes": [],
+      "events": "claim guard isolate hold intent exit finish",
+      "issued_per_rank": [
+        1,
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "mode": "ok",
+      "fault": "health",
+      "error": "RuntimeError",
+      "reason": "stock verification failed",
+      "notes": [],
+      "events": "claim guard isolate hold intent exit finish restored",
+      "issued_per_rank": [
+        1,
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "mode": "ok",
+      "fault": "new_tokens",
+      "error": "RuntimeError",
+      "reason": "demand before pulse",
+      "notes": [],
+      "events": "claim guard isolate hold intent fault finish restored",
+      "issued_per_rank": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "mode": "ok",
+      "fault": "busy",
+      "error": "RuntimeError",
+      "reason": "busy or preempted engine",
+      "notes": [],
+      "events": "claim guard isolate finish restored",
+      "issued_per_rank": []
+    },
+    {
+      "mode": "ok",
+      "fault": "missing",
+      "error": "RuntimeError",
+      "reason": "missing engine counters",
+      "notes": [],
+      "events": "claim guard isolate finish restored",
+      "issued_per_rank": []
+    }
+  ]
+}
