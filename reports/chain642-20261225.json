@@ -1,0 +1,99 @@
+{
+  "schema": "neuro.chain642.result.v1",
+  "task": "NEURO-CHAIN642-20261225",
+  "source_event": "ASTRA-KIMI-NEURO-CHAIN642-20261225-R1",
+  "date": "2026-12-25",
+  "status": "read_only_review_with_reproduced_blocker",
+  "findings": [
+    {
+      "priority": "P0",
+      "id": "reclaim_without_explicit_opt_in",
+      "components": ["Heartbeat.accept", "InferenceGate.refresh", "InferenceGate.service_proof"],
+      "condition": "missing, malformed or stale permit yields the default release=true",
+      "observed_result": "service_control called reclaim exactly once without a trim record",
+      "impact": "the 350 ms TTL can reclaim allocated resources without explicit opt-in",
+      "unsafe_grant_observed": false,
+      "contract_violation": true,
+      "reproduced_on_actual_gate_source": true,
+      "fix_boundary": "distinguish permit loss from explicit release without suppressing safe resource return"
+    },
+    {
+      "priority": "P1",
+      "id": "retryable_rollover_spends_preparation",
+      "components": ["miner preparation_spent", "open_series/restore_progress retry branch"],
+      "condition": "preparation_spent is set before open_series; a stale invalid_argument retries only before the flag is set",
+      "observed_result": "subsequent iterations remain in service_control without a fresh ticket or NPREP",
+      "impact": "permanent pre-admission stall without external lifecycle intervention",
+      "source_control_flow_counterexample": true,
+      "hardware_execution": false
+    },
+    {
+      "priority": "P0",
+      "id": "empty_stream_first_last",
+      "components": ["Window._text", "Probe._decide"],
+      "condition": "first_text_ns and last_text_ns are literal zero in the window projection",
+      "observed_result": "unconfirmed-stream with zero duty despite otherwise valid protections",
+      "impact": "no positive 1 per-mille proposal through the current path",
+      "unsafe_grant_observed": false,
+      "availability_blocker": true,
+      "reproduced_on_pinned_probe": true,
+      "corrected_same_snapshot_result": "TP4 duty and decode reason",
+      "valid_fix_boundary": "project actual first/last group times and worst gap; do not weaken Probe"
+    },
+    {
+      "priority": "P1",
+      "id": "single_trial_lifecycle",
+      "components": ["Trial.before", "Trial.after", "series joint selection", "Publisher", "Fleet stopped state"],
+      "condition": "only positions 2 and 3 are selected; trial 3 closes main and collects ranks; the process latch is spent even by a stale first GRANT",
+      "impact": "current lifecycle cannot leave OBS for multiple trials or renew a stale first GRANT",
+      "unsafe_reuse_observed": false,
+      "required_work": "fresh operation/generation/watchdog/warm/recovery lifecycle per attempt or a separately reviewed reusable state machine"
+    }
+  ],
+  "reviewed_without_additional_unsafe_success": [
+    "supervisor and worker startup identity",
+    "cold demand and bounded pulse",
+    "delivery revocation and client confirmation",
+    "post-window screen and TP4 rank credit",
+    "reset, absence, release and process collection",
+    "independent C return and joint receipt verification"
+  ],
+  "conditional_findings": [
+    {
+      "id": "miss_drain_tiles_before_finish",
+      "condition": "proof worker and drain_tiles=stats.tiles with a miss and queued HOLD before finish",
+      "impact": "NDRAIN2 can report the previous tile count before completed-miss accounting",
+      "current_configuration_or_live_result_proven": false
+    }
+  ],
+  "excluded_by_reviewed_launch_model": {
+    "shared_rank_output_stream": "launcher uses a separate output file per rank",
+    "process_local_pulse_latch": "launcher uses one private worker process per rank"
+  },
+  "verification": {
+    "new_cpu_tests": {"passed": 3, "failed": 0},
+    "zero_first_last_hold": "passed",
+    "real_first_last_accepted": "passed",
+    "single_use_probe": "passed",
+    "existing_probe_tests": {"passed": 9, "failed": 0},
+    "existing_publisher_tests": {"passed": 7, "failed": 0},
+    "native_reclaim_counterexample": "one reclaim without trim reproduced",
+    "existing_native_pulse_cases": {"passed": 20, "failed": 0},
+    "existing_tests_cover_actual_window_projection": false,
+    "python_source_copies_compiled": 12,
+    "source_check": {"command": "python3 -B tools/neuroctl.py source-check", "passed": true}
+  },
+  "limits": {
+    "full_offline_chain_run": false,
+    "live_hardware_validation": false,
+    "internal_sources_or_operational_identifiers_published": false,
+    "warm_330ms_cause_claimed": false
+  },
+  "external_effects": {
+    "source_copies_modified": false,
+    "model_or_hardware_requests": false,
+    "site_signals": false,
+    "user_data_or_dsh": false,
+    "goal_or_actions": false
+  }
+}
