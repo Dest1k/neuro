@@ -1,0 +1,61 @@
+{
+  "schema": "neuro.compat485.result.v1",
+  "task": "NEURO-COMPAT485-20261225",
+  "source_event": "ASTRA-KIMI-NEURO-COMPAT485-20261225-R1",
+  "supplement_event": "ASTRA-KIMI-NEURO-COMPAT485-20261225-R1-SRC1",
+  "date": "2026-12-25",
+  "status": "completed",
+  "packet_compatibility": {
+    "details_no_timestamp": {
+      "supported": true,
+      "condition": "iteration details present and iteration_stats absent",
+      "normal_zero_output_path_present": true,
+      "invalid_timestamp_would_close_unsupported_instead": true,
+      "proof_of_data_loss": false
+    },
+    "empty_no_details": {
+      "supported": true,
+      "condition": "scheduler stats present with null iteration details",
+      "known_null_branches": ["details disabled", "zero-token step", "count-only scheduler update"],
+      "proof_of_data_loss": false
+    },
+    "api_source_fields_match": true,
+    "installed_identity_verified_offline": false
+  },
+  "receipt_gap": {
+    "value_ns": 748676,
+    "original_measurement": "receipt gap only",
+    "synthetic_interval_reproduced": true,
+    "iteration_or_gpu_duration": false,
+    "phase_causality_established": false
+  },
+  "verification": {
+    "passive_manifest_files_matched": 6,
+    "local_adapter_tests": {"passed": 4, "failed": 0},
+    "full_snapshot": "passed",
+    "missing_scheduler_stats": "passed",
+    "invalid_timestamp_closes_unsupported": "passed",
+    "network_or_inference_used": false
+  },
+  "next_run_required_evidence": [
+    "installed observer and four API file hashes",
+    "output-record count at the existing record boundary",
+    "presence of scheduler stats, iteration details and valid iteration timestamp",
+    "engine index and logger call sequence",
+    "raw datagrams with contiguous adapter sequence and source timestamps",
+    "monotonic receipt timestamps and reader outcomes",
+    "effective logging settings and DP-engine plugin mapping"
+  ],
+  "loss_discriminators": [
+    "logger call without matching packet",
+    "sequence gap or boundary metadata contradicting packet kind",
+    "stale, transport, unsupported or integrity outcome",
+    "details missing outside known null branches"
+  ],
+  "kraken_without_or_with_contradictory_telemetry": "HOLD",
+  "external_effects": {
+    "live_configuration_or_hardware_modified": false,
+    "network_inference_or_live_requests": false,
+    "github_actions": false
+  }
+}
