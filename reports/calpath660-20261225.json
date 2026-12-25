@@ -1,0 +1,69 @@
+{
+  "schema": "neuro.calpath660.result.v1",
+  "task": "NEURO-CALPATH660-20261225",
+  "source_event": "ASTRA-KIMI-NEURO-CALPATH660-20261225-R1",
+  "date": "2026-12-25",
+  "status": "offline_dependency_review_completed",
+  "authority": {
+    "stop659_clarification_verified": true,
+    "local_design_and_cpu_tests_allowed": true,
+    "production_gpu_trial_or_switch_performed": false,
+    "deferred_launch_created": false,
+    "sol_contacted": false
+  },
+  "obs_dependency_analysis": {
+    "fleet_callbacks_are_intrinsically_obs_owned": false,
+    "cold_requires_publisher_probe_or_client_stream": false,
+    "cold_requires_generation_request": false,
+    "trial_bind_requires_obs_identity": true,
+    "cold_demand_requires_preselected_rid": true,
+    "joint_screen_is_comparison_apparatus_not_native_admission": true,
+    "obs_activation_or_generation_needed_by_c_native_cold_path": false
+  },
+  "minimum_c_native_path": [
+    "bind current C TP4 process identities and current operation/generation",
+    "global C idle and ingress witness with immediate revocation",
+    "fresh per-rank deadline after freeze using the existing callback capability",
+    "allocation-only preparation before NREADY/rearm/NPREP",
+    "existing finally-revoke, D+EOF reset, observed-absence release and collection",
+    "no healthy-C restart, switch or access restriction"
+  ],
+  "concrete_blocker": {
+    "global_c_idle_ingress_witness_available_in_current_cold_demand": false,
+    "fake_or_obs_rid_allowed": false,
+    "run_without_that_witness_safe": false
+  },
+  "remaining_latency_after_panel657": {
+    "positive_pulse_constant_ms": 5,
+    "completion_before_until_still_required": true,
+    "ack_within_revoke_pulse_ms": 5,
+    "cold_submit_done_range_ms": [106.326, 132.979],
+    "cold_revoke_ack_range_ms": [103.729, 130.484],
+    "current_credit_fit": false,
+    "qualified_upper_bound_from_four_observations": false,
+    "reset_release_separate_limit_ms": 300,
+    "preparation_330ms_is_compute_proof": false
+  },
+  "risks": [
+    "VRAM/context/driver interference with resident C",
+    "new ingress during calibration requires immediate global revocation",
+    "stale C identity or watchdog evidence",
+    "single-use positive record and no replay after restart",
+    "no OBS effect, co-execution, pool acceptance or capacity inference"
+  ],
+  "verification": {
+    "panel657_native_cpu_cases": {"passed": 30, "failed": 0},
+    "late_preparation_and_cancelled_rearm": "passed",
+    "no_second_pulse_or_reconstruction": "passed",
+    "source_copies_modified": false,
+    "source_check": {"command": "python3 -B tools/neuroctl.py source-check", "passed": true},
+    "json_validation": "passed"
+  },
+  "external_effects": {
+    "model_or_hardware_calls": false,
+    "site_or_access_changes": false,
+    "user_data_or_dsh": false,
+    "goal_or_actions": false,
+    "envelope640_resumed_or_duplicated": false
+  }
+}
