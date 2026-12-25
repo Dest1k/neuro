@@ -55,6 +55,42 @@ class Pilot(unittest.TestCase):
             with self.assertRaises(ValueError):
                 freeze(self.clean, self.hold).compare(replace(self.partial, **changes))
 
+    def test_pair506_visible_delivery_and_full_screen(self):
+        pair = json.loads(Path(__file__).with_name("pair506.json").read_bytes())
+        self.assertTrue(pair["delivery_confirmed"] and pair["observer_closed"])
+        legs, durations = {}, {}
+        for mode, name in (("C", "C"), ("observer", "OBS")):
+            row = pair[name]
+            phase = row["segments_ns"]
+            counts = row["counts"]
+            groups = row["groups_ns_since_sent_and_cumulative_count"]
+            stamps = [t for t, _ in groups]
+            gaps = [b - a for a, b in zip(stamps, stamps[1:])]
+            self.assertEqual(len(gaps), 32)
+            self.assertEqual(stamps[0], phase["headers"] + phase["first_text_after_headers"])
+            self.assertEqual(sum(gaps), phase["first_to_last_text"])
+            self.assertEqual(sum(phase.values()), row["client_ns"])
+            offset = phase["admission"]
+            stream = Stream(0, row["client_ns"], tuple((t + offset, n) for t, n in groups),
+                            counts["prompt_tokens"], counts["cached_tokens"], counts["completion_tokens"])
+            legs[mode] = Leg(pair["fixture"], name, mode, (stream,), True, None)
+            metrics = measure(stream)
+            self.assertEqual(metrics.group_sizes, (1,) + (6,) * 31 + (5,))
+            self.assertEqual((metrics.worst_gap_ns, metrics.p95_gap_ns), tuple(gaps[:2]))
+            # Only increments after the first delivery enter this diagnostic rate.
+            remaining = groups[-1][1] - groups[0][1]
+            self.assertEqual(remaining, 191)
+            rate = Fraction(remaining * 10**9, sum(gaps))
+            self.assertEqual(round(rate * 1000), 591773 if mode == "C" else 556653)
+            durations[mode] = (metrics.ttfc_ns, gaps[0], gaps[1], sum(gaps[2:]),
+                               phase["last_text_to_eof"], phase["eof_to_finish"])
+        delta = tuple(o - c for o, c in zip(durations["observer"], durations["C"], strict=True))
+        self.assertEqual(delta, (359631199, -7463260, 6526493, 21299786, 66023763, 30023))
+        self.assertEqual(sum(delta), 446048004)
+        screen = freeze(legs["C"]).compare(legs["observer"])
+        self.assertFalse(screen["pilot_within_bounds"])
+        self.assertIn("C/0/p95_gap_ns", screen["failures"])
+
     def test_historical_pair318_as_descriptive_data_only(self):
         path = Path(__file__).resolve().parent.parent / "window238/clients318-relative.json"
         data = json.loads(path.read_bytes())

@@ -1189,3 +1189,27 @@ states, preserves all release checks and distinguishes the one unhold
 acknowledgement from asynchronous miner startup. Ten focused cases
 and ten existing recovery cases passed locally. This correction was
 not installed into the active operation.
+
+### COMPARE513 · Delivery within the matched pair
+
+The independent replay of [pair506](pair506.json) reproduced the
+446.048 ms client difference. Of that, 359.631 ms (80.6%) elapsed before
+the first useful text. From the end of the request body to first text
+the difference was 285.020 ms. These intervals overlap.
+
+| Visible group interval | C (ms) | OBS (ms) | OBS minus C (ms) |
+| --- | ---: | ---: | ---: |
+| First gap | 29.463 | 21.999 | −7.463 |
+| Second gap | 14.571 | 21.097 | +6.526 |
+| First two together | 44.033 | 43.097 | −0.937 |
+| Remaining 30 together | 278.726 | 300.025 | +21.300 |
+| All 32 together | 322.759 | 343.122 | +20.363 |
+
+Both maximum gaps occurred first. The second gap set the nearest-rank
+p95 in both streams. The two early gaps together were shorter on OBS,
+even though its p95 was higher. The first group already delivered one
+token. The remaining 191 tokens over all 32 gaps give 591.773 tokens/s
+for C and 556.653 for OBS. This diagnostic rate describes grouped client
+delivery. The full quality screen retains all 192 tokens and every pause.
+It still fails. One pair cannot establish a cause or individual token times.
+The [regression test](test_quality359.py) uses the recorded group boundaries.
