@@ -1,0 +1,55 @@
+{
+  "schema": "neuro.projection653.result.v1",
+  "task": "NEURO-PROJECTION653-20261225",
+  "source_event": "ASTRA-KIMI-NEURO-PROJECTION653-20261225-R1",
+  "date": "2026-12-25",
+  "status": "correction_verified_offline",
+  "pins": {
+    "tap_pulse_commit": "f90e672",
+    "tap_pulse_sha256": "9653be009c4dbce4445a6b291044aaaa71c3fa9eb5b2058a6674fbb363d71259",
+    "probe_and_capture_commit": "1ada363",
+    "candidate_copies_match_pinned_bytes": true
+  },
+  "chain642_correction": {
+    "empty_stream_current_p0": "withdrawn",
+    "reason": "TapPulse.sink replaces first_text_ns, last_text_ns and worst_gap_ns before Probe",
+    "direct_zero_probe_guard_still_rejects": true,
+    "actual_valid_tap_pulse_proposal": "TP4 duty",
+    "current_path_reclaim_p0": "withdrawn",
+    "reclaim_reason": "execv omits --release-context and the controlled fixture rejects it, so gate reclaim is null",
+    "conditional_reclaim_counterexample_preserved": true,
+    "retryable_rollover_p1_changed": false,
+    "single_trial_lifecycle_p1_changed": false,
+    "proof_worker_enabled_by_execv": false
+  },
+  "executed_projection": {
+    "first_last_from_actual_groups": true,
+    "worst_gap_ns": 40000000,
+    "accepted_duty": [1, 1, 1, 1],
+    "direct_zero_reason": "unconfirmed-stream"
+  },
+  "failure_checks": {
+    "computed_worst_gap_79ms_against_50ms": "group-quality and revoke",
+    "new_record_error_after_acceptance": "zero duty and revoke",
+    "lost_engine_evidence_after_acceptance": "revoke existing proposal",
+    "expired_gateway_evidence": "uncovered-source and revoke",
+    "closed_capture_then_feed": "revoke once and no new sink"
+  },
+  "verification": {
+    "new_projection_tests": {"passed": 7, "failed": 0},
+    "direct_chain642_probe_tests": {"passed": 3, "failed": 0},
+    "source_check": {"command": "python3 -B tools/neuroctl.py source-check", "passed": true},
+    "json_validation": "passed"
+  },
+  "limits": {
+    "live_model_or_hardware_validation": false,
+    "full_candidate_chain_integration_run": false,
+    "internal_sources_paths_or_identifiers_published": false,
+    "envelope640_duplicated": false
+  },
+  "external_effects": {
+    "candidate_sources_modified": false,
+    "model_hardware_site_or_dsh_calls": false,
+    "goal_or_actions": false
+  }
+}

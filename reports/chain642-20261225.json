@@ -3,42 +3,45 @@
   "task": "NEURO-CHAIN642-20261225",
   "source_event": "ASTRA-KIMI-NEURO-CHAIN642-20261225-R1",
   "date": "2026-12-25",
-  "status": "read_only_review_with_reproduced_blocker",
+  "status": "corrected_by_projection653",
+  "correction": {
+    "initial_empty_stream_p0": "withdrawn for the whole chain; TapPulse.sink fills first/last/worst before Probe",
+    "initial_current_path_reclaim_p0": "withdrawn; execv omits --release-context and the current gate reclaim callback is null",
+    "initial_component_counterexamples_preserved": true,
+    "current_launch_blocker_from_those_two_claims": false
+  },
   "findings": [
     {
-      "priority": "P0",
+      "priority": "withdrawn_as_current_P0",
       "id": "reclaim_without_explicit_opt_in",
       "components": ["Heartbeat.accept", "InferenceGate.refresh", "InferenceGate.service_proof"],
-      "condition": "missing, malformed or stale permit yields the default release=true",
-      "observed_result": "service_control called reclaim exactly once without a trim record",
-      "impact": "the 350 ms TTL can reclaim allocated resources without explicit opt-in",
+      "condition": "a non-null reclaim callback with missing, malformed or stale permit",
+      "observed_result": "conditional counterexample called reclaim exactly once without trim",
+      "actual_execv_reachable": false,
+      "actual_current_reclaim_callback": null,
       "unsafe_grant_observed": false,
-      "contract_violation": true,
-      "reproduced_on_actual_gate_source": true,
-      "fix_boundary": "distinguish permit loss from explicit release without suppressing safe resource return"
+      "future_fix_boundary": "distinguish permit loss from explicit release if reclaim is enabled"
     },
     {
       "priority": "P1",
       "id": "retryable_rollover_spends_preparation",
       "components": ["miner preparation_spent", "open_series/restore_progress retry branch"],
-      "condition": "preparation_spent is set before open_series; a stale invalid_argument retries only before the flag is set",
+      "condition": "preparation_spent is set before open_series; the stale-ticket retry leaves it set",
       "observed_result": "subsequent iterations remain in service_control without a fresh ticket or NPREP",
       "impact": "permanent pre-admission stall without external lifecycle intervention",
       "source_control_flow_counterexample": true,
       "hardware_execution": false
     },
     {
-      "priority": "P0",
+      "priority": "withdrawn_as_current_P0",
       "id": "empty_stream_first_last",
-      "components": ["Window._text", "Probe._decide"],
-      "condition": "first_text_ns and last_text_ns are literal zero in the window projection",
-      "observed_result": "unconfirmed-stream with zero duty despite otherwise valid protections",
-      "impact": "no positive 1 per-mille proposal through the current path",
+      "components": ["Window._text", "TapPulse.sink", "Probe._decide"],
+      "condition": "Window creates zero placeholders, but TapPulse replaces them with actual first/last/worst before Probe",
+      "direct_zero_probe_result": "unconfirmed-stream with zero duty",
+      "actual_tap_pulse_result": "valid transformed snapshot accepted with TP4 duty",
+      "current_chain_availability_blocker": false,
       "unsafe_grant_observed": false,
-      "availability_blocker": true,
-      "reproduced_on_pinned_probe": true,
-      "corrected_same_snapshot_result": "TP4 duty and decode reason",
-      "valid_fix_boundary": "project actual first/last group times and worst gap; do not weaken Probe"
+      "direct_probe_guard_preserved": true
     },
     {
       "priority": "P1",
@@ -63,7 +66,8 @@
       "id": "miss_drain_tiles_before_finish",
       "condition": "proof worker and drain_tiles=stats.tiles with a miss and queued HOLD before finish",
       "impact": "NDRAIN2 can report the previous tile count before completed-miss accounting",
-      "current_configuration_or_live_result_proven": false
+      "proof_worker_enabled_by_reviewed_execv": false,
+      "active_in_reviewed_current_launch": false
     }
   ],
   "excluded_by_reviewed_launch_model": {
@@ -71,15 +75,14 @@
     "process_local_pulse_latch": "launcher uses one private worker process per rank"
   },
   "verification": {
-    "new_cpu_tests": {"passed": 3, "failed": 0},
-    "zero_first_last_hold": "passed",
-    "real_first_last_accepted": "passed",
-    "single_use_probe": "passed",
+    "direct_probe_counterexample_tests": {"passed": 3, "failed": 0},
+    "full_tap_pulse_correction_tests": {"passed": 7, "failed": 0},
+    "actual_first_last_and_worst_projection": "passed",
+    "new_error_lost_expired_and_closed_rejection": "passed",
     "existing_probe_tests": {"passed": 9, "failed": 0},
     "existing_publisher_tests": {"passed": 7, "failed": 0},
-    "native_reclaim_counterexample": "one reclaim without trim reproduced",
+    "native_reclaim_counterexample": "one conditional reclaim with a callback reproduced",
     "existing_native_pulse_cases": {"passed": 20, "failed": 0},
-    "existing_tests_cover_actual_window_projection": false,
     "python_source_copies_compiled": 12,
     "source_check": {"command": "python3 -B tools/neuroctl.py source-check", "passed": true}
   },
