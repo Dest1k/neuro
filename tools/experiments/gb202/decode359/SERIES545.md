@@ -268,3 +268,31 @@ C595 job saw 89, 88, 86 and 84 °C before holding the stock miner. After
 stock manager and verified 401/200/200. Both subsequent board checks
 passed and 45 of 45 admissions had completed at P593 archival. Thresholds
 and persistent miner settings are unchanged.
+
+## L594 and stock availability
+
+The first withdrawal reached a timeout waiting for a local status reply.
+This secondary exception obscured the initial cause. The original process
+exited with its maintenance marker still present. The route was unchanged,
+no gateway or model command was issued and no measurement request ran.
+After the original workers had exited, an independent read established
+the marker's ownership and all 48 prior admissions complete. The operator
+removed only that marker. The original gateway, 401/200/200 and 52 of 52
+completed admissions were confirmed by archival. No delivery was unknown.
+
+The next build records the first exception separately and permits a fresh
+status read only after a timeout before the first byte. Each attempt keeps
+the 50 ms limit. The group is bounded by one second and the original
+deadline. No command, HTTP operation or removal can be repeated on this
+path. Fifteen isolated cases passed.
+
+## Retirement of 1017
+
+On 25 December the owner authorized retiring the old 1017 deployment.
+The earlier instruction to retain it for local fallback is superseded.
+Only stopped instances with confirmed 1017 mounts and their obsolete
+artifacts were removed. The working 1214 instance retained its original
+process, configuration, profiles, tokenizer and image. The stopped OBS
+candidate and the independent return to C remain in place. The former
+A and B comparison environments are no longer available as local targets.
+Historical comparison reports describe the earlier deployment.
