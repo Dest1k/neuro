@@ -1083,3 +1083,31 @@ The old record identifies only the shared assertion helper, so the precise
 predicate that fired on hardware remains unknown. The reader also waited
 for its full capture deadline to write the end marker, while the operator
 could return earlier. The incomplete record stays incomplete.
+
+### Paired run with an explicit end of capture
+
+The temporary serial gateway now passes the slot's verified internal
+request ID to the coordinator after checking the payload. During delivery
+the guard accepts at most one matching queued or active request. A foreign
+ID, two entries, an unknown response or lost HOLD still fails. The empty
+queue requirement applies before the body and after delivery. The original
+service and other request paths keep their existing ID generation.
+
+Only after validated delivery and drain, the writer asks its bound reader
+child to finish once. The request uses a process descriptor with parent,
+namespace, start time, signal handler and file identity checks. An absent
+reply or missing end marker invalidates the measurement. Neither can delay
+the independent return indefinitely. The new reader retains the first receipt,
+the expiry of the last indexed observation and the iteration range of each
+slice. This lets the offline check distinguish stale data during delivery
+from silence after EOF. A terminal update without details cannot extend
+the lifetime of an indexed observation.
+
+The fresh package passed ten isolated return tests on the host. A separate
+loss of the issuer was detected before restriction. No model request was
+made during that test. The pilot uses the existing quality359 criteria
+for the two matched serial legs. The order is OBS followed by the restored
+C. Report both the full client interval and the interval from body sent,
+which excludes control admission time. Record delivery, eligibility of
+the trace and the quality screen separately. No partial work is permitted
+on incomplete evidence or a failed screen.
