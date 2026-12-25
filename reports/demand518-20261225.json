@@ -1,0 +1,39 @@
+{
+  "schema": "neuro.demand518.result.v1",
+  "task": "NEURO-DEMAND518-20261225",
+  "source_event": "ASTRA-KIMI-NEURO-DEMAND518-20261225-R1",
+  "date": "2026-12-25",
+  "status": "completed",
+  "baseline": {
+    "original_thirty_second_failure_at_120_second_budget": true,
+    "ordinary_no_demand_cap_preserved": true
+  },
+  "correction": {
+    "wait_beyond_initial_cap_only_with_queued_or_active_demand": true,
+    "demand_is_not_miner_work": true,
+    "management_commands_or_retries_added": false,
+    "existing_hard_deadline_unchanged": true,
+    "healthy_stock_required_before_opened": true,
+    "error_unknown_hold_retry_inhibit_owner_or_hardware_failure_stops_immediately": true,
+    "unhold_confirmation_and_one_shot_unchanged": true
+  },
+  "verification": {
+    "tests": {"passed": 8, "failed": 0},
+    "five_second_demand": "passed",
+    "thirty_five_second_demand_inside_budget": "passed",
+    "explicit_thirty_second_budget_rejected": "passed",
+    "no_demand_original_cap": "passed",
+    "missing_unhold_confirmation_rejected": "passed",
+    "miner_error_no_wait": "passed",
+    "foreign_hold_no_wait": "passed",
+    "owner_change_rejected": "passed",
+    "default_without_sources": {"passed": 0, "skipped": 8, "failed": 0},
+    "patch_dry_run_applies": true
+  },
+  "external_effects": {
+    "real_requests_or_management_commands": false,
+    "stock_sources_modified": false,
+    "live_system_or_hardware": false,
+    "github_actions": false
+  }
+}
