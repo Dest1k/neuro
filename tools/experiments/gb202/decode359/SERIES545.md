@@ -73,3 +73,34 @@ attribution to OBS. A failed screen triggers investigation of cache, order,
 warmup, client and transport and a targeted repeat. Fixed order cannot
 separate a load-order effect. A clean screen allows one controlled joint
 experiment with immediate yield and the existing apparatus protections.
+
+## L547 and R552
+
+The first series attempt reached the temporary gateway on TP4. Before
+changing the model, telemetry showed 5,555 MiB free on each card. This
+snapshot does not describe the minimum under a long request. Model admission
+closed and drained but the controller exited 1.34 s after the holding
+checkpoint. There was no hold intent, model switch or control request.
+The worker independently reopened the unchanged C instance. The gateway
+return then rejected the absence of a new C acceptance and promotion.
+Neither receipt can exist when no new C is launched.
+
+No earlier live command was repeated. After checking that all earlier
+operators had exited, an independent recovery verified the unchanged C
+process, its model and gateway receipts, inactive control paths and hardware
+limits. It allowed two active requests to drain and restored the stock
+gateway in 22.515 s. All eight admissions at final verification completed,
+with no unknown outcome. The inactive gateway image was archived.
+
+The new pre-HOLD branch checks the complete unchanged-model ledger, gateway
+revisions and authority separately from a model promotion. Replay against
+the L547 records matched the preserved owner and revision 4. Twelve isolated
+tests covered normal and rejected return paths. The original controller
+did not preserve the precise exception. A changing socket inventory
+reproduced the same failure before HOLD with both 2 and 44 positions.
+The revised path resamples only named transient transport states under a
+250 ms bound. It never repeats a command. Controller error location is
+recorded outside the state machines without inputs or request content.
+The stopped observer, workload, comparison criteria and protocol are
+unchanged. P553 confirmed issuer exit before release. L547 contributes
+zero measurements to the comparison.
