@@ -1,0 +1,103 @@
+{
+  "accounting": {
+    "crc32_per_record": 1,
+    "detail_no_timestamp_stats_keys": 11,
+    "explicit_python_locks": 0,
+    "json_encodes_per_record": 1,
+    "lazy_adapter_setup_on_first_record": true,
+    "max_datagram_bytes": 2052,
+    "max_payload_bytes": 2048,
+    "monotonic_clock_calls_per_full_snapshot": 1,
+    "normal_datagrams_per_record": 1,
+    "reader_max_read": 16,
+    "scheduler_stats_keys": 4,
+    "snapshot_stats_keys": 13,
+    "socket_sends_per_record": 1,
+    "top_keys": 7,
+    "wall_clock_calls_per_full_snapshot": 1,
+    "writer_waits_for_reader": false
+  },
+  "adapter_setup": {
+    "count": 10,
+    "max_ns": 110300,
+    "median_ns": 41400.0,
+    "min_ns": 39500
+  },
+  "encoding": {
+    "median_delta_unsorted_minus_sorted_ns": -3300.0,
+    "sorted": {
+      "count": 300,
+      "max_ns": 91300,
+      "median_ns": 14900.0,
+      "min_ns": 13400
+    },
+    "unsorted": {
+      "count": 300,
+      "max_ns": 65900,
+      "median_ns": 11600.0,
+      "min_ns": 9500
+    }
+  },
+  "first_record": {
+    "count": 10,
+    "max_ns": 136600,
+    "median_ns": 73250.5,
+    "min_ns": 54900
+  },
+  "platform": "linux",
+  "python": "3.14.4",
+  "reader_batch_default": {
+    "error": "backlog",
+    "last_sequence": null,
+    "limit": 16,
+    "observations": 0,
+    "queued": 17,
+    "valid": false
+  },
+  "reader_batch_limit64": {
+    "error": null,
+    "last_sequence": 17,
+    "limit": 64,
+    "observations": 17,
+    "queued": 17,
+    "valid": true
+  },
+  "schema": "obscost524.v1",
+  "steady_record": {
+    "reader_read": {
+      "count": 100,
+      "max_ns": 295601,
+      "median_ns": 37700.0,
+      "min_ns": 31900
+    },
+    "record": {
+      "count": 100,
+      "max_ns": 236201,
+      "median_ns": 27050.5,
+      "min_ns": 22100
+    }
+  },
+  "steady_record_unsorted": {
+    "reader_read": {
+      "count": 100,
+      "max_ns": 147301,
+      "median_ns": 36300.0,
+      "min_ns": 32100
+    },
+    "record": {
+      "count": 100,
+      "max_ns": 104100,
+      "median_ns": 23600.0,
+      "min_ns": 21400
+    }
+  },
+  "variant": {
+    "decoded_equal": true,
+    "same_length": true,
+    "sorted_kind": "snapshot",
+    "sorted_matches_bridge": true,
+    "sorted_payload_bytes": 358,
+    "unsorted_kind": "snapshot",
+    "unsorted_payload_bytes": 358
+  }
+}
