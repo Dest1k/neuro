@@ -1,0 +1,452 @@
+--- a/native/host/miner_engine.cpp
++++ b/native/host/miner_engine.cpp
+@@ -247,6 +247,7 @@
+             constexpr bool direct_gate_control = false;
+ #endif
+             Checkpoint proof_timing;
++            PanelPreparation prepare_panel;
+             if (profile) {
+                 profile->hits.reserve(AttemptProfile::hit_limit);
+                 proof_timing = [profile](Stage stage, const Ticket&) {
+@@ -261,25 +262,27 @@
+                 };
+             }
+ #if defined(NEURO_DECODE_ONCE) && NEURO_DECODE_ONCE
++#if defined(NEURO_WARM624)
++            prepare_panel = [&](const Ticket& ticket, const fullk::Input& input) {
++                if (stop.load() || compute_suspended()) return false;
++                {
++                    // Exclude the suspend/reclaim hook only during preparation.
++                    ComputeLease resources(true);
++#if defined(NEURO_READY643)
++                    if (!resources || !coordinator.current(ticket) || stop.load() ||
++                        !options.gate->preparation_open()) return false;
++#else
++                    if (!resources || !coordinator.current(ticket) || !options.gate->warm_hold()) return false;
++#endif
++                    options.prepare_device(input);
++                }
++                return !stop.load() && !compute_suspended() && coordinator.current(ticket);
++            };
++#endif
+             // No compute lease, job, ledger or queue lock spans this wait.
+             // The coordinator checks the ticket again on return.
+             proof_timing = [&](Stage stage, const Ticket& ticket) {
+                 if (stage != Stage::before_compute || stop.load() || compute_suspended()) return;
+-#if defined(NEURO_WARM624)
+-                {
+-                    // Exclude the existing suspend/reclaim hook only while
+-                    // allocating. No lease spans NPREP1 or the grant wait.
+-                    ComputeLease resources(true);
+-#if defined(NEURO_READY643)
+-                    if (!resources || !coordinator.current(ticket) || stop.load() ||
+-                        !options.gate->preparation_open()) return;
+-#else
+-                    if (!resources || !coordinator.current(ticket) || !options.gate->warm_hold()) return;
+-#endif
+-                    options.prepare_device(ticket.job->shape);
+-                }
+-                if (stop.load() || compute_suspended() || !coordinator.current(ticket)) return;
+-#endif
+ #if defined(NEURO_READY643)
+                 if (!options.gate->signal_ready() || !options.gate->wait_rearm(stop) ||
+                     stop.load() || compute_suspended() || !coordinator.current(ticket)) return;
+@@ -436,7 +439,8 @@
+                     const auto result = (proofs || direct_gate_control)
+                         ? coordinator.run_with_worker(ticket, plan.seed, plan.index, arithmetic, proof_timing,
+                                                       options.defer_a_noise, allow_launch, proofs.get(),
+-                                                      [gate = options.gate] { if (gate) gate->service_control(); })
++                                                      [gate = options.gate] { if (gate) gate->service_control(); },
++                                                      prepare_panel)
+                         : coordinator.run_attempt(ticket, plan.seed, plan.index, arithmetic, proof_timing,
+                                                   options.defer_a_noise, allow_launch);
+                     if (profile) profile->mark(AttemptProfile::verified);
+--- a/native/host/mining_job.cpp
++++ b/native/host/mining_job.cpp
+@@ -198,7 +198,8 @@
+ Result Coordinator::run_with_worker(const Ticket& job_ticket, const Seed& seed, std::uint32_t index,
+                                     const Compute& compute, const Checkpoint& checkpoint,
+                                     bool defer_a_noise, const std::function<bool()>& allow_launch,
+-                                    ProofWorker* worker, const std::function<void()>& prepare_control) {
++                                    ProofWorker* worker, const std::function<void()>& prepare_control,
++                                    const PanelPreparation& prepare_panel) {
+     if (!allow_launch) await_compute_slot();
+     Ticket ticket = job_ticket;
+     bool claimed = false;
+@@ -224,7 +225,8 @@
+         return result;
+     }
+     ticket.attempt = std::make_shared<const AttemptIdentity>(AttemptIdentity{seed, index});
+-    return evaluate_claimed(ticket, compute, checkpoint, defer_a_noise, allow_launch, worker, prepare_control);
++    return evaluate_claimed(ticket, compute, checkpoint, defer_a_noise, allow_launch, worker,
++                            prepare_control, prepare_panel);
+ }
+
+ namespace {
+@@ -361,7 +363,8 @@
+
+ Result Coordinator::evaluate_claimed(const Ticket& ticket, const Compute& compute, const Checkpoint& checkpoint,
+                                      bool defer_a_noise, const std::function<bool()>& allow_launch,
+-                                     ProofWorker* worker, const std::function<void()>& prepare_control) {
++                                     ProofWorker* worker, const std::function<void()>& prepare_control,
++                                     const PanelPreparation& prepare_panel) {
+     Result result;
+     result.ticket = ticket;
+     bool checking_hit = false;
+@@ -391,10 +394,24 @@
+ #if defined(NEURO_DECODE_ONCE) && NEURO_DECODE_ONCE
+         if (!step(Stage::after_prepare)) return result;
+         fullk::Input arithmetic_input = defer_a_noise ? panel_for(ticket, prepared) : prepared.noisy;
++        if (prepare_panel) {
++            if (stale()) return result;
++            try {
++                if (!prepare_panel(ticket, arithmetic_input)) {
++                    result.status = Status::cancelled;
++                    return result;
++                }
++            } catch (...) {
++                // Replacement must not mask a device preparation failure.
++                control_failed = true;
++                throw;
++            }
++        }
+         // Report CPU readiness after constructing the arithmetic input but
+         // before taking ComputeLease. Device admission is still mandatory.
+         if (!step(Stage::before_compute)) return result;
+ #else
++        if (prepare_panel) throw std::logic_error("panel preparation requires the single-shot engine");
+         if (!step(Stage::after_prepare) || !step(Stage::before_compute)) return result;
+         fullk::Input arithmetic_input = defer_a_noise ? panel_for(ticket, prepared) : prepared.noisy;
+ #endif
+--- a/native/include/neuro/mining_job.hpp
++++ b/native/include/neuro/mining_job.hpp
+@@ -41,6 +41,9 @@
+ };
+
+ using Compute = std::function<fullk::Result(const fullk::Input&)>;
++// Single-shot preparation borrows the exact arithmetic input until return.
++// False cancels the claim before the readiness checkpoint or admission.
++using PanelPreparation = std::function<bool(const Ticket&, const fullk::Input&)>;
+ // Bounded standalone CUDA scan. The callback pulls each panel in order on
+ // this thread. An empty pointer ends the scan. Each supplied panel has one
+ // row-major tile index (-1 on miss). Pointers live until the scan returns.
+@@ -140,7 +143,8 @@
+     // proof stages move. Checkpoints and admission remain on the issuer.
+     Result run_with_worker(const Ticket&, const Seed&, std::uint32_t, const Compute&,
+                            const Checkpoint&, bool, const std::function<bool()>&, ProofWorker*,
+-                           const std::function<void()>& prepare_control = {});
++                           const std::function<void()>& prepare_control = {},
++                           const PanelPreparation& prepare_panel = {});
+
+     // A single, pre-reserved prefix of a series. Misses require no further
+     // work. Rebuild and independently check every reported hit before commit.
+@@ -165,7 +169,8 @@
+     Result evaluate_claimed(const Ticket& ticket, const Compute& compute, const Checkpoint& checkpoint,
+                             bool defer_a_noise, const std::function<bool()>& allow_launch,
+                             ProofWorker* worker = nullptr,
+-                            const std::function<void()>& prepare_control = {});
++                            const std::function<void()>& prepare_control = {},
++                            const PanelPreparation& prepare_panel = {});
+     bool current_locked(const Ticket& ticket) const;
+     void advance_locked();
+     mutable std::mutex mutex_;
+--- a/native/include/neuro/miner_engine.hpp
++++ b/native/include/neuro/miner_engine.hpp
+@@ -20,7 +20,8 @@
+ struct EngineOptions {
+     InferenceGate* gate = nullptr;
+ #if defined(NEURO_WARM624)
+-    std::function<void(const fullk::Shape&)> prepare_device;
++    // Called synchronously before NREADY1. Do not retain the panel or its buffers.
++    std::function<void(const fullk::Input&)> prepare_device;
+ #endif
+     fullk::Shape shape{1024, 1024};
+     int max_attempts = 0; // 0 runs until stop
+--- a/native/include/neuro/mining_cuda.hpp
++++ b/native/include/neuro/mining_cuda.hpp
+@@ -65,7 +65,7 @@
+ // worker. Never use inside an application sharing this CUDA context.
+ void reclaim_idle_cuda_context();
+ #if defined(NEURO_WARM624)
+-void prepare_compact_device(const fullk::Shape& shape, int device);
++void prepare_compact_device(const fullk::Input& input, int device);
+ #endif
+ int cuda_device_count();
+ std::string cuda_device_name(int device);
+--- a/native/cuda/noise_fuse.cu
++++ b/native/cuda/noise_fuse.cu
+@@ -197,6 +197,15 @@
+ }
+
+ }  // namespace
++
++#if defined(NEURO_PANEL657)
++cudaError_t compact_noise_attributes657() {
++    cudaFuncAttributes attr{};
++    auto rc = cudaFuncGetAttributes(&attr, fuse_uniform_kernel<true>);
++    if (rc != cudaSuccess) return rc;
++    return cudaFuncGetAttributes(&attr, fuse_apply_quad_kernel<fused_packed_stripes, CompactRows, true>);
++}
++#endif
+
+ cudaError_t launch_fuse_noisy_a(const std::int8_t* signal, const std::uint8_t key[32],
+                                 const std::uint8_t label[32], int rows, int inner, int rank,
+--- a/native/cuda/jackpot.cu
++++ b/native/cuda/jackpot.cu
+@@ -9,6 +9,13 @@
+ }
+
+ }  // namespace
++
++#if defined(NEURO_PANEL657)
++cudaError_t compact_scan_attributes657() {
++    cudaFuncAttributes attr{};
++    return cudaFuncGetAttributes(&attr, jackpot_scan_kernel);
++}
++#endif
+
+ cudaError_t launch_jackpot_scan(const std::uint32_t* transcript, int tiles, const std::uint8_t seed[32],
+                                 const std::uint8_t bound[32], unsigned* winner, cudaStream_t stream) {
+--- a/native/cuda/fullk_kernel.cu
++++ b/native/cuda/fullk_kernel.cu
+@@ -300,6 +300,13 @@
+ #undef NEURO_KERNEL_TEXT_IMPL
+ #endif
+
++#if defined(NEURO_PANEL657)
++cudaError_t compact_fullk_attributes657() {
++    cudaFuncAttributes attr{};
++    return cudaFuncGetAttributes(&attr, NEURO_PACKED_WORKING_KERNEL);
++}
++#endif
++
+ cudaError_t launch_packed_fullk(const std::int8_t* a, const std::int8_t* bt,
+                                std::uint32_t* transcript, std::int32_t* final_c,
+                                Shape shape, cudaStream_t stream) {
+--- a/native/cuda/mining_cuda.cu
++++ b/native/cuda/mining_cuda.cu
+@@ -19,6 +19,14 @@
+ #include <optional>
+ #include <stdexcept>
+ #include <string>
++
++#if defined(NEURO_PANEL657)
++#include <chrono>
++#include <cstdio>
++cudaError_t compact_noise_attributes657();
++cudaError_t compact_scan_attributes657();
++namespace neuro::fullk { cudaError_t compact_fullk_attributes657(); }
++#endif
+
+ namespace neuro::host {
+ namespace {
+@@ -600,6 +608,12 @@
+         }
+         index_staging = resident.staging + capacity * fullk::inner;
+     }
++#if defined(NEURO_PANEL657)
++    // Refuse to rebuild a stale device panel inside the 5 ms allowance.
++    if (!resident.sparse || !resident.bt || !input.bt.empty() || !input.bt_resident_stamp ||
++        resident.bt_stamp != input.bt_resident_stamp)
++        throw std::runtime_error("prepared compact Bt no longer current");
++#endif
+     Uploads uploads;
+     std::optional<SampleEvents> timing;
+     auto* events = sample ? &timing.emplace(resident.stream) : nullptr;
+@@ -690,10 +704,13 @@
+ }
+
+ #if defined(NEURO_WARM624)
+-// Allocation only. The first compact deferred panel has a nonempty
+-// mutation_rows list. Keep the stream, but never set an upload stamp.
+-void prepare_compact_device(const fullk::Shape& shape, int device) {
+-    if (device != 0 || shape.rows != 1536 || shape.cols != 5120)
++// Single-use fixture. Stage the fixed Bt only while isolated, before the
++// fresh zero acknowledgement. No A fusion, scan, GEMM or ledger credit.
++void prepare_compact_device(const fullk::Input& input, int device) {
++    const auto& shape = input.shape;
++    if (device != 0 || shape.rows != 1536 || shape.cols != 5120 ||
++        !input.device_fuse_a || !input.device_jackpot || input.signal_rows.empty() ||
++        !input.bt.empty() || !input.bt_resident_stamp)
+         throw std::invalid_argument("expected the isolated compact fixture");
+     std::lock_guard<std::mutex> lock(cache().mutex);
+     select_device(device);
+@@ -701,6 +718,31 @@
+                     static_cast<std::size_t>(shape.rows) * fullk::inner,
+                     static_cast<std::size_t>(shape.cols) * fullk::inner,
+                     fullk::transcript_words(shape), 0, true);
++    auto& r = cache().resident;
++    if (r.bt_stamp || !r.sparse || !r.bt || !r.stream)
++        throw std::runtime_error("invalid initial Bt reservation");
++    using namespace std::chrono;
++    const auto tick = []() -> long long {
++        return duration_cast<nanoseconds>(steady_clock::now().time_since_epoch()).count();
++    };
++    const auto allocated = tick();
++    check(compact_noise_attributes657(), "compact A attributes");
++    check(fullk::compact_fullk_attributes657(), "compact full-K attributes");
++    check(compact_scan_attributes657(), "compact scan attributes");
++    const auto attributes = tick();
++    const auto bytes = static_cast<std::size_t>(shape.cols) * fullk::inner;
++    Uploads uploads;
++    const auto* src = prepare_bt_upload(uploads, input, true, bytes);
++    const auto packed = tick();
++    if (src != uploads.bt_fallback.data() || uploads.bt_fallback.size() != bytes)
++        throw std::runtime_error("invalid packed Bt panel");
++    DrainOnError drain{r.stream};
++    check(cudaMemcpyAsync(r.bt, src, bytes, cudaMemcpyHostToDevice, r.stream), "stage compact Bt");
++    check(cudaStreamSynchronize(r.stream), "finish compact Bt staging");
++    const auto stored = tick();
++    r.bt_stamp = input.bt_resident_stamp;
++    // Durations only. No job ID, stamp, or panel contents in the output.
++    std::fprintf(stderr, "NPANEL1 %lld %lld %lld\n", attributes-allocated, packed-attributes, stored-packed);
+ }
+ #endif
+
+--- a/tools/experiments/gb202/decode359/engine_once_test.cpp
++++ b/tools/experiments/gb202/decode359/engine_once_test.cpp
+@@ -71,7 +71,9 @@
+     }
+ };
+
+-void exercise359(bool cancel) {
++void exercise359(const std::string& mode) {
++    const bool cancel = !mode.empty();
++    const bool interrupt_panel = cancel && mode != "--stop-at-prep";
+     TemporaryDirectory dir;
+     ScriptPool pool;
+     pool.push(notify("once359", miss_target()));
+@@ -87,23 +89,40 @@
+     opt.gate = &gate;
+     opt.max_attempts = 0;
+     opt.defer_a_noise = true;
++    opt.shape = {1536, 5120};
+     const auto tiles = neuro::fullk::tile_count(opt.shape);
++    require(tiles == 61440, "expected compact tile grid");
+     std::atomic<bool> stop{false};
+     std::atomic<int> calls{0};
+ #if defined(NEURO_WARM624)
+     std::atomic<int> warm_calls{0};
+     std::atomic<std::int64_t> warm_at{0};
+-    std::atomic<bool> shape_ok{false}, before_work{false};
+-    opt.prepare_device = [&](const auto& shape) {
+-        shape_ok = shape.rows == opt.shape.rows && shape.cols == opt.shape.cols;
++    std::atomic<bool> panel_ok{false}, before_work{false}, interrupted{false};
++    std::uint64_t bt_stamp = 0, signal_stamp = 0;
++    int changed_row = -1;
++    opt.prepare_device = [&](const neuro::fullk::Input& input) {
++        bt_stamp = input.bt_resident_stamp;
++        signal_stamp = input.signal_stamp;
++        changed_row = input.changed_row;
++        panel_ok = input.shape.rows == opt.shape.rows && input.shape.cols == opt.shape.cols &&
++                   input.device_fuse_a && input.device_jackpot && input.a.empty() && input.bt.empty() &&
++                   bt_stamp && signal_stamp && !input.signal_attempt &&
++                   input.signal_a.size() == neuro::fullk::inner && input.signal_rows.size() == 1 &&
++                   changed_row >= 0 && changed_row < opt.shape.rows && input.signal_rows[0] == changed_row;
+         before_work = !calls && !stats.attempts && !stats.tiles;
+         ++warm_calls;
+         warm_at = tick();
++        while (interrupt_panel && !interrupted && !stop) std::this_thread::yield();
+     };
+ #endif
+     std::atomic<std::int64_t> entered{0};
+     Compute compute = [&](const neuro::fullk::Input& input) {
+         entered = tick();
++#if defined(NEURO_WARM624)
++        if (input.bt_resident_stamp != bt_stamp || input.signal_stamp != signal_stamp ||
++            input.changed_row != changed_row || warm_calls != 1)
++            throw std::runtime_error("changed panel at admission");
++#endif
+         ++calls;
+         return miss_result(input);
+     };
+@@ -122,6 +141,36 @@
+     require(!warm_calls, "resource allocation under trim");
+ #endif
+     Drain359 warm(records, 2, control.send(2, 0), 0);
++#if defined(NEURO_WARM624)
++    if (interrupt_panel) {
++        require(wait_until([&] { return warm_at.load() > 0; }, 1500), "panel never reached");
++        require(panel_ok && before_work && warm_calls == 1 && warm.ack <= warm_at,
++                "wrong interrupted panel or work before grant");
++        std::int64_t sent = 0;
++        if (mode == "--trim-at-panel") sent = control.send(3, 0, true);
++        else if (mode == "--eof-at-panel") {
++            require(::close(control.fd[1]) == 0, "close control writer");
++            control.fd[1] = -1;
++        } else coordinator.invalidate();
++        interrupted = true;
++        if (sent) Drain359 retrim(records, 3, sent, 0);
++        if (mode == "--eof-at-panel") {
++            std::unique_lock<std::mutex> lock(records.mu);
++            require(records.cv.wait_for(lock, seconds(2), [&] { return !records.lines.empty(); }) &&
++                    records.lines.front().find("NPIPE1 CLOSED ") == 0, "missing EOF or spurious readiness");
++            records.lines.pop_front();
++        }
++        require(wait_until([&] { return stats.cancelled == 1; }, 1000), "panel not cancelled");
++        stop = true;
++        worker.join();
++        if (failure) std::rethrow_exception(failure);
++        require(!stats.fatal && !stats.errors && ledger.healthy() && records.lines.empty() &&
++                !calls && !stats.attempts && !stats.tiles && !stats.submits && warm_calls == 1 &&
++                report_field(ledger.report_json(), "once359", "next") == 1,
++                "work, readiness or further claim after panel cancellation");
++        return;
++    }
++#endif
+     std::int64_t ready, prepared;
+     std::string generation;
+     records.read("NREADY1", 2, ready, generation);
+@@ -133,7 +182,7 @@
+     require(ready <= fresh.seen && fresh.ack <= prepared && prepared <= tick() && generation == generation359,
+             "wrong preparation boundary");
+ #if defined(NEURO_WARM624)
+-    require(shape_ok, "wrong resource shape");
++    require(panel_ok, "not a prepared compact input");
+     require(before_work, "work before allocation");
+     require(warm_calls == 1 && warm.ack <= warm_at && warm_at <= ready, "wrong allocation boundary");
+ #endif
+@@ -175,10 +224,11 @@
+ int main(int argc, char** argv) {
+     ::alarm(10);
+     try {
+-        require(argc == 1 || (argc == 2 && std::string(argv[1]) == "--stop-at-prep"),
+-                "usage: engine_once_test [--stop-at-prep]");
+-        exercise359(argc == 2);
+-        std::cout << "CPU engine " << (argc == 2 ? "stop at preparation" : "single pulse")
++        const std::string mode = argc > 1 ? argv[1] : "";
++        require(argc == 1 || (argc == 2 && (mode == "--stop-at-prep" || mode == "--trim-at-panel" ||
++                mode == "--eof-at-panel" || mode == "--invalidate-at-panel")), "unexpected test mode");
++        exercise359(mode);
++        std::cout << "CPU engine " << (argc == 2 ? mode : "single pulse")
+                   << " passed (" << checks << " checks)\n";
+         return 0;
+     } catch (const std::exception& e) {
+--- a/tools/experiments/gb202/live19/worker.cmake
++++ b/tools/experiments/gb202/live19/worker.cmake
+@@ -29,8 +29,8 @@
+     const int exit_channel = live19::arm();
+     open_gate();
+ #if defined(NEURO_WARM624)
+-    options.prepare_device = [device = config.device](const auto& shape) {
+-        neuro::host::prepare_compact_device(shape, device);
++    options.prepare_device = [device = config.device](const auto& input) {
++        neuro::host::prepare_compact_device(input, device);
+     };
+ #endif
+     std::string device_label = use_cuda]=] unit "${unit}")
+--- a/tools/experiments/gb202/decode359/once359.cmake
++++ b/tools/experiments/gb202/decode359/once359.cmake
+@@ -19,6 +19,12 @@
+   if(NEURO_WARM624)
+     target_compile_definitions(neuro_miner_engine PUBLIC NEURO_WARM624=1)
+     if(NEURO_ENABLE_CUDA)
++      if(NOT NEURO_READY643)
++        message(FATAL_ERROR "Panel staging requires the ready / fresh acknowledgement protocol")
++      endif()
++      foreach(target IN ITEMS neuro_mining_cuda neuro_fullk_cuda neuro_noise_cuda)
++        target_compile_definitions(${target} PRIVATE NEURO_PANEL657=1)
++      endforeach()
+       target_compile_definitions(neuro_mining_cuda PRIVATE NEURO_WARM624=1)
+     endif()
+   endif()

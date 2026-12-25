@@ -79,3 +79,13 @@ Its hardware benefit and first-use CUDA cost remain unmeasured.
 Five CPU engine scenarios and 30 protocol checks passed. They include
 STOP, trim, EOF and job replacement with zero work before the grant.
 The SM120 executable was compiled offline. It has not run on the site.
+
+[Panel staging patch](panel657.patch) applies to the isolated tree
+after [READY643](ready643.patch). The patch reproduced all 12 changed
+files byte for byte. It passes the actual panel synchronously to setup.
+The fixed input is copied and packed with the existing routine. The Bt
+stamp is set only after transfer and stream synchronization. A mismatched
+stamp refuses the attempt instead of repeating the cold path. No mining
+kernel is launched in this preparation. The attribute queries do not
+prove the absence of future CUDA first-use latency. Any hardware test
+requires the controlled, drained environment. This is not a change to C.
