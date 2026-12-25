@@ -1,0 +1,38 @@
+{
+  "schema": "neuro.livefeed507.result.v1",
+  "task": "NEURO-LIVEFEED507-20261225",
+  "source_event": "ASTRA-KIMI-NEURO-LIVEFEED507-20261225-R1",
+  "date": "2026-12-25",
+  "status": "completed",
+  "adapter": {
+    "existing": "EngineFeed.from_reader",
+    "production_change_required": false,
+    "bound_generation_engine_and_ttl": true,
+    "contiguous_sequence_and_iteration_required": true,
+    "fresh_complete_snapshot_required_for_engine": true,
+    "new_admission_or_itl_reconstruction": false
+  },
+  "verification": {
+    "new_real_datagram_tests": {"passed": 5, "failed": 0},
+    "original_enginefeed_tests": {"passed": 17, "failed": 0},
+    "total": {"passed": 22, "failed": 0},
+    "default_without_source": {"passed": 0, "skipped": 5, "failed": 0},
+    "prefill_hold": "passed",
+    "details_no_timestamp_and_empty_no_details": "passed",
+    "decode_proposal_and_immediate_revoke": "passed",
+    "incomplete_final_does_not_fall_back": "passed",
+    "generation_change_and_stale_hold": "passed",
+    "pressure_failure_hold": "passed"
+  },
+  "safety": {
+    "unknown_evidence": "HOLD or existing revoke",
+    "aggregate_only_admission": false,
+    "ttl_or_acceptance_window_expanded": false,
+    "stock_or_operational_channel_modified": false
+  },
+  "external_effects": {
+    "inference_network_or_real_operational_channel": false,
+    "live_system_or_hardware": false,
+    "github_actions": false
+  }
+}
