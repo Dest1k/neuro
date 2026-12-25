@@ -1,0 +1,1890 @@
+{
+  "schema": "anchor630.adjacent.v1",
+  "task": "NEURO-ANCHOR630-20261225",
+  "source_event": "ASTRA-KIMI-NEURO-ANCHOR630-20261225-R1",
+  "physical_order": "OBS_then_C",
+  "positions": [
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21
+  ],
+  "metrics": [
+    "admission_ns",
+    "ttfc_ns",
+    "full_ns",
+    "full_tps",
+    "after_first_tps",
+    "gap_p95_ns",
+    "gap_max_ns"
+  ],
+  "arms": {
+    "C": {
+      "samples": 20,
+      "errors_or_incomplete": 0,
+      "anchor_2_to_3": {
+        "from": 2,
+        "to": 3,
+        "ratios": {
+          "admission_ns": 0.9806909779410257,
+          "ttfc_ns": 0.9833619209677861,
+          "full_ns": 0.9810409532132268,
+          "full_tps": 1.019325438682938,
+          "after_first_tps": 1.0259270662685336,
+          "gap_p95_ns": 1.02362921848651,
+          "gap_max_ns": 1.1151961696319488
+        },
+        "deltas": {
+          "admission_ns": -23798200,
+          "ttfc_ns": -18486577,
+          "full_ns": -28810331,
+          "full_tps": 2.4417367528207023,
+          "after_first_tps": 12.18579447676774,
+          "gap_p95_ns": 397553,
+          "gap_max_ns": 2606708
+        },
+        "failed_metrics": [
+          "gap_max_ns"
+        ]
+      },
+      "adjacent": {
+        "direction": "next/current",
+        "pair_count": 19,
+        "overlapping": true,
+        "independent_pairs_claimed": false,
+        "pairs": [
+          {
+            "from": 2,
+            "to": 3,
+            "ratios": {
+              "admission_ns": 0.9806909779410257,
+              "ttfc_ns": 0.9833619209677861,
+              "full_ns": 0.9810409532132268,
+              "full_tps": 1.019325438682938,
+              "after_first_tps": 1.0259270662685336,
+              "gap_p95_ns": 1.02362921848651,
+              "gap_max_ns": 1.1151961696319488
+            },
+            "deltas": {
+              "admission_ns": -23798200,
+              "ttfc_ns": -18486577,
+              "full_ns": -28810331,
+              "full_tps": 2.4417367528207023,
+              "after_first_tps": 12.18579447676774,
+              "gap_p95_ns": 397553,
+              "gap_max_ns": 2606708
+            },
+            "failed_metrics": [
+              "gap_max_ns"
+            ]
+          },
+          {
+            "from": 3,
+            "to": 4,
+            "ratios": {
+              "admission_ns": 1.0451427628506882,
+              "ttfc_ns": 0.9689580161625387,
+              "full_ns": 0.9570253264302604,
+              "full_tps": 1.0449044266467185,
+              "after_first_tps": 1.0819207081522448,
+              "gap_p95_ns": 0.9758863986453754,
+              "gap_max_ns": 0.680421669248913
+            },
+            "deltas": {
+              "admission_ns": 54563742,
+              "ttfc_ns": -33916902,
+              "full_ns": -64066570,
+              "full_tps": 5.783243753801344,
+              "after_first_tps": 39.50123344410008,
+              "gap_p95_ns": -415289,
+              "gap_max_ns": -8064602
+            },
+            "failed_metrics": []
+          },
+          {
+            "from": 4,
+            "to": 5,
+            "ratios": {
+              "admission_ns": 0.9555584422388926,
+              "ttfc_ns": 0.9693212939360792,
+              "full_ns": 1.017458658553988,
+              "full_tps": 0.9828409160340724,
+              "after_first_tps": 0.865103037333665,
+              "gap_p95_ns": 1.0755594428478779,
+              "gap_max_ns": 1.5832366172463381
+            },
+            "deltas": {
+              "admission_ns": -56141098,
+              "ttfc_ns": -32479453,
+              "full_ns": 24908822,
+              "full_tps": -2.309154600228993,
+              "after_first_tps": -70.37437706341944,
+              "gap_p95_ns": 1269920,
+              "gap_max_ns": 10014483
+            },
+            "failed_metrics": [
+              "after_first_tps",
+              "gap_p95_ns",
+              "gap_max_ns"
+            ]
+          },
+          {
+            "from": 5,
+            "to": 6,
+            "ratios": {
+              "admission_ns": 1.0285577010194953,
+              "ttfc_ns": 1.0788169525994213,
+              "full_ns": 1.0284467633135723,
+              "full_tps": 0.9723400721084297,
+              "after_first_tps": 1.1026058990508645,
+              "gap_p95_ns": 0.9190080998759738,
+              "gap_max_ns": 0.6360545690337122
+            },
+            "deltas": {
+              "admission_ns": 34472448,
+              "ttfc_ns": 80883337,
+              "full_ns": 41294475,
+              "full_tps": -3.658416798479209,
+              "after_first_tps": 46.30763049861946,
+              "gap_p95_ns": -1464076,
+              "gap_max_ns": -9893862
+            },
+            "failed_metrics": [
+              "ttfc_ns"
+            ]
+          },
+          {
+            "from": 6,
+            "to": 7,
+            "ratios": {
+              "admission_ns": 0.9979011984799107,
+              "ttfc_ns": 0.839191454725368,
+              "full_ns": 0.8484836694365975,
+              "full_tps": 1.1785730663078184,
+              "after_first_tps": 1.1426658696789433,
+              "gap_p95_ns": 0.8377502235633077,
+              "gap_max_ns": 1.124605744914755
+            },
+            "deltas": {
+              "admission_ns": -2605847,
+              "ttfc_ns": -178031277,
+              "full_ns": -226204036,
+              "full_tps": 22.965519779354594,
+              "after_first_tps": 70.99383371712071,
+              "gap_p95_ns": -2695414,
+              "gap_max_ns": 2154577
+            },
+            "failed_metrics": [
+              "gap_max_ns"
+            ]
+          },
+          {
+            "from": 7,
+            "to": 8,
+            "ratios": {
+              "admission_ns": 1.003560502158184,
+              "ttfc_ns": 1.2609105618195835,
+              "full_ns": 1.1948041408293206,
+              "full_tps": 0.8369572600458967,
+              "after_first_tps": 0.9872511718836721,
+              "gap_p95_ns": 1.2307326908250362,
+              "gap_max_ns": 0.8832219206993001
+            },
+            "deltas": {
+              "admission_ns": 4411399,
+              "ttfc_ns": 242404064,
+              "full_ns": 246764441,
+              "full_tps": -24.712592070920593,
+              "after_first_tps": -7.249199675605723,
+              "gap_p95_ns": 3211183,
+              "gap_max_ns": -2270835
+            },
+            "failed_metrics": [
+              "ttfc_ns",
+              "full_ns",
+              "full_tps",
+              "gap_p95_ns"
+            ]
+          },
+          {
+            "from": 8,
+            "to": 9,
+            "ratios": {
+              "admission_ns": 1.0051276391585513,
+              "ttfc_ns": 1.0094393571141365,
+              "full_ns": 1.0662839882717188,
+              "full_tps": 0.9378364591414762,
+              "after_first_tps": 0.7930308478807196,
+              "gap_p95_ns": 0.9771718070331032,
+              "gap_max_ns": 0.989206105772408
+            },
+            "deltas": {
+              "admission_ns": 6375674,
+              "ttfc_ns": 11057958,
+              "full_ns": 100320513,
+              "full_tps": -7.885983431259177,
+              "after_first_tps": -116.18580594846787,
+              "gap_p95_ns": -391013,
+              "gap_max_ns": -185384
+            },
+            "failed_metrics": [
+              "full_ns",
+              "full_tps",
+              "after_first_tps"
+            ]
+          },
+          {
+            "from": 9,
+            "to": 10,
+            "ratios": {
+              "admission_ns": 1.0361640047607825,
+              "ttfc_ns": 0.9244873046495534,
+              "full_ns": 0.9088122594808579,
+              "full_tps": 1.1003372694061493,
+              "after_first_tps": 1.1549569927864358,
+              "gap_p95_ns": 0.9556870500373413,
+              "gap_max_ns": 1.1194024360088999
+            },
+            "deltas": {
+              "admission_ns": 45196664,
+              "ttfc_ns": -89296148,
+              "full_ns": -147160229,
+              "full_tps": 11.937393399308874,
+              "after_first_tps": 68.98405432262962,
+              "gap_p95_ns": -741688,
+              "gap_max_ns": 2028589
+            },
+            "failed_metrics": [
+              "gap_max_ns"
+            ]
+          },
+          {
+            "from": 10,
+            "to": 11,
+            "ratios": {
+              "admission_ns": 0.9551922789719218,
+              "ttfc_ns": 0.9645367737189158,
+              "full_ns": 0.9896349123337439,
+              "full_tps": 1.0104736479453957,
+              "after_first_tps": 0.9406338561892305,
+              "gap_p95_ns": 1.0703121542063636,
+              "gap_max_ns": 1.4422422849811496
+            },
+            "deltas": {
+              "admission_ns": -58024475,
+              "ttfc_ns": -38769656,
+              "full_ns": -15202015,
+              "full_tps": 1.371105974753334,
+              "after_first_tps": -30.524052230309053,
+              "gap_p95_ns": 1124700,
+              "gap_max_ns": 8410608
+            },
+            "failed_metrics": [
+              "after_first_tps",
+              "gap_p95_ns",
+              "gap_max_ns"
+            ]
+          },
+          {
+            "from": 11,
+            "to": 12,
+            "ratios": {
+              "admission_ns": 1.0763872386435758,
+              "ttfc_ns": 0.9806615547006035,
+              "full_ns": 0.995049618854737,
+              "full_tps": 1.0049750093376857,
+              "after_first_tps": 0.9678043373699626,
+              "gap_p95_ns": 0.9154387438880333,
+              "gap_max_ns": 0.5785376401979998
+            },
+            "deltas": {
+              "admission_ns": 94486547,
+              "ttfc_ns": -20391729,
+              "full_ns": -7185249,
+              "full_tps": 0.6581000804808639,
+              "after_first_tps": -15.571172730157457,
+              "gap_p95_ns": -1447732,
+              "gap_max_ns": -11560168
+            },
+            "failed_metrics": [
+              "admission_ns",
+              "after_first_tps"
+            ]
+          },
+          {
+            "from": 12,
+            "to": 13,
+            "ratios": {
+              "admission_ns": 0.9707669208769706,
+              "ttfc_ns": 0.8792006001202655,
+              "full_ns": 0.9392403411541682,
+              "full_tps": 1.064690214190724,
+              "after_first_tps": 0.916929215573618,
+              "gap_p95_ns": 1.3429250586047912,
+              "gap_max_ns": 1.4571699727889271
+            },
+            "deltas": {
+              "admission_ns": -38921742,
+              "ttfc_ns": -124915526,
+              "full_ns": -87753258,
+              "full_tps": 8.599870174840675,
+              "after_first_tps": -38.88300579430984,
+              "gap_p95_ns": 5374589,
+              "gap_max_ns": 7254620
+            },
+            "failed_metrics": [
+              "after_first_tps",
+              "gap_p95_ns",
+              "gap_max_ns"
+            ]
+          },
+          {
+            "from": 13,
+            "to": 14,
+            "ratios": {
+              "admission_ns": 1.0001422685495502,
+              "ttfc_ns": 0.966580835101548,
+              "full_ns": 0.8978746347054352,
+              "full_tps": 1.113741229952519,
+              "after_first_tps": 1.3188372063528877,
+              "gap_p95_ns": 0.6088086354166167,
+              "gap_max_ns": 0.6992111804787927
+            },
+            "deltas": {
+              "admission_ns": 183883,
+              "ttfc_ns": -30383319,
+              "full_ns": -138534609,
+              "full_tps": 16.098836459899985,
+              "after_first_tps": 136.84102683188547,
+              "gap_p95_ns": -8233549,
+              "gap_max_ns": -6955188
+            },
+            "failed_metrics": []
+          },
+          {
+            "from": 14,
+            "to": 15,
+            "ratios": {
+              "admission_ns": 0.9716319286698208,
+              "ttfc_ns": 0.9263475541622467,
+              "full_ns": 1.0851904339643748,
+              "full_tps": 0.9214972494245453,
+              "after_first_tps": 0.6681353370248277,
+              "gap_p95_ns": 1.3595024746718778,
+              "gap_max_ns": 1.501390093946229
+            },
+            "deltas": {
+              "admission_ns": -36671128,
+              "ttfc_ns": -64723944,
+              "full_ns": 103760294,
+              "full_tps": -12.375015154377365,
+              "after_first_tps": -187.8449530265181,
+              "gap_p95_ns": 4606600,
+              "gap_max_ns": 8106461
+            },
+            "failed_metrics": [
+              "full_ns",
+              "full_tps",
+              "after_first_tps",
+              "gap_p95_ns",
+              "gap_max_ns"
+            ]
+          },
+          {
+            "from": 15,
+            "to": 16,
+            "ratios": {
+              "admission_ns": 0.979126767707324,
+              "ttfc_ns": 1.4375227891051068,
+              "full_ns": 1.1552960132718058,
+              "full_tps": 0.8655790278094994,
+              "after_first_tps": 1.4229578591380478,
+              "gap_p95_ns": 0.9369360784642391,
+              "gap_max_ns": 0.8397083466377979
+            },
+            "deltas": {
+              "admission_ns": -26217178,
+              "ttfc_ns": 356165983,
+              "full_ns": 205261088,
+              "full_tps": -19.526389179085726,
+              "after_first_tps": 159.95582528085112,
+              "gap_p95_ns": -1098600,
+              "gap_max_ns": -3890989
+            },
+            "failed_metrics": [
+              "ttfc_ns",
+              "full_ns",
+              "full_tps"
+            ]
+          },
+          {
+            "from": 16,
+            "to": 17,
+            "ratios": {
+              "admission_ns": 1.0080694451618026,
+              "ttfc_ns": 0.9017087173270232,
+              "full_ns": 0.8940054556315042,
+              "full_tps": 1.1185614066455822,
+              "after_first_tps": 1.1510929868998874,
+              "gap_p95_ns": 0.7525481226971011,
+              "gap_max_ns": 0.6308685617602207
+            },
+            "deltas": {
+              "admission_ns": 9923819,
+              "ttfc_ns": -115022155,
+              "full_ns": -161853877,
+              "full_tps": 14.907505472980404,
+              "after_first_tps": 81.30912866564267,
+              "gap_p95_ns": -4038865,
+              "gap_max_ns": -7524170
+            },
+            "failed_metrics": []
+          },
+          {
+            "from": 17,
+            "to": 18,
+            "ratios": {
+              "admission_ns": 0.9915211471130888,
+              "ttfc_ns": 0.9347169220175492,
+              "full_ns": 0.9854135260137928,
+              "full_tps": 1.014802388643083,
+              "after_first_tps": 0.8635551740972607,
+              "gap_p95_ns": 1.4052493068646754,
+              "gap_max_ns": 1.4189000872055453
+            },
+            "deltas": {
+              "admission_ns": -10511452,
+              "ttfc_ns": -68886384,
+              "full_ns": -19912697,
+              "full_tps": 2.0818683737417985,
+              "after_first_tps": -84.5205821856083,
+              "gap_p95_ns": 4977659,
+              "gap_max_ns": 5386751
+            },
+            "failed_metrics": [
+              "after_first_tps",
+              "gap_p95_ns",
+              "gap_max_ns"
+            ]
+          },
+          {
+            "from": 18,
+            "to": 19,
+            "ratios": {
+              "admission_ns": 0.9961912466183642,
+              "ttfc_ns": 1.1189860913689826,
+              "full_ns": 1.1447604122123503,
+              "full_tps": 0.8735452321131651,
+              "after_first_tps": 0.8226480385989225,
+              "gap_p95_ns": 0.9681933099251278,
+              "gap_max_ns": 0.9514018532803721
+            },
+            "deltas": {
+              "admission_ns": -4681774,
+              "ttfc_ns": 117357019,
+              "full_ns": 194736829,
+              "full_tps": -18.04837702527719,
+              "after_first_tps": -94.87056670658347,
+              "gap_p95_ns": -549003,
+              "gap_max_ns": -886723
+            },
+            "failed_metrics": [
+              "ttfc_ns",
+              "full_ns",
+              "full_tps",
+              "after_first_tps"
+            ]
+          },
+          {
+            "from": 19,
+            "to": 20,
+            "ratios": {
+              "admission_ns": 1.0464296000952018,
+              "ttfc_ns": 1.0470541254957055,
+              "full_ns": 1.0035032963240833,
+              "full_tps": 0.9965089339148997,
+              "after_first_tps": 1.1193963483534635,
+              "gap_p95_ns": 1.014009959901532,
+              "gap_max_ns": 0.9901577263878467
+            },
+            "deltas": {
+              "admission_ns": 56854554,
+              "ttfc_ns": 51932026,
+              "full_ns": 5394979,
+              "full_tps": -0.4352576506318684,
+              "after_first_tps": 52.54127530690124,
+              "gap_p95_ns": 234129,
+              "gap_max_ns": -170855
+            },
+            "failed_metrics": []
+          },
+          {
+            "from": 20,
+            "to": 21,
+            "ratios": {
+              "admission_ns": 0.9656431754412427,
+              "ttfc_ns": 1.167473527148864,
+              "full_ns": 1.0984379017431116,
+              "full_tps": 0.9103837353145768,
+              "after_first_tps": 1.1188693209254523,
+              "gap_p95_ns": 1.1028036544877946,
+              "gap_max_ns": 1.08761507075072
+            },
+            "deltas": {
+              "admission_ns": -44024390,
+              "ttfc_ns": 193532033,
+              "full_ns": 152122704,
+              "full_tps": -11.134132319105802,
+              "after_first_tps": 58.554898576889855,
+              "gap_p95_ns": 1742084,
+              "gap_max_ns": 1505967
+            },
+            "failed_metrics": [
+              "ttfc_ns",
+              "full_ns",
+              "full_tps",
+              "gap_p95_ns",
+              "gap_max_ns"
+            ]
+          }
+        ],
+        "paired": {
+          "admission_ns": {
+            "median_ratio": 0.9979011984799107,
+            "min_ratio": 0.9551922789719218,
+            "max_ratio": 1.0763872386435758,
+            "median_delta": -2605847,
+            "incomplete_ratios": 0
+          },
+          "ttfc_ns": {
+            "median_ratio": 0.9693212939360792,
+            "min_ratio": 0.839191454725368,
+            "max_ratio": 1.4375227891051068,
+            "median_delta": -30383319,
+            "incomplete_ratios": 0
+          },
+          "full_ns": {
+            "median_ratio": 0.995049618854737,
+            "min_ratio": 0.8484836694365975,
+            "max_ratio": 1.1948041408293206,
+            "median_delta": -7185249,
+            "incomplete_ratios": 0
+          },
+          "full_tps": {
+            "median_ratio": 1.0049750093376857,
+            "min_ratio": 0.8369572600458967,
+            "max_ratio": 1.1785730663078184,
+            "median_delta": 0.6581000804808639,
+            "incomplete_ratios": 0
+          },
+          "after_first_tps": {
+            "median_ratio": 1.0259270662685336,
+            "min_ratio": 0.6681353370248277,
+            "max_ratio": 1.4229578591380478,
+            "median_delta": 12.18579447676774,
+            "incomplete_ratios": 0
+          },
+          "gap_p95_ns": {
+            "median_ratio": 0.9771718070331032,
+            "min_ratio": 0.6088086354166167,
+            "max_ratio": 1.4052493068646754,
+            "median_delta": -391013,
+            "incomplete_ratios": 0
+          },
+          "gap_max_ns": {
+            "median_ratio": 0.9901577263878467,
+            "min_ratio": 0.5785376401979998,
+            "max_ratio": 1.5832366172463381,
+            "median_delta": -170855,
+            "incomplete_ratios": 0
+          }
+        },
+        "failed_metrics": []
+      },
+      "nonoverlapping": {
+        "direction": "next/current",
+        "pair_count": 10,
+        "pair_starts": [
+          2,
+          4,
+          6,
+          8,
+          10,
+          12,
+          14,
+          16,
+          18,
+          20
+        ],
+        "nonoverlapping": true,
+        "independent_pairs_claimed": false,
+        "pairs": [
+          {
+            "from": 2,
+            "to": 3,
+            "ratios": {
+              "admission_ns": 0.9806909779410257,
+              "ttfc_ns": 0.9833619209677861,
+              "full_ns": 0.9810409532132268,
+              "full_tps": 1.019325438682938,
+              "after_first_tps": 1.0259270662685336,
+              "gap_p95_ns": 1.02362921848651,
+              "gap_max_ns": 1.1151961696319488
+            },
+            "deltas": {
+              "admission_ns": -23798200,
+              "ttfc_ns": -18486577,
+              "full_ns": -28810331,
+              "full_tps": 2.4417367528207023,
+              "after_first_tps": 12.18579447676774,
+              "gap_p95_ns": 397553,
+              "gap_max_ns": 2606708
+            },
+            "failed_metrics": [
+              "gap_max_ns"
+            ]
+          },
+          {
+            "from": 4,
+            "to": 5,
+            "ratios": {
+              "admission_ns": 0.9555584422388926,
+              "ttfc_ns": 0.9693212939360792,
+              "full_ns": 1.017458658553988,
+              "full_tps": 0.9828409160340724,
+              "after_first_tps": 0.865103037333665,
+              "gap_p95_ns": 1.0755594428478779,
+              "gap_max_ns": 1.5832366172463381
+            },
+            "deltas": {
+              "admission_ns": -56141098,
+              "ttfc_ns": -32479453,
+              "full_ns": 24908822,
+              "full_tps": -2.309154600228993,
+              "after_first_tps": -70.37437706341944,
+              "gap_p95_ns": 1269920,
+              "gap_max_ns": 10014483
+            },
+            "failed_metrics": [
+              "after_first_tps",
+              "gap_p95_ns",
+              "gap_max_ns"
+            ]
+          },
+          {
+            "from": 6,
+            "to": 7,
+            "ratios": {
+              "admission_ns": 0.9979011984799107,
+              "ttfc_ns": 0.839191454725368,
+              "full_ns": 0.8484836694365975,
+              "full_tps": 1.1785730663078184,
+              "after_first_tps": 1.1426658696789433,
+              "gap_p95_ns": 0.8377502235633077,
+              "gap_max_ns": 1.124605744914755
+            },
+            "deltas": {
+              "admission_ns": -2605847,
+              "ttfc_ns": -178031277,
+              "full_ns": -226204036,
+              "full_tps": 22.965519779354594,
+              "after_first_tps": 70.99383371712071,
+              "gap_p95_ns": -2695414,
+              "gap_max_ns": 2154577
+            },
+            "failed_metrics": [
+              "gap_max_ns"
+            ]
+          },
+          {
+            "from": 8,
+            "to": 9,
+            "ratios": {
+              "admission_ns": 1.0051276391585513,
+              "ttfc_ns": 1.0094393571141365,
+              "full_ns": 1.0662839882717188,
+              "full_tps": 0.9378364591414762,
+              "after_first_tps": 0.7930308478807196,
+              "gap_p95_ns": 0.9771718070331032,
+              "gap_max_ns": 0.989206105772408
+            },
+            "deltas": {
+              "admission_ns": 6375674,
+              "ttfc_ns": 11057958,
+              "full_ns": 100320513,
+              "full_tps": -7.885983431259177,
+              "after_first_tps": -116.18580594846787,
+              "gap_p95_ns": -391013,
+              "gap_max_ns": -185384
+            },
+            "failed_metrics": [
+              "full_ns",
+              "full_tps",
+              "after_first_tps"
+            ]
+          },
+          {
+            "from": 10,
+            "to": 11,
+            "ratios": {
+              "admission_ns": 0.9551922789719218,
+              "ttfc_ns": 0.9645367737189158,
+              "full_ns": 0.9896349123337439,
+              "full_tps": 1.0104736479453957,
+              "after_first_tps": 0.9406338561892305,
+              "gap_p95_ns": 1.0703121542063636,
+              "gap_max_ns": 1.4422422849811496
+            },
+            "deltas": {
+              "admission_ns": -58024475,
+              "ttfc_ns": -38769656,
+              "full_ns": -15202015,
+              "full_tps": 1.371105974753334,
+              "after_first_tps": -30.524052230309053,
+              "gap_p95_ns": 1124700,
+              "gap_max_ns": 8410608
+            },
+            "failed_metrics": [
+              "after_first_tps",
+              "gap_p95_ns",
+              "gap_max_ns"
+            ]
+          },
+          {
+            "from": 12,
+            "to": 13,
+            "ratios": {
+              "admission_ns": 0.9707669208769706,
+              "ttfc_ns": 0.8792006001202655,
+              "full_ns": 0.9392403411541682,
+              "full_tps": 1.064690214190724,
+              "after_first_tps": 0.916929215573618,
+              "gap_p95_ns": 1.3429250586047912,
+              "gap_max_ns": 1.4571699727889271
+            },
+            "deltas": {
+              "admission_ns": -38921742,
+              "ttfc_ns": -124915526,
+              "full_ns": -87753258,
+              "full_tps": 8.599870174840675,
+              "after_first_tps": -38.88300579430984,
+              "gap_p95_ns": 5374589,
+              "gap_max_ns": 7254620
+            },
+            "failed_metrics": [
+              "after_first_tps",
+              "gap_p95_ns",
+              "gap_max_ns"
+            ]
+          },
+          {
+            "from": 14,
+            "to": 15,
+            "ratios": {
+              "admission_ns": 0.9716319286698208,
+              "ttfc_ns": 0.9263475541622467,
+              "full_ns": 1.0851904339643748,
+              "full_tps": 0.9214972494245453,
+              "after_first_tps": 0.6681353370248277,
+              "gap_p95_ns": 1.3595024746718778,
+              "gap_max_ns": 1.501390093946229
+            },
+            "deltas": {
+              "admission_ns": -36671128,
+              "ttfc_ns": -64723944,
+              "full_ns": 103760294,
+              "full_tps": -12.375015154377365,
+              "after_first_tps": -187.8449530265181,
+              "gap_p95_ns": 4606600,
+              "gap_max_ns": 8106461
+            },
+            "failed_metrics": [
+              "full_ns",
+              "full_tps",
+              "after_first_tps",
+              "gap_p95_ns",
+              "gap_max_ns"
+            ]
+          },
+          {
+            "from": 16,
+            "to": 17,
+            "ratios": {
+              "admission_ns": 1.0080694451618026,
+              "ttfc_ns": 0.9017087173270232,
+              "full_ns": 0.8940054556315042,
+              "full_tps": 1.1185614066455822,
+              "after_first_tps": 1.1510929868998874,
+              "gap_p95_ns": 0.7525481226971011,
+              "gap_max_ns": 0.6308685617602207
+            },
+            "deltas": {
+              "admission_ns": 9923819,
+              "ttfc_ns": -115022155,
+              "full_ns": -161853877,
+              "full_tps": 14.907505472980404,
+              "after_first_tps": 81.30912866564267,
+              "gap_p95_ns": -4038865,
+              "gap_max_ns": -7524170
+            },
+            "failed_metrics": []
+          },
+          {
+            "from": 18,
+            "to": 19,
+            "ratios": {
+              "admission_ns": 0.9961912466183642,
+              "ttfc_ns": 1.1189860913689826,
+              "full_ns": 1.1447604122123503,
+              "full_tps": 0.8735452321131651,
+              "after_first_tps": 0.8226480385989225,
+              "gap_p95_ns": 0.9681933099251278,
+              "gap_max_ns": 0.9514018532803721
+            },
+            "deltas": {
+              "admission_ns": -4681774,
+              "ttfc_ns": 117357019,
+              "full_ns": 194736829,
+              "full_tps": -18.04837702527719,
+              "after_first_tps": -94.87056670658347,
+              "gap_p95_ns": -549003,
+              "gap_max_ns": -886723
+            },
+            "failed_metrics": [
+              "ttfc_ns",
+              "full_ns",
+              "full_tps",
+              "after_first_tps"
+            ]
+          },
+          {
+            "from": 20,
+            "to": 21,
+            "ratios": {
+              "admission_ns": 0.9656431754412427,
+              "ttfc_ns": 1.167473527148864,
+              "full_ns": 1.0984379017431116,
+              "full_tps": 0.9103837353145768,
+              "after_first_tps": 1.1188693209254523,
+              "gap_p95_ns": 1.1028036544877946,
+              "gap_max_ns": 1.08761507075072
+            },
+            "deltas": {
+              "admission_ns": -44024390,
+              "ttfc_ns": 193532033,
+              "full_ns": 152122704,
+              "full_tps": -11.134132319105802,
+              "after_first_tps": 58.554898576889855,
+              "gap_p95_ns": 1742084,
+              "gap_max_ns": 1505967
+            },
+            "failed_metrics": [
+              "ttfc_ns",
+              "full_ns",
+              "full_tps",
+              "gap_p95_ns",
+              "gap_max_ns"
+            ]
+          }
+        ],
+        "paired": {
+          "admission_ns": {
+            "median_ratio": 0.9761614533054233,
+            "min_ratio": 0.9551922789719218,
+            "max_ratio": 1.0080694451618026,
+            "median_delta": -30234664.0,
+            "incomplete_ratios": 0
+          },
+          "ttfc_ns": {
+            "median_ratio": 0.9669290338274975,
+            "min_ratio": 0.839191454725368,
+            "max_ratio": 1.167473527148864,
+            "median_delta": -35624554.5,
+            "incomplete_ratios": 0
+          },
+          "full_ns": {
+            "median_ratio": 1.003546785443866,
+            "min_ratio": 0.8484836694365975,
+            "max_ratio": 1.1447604122123503,
+            "median_delta": 4853403.5,
+            "incomplete_ratios": 0
+          },
+          "full_tps": {
+            "median_ratio": 0.9966572819897341,
+            "min_ratio": 0.8735452321131651,
+            "max_ratio": 1.1785730663078184,
+            "median_delta": -0.4690243127378295,
+            "incomplete_ratios": 0
+          },
+          "after_first_tps": {
+            "median_ratio": 0.9287815358814242,
+            "min_ratio": 0.6681353370248277,
+            "max_ratio": 1.1510929868998874,
+            "median_delta": -34.703529012309446,
+            "incomplete_ratios": 0
+          },
+          "gap_p95_ns": {
+            "median_ratio": 1.0469706863464368,
+            "min_ratio": 0.7525481226971011,
+            "max_ratio": 1.3595024746718778,
+            "median_delta": 761126.5,
+            "incomplete_ratios": 0
+          },
+          "gap_max_ns": {
+            "median_ratio": 1.119900957273352,
+            "min_ratio": 0.6308685617602207,
+            "max_ratio": 1.5832366172463381,
+            "median_delta": 2380642.5,
+            "incomplete_ratios": 0
+          }
+        },
+        "failed_metrics": [
+          "after_first_tps",
+          "gap_max_ns"
+        ]
+      }
+    },
+    "OBS": {
+      "samples": 20,
+      "errors_or_incomplete": 0,
+      "anchor_2_to_3": {
+        "from": 2,
+        "to": 3,
+        "ratios": {
+          "admission_ns": 0.9795709791093286,
+          "ttfc_ns": 0.7914440768355298,
+          "full_ns": 0.8149525788014272,
+          "full_tps": 1.227065262460703,
+          "after_first_tps": 1.1219780373626624,
+          "gap_p95_ns": 0.7255012241529504,
+          "gap_max_ns": 0.8062751378047296
+        },
+        "deltas": {
+          "admission_ns": -27024111,
+          "ttfc_ns": -223587910,
+          "full_ns": -259484246,
+          "full_tps": 31.090232438731533,
+          "after_first_tps": 70.9300120780548,
+          "gap_p95_ns": -3741933,
+          "gap_max_ns": -4251925
+        },
+        "failed_metrics": []
+      },
+      "adjacent": {
+        "direction": "next/current",
+        "pair_count": 19,
+        "overlapping": true,
+        "independent_pairs_claimed": false,
+        "pairs": [
+          {
+            "from": 2,
+            "to": 3,
+            "ratios": {
+              "admission_ns": 0.9795709791093286,
+              "ttfc_ns": 0.7914440768355298,
+              "full_ns": 0.8149525788014272,
+              "full_tps": 1.227065262460703,
+              "after_first_tps": 1.1219780373626624,
+              "gap_p95_ns": 0.7255012241529504,
+              "gap_max_ns": 0.8062751378047296
+            },
+            "deltas": {
+              "admission_ns": -27024111,
+              "ttfc_ns": -223587910,
+              "full_ns": -259484246,
+              "full_tps": 31.090232438731533,
+              "after_first_tps": 70.9300120780548,
+              "gap_p95_ns": -3741933,
+              "gap_max_ns": -4251925
+            },
+            "failed_metrics": []
+          },
+          {
+            "from": 3,
+            "to": 4,
+            "ratios": {
+              "admission_ns": 1.0729078367413611,
+              "ttfc_ns": 1.0553843775898477,
+              "full_ns": 1.0413567440917082,
+              "full_tps": 0.9602857096510375,
+              "after_first_tps": 0.9990888178897077,
+              "gap_p95_ns": 1.0111379824067726,
+              "gap_max_ns": 1.1454880336286448
+            },
+            "deltas": {
+              "admission_ns": 94474366,
+              "ttfc_ns": 46993014,
+              "full_ns": 47261406,
+              "full_tps": -6.672487031113718,
+              "after_first_tps": -0.5944809368493225,
+              "gap_p95_ns": 110154,
+              "gap_max_ns": 2574606
+            },
+            "failed_metrics": [
+              "admission_ns",
+              "ttfc_ns",
+              "full_tps",
+              "gap_max_ns"
+            ]
+          },
+          {
+            "from": 4,
+            "to": 5,
+            "ratios": {
+              "admission_ns": 0.9611043397999449,
+              "ttfc_ns": 1.0677974029064172,
+              "full_ns": 1.085342261756707,
+              "full_tps": 0.9213683417997801,
+              "after_first_tps": 0.878209138769835,
+              "gap_p95_ns": 1.1868354063800988,
+              "gap_max_ns": 1.0274334974368244
+            },
+            "deltas": {
+              "admission_ns": -54075848,
+              "ttfc_ns": 60711329,
+              "full_ns": 101560301,
+              "full_tps": -12.686412605704277,
+              "after_first_tps": -79.38739440222446,
+              "gap_p95_ns": 1868372,
+              "gap_max_ns": 556103
+            },
+            "failed_metrics": [
+              "ttfc_ns",
+              "full_ns",
+              "full_tps",
+              "after_first_tps",
+              "gap_p95_ns"
+            ]
+          },
+          {
+            "from": 5,
+            "to": 6,
+            "ratios": {
+              "admission_ns": 1.0150019224274325,
+              "ttfc_ns": 1.0138713706761955,
+              "full_ns": 1.023617316307524,
+              "full_tps": 0.9769275920490305,
+              "after_first_tps": 0.9511111293606073,
+              "gap_p95_ns": 1.8458589600612312,
+              "gap_max_ns": 1.1397358176152734
+            },
+            "deltas": {
+              "admission_ns": 20045627,
+              "ttfc_ns": 13263707,
+              "full_ns": 30504021,
+              "full_tps": -3.429790599030241,
+              "after_first_tps": -27.986256072011315,
+              "gap_p95_ns": 10039050,
+              "gap_max_ns": 2910285
+            },
+            "failed_metrics": [
+              "after_first_tps",
+              "gap_p95_ns",
+              "gap_max_ns"
+            ]
+          },
+          {
+            "from": 6,
+            "to": 7,
+            "ratios": {
+              "admission_ns": 0.9518016150287862,
+              "ttfc_ns": 1.0349729896334057,
+              "full_ns": 0.999931295644472,
+              "full_tps": 1.0000687090761409,
+              "after_first_tps": 1.1066873420663623,
+              "gap_p95_ns": 0.5779170419944423,
+              "gap_max_ns": 0.7907979227323572
+            },
+            "deltas": {
+              "admission_ns": -65369036,
+              "ttfc_ns": 33904798,
+              "full_ns": -90834,
+              "full_tps": 0.009978176196966615,
+              "after_first_tps": 58.08700141467625,
+              "gap_p95_ns": -9246790,
+              "gap_max_ns": -4965900
+            },
+            "failed_metrics": []
+          },
+          {
+            "from": 7,
+            "to": 8,
+            "ratios": {
+              "admission_ns": 1.0303738748782096,
+              "ttfc_ns": 1.0677048484538871,
+              "full_ns": 1.0639278127865224,
+              "full_tps": 0.9399133926021825,
+              "after_first_tps": 0.950539056737084,
+              "gap_p95_ns": 1.2211771708546302,
+              "gap_max_ns": 1.0676216779579357
+            },
+            "deltas": {
+              "admission_ns": 39209042,
+              "ttfc_ns": 67932436,
+              "full_ns": 84513128,
+              "full_tps": -8.726590200653192,
+              "after_first_tps": -29.802548220918652,
+              "gap_p95_ns": 2800264,
+              "gap_max_ns": 1269356
+            },
+            "failed_metrics": [
+              "ttfc_ns",
+              "full_ns",
+              "full_tps",
+              "after_first_tps",
+              "gap_p95_ns",
+              "gap_max_ns"
+            ]
+          },
+          {
+            "from": 8,
+            "to": 9,
+            "ratios": {
+              "admission_ns": 0.9644547608027308,
+              "ttfc_ns": 0.9799230426311154,
+              "full_ns": 0.9901579959779936,
+              "full_tps": 1.0099398318874204,
+              "after_first_tps": 0.9776451512296366,
+              "gap_p95_ns": 0.8365578353575243,
+              "gap_max_ns": 1.119122737265074
+            },
+            "deltas": {
+              "admission_ns": -47278350,
+              "ttfc_ns": -21508322,
+              "full_ns": -13842994,
+              "full_tps": 1.356856050035077,
+              "after_first_tps": -12.803617972214056,
+              "gap_p95_ns": -2526978,
+              "gap_max_ns": 2387314
+            },
+            "failed_metrics": [
+              "gap_max_ns"
+            ]
+          },
+          {
+            "from": 9,
+            "to": 10,
+            "ratios": {
+              "admission_ns": 1.0599612538763947,
+              "ttfc_ns": 0.8803095085379244,
+              "full_ns": 0.9046449340655833,
+              "full_tps": 1.1054060685509834,
+              "after_first_tps": 1.0212949211483424,
+              "gap_p95_ns": 0.8755632242241271,
+              "gap_max_ns": 0.8878627557761677
+            },
+            "deltas": {
+              "admission_ns": 76918966,
+              "ttfc_ns": -125649352,
+              "full_ns": -132798987,
+              "full_tps": 14.53168089588516,
+              "after_first_tps": 11.923898159976716,
+              "gap_p95_ns": -1609467,
+              "gap_max_ns": -2515026
+            },
+            "failed_metrics": [
+              "admission_ns"
+            ]
+          },
+          {
+            "from": 10,
+            "to": 11,
+            "ratios": {
+              "admission_ns": 0.9647899595123482,
+              "ttfc_ns": 0.9314962771917216,
+              "full_ns": 0.9284990584646196,
+              "full_tps": 1.0770070156598925,
+              "after_first_tps": 1.0866621802882501,
+              "gap_p95_ns": 0.964214286010734,
+              "gap_max_ns": 0.7188051270822997
+            },
+            "deltas": {
+              "admission_ns": -47876153,
+              "ttfc_ns": -63306772,
+              "full_ns": -90082599,
+              "full_tps": 11.735520995640059,
+              "after_first_tps": 49.55905368457127,
+              "gap_p95_ns": -405257,
+              "gap_max_ns": -5599456
+            },
+            "failed_metrics": []
+          },
+          {
+            "from": 11,
+            "to": 12,
+            "ratios": {
+              "admission_ns": 1.0107598110963232,
+              "ttfc_ns": 0.9527634089231258,
+              "full_ns": 0.9562454606451904,
+              "full_tps": 1.0457565982329347,
+              "after_first_tps": 1.0352535251781148,
+              "gap_p95_ns": 0.9261662617258082,
+              "gap_max_ns": 1.2694842340416375
+            },
+            "deltas": {
+              "admission_ns": 14115301,
+              "ttfc_ns": -40662649,
+              "full_ns": -51183942,
+              "full_tps": 7.510076199289784,
+              "after_first_tps": 21.907382809060323,
+              "gap_p95_ns": -806212,
+              "gap_max_ns": 3857296
+            },
+            "failed_metrics": [
+              "gap_max_ns"
+            ]
+          },
+          {
+            "from": 12,
+            "to": 13,
+            "ratios": {
+              "admission_ns": 1.0289495816976997,
+              "ttfc_ns": 1.1982513442536817,
+              "full_ns": 1.1576622590269479,
+              "full_tps": 0.8638097961667439,
+              "after_first_tps": 0.9559145591547201,
+              "gap_p95_ns": 1.2175189393377566,
+              "gap_max_ns": 1.2663871724711793
+            },
+            "deltas": {
+              "admission_ns": 38386256,
+              "ttfc_ns": 162599172,
+              "full_ns": 176363109,
+              "full_tps": -23.375833078497152,
+              "after_first_tps": -28.361542842201402,
+              "gap_p95_ns": 2199786,
+              "gap_max_ns": 4840500
+            },
+            "failed_metrics": [
+              "ttfc_ns",
+              "full_ns",
+              "full_tps",
+              "after_first_tps",
+              "gap_p95_ns",
+              "gap_max_ns"
+            ]
+          },
+          {
+            "from": 13,
+            "to": 14,
+            "ratios": {
+              "admission_ns": 0.9835650053022543,
+              "ttfc_ns": 1.0525042310199872,
+              "full_ns": 1.0552842772238578,
+              "full_tps": 0.9476119578230667,
+              "after_first_tps": 0.9398185182904785,
+              "gap_p95_ns": 1.653542181575302,
+              "gap_max_ns": 1.0033056630142771
+            },
+            "deltas": {
+              "admission_ns": -22423176,
+              "ttfc_ns": 51599372,
+              "full_ns": 71591838,
+              "full_tps": -7.767325781041535,
+              "after_first_tps": -37.009789652640166,
+              "gap_p95_ns": 8046976,
+              "gap_max_ns": 76068
+            },
+            "failed_metrics": [
+              "ttfc_ns",
+              "full_ns",
+              "full_tps",
+              "after_first_tps",
+              "gap_p95_ns"
+            ]
+          },
+          {
+            "from": 14,
+            "to": 15,
+            "ratios": {
+              "admission_ns": 1.0083617329266878,
+              "ttfc_ns": 1.046865762617758,
+              "full_ns": 1.0212687758772512,
+              "full_tps": 0.9791741641577344,
+              "after_first_tps": 1.0620575148711988,
+              "gap_p95_ns": 0.6814066809955285,
+              "gap_max_ns": 0.7607073580287297
+            },
+            "deltas": {
+              "admission_ns": 11220880,
+              "ttfc_ns": 48476321,
+              "full_ns": 29065235,
+              "full_tps": -2.925986551191812,
+              "after_first_tps": 35.866757690752365,
+              "gap_p95_ns": -6486509,
+              "gap_max_ns": -5524666
+            },
+            "failed_metrics": []
+          },
+          {
+            "from": 15,
+            "to": 16,
+            "ratios": {
+              "admission_ns": 0.9318194582307618,
+              "ttfc_ns": 0.7482494153586656,
+              "full_ns": 0.7924744772184251,
+              "full_tps": 1.2618702920376523,
+              "after_first_tps": 1.0575570651395543,
+              "gap_p95_ns": 0.689027530590887,
+              "gap_max_ns": 0.9738465150987694
+            },
+            "deltas": {
+              "admission_ns": -92258721,
+              "ttfc_ns": -272606024,
+              "full_ns": -289629580,
+              "full_tps": 36.026001547103306,
+              "after_first_tps": 35.33006333398157,
+              "gap_p95_ns": -4314224,
+              "gap_max_ns": -459329
+            },
+            "failed_metrics": []
+          },
+          {
+            "from": 16,
+            "to": 17,
+            "ratios": {
+              "admission_ns": 1.066844183815506,
+              "ttfc_ns": 1.0929079634866916,
+              "full_ns": 1.1134162476235618,
+              "full_tps": 0.8981367050591963,
+              "after_first_tps": 0.8549952132338348,
+              "gap_p95_ns": 1.3466562305453846,
+              "gap_max_ns": 1.192082985621709
+            },
+            "deltas": {
+              "admission_ns": 84283465,
+              "ttfc_ns": 75277344,
+              "full_ns": 125438819,
+              "full_tps": -17.683257326342954,
+              "after_first_tps": -94.13083798883679,
+              "gap_p95_ns": 3313724,
+              "gap_max_ns": 3285290
+            },
+            "failed_metrics": [
+              "admission_ns",
+              "ttfc_ns",
+              "full_ns",
+              "full_tps",
+              "after_first_tps",
+              "gap_p95_ns",
+              "gap_max_ns"
+            ]
+          },
+          {
+            "from": 17,
+            "to": 18,
+            "ratios": {
+              "admission_ns": 0.9792881839196084,
+              "ttfc_ns": 0.9843034714051943,
+              "full_ns": 1.0255628645819523,
+              "full_tps": 0.9750743075195372,
+              "after_first_tps": 0.8840334716801123,
+              "gap_p95_ns": 1.306513306979638,
+              "gap_max_ns": 0.9579461412679707
+            },
+            "deltas": {
+              "admission_ns": -27861079,
+              "ttfc_ns": -13899480,
+              "full_ns": 31479205,
+              "full_tps": -3.886281228702444,
+              "after_first_tps": -64.36442964484712,
+              "gap_p95_ns": 3945694,
+              "gap_max_ns": -857427
+            },
+            "failed_metrics": [
+              "after_first_tps",
+              "gap_p95_ns"
+            ]
+          },
+          {
+            "from": 18,
+            "to": 19,
+            "ratios": {
+              "admission_ns": 1.044514440509666,
+              "ttfc_ns": 0.9596061367621387,
+              "full_ns": 0.9039234168561279,
+              "full_tps": 1.1062884104474575,
+              "after_first_tps": 1.2822257410304796,
+              "gap_p95_ns": 1.0336562807975134,
+              "gap_max_ns": 0.9617515547819618
+            },
+            "deltas": {
+              "admission_ns": 58639625,
+              "ttfc_ns": -35207837,
+              "full_ns": -121337229,
+              "full_tps": 16.15885625909877,
+              "after_first_tps": 138.47730410971548,
+              "gap_p95_ns": 566049,
+              "gap_max_ns": -747044
+            },
+            "failed_metrics": []
+          },
+          {
+            "from": 19,
+            "to": 20,
+            "ratios": {
+              "admission_ns": 0.9409852228398523,
+              "ttfc_ns": 1.2343990432633065,
+              "full_ns": 1.1927142273374174,
+              "full_tps": 0.8384238043612279,
+              "after_first_tps": 0.9272408348736603,
+              "gap_p95_ns": 1.0161869942858537,
+              "gap_max_ns": 1.1681503160722628
+            },
+            "deltas": {
+              "admission_ns": -81201768,
+              "ttfc_ns": 196052690,
+              "full_ns": 219999624,
+              "full_tps": -27.175055927095173,
+              "after_first_tps": -45.775613794553806,
+              "gap_p95_ns": 281404,
+              "gap_max_ns": 3158588
+            },
+            "failed_metrics": [
+              "ttfc_ns",
+              "full_ns",
+              "full_tps",
+              "after_first_tps",
+              "gap_max_ns"
+            ]
+          },
+          {
+            "from": 20,
+            "to": 21,
+            "ratios": {
+              "admission_ns": 1.0042275635206352,
+              "ttfc_ns": 1.0169339312777035,
+              "full_ns": 1.0159103213389613,
+              "full_tps": 0.9843388525495128,
+              "after_first_tps": 0.9874599616784209,
+              "gap_p95_ns": 0.8957103875030298,
+              "gap_max_ns": 1.0653849308888068
+            },
+            "deltas": {
+              "admission_ns": 5473658,
+              "ttfc_ns": 17483579,
+              "full_ns": 21663245,
+              "full_tps": -2.2084127556618682,
+              "after_first_tps": -7.315396703170336,
+              "gap_p95_ns": -1842378,
+              "gap_max_ns": 1434735
+            },
+            "failed_metrics": [
+              "gap_max_ns"
+            ]
+          }
+        ],
+        "paired": {
+          "admission_ns": {
+            "median_ratio": 1.0042275635206352,
+            "min_ratio": 0.9318194582307618,
+            "max_ratio": 1.0729078367413611,
+            "median_delta": 5473658,
+            "incomplete_ratios": 0
+          },
+          "ttfc_ns": {
+            "median_ratio": 1.0169339312777035,
+            "min_ratio": 0.7482494153586656,
+            "max_ratio": 1.2343990432633065,
+            "median_delta": 17483579,
+            "incomplete_ratios": 0
+          },
+          "full_ns": {
+            "median_ratio": 1.0212687758772512,
+            "min_ratio": 0.7924744772184251,
+            "max_ratio": 1.1927142273374174,
+            "median_delta": 29065235,
+            "incomplete_ratios": 0
+          },
+          "full_tps": {
+            "median_ratio": 0.9791741641577344,
+            "min_ratio": 0.8384238043612279,
+            "max_ratio": 1.2618702920376523,
+            "median_delta": -2.925986551191812,
+            "incomplete_ratios": 0
+          },
+          "after_first_tps": {
+            "median_ratio": 0.9874599616784209,
+            "min_ratio": 0.8549952132338348,
+            "max_ratio": 1.2822257410304796,
+            "median_delta": -7.315396703170336,
+            "incomplete_ratios": 0
+          },
+          "gap_p95_ns": {
+            "median_ratio": 1.0111379824067726,
+            "min_ratio": 0.5779170419944423,
+            "max_ratio": 1.8458589600612312,
+            "median_delta": 110154,
+            "incomplete_ratios": 0
+          },
+          "gap_max_ns": {
+            "median_ratio": 1.0274334974368244,
+            "min_ratio": 0.7188051270822997,
+            "max_ratio": 1.2694842340416375,
+            "median_delta": 556103,
+            "incomplete_ratios": 0
+          }
+        },
+        "failed_metrics": []
+      },
+      "nonoverlapping": {
+        "direction": "next/current",
+        "pair_count": 10,
+        "pair_starts": [
+          2,
+          4,
+          6,
+          8,
+          10,
+          12,
+          14,
+          16,
+          18,
+          20
+        ],
+        "nonoverlapping": true,
+        "independent_pairs_claimed": false,
+        "pairs": [
+          {
+            "from": 2,
+            "to": 3,
+            "ratios": {
+              "admission_ns": 0.9795709791093286,
+              "ttfc_ns": 0.7914440768355298,
+              "full_ns": 0.8149525788014272,
+              "full_tps": 1.227065262460703,
+              "after_first_tps": 1.1219780373626624,
+              "gap_p95_ns": 0.7255012241529504,
+              "gap_max_ns": 0.8062751378047296
+            },
+            "deltas": {
+              "admission_ns": -27024111,
+              "ttfc_ns": -223587910,
+              "full_ns": -259484246,
+              "full_tps": 31.090232438731533,
+              "after_first_tps": 70.9300120780548,
+              "gap_p95_ns": -3741933,
+              "gap_max_ns": -4251925
+            },
+            "failed_metrics": []
+          },
+          {
+            "from": 4,
+            "to": 5,
+            "ratios": {
+              "admission_ns": 0.9611043397999449,
+              "ttfc_ns": 1.0677974029064172,
+              "full_ns": 1.085342261756707,
+              "full_tps": 0.9213683417997801,
+              "after_first_tps": 0.878209138769835,
+              "gap_p95_ns": 1.1868354063800988,
+              "gap_max_ns": 1.0274334974368244
+            },
+            "deltas": {
+              "admission_ns": -54075848,
+              "ttfc_ns": 60711329,
+              "full_ns": 101560301,
+              "full_tps": -12.686412605704277,
+              "after_first_tps": -79.38739440222446,
+              "gap_p95_ns": 1868372,
+              "gap_max_ns": 556103
+            },
+            "failed_metrics": [
+              "ttfc_ns",
+              "full_ns",
+              "full_tps",
+              "after_first_tps",
+              "gap_p95_ns"
+            ]
+          },
+          {
+            "from": 6,
+            "to": 7,
+            "ratios": {
+              "admission_ns": 0.9518016150287862,
+              "ttfc_ns": 1.0349729896334057,
+              "full_ns": 0.999931295644472,
+              "full_tps": 1.0000687090761409,
+              "after_first_tps": 1.1066873420663623,
+              "gap_p95_ns": 0.5779170419944423,
+              "gap_max_ns": 0.7907979227323572
+            },
+            "deltas": {
+              "admission_ns": -65369036,
+              "ttfc_ns": 33904798,
+              "full_ns": -90834,
+              "full_tps": 0.009978176196966615,
+              "after_first_tps": 58.08700141467625,
+              "gap_p95_ns": -9246790,
+              "gap_max_ns": -4965900
+            },
+            "failed_metrics": []
+          },
+          {
+            "from": 8,
+            "to": 9,
+            "ratios": {
+              "admission_ns": 0.9644547608027308,
+              "ttfc_ns": 0.9799230426311154,
+              "full_ns": 0.9901579959779936,
+              "full_tps": 1.0099398318874204,
+              "after_first_tps": 0.9776451512296366,
+              "gap_p95_ns": 0.8365578353575243,
+              "gap_max_ns": 1.119122737265074
+            },
+            "deltas": {
+              "admission_ns": -47278350,
+              "ttfc_ns": -21508322,
+              "full_ns": -13842994,
+              "full_tps": 1.356856050035077,
+              "after_first_tps": -12.803617972214056,
+              "gap_p95_ns": -2526978,
+              "gap_max_ns": 2387314
+            },
+            "failed_metrics": [
+              "gap_max_ns"
+            ]
+          },
+          {
+            "from": 10,
+            "to": 11,
+            "ratios": {
+              "admission_ns": 0.9647899595123482,
+              "ttfc_ns": 0.9314962771917216,
+              "full_ns": 0.9284990584646196,
+              "full_tps": 1.0770070156598925,
+              "after_first_tps": 1.0866621802882501,
+              "gap_p95_ns": 0.964214286010734,
+              "gap_max_ns": 0.7188051270822997
+            },
+            "deltas": {
+              "admission_ns": -47876153,
+              "ttfc_ns": -63306772,
+              "full_ns": -90082599,
+              "full_tps": 11.735520995640059,
+              "after_first_tps": 49.55905368457127,
+              "gap_p95_ns": -405257,
+              "gap_max_ns": -5599456
+            },
+            "failed_metrics": []
+          },
+          {
+            "from": 12,
+            "to": 13,
+            "ratios": {
+              "admission_ns": 1.0289495816976997,
+              "ttfc_ns": 1.1982513442536817,
+              "full_ns": 1.1576622590269479,
+              "full_tps": 0.8638097961667439,
+              "after_first_tps": 0.9559145591547201,
+              "gap_p95_ns": 1.2175189393377566,
+              "gap_max_ns": 1.2663871724711793
+            },
+            "deltas": {
+              "admission_ns": 38386256,
+              "ttfc_ns": 162599172,
+              "full_ns": 176363109,
+              "full_tps": -23.375833078497152,
+              "after_first_tps": -28.361542842201402,
+              "gap_p95_ns": 2199786,
+              "gap_max_ns": 4840500
+            },
+            "failed_metrics": [
+              "ttfc_ns",
+              "full_ns",
+              "full_tps",
+              "after_first_tps",
+              "gap_p95_ns",
+              "gap_max_ns"
+            ]
+          },
+          {
+            "from": 14,
+            "to": 15,
+            "ratios": {
+              "admission_ns": 1.0083617329266878,
+              "ttfc_ns": 1.046865762617758,
+              "full_ns": 1.0212687758772512,
+              "full_tps": 0.9791741641577344,
+              "after_first_tps": 1.0620575148711988,
+              "gap_p95_ns": 0.6814066809955285,
+              "gap_max_ns": 0.7607073580287297
+            },
+            "deltas": {
+              "admission_ns": 11220880,
+              "ttfc_ns": 48476321,
+              "full_ns": 29065235,
+              "full_tps": -2.925986551191812,
+              "after_first_tps": 35.866757690752365,
+              "gap_p95_ns": -6486509,
+              "gap_max_ns": -5524666
+            },
+            "failed_metrics": []
+          },
+          {
+            "from": 16,
+            "to": 17,
+            "ratios": {
+              "admission_ns": 1.066844183815506,
+              "ttfc_ns": 1.0929079634866916,
+              "full_ns": 1.1134162476235618,
+              "full_tps": 0.8981367050591963,
+              "after_first_tps": 0.8549952132338348,
+              "gap_p95_ns": 1.3466562305453846,
+              "gap_max_ns": 1.192082985621709
+            },
+            "deltas": {
+              "admission_ns": 84283465,
+              "ttfc_ns": 75277344,
+              "full_ns": 125438819,
+              "full_tps": -17.683257326342954,
+              "after_first_tps": -94.13083798883679,
+              "gap_p95_ns": 3313724,
+              "gap_max_ns": 3285290
+            },
+            "failed_metrics": [
+              "admission_ns",
+              "ttfc_ns",
+              "full_ns",
+              "full_tps",
+              "after_first_tps",
+              "gap_p95_ns",
+              "gap_max_ns"
+            ]
+          },
+          {
+            "from": 18,
+            "to": 19,
+            "ratios": {
+              "admission_ns": 1.044514440509666,
+              "ttfc_ns": 0.9596061367621387,
+              "full_ns": 0.9039234168561279,
+              "full_tps": 1.1062884104474575,
+              "after_first_tps": 1.2822257410304796,
+              "gap_p95_ns": 1.0336562807975134,
+              "gap_max_ns": 0.9617515547819618
+            },
+            "deltas": {
+              "admission_ns": 58639625,
+              "ttfc_ns": -35207837,
+              "full_ns": -121337229,
+              "full_tps": 16.15885625909877,
+              "after_first_tps": 138.47730410971548,
+              "gap_p95_ns": 566049,
+              "gap_max_ns": -747044
+            },
+            "failed_metrics": []
+          },
+          {
+            "from": 20,
+            "to": 21,
+            "ratios": {
+              "admission_ns": 1.0042275635206352,
+              "ttfc_ns": 1.0169339312777035,
+              "full_ns": 1.0159103213389613,
+              "full_tps": 0.9843388525495128,
+              "after_first_tps": 0.9874599616784209,
+              "gap_p95_ns": 0.8957103875030298,
+              "gap_max_ns": 1.0653849308888068
+            },
+            "deltas": {
+              "admission_ns": 5473658,
+              "ttfc_ns": 17483579,
+              "full_ns": 21663245,
+              "full_tps": -2.2084127556618682,
+              "after_first_tps": -7.315396703170336,
+              "gap_p95_ns": -1842378,
+              "gap_max_ns": 1434735
+            },
+            "failed_metrics": [
+              "gap_max_ns"
+            ]
+          }
+        ],
+        "paired": {
+          "admission_ns": {
+            "median_ratio": 0.9918992713149819,
+            "min_ratio": 0.9518016150287862,
+            "max_ratio": 1.066844183815506,
+            "median_delta": -10775226.5,
+            "incomplete_ratios": 0
+          },
+          "ttfc_ns": {
+            "median_ratio": 1.0259534604555545,
+            "min_ratio": 0.7914440768355298,
+            "max_ratio": 1.1982513442536817,
+            "median_delta": 25694188.5,
+            "incomplete_ratios": 0
+          },
+          "full_ns": {
+            "median_ratio": 1.0079208084917166,
+            "min_ratio": 0.8149525788014272,
+            "max_ratio": 1.1576622590269479,
+            "median_delta": 10786205.5,
+            "incomplete_ratios": 0
+          },
+          "full_tps": {
+            "median_ratio": 0.9922037808128268,
+            "min_ratio": 0.8638097961667439,
+            "max_ratio": 1.227065262460703,
+            "median_delta": -1.0992172897324508,
+            "incomplete_ratios": 0
+          },
+          "after_first_tps": {
+            "median_ratio": 1.0247587382748098,
+            "min_ratio": 0.8549952132338348,
+            "max_ratio": 1.2822257410304796,
+            "median_delta": 14.275680493791015,
+            "incomplete_ratios": 0
+          },
+          "gap_p95_ns": {
+            "median_ratio": 0.9299623367568819,
+            "min_ratio": 0.5779170419944423,
+            "max_ratio": 1.3466562305453846,
+            "median_delta": -1123817.5,
+            "incomplete_ratios": 0
+          },
+          "gap_max_ns": {
+            "median_ratio": 0.9945925261093931,
+            "min_ratio": 0.7188051270822997,
+            "max_ratio": 1.2663871724711793,
+            "median_delta": -95470.5,
+            "incomplete_ratios": 0
+          }
+        },
+        "failed_metrics": []
+      }
+    }
+  },
+  "interpretation": {
+    "descriptive_sequential_diagnostic": true,
+    "adjacent_pairs_are_independent": false,
+    "nonoverlap_proves_independence": false,
+    "outliers_removed": false,
+    "individual_itl": false,
+    "causal_attribution": false,
+    "timing_ratio_above": 1.05,
+    "rate_ratio_below": 0.97,
+    "thresholds_revised": false
+  },
+  "source": {
+    "schema": "export544.v1",
+    "sha256": "a493c8460b7cef5104191676335fd9de46b3e2354b12460e00cdbed2a3eb6fe7"
+  }
+}
