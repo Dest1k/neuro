@@ -1277,3 +1277,32 @@ For the isolated test, set `NEURO_REOPEN517_SOURCE` to the reviewed
 candidate directory and `NEURO_REOPEN517_FIXTURE` to the original
 REOPEN517 test file from the linked commit. Without those inputs
 the case is skipped.
+
+### DEMAND518 and the final recovery checks
+
+The [eight demand tests](https://github.com/Dest1k/neuro/commit/a2ff5aa61e68a7d8190644c06b23234e16bab674)
+passed on the isolated patch. Four of seven [additional tests](test_wait519.py)
+failed. A single busy sample could use the whole remaining window.
+Continuous demand consumed the completion reserve. A healthy sample
+could succeed after an owner change or after its observation limit.
+
+Candidate 519 keeps the original unhold operation. A queued or active
+request refreshes the 30-second start allowance through the latest
+observation of demand. Waiting stops before the existing completion
+reserve. The return path checks the owner and clock on the successful
+sample and again after the final stock check. This leaves time for
+completion without guaranteeing the latency of a blocking service call.
+
+| Simulated case | Observed outcome on candidate 519 |
+|---|---|
+| 35 s of demand followed by 10 s idle | Both stock checks passed and the caller recorded `opened` at 45 s |
+| 1 s of demand, start still absent | Wait ended at 30.5 s without `opened` |
+| Continuous demand, 120 s total with 15 s reserved | Wait ended at 105 s without `opened` |
+| Owner changed or budget expired during the final check | No `opened` |
+
+The five complete return cases each issued one simulated unhold call.
+All eight original, seven additional, five return and 31 earlier recovery
+checks passed on local fixtures. To run the seven extra checks set
+`NEURO_STOCK_SOURCE` to the isolated stock module. They skip when it is
+absent. No experiment or deployment occurred in this verification.
+These cases cannot establish the cause of the earlier hardware incident.
