@@ -78,3 +78,49 @@ cancellation path and does no useful computation under HOLD.
 A local CUDA build and CPU tests including re-trim and stop during
 preparation succeeded. First copies, kernel loading and completion remain
 to be measured. The L629 executable is unchanged.
+
+## First hardware observations and stop before the pulse
+
+Both replies passed the stream, content and delivery checks. Each
+completed at 192 generated tokens in 32 visible groups. The trace was
+closed and bound to this run. The two positions below are the initial
+request and the warmup. There are **zero measured pairs**.
+
+| Observation | First | Warmup |
+| --- | ---: | ---: |
+| Actual cached tokens | 0 | 256 |
+| Client admission, ms | 1,333.642 | 1,238.222 |
+| Send to first useful content, ms | 1,111.170 | 997.559 |
+| Send to finish, ms | 1,512.538 | 1,320.761 |
+| Client start to finish, ms | 2,846.179 | 2,558.982 |
+| First to last visible content, ms | 331.378 | 318.760 |
+| Tokens per second from send to finish | 126.94 | 145.37 |
+| P95 visible group gap, ms | 25.496 | 15.580 |
+| Maximum visible group gap, ms | 25.882 | 22.466 |
+| Verified prefill callbacks | 1 | 1 |
+| Verified decode callbacks | 32 | 32 |
+
+The partial trace was checked against exactly the two completed requests,
+their captured content, operation seal, clock bounds and terminal records.
+Each request also produced one detail without a timestamp and one empty
+event. Neither was counted as a timed decode step. Coverage held through
+EOF on each stream.
+
+The cold phase stopped while waiting for the first zero-duty trim
+acknowledgement. Four child PIDs had been observed in their expected
+process groups. All four output files were empty and there was just
+one local work ledger. The first trim frame had been issued **before**
+the worker handoff, executable startup, device enumeration and ledger
+open. The ledger appeared about 356 ms after its profile was created.
+This is a filesystem interval, not a measured command latency.
+
+The failing check combined a 345 ms command age and a live protection
+predicate. No independent failure label distinguishes them in this run.
+The warm preparation and positive duty paths were never reached.
+No paired control, concurrent hash rate, pool credit, measured
+revocation latency or GPU kernel overlap is claimed.
+
+The resident stopped OBS, and all four devices were clear before the
+start of C. Temporary workers were gone. The next change separates the
+worker startup interval from a fresh first HOLD while keeping the
+command lifetime and the hardware sampling limit intact.
