@@ -1,0 +1,280 @@
+--- a/tools/experiments/gb202/decode359/engine_once_test.cpp
++++ b/tools/experiments/gb202/decode359/engine_once_test.cpp
+@@ -122,15 +122,20 @@
+     require(!warm_calls, "resource allocation under trim");
+ #endif
+     Drain359 warm(records, 2, control.send(2, 0), 0);
+-    std::int64_t prepared;
++    std::int64_t ready, prepared;
+     std::string generation;
+-    records.read("NPREP1", 2, prepared, generation);
+-    require(warm.ack <= prepared && prepared <= tick() && generation == generation359,
++    records.read("NREADY1", 2, ready, generation);
++    require(warm.ack <= ready && ready <= tick() && generation == generation359,
++            "wrong ready boundary");
++    require(!calls && !stats.tiles && !stats.attempts && records.lines.empty(), "work before refresh");
++    Drain359 fresh(records, 3, control.send(3, 0), 0);
++    records.read("NPREP1", 3, prepared, generation);
++    require(ready <= fresh.seen && fresh.ack <= prepared && prepared <= tick() && generation == generation359,
+             "wrong preparation boundary");
+ #if defined(NEURO_WARM624)
+     require(shape_ok, "wrong resource shape");
+     require(before_work, "work before allocation");
+-    require(warm_calls == 1 && warm.ack <= warm_at && warm_at <= prepared, "wrong allocation boundary");
++    require(warm_calls == 1 && warm.ack <= warm_at && warm_at <= ready, "wrong allocation boundary");
+ #endif
+     // A held ComputeLease would block this until the test watchdog fired.
+     suspend_compute(false);
+@@ -138,19 +143,19 @@
+     require(!calls && !stats.attempts && !stats.tiles && !stats.cancelled &&
+             report_field(ledger.report_json(), "once359", "next") == 1, "not one pending attempt");
+     if (!cancel) {
+-        const auto grant = control.send(3, 1);
++        const auto grant = control.send(4, 1);
+         std::int64_t done, admitted, previous;
+-        records.read("NRESUME1", 3, done, admitted, previous);
++        records.read("NRESUME1", 4, done, admitted, previous);
+         require(!previous && grant <= admitted && admitted <= entered && entered <= done &&
+                 entered - grant < 4000000 && calls == 1, "missing or late one-shot callback");
+         require(wait_until([&] { return stats.attempts == 1; }, 1000), "miss not accounted");
+-        Drain359 held(records, 4, control.send(4, 0), tiles);
++        Drain359 held(records, 5, control.send(5, 0), tiles);
+         require(held.admit == admitted && admitted <= held.submit && held.submit <= entered &&
+                 held.done == done && done <= held.seen, "HOLD did not attest that attempt");
+         // Challenge the spent latch after a new warm ACK, with the cap disabled.
+-        control.send(5, 1);
++        control.send(6, 1);
+         std::this_thread::sleep_for(milliseconds(10));
+-        Drain359 final(records, 6, control.send(6, 0, true), tiles);
++        Drain359 final(records, 7, control.send(7, 0, true), tiles);
+         require(final.admit == admitted && final.submit == held.submit && final.done == done,
+                 "spent grant changed the last callback");
+     }
+--- a/tools/experiments/gb202/decode359/native_pulse_test.cpp
++++ b/tools/experiments/gb202/decode359/native_pulse_test.cpp
+@@ -76,9 +76,12 @@
+     void ready(InferenceGate& gate) {
+         initial(gate);
+         check(gate.warm_hold() && has("NDRAIN2 2 "), "no warm ACK");
+-        check(gate.signal_prepared() && has("NPREP1 2 "), "no CPU ready event");
++        check(!gate.signal_prepared(), "seed cannot authorize NPREP1");
++        check(gate.signal_ready() && has("NREADY1 2 ") && !gate.signal_ready(), "device ready");
++        put(frame(3, 0));
++        check(gate.signal_prepared() && has("NDRAIN2 3 ") && has("NPREP1 3 "), "no CPU ready event");
+         const auto text = events.str();
+-        std::istringstream payload(text.substr(text.find("NPREP1 2 ") + 9));
++        std::istringstream payload(text.substr(text.find("NPREP1 3 ") + 9));
+         std::int64_t timestamp;
+         std::string generation, extra;
+         check((payload >> timestamp >> generation) && !(payload >> extra)
+@@ -94,38 +97,37 @@
+ void success(bool proof) {
+     Worker w;
+     if (proof) w.gate.enable_proof_service();
+-    w.initial(w.gate);
+-    check(w.gate.signal_prepared(), "prepare before wait");
+-    w.put(w.frame(3, 1));
++    w.ready(w.gate);
++    w.put(w.frame(4, 1));
+     std::atomic<bool> stop{false};
+     check(w.gate.wait(stop) && w.gate.permitted() && w.gate.admit_prepared(), "fresh pulse");
+     const auto start = w.gate.begin_compute();
+     w.gate.finish(start);
+     if (proof) {
+-        w.put(w.frame(4, 0) + w.frame(5, 0, true));
++        w.put(w.frame(5, 0) + w.frame(6, 0, true));
+         w.gate.service_proof();
+-        check(!w.has("NDRAIN2 4 ") && !w.has("NRESUME1"), "premature proof ACK");
++        check(!w.has("NDRAIN2 5 ") && !w.has("NRESUME1"), "premature proof ACK");
+     }
+     w.gate.confirm_attempt();
+-    check(w.has("NRESUME1 3 "), "missing completion");
++    check(w.has("NRESUME1 4 "), "missing completion");
+     w.tiles = 128;
+     if (!proof) {
+         check(!w.gate.permitted() && !w.gate.admit_prepared(), "cached grant reused");
+-        w.put(w.frame(4, 0) + w.frame(5, 0, true));
++        w.put(w.frame(5, 0) + w.frame(6, 0, true));
+         check(!w.gate.admit_prepared(), "HOLD allowed work");
+     }
+     check(!w.gate.admit_prepared() && trims == 2, "trim after pulse");
+-    check(w.has("NDRAIN2 4 ") && w.has("NDRAIN2 5 ") && w.has(" 128 aaaa"), "drain proof");
+-    w.put(w.frame(6, 1));
+-    check(!w.gate.admit_prepared() && !w.has("NDRAIN2 6 "), "second pulse or fake ACK");
+-    w.put(w.frame(7, 1000) + w.frame(8, 0));
+-    check(!w.gate.admit_prepared() && w.has("NDRAIN2 8 "), "post-attempt control");
++    check(w.has("NDRAIN2 5 ") && w.has("NDRAIN2 6 ") && w.has(" 128 aaaa"), "drain proof");
++    w.put(w.frame(7, 1));
++    check(!w.gate.admit_prepared() && !w.has("NDRAIN2 7 "), "second pulse or fake ACK");
++    w.put(w.frame(8, 1000) + w.frame(9, 0));
++    check(!w.gate.admit_prepared() && w.has("NDRAIN2 9 "), "post-attempt control");
+     Worker replacement;
+     replacement.initial(replacement.gate);
+     check(!replacement.gate.signal_prepared(), "reopened process latch");
+     replacement.put(replacement.frame(3, 1));
+     check(!replacement.gate.admit_prepared(), "gate reconstruction reset process latch");
+-    w.put(w.frame(9, 1));
++    w.put(w.frame(10, 1));
+     std::thread stopper([&] { std::this_thread::sleep_for(milliseconds(10)); stop = true; });
+     const bool again = w.gate.wait(stop);
+     stopper.join();
+@@ -157,89 +159,132 @@
+         w.initial(w.gate);
+         check(w.gate.warm_hold(), "missing warm ACK");
+         w.put(w.frame(3, 1));
+-        check(!w.gate.signal_prepared() && !w.gate.admit_prepared() && !w.has("NPREP1"),
++        check(!w.gate.signal_ready() && !w.gate.signal_prepared() && !w.gate.admit_prepared() && !w.has("NPREP1"),
+               "grant preceding CPU preparation");
+         return;
+     }
+     if (id == 18) {
+         w.initial(w.gate);
+         check(w.gate.warm_hold(), "missing warm ACK");
++        check(w.gate.signal_ready(), "ready");
++        w.put(w.frame(3, 0));
++        check(w.gate.warm_hold(), "missing rearm ACK");
+         w.events.setstate(std::ios::badbit);
+         bool rejected = false;
+         try { w.gate.signal_prepared(); } catch (const std::runtime_error&) { rejected = true; }
+         w.events.clear();
+-        w.put(w.frame(3, 1));
++        w.put(w.frame(4, 1));
+         check(rejected && !w.gate.admit_prepared(), "admitted on failed NPREP1 publication");
++        return;
++    }
++    if (id >= 20) {
++        w.initial(w.gate);
++        check(w.gate.warm_hold(), "missing warm ACK");
++        std::atomic<bool> stop{false};
++        if (id == 20) {
++            std::this_thread::sleep_for(milliseconds(390));
++            w.gate.service_control();
++            check(w.state == -1 && w.gate.preparation_open(), "expired preparation seed");
++            check(w.gate.signal_ready(), "late CPU preparation");
++            w.put(w.frame(3, 0));
++            check(w.gate.wait_rearm(stop) && w.gate.signal_prepared(), "fresh HOLD not acknowledged");
++            w.put(w.frame(4, 1));
++            check(w.gate.admit_prepared(), "normal grant after late CPU preparation");
++            return;
++        }
++        if (id == 21) {
++            w.put(w.frame(3, 0));
++            check(!w.gate.signal_ready(), "early refresh passed readiness");
++        } else if (id == 22) {
++            w.close_writer();
++            check(!w.gate.signal_ready(), "EOF before readiness");
++        } else if (id == 23) {
++            w.put(w.frame(3, 0, true));
++            check(!w.gate.signal_ready(), "trim before readiness");
++        } else {
++            check(w.gate.signal_ready(), "no device ready event");
++            if (id == 24) w.put(w.frame(3, 0, true));
++            if (id == 25) w.put(w.frame(3, 1));
++            if (id == 26) w.put(w.frame(3, 0) + w.frame(4, 1));
++            if (id == 27) w.close_writer();
++            if (id == 28) stop = true;
++            if (id == 29) {
++                w.put(w.frame(3, 0));
++                std::this_thread::sleep_for(milliseconds(375));
++            }
++            check(!w.gate.wait_rearm(stop), "rearm survived cancellation");
++        }
++        check(!w.gate.admit_prepared() && !w.has("NPREP1") && !w.has("NRESUME1"), "premature compute");
+         return;
+     }
+     w.ready(w.gate);
+     if (id == 19) {
+         // A fresh HOLD after losing continuity cannot rearm a prepared panel.
+         std::this_thread::sleep_for(milliseconds(370));
+-        w.put(w.frame(3, 0));
+-        check(!w.gate.admit_prepared() && w.has("NDRAIN2 3 "), "renewed HOLD not served");
+-        w.put(w.frame(4, 1));
++        w.put(w.frame(4, 0));
++        check(!w.gate.admit_prepared() && w.has("NDRAIN2 4 "), "renewed HOLD not served");
++        w.put(w.frame(5, 1));
+         check(!w.gate.admit_prepared(), "expired control reopened");
+         return;
+     }
+     if (id == 16 || id == 17) {
+-        w.put(w.frame(3, 0, id == 16));
+-        check(!w.gate.admit_prepared() && w.has("NDRAIN2 3 "), "intervening HOLD");
+-        w.put(w.frame(4, 1));
++        w.put(w.frame(4, 0, id == 16));
++        check(!w.gate.admit_prepared() && w.has("NDRAIN2 4 "), "intervening HOLD");
++        w.put(w.frame(5, 1));
+         check(w.gate.admit_prepared() == (id == 17), "invalid continuity after NPREP1");
+         return;
+     }
+     if (id == 4 || id == 5) {
+-        w.put(w.frame(3, id == 4 ? 2 : 1000));
+-        check(!w.gate.admit_prepared() && !w.has("NDRAIN2 3 "), "wrong rate");
+-        w.put(w.frame(4, 1));
++        w.put(w.frame(4, id == 4 ? 2 : 1000));
++        check(!w.gate.admit_prepared() && !w.has("NDRAIN2 4 "), "wrong rate");
++        w.put(w.frame(5, 1));
+         check(!w.gate.admit_prepared(), "renewal after invalid grant");
+         return;
+     }
+     if (id == 6) {
+-        w.put(w.frame(3, 1) + w.frame(4, 1));
++        w.put(w.frame(4, 1) + w.frame(5, 1));
+         check(!w.gate.admit_prepared(), "coalesced grants");
+         return;
+     }
+     if (id == 7) {
+         // Keep the embedded stamp ordered, but delay the first read.
+-        w.put(w.frame(3, 1));
++        w.put(w.frame(4, 1));
+         std::this_thread::sleep_for(milliseconds(9));
+         check(!w.gate.admit_prepared(), "late first observation");
+         return;
+     }
+-    w.put(w.frame(3, 1));
++    w.put(w.frame(4, 1));
+     check(w.gate.permitted(), "preparation denied");
+     if (id == 8) std::this_thread::sleep_for(milliseconds(9));
+-    if (id == 9) w.put(w.frame(4, 0));
++    if (id == 9) w.put(w.frame(5, 0));
+     if (id == 10) w.close_writer();
+     if (id <= 10) {
+         check(!w.gate.admit_prepared(), "missed expiry, HOLD or writer loss in preparation");
+-        if (id == 9) check(w.has("NDRAIN2 4 "), "lost revocation ACK");
++        if (id == 9) check(w.has("NDRAIN2 5 "), "lost revocation ACK");
+         if (id == 10) check(w.has("NPIPE1 CLOSED "), "lost EOF evidence");
+         return;
+     }
+     check(w.gate.admit_prepared(), "no final admission");
+     if (id == 11) {
+         // Coordinator invalidated the ticket between admission and compute.
+-        w.put(w.frame(4, 1));
++        w.put(w.frame(5, 1));
+         check(!w.gate.admit_prepared() && !w.has("NRESUME1"), "cancelled pulse reused");
+         return;
+     }
+     if (id == 12) std::this_thread::sleep_for(milliseconds(9));
+     if (id == 13) w.close_writer();
+-    if (id == 14) w.put(w.frame(4, 0));
++    if (id == 14) w.put(w.frame(5, 0));
+     bool failed = false;
+     try { w.gate.begin_compute(); } catch (const neuro::host::PulseCancelled&) { failed = true; }
+     check(failed && w.state < 0 && !w.has("NRESUME1"), "late callback entered");
+     w.gate.confirm_attempt();
+     check(!w.gate.admit_prepared() && !w.has("NRESUME1"), "revoked pulse rearmed");
+-    if (id == 14) check(w.has("NDRAIN2 4 "), "lost post-admission HOLD");
++    if (id == 14) check(w.has("NDRAIN2 5 "), "lost post-admission HOLD");
+ }
+ } // namespace
+
+ int main() {
+-    for (int id = 0; id <= 19; ++id) {
++    for (int id = 0; id <= 29; ++id) {
+         const auto pid = ::fork();
+         check(pid >= 0, "fork");
+         if (!pid) {
+@@ -255,5 +300,5 @@
+         if (::waitpid(pid, &status, 0) != pid || !WIFEXITED(status) || WEXITSTATUS(status))
+             return 1;
+     }
+-    std::cout << "20 CPU decode pulse cases passed\n";
++    std::cout << "30 CPU decode pulse cases passed\n";
+ }

@@ -17,6 +17,19 @@ This order overrides every conflicting instruction below, including
 automatic progression to hardware trials. The earlier program is retained
 for context. Its other safeguards and role assignments remain in force.
 
+**STOP659 clarification · Dest · 25 December 2026, 21:44 MSK**
+
+Development continues. Design, build and test in isolation. Until separate
+explicit owner permission, no GPU trials on the production server and no
+restrictions on user access. All prior bans on production switches and
+restarts remain in force. No automatic hardware progression or replays.
+Astra prepares standalone TP4 calibration with stock C resident. It must
+require neither OBS nor a generation request. Khan reviews dependencies and
+latency independently. Gigachad develops executor optimizations via ordinary
+engineering assignments. Sol stays in reserve. Preserve inference priority,
+hardware limits, accepted work and independent recovery. Report a candidate
+and a short-window estimate before any hardware authorization.
+
 ### Standing program subject to STOP659
 
 Read all previous authorizations below subject to the stop above,
