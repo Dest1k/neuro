@@ -45,7 +45,7 @@ loads the plugin. A missing writer leaves observation coverage unknown.
 
 ## Switch and measure
 
-Sol alone operates the site. Before restricting access, verify independent
+Astra alone operates the site. Before restricting access, verify independent
 automatic return to the exact saved Q on loss of control, including a full
 cold-load reserve. Use the existing maintenance notice. Drain through
 delivery and verify isolation. Stop miners, check protections on each GPU
@@ -92,7 +92,7 @@ and coordinator both use the name `server-model`. Only stopped containers
 exchange that name. Return uses the saved Q identity even after a confirmed
 stop in the middle of the exchange. There is no path to promote OBS.
 
-Sol supplies the original verified Q pin, the stopped observer pin from the
+Astra supplies the original verified Q pin, the stopped observer pin from the
 same image, the existing service and coordinator adapter, the operation's
 absolute boot-clock deadline and the full cold recovery reserve in seconds.
 The archived site wrapper still names A and is unsuitable as-is. The two
@@ -880,3 +880,40 @@ recovery continued from that hold. The original C container was running
 by 03:26:56 MSK, with OBS exited and zero restarts. At 03:30:07 four
 devices showed compute processes, 22,278 MiB free each and temperatures
 of 33, 32, 31 and 30 °C. Service verification was still pending.
+
+## Verified C recovery on TP4, 25 December
+
+The independent cold-start process confirmed readiness 626.028 seconds
+after the recorded C start effect. All four devices had compute processes
+with 9,530 MiB free per GPU at that point. A separate service waited for
+that process to exit and checked the readiness record and exclusive
+ownership. It restored the saved gateway under the existing maintenance
+notice, verified a fresh generation and a protected refusal, then issued
+one new authenticated control on C. The unresolved OBS delivery remains
+in the original generation. No request or model launch was replayed.
+
+| Measurement on restored C | Result |
+| --- | ---: |
+| Input / cached / output tokens | 371 / 0 / 192 |
+| HTTP status and finish reason | 200, length |
+| Visible chunks | 33 |
+| First useful content after sending the body | 1,087.954 ms |
+| Last content after sending the body | 1,435.993 ms |
+| End of stream after sending the body | 1,503.375 ms |
+| Full client time including the initial handshake | 1,790.796 ms |
+| Total maintenance interval through marker removal | 44 min 3.717 s |
+
+The synthetic answer, completion accounting, profile checks and client
+exit passed. The original model and gateway were active with automatic
+restart restored. Unauthenticated model discovery returned 401.
+Authenticated health and model discovery both returned 200. Normal mining
+management resumed after reopening. The temporary rules were removed,
+the operation's waiting services retired and the inactive gateway file
+parked. A final check confirmed the original C identity, open admission,
+hardware protections and service policy.
+
+**Only C has a verified response.** The observer comparison remains
+incomplete. The recovery required operator intervention before the
+independent cold start. A future trial must handle an unknown delivery
+without that intervention and preserve the single accepted response
+through settlement. No simultaneous mining measurement was taken.
