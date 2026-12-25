@@ -483,3 +483,23 @@ decision stands.
 
 The [separate SSH incident report](TRANSPORT616.md) covers the simultaneous
 loss of remote visibility. The guest continued the series independently.
+
+### L611 return confirmation
+
+The guardian used an identity comparison against boolean true. The normal
+paired return path yields the string `verified-open` after verifying service
+and recording access. This explains the false confirmation flag despite a
+recorded return effect. The original flag and the failed quality screen
+remain unchanged.
+
+A local reporting correction preserves the existing boolean path and
+recognizes that exact string only with a matching paired return. It checks
+the operation seal, return intent and effect, saved gateway image and the
+restored owner's release and opening records. It performs no service action.
+
+Offline rendering of both proof and live packages kept all 92 modules and
+the service payloads identical. A read-only replay on the closed receipts
+accepted the exact successful value with matching evidence. It rejected
+nine wrong values, eight missing records, seven altered fields and one
+contradictory return. This tests the interpretation of saved evidence.
+The corrected reporter has not run in a new hardware window.
