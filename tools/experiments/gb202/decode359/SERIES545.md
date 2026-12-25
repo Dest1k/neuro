@@ -248,3 +248,23 @@ and zero unknown deliveries. During archival, service had already accepted
 three more requests. Two had completed and one was active. The inactive
 image was archived and the operation closed. No comparison request was
 sent. This is a startup failure and has no inference performance value.
+
+## Bounded drain and temperature check before L594
+
+The first gateway drain now uses its single existing 30-second deadline
+for full transport snapshots before covering the route, after coverage and
+immediately before sealing. Each snapshot requires the same issuer, notice,
+interval, counters and route protection. No route change, HTTP request or
+service command is repeated. Sixteen local cases passed, including a late
+snapshot, issuer loss and one common deadline. The reference build used
+the actual recorded withdrawal and the next open registry revision.
+
+P593 confirmed issuer loss handling. The subsequent board check stopped
+preparation. A separate GPU reading showed 91, 90, 85 and 85 °C, beyond
+the first board's 90 °C limit for admission. Both reported thermal slowdown
+flags were inactive on all boards. Service remained open. The independent
+C595 job saw 89, 88, 86 and 84 °C before holding the stock miner. After
+38 seconds it recorded 59, 58, 54 and 54 °C. It returned control to the
+stock manager and verified 401/200/200. Both subsequent board checks
+passed and 45 of 45 admissions had completed at P593 archival. Thresholds
+and persistent miner settings are unchanged.
