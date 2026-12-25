@@ -231,3 +231,20 @@ model return checks the exact intent, holder, generation and ledger and
 rejects any dispatch, job or effect. Thirteen local model cases and 29
 return cases passed. The P587 issuer-exit exercise completed before any
 access change. The comparison protocol and observer remain unchanged.
+
+## L588 before the gateway exchange
+
+The first maintenance notice was published. The application registry drained
+but the original transport still reported pending bytes during a snapshot.
+The previous local loop allowed at most four observations separated by
+25 ms, with a 250 ms ceiling. It could exhaust its attempts before the
+drain deadline. The rejected snapshot does not identify a particular peer
+or establish that a client's answer was lost.
+
+The resident withdrew the notice before issuing a gateway command.
+The same model and gateway remained active. An independent check confirmed
+the withdrawal, open service, 401/200/200, 25 of 25 admissions completed
+and zero unknown deliveries. During archival, service had already accepted
+three more requests. Two had completed and one was active. The inactive
+image was archived and the operation closed. No comparison request was
+sent. This is a startup failure and has no inference performance value.
