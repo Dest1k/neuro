@@ -1,5 +1,7 @@
 # Resident-C single-pulse calibration · 25 December 2026
 
+**Update at 23:03 MSK.** See [resident C calibration](RESIDENT677.md) for the narrow STOP659 amendment and subsequent results. This page preserves the original offline assessment.
+
 **STOP659 remains in force.** This is an offline integration candidate. No production GPU trial, change to C, gateway change, restriction, restart or scheduled launch was made. A result, timer or successful build grants no authority. The old L652 operation, unknown outcome and local stop are left intact.
 
 ## Decision
