@@ -150,6 +150,33 @@ class Replay486Tests(ReplayBase):
         )
         self.assert_packet(invocation)
 
+    def test_shared_guard_reports_caller_before_final(self):
+        # The same assertion helper must distinguish different decision sites.
+        helper = {"__name__": "pin_guard"}
+        exec("def require():\n    raise ValueError('private diagnostic')", helper)
+        for module, line in (("stock415", 4), ("coverage415", 6)):
+            with self.subTest(module=module):
+                scope = {"__name__": module, "require": helper["require"],
+                         "publish": lambda: self.peer.send(F_PACKET)}
+                exec("def check():\n    publish()\n" + "\n" * (line-3)
+                     + "    require()\n", scope)
+                invocation = self.invoke(limit_ns=FAR_LIMIT_NS, protect=scope["check"],
+                                         clock=SteppingClock())
+                self.assert_packet(invocation)
+                self.assertEqual(invocation.codes, ["guard_exception_%s_%d" % (module, line)])
+
+    def test_guard_diagnostic_failure_keeps_final(self):
+        def protect():
+            self.peer.send(F_PACKET)
+            raise ProtectionError("private diagnostic")
+
+        def broken_report(code):
+            raise OSError("no trace writer")
+
+        self.assertEqual(read_result(self.client, FAR_LIMIT_NS, protect,
+                                     SteppingClock(), broken_report), F_PACKET)
+        self.assert_no_retransmission()
+
     def test_no_f_by_deadline_reports_failure_without_resend(self):
         invocation = self.invoke(
             limit_ns=10_000,

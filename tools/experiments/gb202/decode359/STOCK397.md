@@ -1008,3 +1008,54 @@ not preserved. A short existing read-only interval now covers both errors.
 It still requires a complete clean observation and stable gateway counts.
 All ten transient and persistent mismatch cases passed. No operation,
 grant or request is retried by this change.
+
+## Four-GPU observer result on 25 December
+
+**Inference and delivery succeeded. The experiment is uncredited.** The
+r43/1214 process group ran on four GPUs after C had stopped. One request
+produced a verified HTTP 200 response with the expected content digest,
+371 prompt tokens, zero cached tokens and 192 generated tokens. The final
+packet and exit code 0 survived an exception in a protection check.
+Gateway counters advanced from two to three admissions and completions.
+Active, pending and unknown counts were all zero at reconciliation.
+Neither this request nor the unresolved first OBS request was repeated.
+
+The receiver retained the final packet despite the exception. Its trace
+identifies a shared assertion helper, which hides the failing condition.
+The trace wrote the exception marker after F, so its timestamp cannot
+establish when the check failed. The earlier run lacks this trace. Its
+precise cause remains unresolved. The isolated follow-up records the
+decision site and stamps the first failure where it is observed. Nine
+socket tests and six integrated checks passed. This change did not alter
+the live trial.
+
+[Recorded measurements](obs498.json) are observations from two separate
+activations. The earlier C request was a recovery check with a different
+admission path. These rows cannot establish the cost of the observer.
+
+| Client measurement | OBS | Earlier C recovery |
+| --- | ---: | ---: |
+| Start through request body sent | 1,302.263 ms | 287.223 ms |
+| Body sent to first text | 1,005.351 ms | 1,087.954 ms |
+| Body sent to EOF | 1,465.280 ms | 1,503.375 ms |
+| Start to first text | 2,307.615 ms | 1,375.177 ms |
+| Start to client finish | 2,767.661 ms | 1,790.715 ms |
+| p95 of 32 gaps between text chunks | 17.183 ms | 19.107 ms |
+| Largest gap | 20.103 ms | 28.545 ms |
+
+The 33 OBS text chunks carried one token, then 31 groups of six, then
+five tokens. Chunk gaps use the nearest-rank percentile. They do not
+measure individual token latency.
+
+The saved observer file matched its live digest after shutdown. Two
+slices contained **one timed prefill and 32 timed decode callbacks**
+inside the request interval. One additional decode detail lacked an
+iteration timestamp and one update lacked details. The second slice
+expired at its tail. There was no normal end marker. These are frontend
+observations for one engine. They provide no per-rank GPU timing, proof
+of complete coverage or authorization for overlapping work.
+
+After the writer yielded and the registry drained, the independent
+guardian took ownership without an accepted OBS checkpoint. It stopped
+OBS before starting the saved C instance. C processes were verified
+on all four GPUs. Restoration of user access requires a separate check.
