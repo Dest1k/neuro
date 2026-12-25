@@ -922,3 +922,53 @@ incomplete. The recovery required operator intervention before the
 independent cold start. A future trial must handle an unknown delivery
 without that intervention and preserve the single accepted response
 through settlement. No simultaneous mining measurement was taken.
+
+## Delivery and independent recovery on 25 December
+
+One OBS control was issued. Its final disposition is still unknown. Two
+frontend datagrams lack sufficient timing evidence for a comparison.
+There is no verified OBS answer or measured cost of OBS on this attempt.
+
+The original monitor required an idle engine during the only admitted
+request. The isolated reproduction rejected the request's own active
+generation. A second reproduction lost a queued final packet when the
+protection check ran first. Both failure paths are real. The first run
+did not retain the ordering needed to attribute this particular loss.
+
+The candidate keeps the pre-send checks and immediate withdrawal. After
+the one grant, [the receiver](delivery486.py) drains the accepted transfer
+up to its original deadline. A failed guard is recorded separately from
+the client's real exit code. The private trace records the grant, final
+packet or transport failure, guard status and exit without response data.
+An unhealthy guard cannot earn experimental credit. The gateway must
+still drain and the engine must be idle before a switch.
+
+[Passive counters](reader484.py) preserve the detail fields separately
+when the timestamp is absent. Those counts cannot prove GPU execution
+time or establish overlap. [The logger](startup488.py) disables a failed
+adapter and contains ordinary exceptions without retry. A missing source
+invalidates the measurement and prevents dependent experiments.
+
+The recovery candidate binds the retired slot to its original request
+and writer, verifies the closed interval, then requires an idle registry,
+engine, transport and a released gateway owner. One guardian can restore
+the saved service. The unknown record stays in its own generation.
+The restored gateway receives a separate readiness check. The original
+request cannot be sent again.
+
+| Check | Result |
+| --- | ---: |
+| Six vLLM files compared with the archived r43 sources | 6 matched |
+| Local final-packet ordering and missing-result cases | 7 passed |
+| Integrated delivery, pre-send and isolation cases | 6 passed |
+| Passive field capture tests | 11 passed |
+| Adapter fault tests | 8 passed |
+| Isolated recovery tests on the target while C remained open | 8 passed |
+
+The first target bootstrap used the wrong Python isolation flags.
+The next read-only check compared a gateway identity with the digest
+of its entire restoration receipt. With the receipt and its nested
+identity checked separately, the target loaded 88 modules, passed all
+eight cases including a separate process handoff and confirmed C active
+on four GPUs. No model or gateway was restarted during these checks.
+Physical automatic recovery through this failure branch has yet to run.
